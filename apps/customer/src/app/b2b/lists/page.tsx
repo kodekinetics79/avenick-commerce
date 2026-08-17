@@ -26,7 +26,7 @@ export default async function RequisitionListsPage() {
   const lists = await db.requisitionList.findMany({
     where: { companyId: ctx.companyId },
     orderBy: { createdAt: "desc" },
-    include: { items: { include: { product: { select: { sellerId: true } } }, orderBy: { createdAt: "asc" } } },
+    include: { items: { include: { product: { select: { sellerId: true, slug: true } } }, orderBy: { createdAt: "asc" } } },
   });
 
   return (
@@ -52,6 +52,7 @@ export default async function RequisitionListsPage() {
             const total = l.items.reduce((s, it) => s + (it.unitPrice ? Number(it.unitPrice) * it.qty : 0), 0);
             const reorderItems = l.items.map((it) => ({
               productId: it.productId,
+              slug: it.product?.slug ?? null,
               sku: it.sku,
               nameEn: it.nameEn,
               qty: it.qty,

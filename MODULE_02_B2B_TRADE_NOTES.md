@@ -1,6 +1,34 @@
 # Module 2: B2B Trade
 
-## Status: Complete
+## Status: In progress — production revalidation is proceeding feature by feature
+
+## Feature Completion — Authenticated Workspace and Overview (2026-07-30)
+
+- Rebuilt the shared B2B workspace with a restrained glass header, opaque
+  desktop navigation rail, accessible mobile Radix drawer, 44px targets,
+  deterministic route highlighting, and localized English/Arabic RTL labels.
+- Centralized B2B access resolution. Inactive memberships, inactive/deleted
+  users, and suspended/deleted companies can no longer access company data or
+  actions through the legacy context helper.
+- Replaced the dashboard ORM response with an allowlisted DTO. Buyer orders,
+  reorder items, and paid spend are requester-scoped; approver/admin company
+  financial capabilities are explicit and enforced on Billing and Analytics.
+- Role-aware navigation is supplied by the server layout. Team management is
+  restricted to company administrators, while approver financial/approval
+  destinations are enforced by their server pages rather than hidden only in UI.
+- Localized dashboard names, dates, currency, metrics, empty states, Arabic
+  product snapshots, and RTL directional icons. Interactive metric cards use
+  subtle depth without applying blur or 3D to financial data itself.
+- Removed the unsupported PO-to-order UI/action and hard-rejected that API
+  transition before mutation. The former implementation could create orders
+  and tax invoices without authoritative line items, supplier, address, or tax
+  data. Related empty-state claims were corrected.
+- Verification: 52 customer tests pass, including access policy, role-visible
+  navigation, dashboard DTO allowlisting, and PO non-mutation contracts;
+  TypeScript, ESLint, production build, and diff checks pass.
+- Independent product/design, frontend architecture, and security/accessibility
+  reviews approved the code-level slice. Rendered axe/reflow/RTL/performance QA
+  remains pending because the in-app browser bootstrap is unavailable.
 
 ## New Pages Created
 

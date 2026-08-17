@@ -5,6 +5,7 @@ import { getB2BContext } from "@/lib/b2b";
 import { inviteMember, setMemberActive } from "./actions";
 import { ValidatedForm } from "@/components/b2b/validated-form";
 import { Shield, ShoppingBag, CheckSquare, UserPlus, Building2 } from "lucide-react";
+import { redirect } from "next/navigation";
 
 export const metadata = { title: "Team & Roles — Avenick for Business" };
 
@@ -28,13 +29,14 @@ export default async function B2BTeamPage() {
       </B2BShell>
     );
   }
+  if (ctx.member.role !== "COMPANY_ADMIN") redirect("/b2b");
 
   const members = await db.companyMember.findMany({
     where: { companyId: ctx.companyId },
     include: { user: { select: { firstName: true, lastName: true, email: true, status: true } } },
     orderBy: { joinedAt: "asc" },
   });
-  const isAdmin = ctx.member.role === "COMPANY_ADMIN";
+  const isAdmin = true;
 
   return (
     <B2BShell

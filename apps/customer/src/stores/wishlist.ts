@@ -5,7 +5,7 @@ import { persist } from "zustand/middleware";
 
 export interface WishlistItem {
   id: string;
-  slug: string;
+  slug?: string;
   nameEn: string;
   nameAr: string;
   imageUrl?: string;

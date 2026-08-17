@@ -2,6 +2,8 @@ import { B2BShell } from "@/components/b2b/b2b-shell";
 import { formatCurrency } from "@avenick/utils";
 import { db } from "@avenick/database";
 import { getB2BContext } from "@/lib/b2b";
+import { B2B_APPROVER_ROLES } from "@/lib/b2b-server";
+import { redirect } from "next/navigation";
 import { TrendingUp, Wallet, Clock, Building2, BarChart3 } from "lucide-react";
 
 export const metadata = { title: "Spend Analytics — Avenick for Business" };
@@ -21,6 +23,7 @@ export default async function SpendAnalyticsPage() {
       </B2BShell>
     );
   }
+  if (!B2B_APPROVER_ROLES.includes(ctx.member.role)) redirect("/b2b");
 
   const [pos, members] = await Promise.all([
     db.purchaseOrder.findMany({ where: { companyId: ctx.companyId }, select: { total: true, status: true, requesterId: true, createdAt: true } }),
@@ -77,7 +80,7 @@ export default async function SpendAnalyticsPage() {
         <div className="rounded-2xl border border-border bg-card p-10 text-center">
           <BarChart3 className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
           <p className="font-semibold">No committed spend yet</p>
-          <p className="text-sm text-muted-foreground mt-1">Approve and place purchase orders to see analytics here.</p>
+          <p className="text-sm text-muted-foreground mt-1">Approved purchase orders will appear in this report.</p>
         </div>
       ) : (
         <div className="grid lg:grid-cols-2 gap-6">

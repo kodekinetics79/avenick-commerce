@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./node_modules/.bin/tsx /private/tmp/claude-501/-Users-zackkhan-manzil/ee45169d-4826-4e79-8d49-b51195efe29f/scratchpad/rfq-e2e.ts)"
+    ]
+  }
+}

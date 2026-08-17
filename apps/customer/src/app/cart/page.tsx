@@ -35,7 +35,7 @@ export default function CartPage() {
   }
 
   function saveForLater(item: typeof items[0]) {
-    toggle({ id: item.productId, slug: item.productId, nameEn: item.nameEn, nameAr: item.nameAr, imageUrl: item.imageUrl, price: item.unitPrice, currency: item.currency, sku: item.sku, sellerId: item.sellerId, inStock: true });
+    toggle({ id: item.productId, slug: item.slug, nameEn: item.nameEn, nameAr: item.nameAr, imageUrl: item.imageUrl, price: item.unitPrice, currency: item.currency, sku: item.sku, sellerId: item.sellerId, inStock: true });
     removeItem(item.id);
   }
 
@@ -94,7 +94,7 @@ export default function CartPage() {
 
               {items.map((item) => (
                 <div key={item.id} className="flex gap-4 bg-white rounded-2xl border border-border p-4 hover:shadow-sm transition-shadow">
-                  <Link href={`/products/${item.productId}`} className="w-20 h-20 shrink-0 bg-secondary rounded-xl overflow-hidden relative border border-border">
+                  <Link href={item.slug ? `/products/${item.slug}` : `/products?search=${encodeURIComponent(item.sku)}`} className="w-20 h-20 shrink-0 bg-secondary rounded-xl overflow-hidden relative border border-border">
                     {item.imageUrl ? (
                       <Image src={item.imageUrl} alt={item.nameEn} fill className="object-cover" sizes="80px" />
                     ) : (

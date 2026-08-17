@@ -1,7 +1,6 @@
-import { auth } from "@/lib/auth-instance";
-import { db } from "@avenick/database";
 import { cookies } from "next/headers";
 import { cookieHeaderFromStore, fetchBackendJsonWithCookies } from "@/lib/backend";
+import { getServerB2BContext } from "@/lib/b2b-server";
 
 /** Return shape for B2B form server actions (used with useActionState). */
 export type B2BActionState = { error?: string; ok?: boolean; message?: string };
@@ -16,15 +15,5 @@ export async function fetchB2BJson<T>(path: string, init?: RequestInit) {
  * Returns null for users who aren't part of a company.
  */
 export async function getB2BContext() {
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) return null;
-
-  const member = await db.companyMember.findUnique({
-    where: { userId },
-    include: { company: true },
-  });
-  if (!member) return null;
-
-  return { userId, member, company: member.company, companyId: member.companyId };
+  return getServerB2BContext();
 }

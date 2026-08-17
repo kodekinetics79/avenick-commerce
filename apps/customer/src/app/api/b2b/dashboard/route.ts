@@ -1,25 +1,44 @@
 import { NextResponse } from "next/server";
 import { db } from "@avenick/database";
-import { getServerB2BContext } from "@/lib/b2b-server";
+import { resolveServerB2BAccess } from "@/lib/b2b-server";
+import { toDashboardReorderItem } from "@/lib/b2b-dashboard-contract";
+import { b2bAccessHttpStatus, b2bDashboardCapabilities } from "@/lib/b2b-access";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const ctx = await getServerB2BContext();
-  if (!ctx) {
-    return NextResponse.json({ success: false, error: "Company account required" }, { status: 401 });
+  const access = await resolveServerB2BAccess();
+  if (!access.ok) {
+    const status = b2bAccessHttpStatus(access.reason);
+    return NextResponse.json({ success: false, error: access.reason }, { status });
   }
+  const ctx = access.context;
+  const { canApprove, canViewCompanyFinancials } = b2bDashboardCapabilities(ctx.member.role);
+  const spendScope = canViewCompanyFinancials
+    ? { companyId: ctx.companyId, paymentStatus: "PAID" as const }
+    : { companyId: ctx.companyId, userId: ctx.userId, paymentStatus: "PAID" as const };
 
-  const [company, spendAgg, pendingApprovals, openRFQs, recentOrders, reorderItems] = await Promise.all([
+  const [company, spendAgg, pendingApprovals, openRFQs, recentOrders, reorderItems, ownOrderCount] = await Promise.all([
     db.company.findUnique({
       where: { id: ctx.companyId },
-      include: { _count: { select: { members: true, orders: true, purchaseOrders: true } } },
+      select: {
+        nameEn: true,
+        nameAr: true,
+        creditLimit: true,
+        _count: {
+          select: {
+            members: { where: { isActive: true, user: { status: "ACTIVE", deletedAt: null } } },
+          },
+        },
+      },
     }),
     db.order.aggregate({
-      where: { companyId: ctx.companyId, paymentStatus: "PAID" },
+      where: spendScope,
       _sum: { total: true },
     }),
-    db.purchaseOrder.count({ where: { companyId: ctx.companyId, status: "PENDING_APPROVAL" } }),
+    canApprove
+      ? db.purchaseOrder.count({ where: { companyId: ctx.companyId, status: "PENDING_APPROVAL" } })
+      : Promise.resolve(0),
     db.rFQRequest.count({
       where: {
         companyId: ctx.companyId,
@@ -27,28 +46,31 @@ export async function GET() {
       },
     }),
     db.order.findMany({
-      where: { companyId: ctx.companyId },
+      where: { companyId: ctx.companyId, userId: ctx.userId },
       orderBy: { createdAt: "desc" },
       take: 5,
-      select: { id: true, orderNumber: true, status: true, total: true, currency: true, createdAt: true },
+      select: { id: true, orderNumber: true, total: true, currency: true, createdAt: true },
     }),
     db.orderItem.findMany({
-      where: { order: { companyId: ctx.companyId, paymentStatus: "PAID" } },
+      where: { order: { companyId: ctx.companyId, userId: ctx.userId, paymentStatus: "PAID" } },
       orderBy: { id: "desc" },
       take: 4,
       distinct: ["productId"],
-      include: {
+      select: {
+        id: true,
+        nameEn: true,
+        nameAr: true,
+        quantity: true,
+        sku: true,
         product: {
           select: {
-            id: true,
             slug: true,
-            nameEn: true,
             status: true,
-            images: { where: { isPrimary: true }, take: 1 },
           },
         },
       },
     }),
+    db.order.count({ where: { companyId: ctx.companyId, userId: ctx.userId } }),
   ]);
 
   if (!company) {
@@ -58,12 +80,20 @@ export async function GET() {
   return NextResponse.json({
     success: true,
     data: {
-      company,
+      company: {
+        nameEn: company.nameEn,
+        nameAr: company.nameAr,
+        activeMemberCount: company._count.members,
+      },
       lifetimeSpend: Number(spendAgg._sum.total ?? 0),
+      spendScope: canViewCompanyFinancials ? "COMPANY" : "PERSONAL",
+      creditLimit: canViewCompanyFinancials && company.creditLimit !== null ? Number(company.creditLimit) : null,
       pendingApprovals,
       openRFQs,
       recentOrders,
-      reorderItems,
+      reorderItems: reorderItems.map(toDashboardReorderItem),
+      ownOrderCount,
+      capabilities: { canApprove, canViewCompanyFinancials },
     },
   });
 }

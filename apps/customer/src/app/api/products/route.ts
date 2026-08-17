@@ -1,22 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, listProducts } from "@avenick/database";
 import type { ProductStatus } from "@avenick/database";
+import { parseCatalogQuery } from "@/lib/catalog-query";
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
+    const query = parseCatalogQuery(searchParams);
+    if (!query.ok) {
+      return NextResponse.json({ success: false, error: query.error }, { status: 400 });
+    }
     const categorySlug = searchParams.get("categorySlug") ?? undefined;
     const categoryId = searchParams.get("categoryId") ?? (categorySlug ? (await db.category.findUnique({ where: { slug: categorySlug }, select: { id: true } }))?.id : undefined);
     const result = await listProducts({
-      page: parseInt(searchParams.get("page") ?? "1"),
-      limit: parseInt(searchParams.get("limit") ?? "24"),
-      search: searchParams.get("search") ?? undefined,
+      page: query.page,
+      limit: query.limit,
+      search: query.search,
       categoryId,
       categorySlug: categoryId ? undefined : categorySlug,
       status: "ACTIVE" as ProductStatus,
       b2c: searchParams.get("b2c") === "true" ? true : undefined,
       b2b: searchParams.get("b2b") === "true" ? true : undefined,
       inStock: searchParams.get("inStock") === "true",
+      minPrice: query.minPrice,
+      maxPrice: query.maxPrice,
+      currency: "AED",
       sort: searchParams.get("sort") === "name_asc" ? "name_asc" : "newest",
     });
     return NextResponse.json(

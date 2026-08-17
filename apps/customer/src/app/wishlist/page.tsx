@@ -14,11 +14,15 @@ export default function WishlistPage() {
   const addItem = useCartStore((s) => s.addItem);
 
   function addToCart(item: typeof items[0]) {
-    addItem({ productId: item.id, nameEn: item.nameEn, nameAr: item.nameAr, imageUrl: item.imageUrl, sku: item.sku, qty: 1, unitPrice: item.price, sellerId: item.sellerId, currency: item.currency });
+    addItem({ productId: item.id, slug: item.slug, nameEn: item.nameEn, nameAr: item.nameAr, imageUrl: item.imageUrl, sku: item.sku, qty: 1, unitPrice: item.price, sellerId: item.sellerId, currency: item.currency });
   }
 
   function addAllToCart() {
     items.filter((i) => i.inStock).forEach(addToCart);
+  }
+
+  function productHref(item: typeof items[0]) {
+    return item.slug ? `/products/${item.slug}` : `/products?search=${encodeURIComponent(item.sku)}`;
   }
 
   return (
@@ -62,7 +66,7 @@ export default function WishlistPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {items.map((item) => (
                 <div key={item.id} className="bg-card rounded-2xl border border-border overflow-hidden hover:shadow-lg hover:-translate-y-0.5 transition-all group">
-                  <Link href={`/products/${item.slug}`} className="block relative aspect-square bg-secondary overflow-hidden">
+                  <Link href={productHref(item)} className="block relative aspect-square bg-secondary overflow-hidden">
                     {item.imageUrl ? (
                       <Image src={item.imageUrl} alt={item.nameEn} fill className="object-cover group-hover:scale-105 transition-transform duration-300" sizes="(max-width: 768px) 50vw, 25vw" />
                     ) : (
@@ -81,7 +85,7 @@ export default function WishlistPage() {
                   </Link>
                   <div className="p-3.5">
                     {item.sellerName && <p className="text-xs text-muted-foreground mb-0.5 truncate">{item.sellerName}</p>}
-                    <Link href={`/products/${item.slug}`}>
+                    <Link href={productHref(item)}>
                       <h3 className="text-sm font-semibold hover:text-primary transition-colors line-clamp-2 mb-2 leading-snug min-h-[2.5rem]">{item.nameEn}</h3>
                     </Link>
                     <p className="text-lg font-bold text-primary mb-3">{formatCurrency(item.price, item.currency as "AED")}</p>

@@ -6,6 +6,7 @@ import { persist } from "zustand/middleware";
 export interface CartItem {
   id: string;
   productId: string;
+  slug?: string;
   variantId?: string;
   nameEn: string;
   nameAr: string;
@@ -39,7 +40,7 @@ export const useCartStore = create<CartStore>()(
         set((state) => {
           const existing = state.items.find((i) => `${i.productId}-${i.variantId ?? ""}` === key);
           if (existing) {
-            return { items: state.items.map((i) => `${i.productId}-${i.variantId ?? ""}` === key ? { ...i, qty: i.qty + item.qty } : i) };
+            return { items: state.items.map((i) => `${i.productId}-${i.variantId ?? ""}` === key ? { ...i, ...item, id: i.id, qty: i.qty + item.qty } : i) };
           }
           return { items: [...state.items, { ...item, id: item.id ?? key }] };
         });

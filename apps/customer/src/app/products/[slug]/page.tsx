@@ -221,7 +221,7 @@ export default function ProductPage({ params }: { params: { slug: string } }) {
                   <button type="button" onClick={() => setQty((q) => q + 1)} className="p-2.5 hover:bg-muted transition-colors"><Plus className="h-4 w-4" /></button>
                 </div>
                 <Button size="lg" variant="primary" className="flex-1" disabled={available <= 0}
-                  onClick={() => addItem({ productId, nameEn: String(p.nameEn), nameAr: String(p.nameAr), imageUrl: images[0]?.url, sku: String(p.sku), qty, unitPrice: displayPrice, sellerId: String(p.sellerId), currency: "AED" })}>
+                  onClick={() => addItem({ productId, slug: params.slug, nameEn: String(p.nameEn), nameAr: String(p.nameAr), imageUrl: images[0]?.url, sku: String(p.sku), qty, unitPrice: displayPrice, sellerId: String(p.sellerId), currency: "AED" })}>
                   <ShoppingCart className="h-4 w-4 me-2" />
                   {available > 0 ? "Add to Cart" : "Out of Stock"}
                 </Button>

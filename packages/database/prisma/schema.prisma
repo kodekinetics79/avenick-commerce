@@ -713,6 +713,10 @@ model ProductPrice {
   @@index([variantId])
 }
 
+// PostgreSQL partial unique indexes created by migration
+// 20260730234500_enforce_catalog_display_price_uniqueness guarantee at most
+// one active quantity-one price for each product/variant + channel + currency.
+
 model ProductComplianceDocument {
   id              String         @id @default(cuid())
   productId       String

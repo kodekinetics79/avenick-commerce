@@ -6,6 +6,7 @@ import { useCartStore } from "@/stores/cart";
 
 type Item = {
   productId: string | null;
+  slug: string | null;
   sku: string;
   nameEn: string;
   qty: number;
@@ -21,7 +22,7 @@ export function ReorderButton({ items }: { items: Item[] }) {
     let added = 0;
     for (const it of items) {
       if (it.productId && it.sellerId && it.unitPrice != null) {
-        addItem({ productId: it.productId, nameEn: it.nameEn, nameAr: it.nameEn, sku: it.sku, qty: it.qty, unitPrice: it.unitPrice, sellerId: it.sellerId, currency: "AED" });
+        addItem({ productId: it.productId, slug: it.slug ?? undefined, nameEn: it.nameEn, nameAr: it.nameEn, sku: it.sku, qty: it.qty, unitPrice: it.unitPrice, sellerId: it.sellerId, currency: "AED" });
         added++;
       }
     }

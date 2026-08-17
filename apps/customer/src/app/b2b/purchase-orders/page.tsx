@@ -1,7 +1,7 @@
 import { B2BShell } from "@/components/b2b/b2b-shell";
 import { formatCurrency } from "@avenick/utils";
 import { fetchB2BJson } from "@/lib/b2b";
-import { createPO, approvePO, rejectPO, markOrdered, cancelPO } from "./actions";
+import { createPO, approvePO, rejectPO, cancelPO } from "./actions";
 import { ValidatedForm } from "@/components/b2b/validated-form";
 import { FileCheck2, Clock, CheckCircle2, Truck, XCircle, FileEdit, Building2, Plus } from "lucide-react";
 
@@ -131,9 +131,6 @@ export default async function PurchaseOrdersPage() {
                               <form action={approvePO.bind(null, po.id)}><button type="submit" className="text-xs font-semibold text-success hover:underline">Approve</button></form>
                               <form action={rejectPO.bind(null, po.id)}><button type="submit" className="text-xs font-medium text-muted-foreground hover:text-danger">Reject</button></form>
                             </>
-                          )}
-                          {po.status === "APPROVED" && (
-                            <form action={markOrdered.bind(null, po.id)}><button type="submit" className="text-xs font-semibold text-primary hover:underline">Place order</button></form>
                           )}
                           {["DRAFT", "PENDING_APPROVAL", "APPROVED"].includes(po.status) && (
                             <form action={cancelPO.bind(null, po.id)}><button type="submit" className="text-xs font-medium text-muted-foreground hover:text-danger">Cancel</button></form>

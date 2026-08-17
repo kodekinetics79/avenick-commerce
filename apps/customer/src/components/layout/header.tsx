@@ -36,7 +36,6 @@ export function Header() {
   const tc = useTranslations("common");
   const { data: session } = useSession();
   const storeCount = useCartStore((s) => s.itemCount());
-  const [search, setSearch] = React.useState("");
   // Persisted (localStorage) cart count differs between server and client —
   // only reflect it after mount to avoid a hydration mismatch.
   const [mounted, setMounted] = React.useState(false);
@@ -84,18 +83,21 @@ export function Header() {
 
           {/* Search */}
           <form
+            role="search"
+            action="/products"
+            method="get"
             className="flex-1 lg:max-w-xs ms-auto flex items-center"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (search) window.location.href = `/search?q=${encodeURIComponent(search)}`;
-            }}
           >
             <div className="relative w-full">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+              <button type="submit" aria-label={tc("searchPlaceholder")} className="absolute start-0 top-0 grid h-11 w-11 place-items-center rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Search aria-hidden="true" className="h-4 w-4" />
+              </button>
               <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full h-10 ps-9 pe-3 text-sm rounded-xl bg-secondary/60 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:bg-background transition-all"
+                type="search"
+                name="search"
+                aria-label={tc("searchPlaceholder")}
+                maxLength={200}
+                className="h-11 w-full rounded-xl border border-border bg-secondary/60 pe-3 ps-11 text-sm text-foreground placeholder:text-muted-foreground focus:bg-background focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
                 placeholder={tc("searchPlaceholder")}
               />
             </div>

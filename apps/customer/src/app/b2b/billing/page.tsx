@@ -2,6 +2,8 @@ import { B2BShell } from "@/components/b2b/b2b-shell";
 import { formatCurrency } from "@avenick/utils";
 import { db } from "@avenick/database";
 import { getB2BContext } from "@/lib/b2b";
+import { B2B_APPROVER_ROLES } from "@/lib/b2b-server";
+import { redirect } from "next/navigation";
 import { Download, FileText, CreditCard, CheckCircle2, Clock, AlertTriangle, Building2 } from "lucide-react";
 
 export const metadata = { title: "Billing & Invoices — Avenick for Business" };
@@ -21,6 +23,7 @@ export default async function BillingPage() {
       </B2BShell>
     );
   }
+  if (!B2B_APPROVER_ROLES.includes(ctx.member.role)) redirect("/b2b");
 
   const terms = ctx.company.paymentTerms ?? 30;
   const invoices = await db.taxInvoice.findMany({
@@ -98,7 +101,7 @@ export default async function BillingPage() {
           <div className="p-10 text-center">
             <FileText className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
             <p className="font-semibold">No invoices yet</p>
-            <p className="text-sm text-muted-foreground mt-1">Placing an approved purchase order generates a tax invoice here.</p>
+            <p className="text-sm text-muted-foreground mt-1">Tax invoices from completed supported orders will appear here.</p>
           </div>
         ) : (
           <div className="overflow-x-auto">

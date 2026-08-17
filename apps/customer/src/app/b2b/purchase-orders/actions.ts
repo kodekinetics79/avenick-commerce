@@ -56,12 +56,6 @@ export async function rejectPO(id: string) {
   await transition(id, "reject");
 }
 
-/** Placing an approved PO creates a B2B order + tax invoice, then marks it ORDERED. */
-export async function markOrdered(id: string) {
-  await transition(id, "order");
-  revalidatePath("/b2b/billing");
-}
-
 export async function cancelPO(id: string) {
   await transition(id, "cancel");
 }
