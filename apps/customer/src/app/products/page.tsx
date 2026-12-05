@@ -77,13 +77,8 @@ import { listingCanonicalFor, NOINDEX_FOLLOW } from "@/lib/page-metadata";
 // does not hold gets the plain catalogue title rather than the raw parameter,
 // which is visitor input and does not belong in a title.
 //
-// A search is a page made of the visitor's own words, so it is kept out of the
-// index (see NOINDEX_FOLLOW) and names no canonical. The first page of every
-// other variant names one: a category filter is the same listing
-// /categories/<slug> publishes, and ?sort and the facets are views of /products
-// itself. A page past the first names none — it lists different products, and
-// pointing it at page one would tell a crawler those products are a duplicate of
-// page one's (see listingCanonicalFor).
+// Search queries stay noindex. Valid category/brand listings and each page of
+// their results retain their own canonical URL; tracking and sort are omitted.
 export async function generateMetadata(props: {
   searchParams: Promise<SearchParams>;
 }): Promise<Metadata> {
@@ -92,12 +87,6 @@ export async function generateMetadata(props: {
   if (searchParams.search) {
     return { title: t("title.search", { query: searchParams.search }), robots: NOINDEX_FOLLOW };
   }
-  // A BRAND LISTING IS ITS OWN PAGE. /products?brand=<slug> is the only address a
-  // brand has — there is no /brands/<slug> — and it lists only that brand's
-  // products. It was titled "All products" and named /products as its canonical,
-  // which told a crawler every brand listing duplicates the whole catalogue and
-  // should be folded into it. It is titled with the brand and names no canonical:
-  // canonicalFor keeps paths only, and none is better than a wrong one.
   if (searchParams.brand && !searchParams.category) {
     const brand = await publicBrandBySlug(searchParams.brand);
     return {
@@ -107,6 +96,7 @@ export async function generateMetadata(props: {
           })
         : t("title.all"),
       description: t("metaDescription"),
+      ...(brand ? listingCanonicalFor("/products", searchParams.page, { brand: brand.slug }) : {}),
     };
   }
   if (!searchParams.category) {
@@ -119,16 +109,16 @@ export async function generateMetadata(props: {
   const category = await publicCategoryBySlug(searchParams.category);
   if (!category) return { title: t("title.all"), description: t("metaDescription") };
   const locale = (await cookies()).get("AVENICK_LOCALE")?.value ?? "en";
+  const brand = searchParams.brand ? await publicBrandBySlug(searchParams.brand) : null;
   return {
     title: t("title.category", {
       category: locale === "ar" ? category.nameAr?.trim() || category.nameEn : category.nameEn,
     }),
     description: t("metaDescription"),
-    // A brand narrows the category to part of it, so /categories/<slug> is not
-    // this page's canonical either.
-    ...(searchParams.brand
-      ? {}
-      : listingCanonicalFor(`/categories/${category.slug}`, searchParams.page)),
+    ...(searchParams.brand && !brand ? {} : listingCanonicalFor("/products", searchParams.page, {
+      category: category.slug,
+      ...(brand ? { brand: brand.slug } : {}),
+    })),
   };
 }
 

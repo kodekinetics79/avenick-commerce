@@ -31,6 +31,7 @@ const PUBLIC_PATHS: Record<PortalType, string[]> = {
     "/cart",
     "/wishlist",
     "/categories",
+    "/guides",
     "/returns",
     "/support",
     "/privacy",

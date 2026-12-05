@@ -115,6 +115,14 @@
         "/categories/[slug]": {
           "availability": "operational",
           "evidence": "Public category subtree with ancestor breadcrumbs and discoverable products."
+        },
+        "/guides": {
+          "availability": "operational",
+          "evidence": "Public sourcing guide index with original bilingual editorial content."
+        },
+        "/guides/[slug]": {
+          "availability": "operational",
+          "evidence": "Server-rendered guide with sources, checklists and product/RFQ navigation."
         }
       }
     },

@@ -652,7 +652,8 @@
     "cookies": "Cookies",
     "rights": "© {year} {brand}. All rights reserved.",
     "about": "About us",
-    "contact": "Contact"
+    "contact": "Contact",
+    "sourcingGuides": "Sourcing guides"
   },
   "pdp": {
     "breadcrumbLabel": "Breadcrumb",

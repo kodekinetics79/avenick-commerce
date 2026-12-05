@@ -56,6 +56,7 @@ export function Footer() {
       links: [
         { label: t("b2bPortal"), href: "/b2b" },
         { label: t("requestQuote"), href: "/b2b/rfq/new" },
+        { label: t("sourcingGuides"), href: "/guides" },
         { label: t("quotes"), href: "/b2b/quotes" },
         // Seller sign-up is in the seller portal. This app's /register creates a
         // buyer account, which is where suppliers used to be sent. When this

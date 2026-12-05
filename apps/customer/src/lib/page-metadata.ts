@@ -37,21 +37,16 @@ export function canonicalFor(path: string): Pick<Metadata, "alternates"> {
   return { alternates: { canonical: new URL(pathname.startsWith("/") ? pathname : `/${pathname}`, origin).href } };
 }
 
-/**
- * The canonical for one page of a paginated listing, given its raw ?page value.
- *
- * Page one names the listing's path, as canonicalFor does. A page past the first
- * names none. It lists different products from page one, so pointing it there
- * would tell a crawler every product on it duplicates page one's — the pattern
- * search engines' pagination guidance names as the one not to use. The products
- * themselves are reached from the sitemap either way.
- *
- * `page` is parsed the way the listing parses it, so a missing, zero, negative
- * or unreadable value is page one.
- */
-export function listingCanonicalFor(path: string, page: string | undefined): Pick<Metadata, "alternates"> {
+/** Preserve listing identity and pagination while dropping tracking and presentation parameters. */
+export function listingCanonicalFor(path: string, page: string | undefined, filters: { category?: string; brand?: string } = {}): Pick<Metadata, "alternates"> {
+  const origin = selfOrigin("customer");
+  if (!origin) return {};
+  const url = new URL(path.split(/[?#]/, 1)[0] || "/products", origin);
+  if (filters.category) url.searchParams.set("category", filters.category);
+  if (filters.brand) url.searchParams.set("brand", filters.brand);
   const pageNumber = Number.parseInt(page ?? "1", 10);
-  return Number.isFinite(pageNumber) && pageNumber > 1 ? {} : canonicalFor(path);
+  if (Number.isFinite(pageNumber) && pageNumber > 1) url.searchParams.set("page", String(pageNumber));
+  return { alternates: { canonical: url.href } };
 }
 
 /**

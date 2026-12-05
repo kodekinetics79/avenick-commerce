@@ -17,6 +17,8 @@ Avenick helps buyers discover industrial products, request quotations, and manag
 ## Public discovery
 
 - [Product catalogue](${at("/products")})
+- [Product categories](${at("/categories")})
+- [Sourcing guides](${at("/guides")})
 - [Brands](${at("/brands")})
 - [Business account registration](${at("/b2b/register")})
 - [Shipping information](${at("/shipping")})

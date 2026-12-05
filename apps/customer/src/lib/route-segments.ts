@@ -45,6 +45,7 @@ export const KNOWN_TOP_LEVEL_SEGMENTS: readonly string[] = [
   "contact",
   "cookies",
   "deals",
+  "guides",
   "login",
   "orders",
   "privacy",
