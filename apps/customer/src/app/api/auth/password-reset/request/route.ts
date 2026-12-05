@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { db, UserRole, UserStatus } from "@avenick/database";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { safeReturnTo } from "@avenick/auth/safe-redirect";
 import { log } from "@avenick/observability";
 import { selfOrigin } from "@avenick/utils/portal-config";
 import { mintPasswordResetToken, resolvePasswordResetSecret } from "@/lib/password-reset";
@@ -14,7 +15,10 @@ export const runtime = "nodejs";
 
 const PATH = "/api/auth/password-reset/request";
 
-const RequestSchema = z.object({ email: z.string().trim().email().max(254) });
+const RequestSchema = z.object({
+  email: z.string().trim().email().max(254),
+  returnTo: z.string().max(2048).optional(),
+});
 
 /** The path of the reset page on this portal; the origin is resolved per deployment. */
 const RESET_PAGE_PATH = "/auth/reset-password";
@@ -62,7 +66,11 @@ export async function POST(req: NextRequest) {
     // the form prints ("we have sent a reset link") would be a lie for every
     // account that exists.
     if (!resolvePasswordResetSecret()) {
-      log.error("password-reset.request refused: no signing secret (AUTH_SECRET or NEXTAUTH_SECRET)", undefined, { path: PATH });
+      log.error(
+        "password-reset.request refused: no signing secret (AUTH_SECRET or NEXTAUTH_SECRET)",
+        undefined,
+        { path: PATH },
+      );
       return unavailable();
     }
     // This app addressing itself: the same resolver the invitation and
@@ -71,30 +79,47 @@ export async function POST(req: NextRequest) {
     // platform knows — see DEPLOYMENT.md).
     const origin = selfOrigin("customer");
     if (!origin) {
-      log.error("password-reset.request refused: customer portal origin is not configured", undefined, { path: PATH });
+      log.error(
+        "password-reset.request refused: customer portal origin is not configured",
+        undefined,
+        { path: PATH },
+      );
       return unavailable();
     }
     const resetPage = `${origin}${RESET_PAGE_PATH}`;
     const mail = mailDeliveryConfigured();
     if (!mail.ok) {
-      log.error("password-reset.request refused: this deployment cannot send mail", undefined, { path: PATH, reason: mail.reason });
+      log.error("password-reset.request refused: this deployment cannot send mail", undefined, {
+        path: PATH,
+        reason: mail.reason,
+      });
       return unavailable();
     }
 
-    const byIp = await checkRateLimit(RATE_LIMITS.passwordResetRequestIp, clientIpFrom(req.headers));
+    const byIp = await checkRateLimit(
+      RATE_LIMITS.passwordResetRequestIp,
+      clientIpFrom(req.headers),
+    );
     if (!byIp.ok) {
       return NextResponse.json(
         { success: false, error: "Too many reset requests. Please try again later." },
-        { status: 429, headers: { "Retry-After": String(Math.ceil((byIp.resetAt - Date.now()) / 1000)) } },
+        {
+          status: 429,
+          headers: { "Retry-After": String(Math.ceil((byIp.resetAt - Date.now()) / 1000)) },
+        },
       );
     }
 
     const body: unknown = await req.json().catch(() => null);
     const parsed = RequestSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ success: false, error: "Enter a valid email address." }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: "Enter a valid email address." },
+        { status: 400 },
+      );
     }
     const email = parsed.data.email.toLowerCase();
+    const returnTo = safeReturnTo(parsed.data.returnTo, "");
 
     // Per-address cap, counted whether or not the address exists — so a 429
     // reveals only that someone has been asking for this address, which the
@@ -102,18 +127,34 @@ export async function POST(req: NextRequest) {
     const byAddress = await checkRateLimit(RATE_LIMITS.passwordResetRequest, email);
     if (!byAddress.ok) {
       return NextResponse.json(
-        { success: false, error: "Too many reset requests for this address. Please wait before trying again." },
-        { status: 429, headers: { "Retry-After": String(Math.ceil((byAddress.resetAt - Date.now()) / 1000)) } },
+        {
+          success: false,
+          error: "Too many reset requests for this address. Please wait before trying again.",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(Math.ceil((byAddress.resetAt - Date.now()) / 1000)) },
+        },
       );
     }
 
     const user = await db.user.findUnique({
       where: { email },
-      select: { id: true, firstName: true, passwordHash: true, role: true, status: true, deletedAt: true },
+      select: {
+        id: true,
+        firstName: true,
+        passwordHash: true,
+        role: true,
+        status: true,
+        deletedAt: true,
+      },
     });
 
     if (user && ADMIN_ROLES.has(user.role)) {
-      log.warn("password-reset.request: admin address refused a public reset", { path: PATH, recipientRef: recipientRef(email) });
+      log.warn("password-reset.request: admin address refused a public reset", {
+        path: PATH,
+        recipientRef: recipientRef(email),
+      });
       await spendAsIfSending();
       return NextResponse.json(NEUTRAL_OUTCOME);
     }
@@ -127,8 +168,14 @@ export async function POST(req: NextRequest) {
     }
 
     const token = mintPasswordResetToken({ uid: user.id, passwordHash: user.passwordHash });
-    const resetUrl = `${resetPage}?token=${encodeURIComponent(token)}`;
-    const outcome = await sendPasswordResetEmail({ to: email, resetUrl, firstName: user.firstName });
+    const resetUrl = `${resetPage}?token=${encodeURIComponent(token)}${
+      returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""
+    }`;
+    const outcome = await sendPasswordResetEmail({
+      to: email,
+      resetUrl,
+      firstName: user.firstName,
+    });
     // Configuration was proven above, so a miss here is the provider refusing
     // or the request failing, and the mail layer has already logged which. The
     // answer stays neutral regardless: a different status for "exists but
@@ -140,6 +187,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(NEUTRAL_OUTCOME);
   } catch (e) {
     log.error("password-reset.request failed", e, { path: PATH });
-    return NextResponse.json({ success: false, error: "Password reset request failed" }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: "Password reset request failed" },
+      { status: 500 },
+    );
   }
 }

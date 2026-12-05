@@ -29,10 +29,14 @@ export function ResetForm({
   locale,
   token,
   sellerSignInUrl,
+  customerSignInHref,
+  forgotHref,
 }: {
   locale: IdentityLocale;
   token: string;
   sellerSignInUrl: string | null;
+  customerSignInHref: string;
+  forgotHref: string;
 }) {
   const t = identityCopy(locale).reset;
   const [password, setPassword] = useState("");
@@ -72,7 +76,9 @@ export function ResetForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),
       });
-      const data: { success?: boolean; portal?: Portal; code?: string; error?: string } = await res.json().catch(() => ({}));
+      const data: { success?: boolean; portal?: Portal; code?: string; error?: string } = await res
+        .json()
+        .catch(() => ({}));
       if (res.ok && data.success) {
         setPortal(data.portal === "seller" ? "seller" : "customer");
       } else if (data.code === "invalid-token") {
@@ -93,7 +99,7 @@ export function ResetForm({
         <AuthNotice icon={<CheckCircle2 className="h-4 w-4" />}>{t.done}</AuthNotice>
         {portal === "customer" && (
           <Button asChild size="lg" className="w-full">
-            <Link href="/login">{t.signIn}</Link>
+            <Link href={customerSignInHref}>{t.signIn}</Link>
           </Button>
         )}
         {portal === "seller" && sellerSignInUrl && (
@@ -118,7 +124,7 @@ export function ResetForm({
         </p>
         <p className="u-meta text-ink-3">
           <Link
-            href="/auth/forgot-password"
+            href={forgotHref}
             className="u-focus rounded-nested font-medium text-primary-ink hover:underline"
           >
             {t.requestNew}

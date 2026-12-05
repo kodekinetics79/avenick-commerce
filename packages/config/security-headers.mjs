@@ -53,16 +53,22 @@ export function securityHeaders({ imgSrc = [], connectSrc = [], isDev = false } 
     // invisible in a screenshot — a fallback face is still a face — and shows
     // up only as one CSP violation in a console nobody has open.
     //
-    // Scoped to stylesheets and font files. These hosts are deliberately absent
-    // from script-src and connect-src, so the policy widens exactly as far as
-    // typography needs and no further. Self-hosting the faces would remove the
-    // exception entirely and is the better end state.
+    // Scoped to stylesheet/font delivery. React 19 preinitializes stylesheet
+    // links through a fetch path in production, so fonts.googleapis.com also
+    // has to be present in connect-src; otherwise the visible stylesheet link
+    // is allowed while the browser's preload is blocked and logs a runtime CSP
+    // error. It remains absent from script-src.
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     // Deduplicated: a portal derives its origins from its own remotePatterns
     // (see imageOriginsFrom), which legitimately repeat the base entries.
     `img-src 'self' data: blob: ${[...new Set([...BASE_IMG_SRC, ...imgSrc])].join(" ")}`,
     "font-src 'self' data: https://fonts.gstatic.com",
-    `connect-src ${["'self'", ...(isDev ? ["ws:", "http://localhost:*"] : []), ...connectSrc].join(" ")}`,
+    `connect-src ${[
+      "'self'",
+      "https://fonts.googleapis.com",
+      ...(isDev ? ["ws:", "http://localhost:*"] : []),
+      ...connectSrc,
+    ].join(" ")}`,
     // No plugin content, no embedding, no nested browsing contexts.
     "object-src 'none'",
     "frame-src 'none'",

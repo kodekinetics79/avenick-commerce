@@ -50,13 +50,15 @@ const nextConfig = {
   // @avenick/config/security-headers so all three portals stay in step.
   async headers() {
     const backend = process.env.NEXT_PUBLIC_SELLER_BACKEND_URL?.trim();
+    const isLocalPreview = process.env.AVENICK_LOCAL_PREVIEW === "1";
+    const isDevLike = process.env.NODE_ENV !== "production" || isLocalPreview;
     return [
       securityHeadersRoute({
         imgSrc: imageOriginsFrom(remoteImagePatterns, {
-          isDev: process.env.NODE_ENV !== "production",
+          isDev: isDevLike,
         }),
         connectSrc: backend ? [backend] : [],
-        isDev: process.env.NODE_ENV !== "production",
+        isDev: isDevLike,
       }),
     ];
   },

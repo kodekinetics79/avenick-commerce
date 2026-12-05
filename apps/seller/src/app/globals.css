@@ -62,6 +62,17 @@
   --primary-ink: 281 58% 24%;
   --primary-soft: 281 32% 94%;
   --primary-edge: 281 60% 14%;
+
+  /* Seller Central is an operational product, not a pale editorial page. The
+     cooler ground makes white work surfaces legible, while the deep plum rail
+     carries the brand continuously without tinting every control. */
+  --surface-0: 276 18% 96.5%;
+  --surface-1: 276 14% 94%;
+  --surface-sunken: 276 13% 91.5%;
+  --hairline: 274 12% 89%;
+  --border: 274 12% 82%;
+  --border-strong: 274 10% 66%;
+  --field-intensity: 0.14;
 }
 
 .dark[data-portal="seller"] {
@@ -70,12 +81,365 @@
   --primary-ink: 281 55% 72%;
   --primary-soft: 281 30% 15%;
   --primary-edge: 281 45% 44%;
+  --surface-0: 281 28% 7%;
+  --surface-1: 281 24% 10%;
+  --surface-2: 281 21% 13%;
+  --surface-3: 281 18% 16%;
+  --surface-float: 281 22% 12%;
+  --surface-sunken: 281 30% 6%;
+  --hairline: 281 16% 20%;
+  --border: 281 15% 25%;
+  --border-strong: 281 14% 38%;
+  --ring-offset-surface: 281 24% 10%;
+}
+
+/* --------------------------------------------------------------------------
+   SELLER WORKSPACE
+
+   This layer deliberately lives in the seller application rather than the
+   shared design system. Storefront and admin keep their own postures, while
+   every authenticated seller route receives the same workspace treatment.
+   -------------------------------------------------------------------------- */
+
+[data-portal="seller"] .seller-shell {
+  background:
+    radial-gradient(circle at 12% 0%, hsl(281 48% 40% / 0.055), transparent 30rem),
+    hsl(var(--surface-0));
+}
+
+[data-portal="seller"] .seller-rail {
+  box-shadow: 14px 0 38px hsl(281 55% 10% / 0.12);
+  z-index: 2;
+}
+
+[data-portal="seller"] :is(.seller-rail-surface, .seller-mobile-drawer) {
+  --surface-1: 281 45% 14%;
+  --surface-2: 281 38% 18%;
+  --surface-3: 281 32% 23%;
+  --surface-float: 281 35% 18%;
+  --surface-sunken: 281 47% 11%;
+  --ink-1: 0 0% 100%;
+  --ink-2: 280 18% 82%;
+  --ink-3: 280 14% 67%;
+  --ink-inv: 281 45% 14%;
+  --hairline: 280 28% 26%;
+  --border: 280 26% 29%;
+  --border-strong: 280 22% 38%;
+  --neutral-soft: 281 29% 22%;
+  --primary-ink: 36 92% 70%;
+  --ring: 35 93% 67%;
+  --ring-offset-surface: 281 45% 14%;
+  background:
+    radial-gradient(circle at 10% -8%, hsl(291 54% 42% / 0.38), transparent 18rem),
+    linear-gradient(180deg, hsl(281 44% 15%), hsl(281 50% 11%));
+  border-color: hsl(281 32% 25%);
+  color: hsl(var(--ink-1));
+}
+
+[data-portal="seller"] .seller-mobile-drawer {
+  border-color: hsl(281 32% 25%);
+  color: hsl(var(--ink-1));
+}
+
+[data-portal="seller"] .seller-mobile-drawer > button {
+  color: hsl(280 16% 80%);
+}
+
+[data-portal="seller"] .seller-mobile-drawer > button:hover {
+  background: hsl(0 0% 100% / 0.08);
+  color: white;
+}
+
+[data-portal="seller"] .seller-identity {
+  min-height: 72px;
+  border-color: hsl(280 24% 28% / 0.8);
+  padding-inline: 14px;
+}
+
+[data-portal="seller"] .seller-identity .seller-mark,
+[data-portal="seller"] .seller-topbar .seller-mark {
+  border-color: hsl(35 88% 61% / 0.55);
+  background: hsl(35 88% 58%);
+  color: hsl(281 48% 13%);
+  box-shadow: 0 7px 18px hsl(281 60% 8% / 0.22);
+}
+
+[data-portal="seller"] .seller-navigation {
+  padding: 14px 10px 18px;
+}
+
+[data-portal="seller"] .seller-navigation .u-micro {
+  color: hsl(280 13% 65%);
+  letter-spacing: 0.095em;
+}
+
+[data-portal="seller"] .seller-navigation [data-active="true"] {
+  background: hsl(0 0% 100% / 0.105);
+  border: 1px solid hsl(0 0% 100% / 0.09);
+  color: white;
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.08),
+    0 6px 16px hsl(281 60% 6% / 0.15);
+}
+
+[data-portal="seller"] .seller-navigation [data-active="false"]:hover,
+[data-portal="seller"] .seller-rail-footer button:hover,
+[data-portal="seller"] .seller-rail-footer a:hover {
+  background: hsl(0 0% 100% / 0.07);
+}
+
+[data-portal="seller"] .seller-navigation [data-active="true"] .u-drawn {
+  background: hsl(35 90% 61%);
+  box-shadow: 0 0 14px hsl(35 90% 61% / 0.38);
+}
+
+[data-portal="seller"] .seller-rail-footer {
+  border-color: hsl(280 24% 27%);
+  padding: 10px;
+}
+
+[data-portal="seller"] .seller-topbar {
+  position: relative;
+  z-index: 1;
+  min-height: 68px;
+  border-color: hsl(var(--border) / 0.82);
+  background: hsl(var(--surface-2) / 0.9);
+  box-shadow:
+    0 1px 0 hsl(0 0% 100% / 0.72),
+    0 8px 24px hsl(281 35% 12% / 0.055);
+  backdrop-filter: blur(16px) saturate(1.08);
+  -webkit-backdrop-filter: blur(16px) saturate(1.08);
+}
+
+[data-portal="seller"] .seller-command-search {
+  min-width: min(24vw, 270px);
+  background: hsl(var(--surface-1));
+  box-shadow: inset 0 1px 2px hsl(281 35% 12% / 0.045);
+}
+
+[data-portal="seller"] .seller-main {
+  scroll-padding-top: 24px;
+}
+
+[data-portal="seller"] .seller-workspace {
+  min-height: 100%;
+}
+
+/* The serif italic provenance voice gave the authenticated product an old,
+   brochure-like character. Seller metadata remains visibly secondary, but uses
+   the product face and upright text so dense operational pages scan quickly. */
+[data-portal="seller"] .seller-main .u-provenance {
+  font-family: var(--font-body);
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+
+[data-portal="seller"] .seller-main [data-rung="2"] {
+  border-color: hsl(var(--border) / 0.82);
+}
+
+[data-portal="seller"] .seller-main [data-rung="2"]:not([data-tone]) {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.82),
+    0 1px 2px hsl(281 38% 12% / 0.035),
+    0 9px 28px hsl(281 38% 12% / 0.045);
+}
+
+.dark[data-portal="seller"] .seller-main [data-rung="2"]:not([data-tone]) {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.055),
+    0 1px 2px hsl(281 70% 2% / 0.22),
+    0 10px 30px hsl(281 70% 2% / 0.2);
+}
+
+[data-portal="seller"] .seller-dashboard-header {
+  --primary: 30 96% 52%;
+  --primary-edge: 28 100% 37%;
+  --primary-foreground: 281 55% 12%;
+  --surface-3: 0 0% 100%;
+  --surface-2: 0 0% 100%;
+  --ink-1: 281 49% 12%;
+  --ink-2: 281 24% 26%;
+  margin-bottom: 0;
+  padding: 22px 24px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(circle at 88% 16%, hsl(30 98% 58% / 0.24), transparent 15rem),
+    linear-gradient(125deg, hsl(281 50% 13%), hsl(281 48% 22%));
+  box-shadow: 0 18px 48px hsl(281 52% 12% / 0.18);
+  color: white;
+  overflow: hidden;
+}
+
+[data-portal="seller"] .seller-dashboard-header h1,
+[data-portal="seller"] .seller-dashboard-header > div > div > p:not(.u-micro) {
+  color: white;
+}
+
+[data-portal="seller"] .seller-dashboard-header .u-micro {
+  color: hsl(35 92% 70%);
+}
+
+[data-portal="seller"] .seller-dashboard-header .seller-quick-actions .text-ink-1 {
+  color: hsl(281 49% 12%);
+}
+
+[data-portal="seller"] .seller-dashboard-header .seller-quick-actions .text-ink-2 {
+  color: white;
+}
+
+[data-portal="seller"]
+  .seller-dashboard-header
+  .seller-quick-actions
+  .hover\:bg-ink-1\/\[0\.06\]:hover {
+  background: hsl(0 0% 100% / 0.12);
+}
+
+[data-portal="seller"] .seller-dashboard > section > [data-rung="2"],
+[data-portal="seller"] .seller-dashboard > [data-rung="2"] {
+  border-radius: var(--radius-lg);
+}
+
+[data-portal="seller"] .seller-section-header {
+  padding-bottom: 18px;
+  border-color: hsl(var(--border) / 0.72);
+}
+
+[data-portal="seller"] .seller-section-header h1 {
+  font-size: clamp(1.8rem, 2.5vw, 2.45rem);
+  letter-spacing: -0.035em;
+}
+
+[data-portal="seller"] .seller-document-standing {
+  --ink-1: 0 0% 100%;
+  --ink-2: 280 14% 84%;
+  --ink-3: 280 12% 72%;
+  --neutral-soft: 0 0% 100% / 0.1;
+  --neutral-rule: 0 0% 100% / 0.16;
+  --primary: 30 96% 52%;
+  --primary-edge: 28 100% 37%;
+  --primary-foreground: 281 55% 12%;
+  border-color: hsl(281 34% 26%);
+  background:
+    radial-gradient(circle at 100% 0%, hsl(30 98% 58% / 0.22), transparent 13rem),
+    linear-gradient(145deg, hsl(281 46% 15%), hsl(281 44% 22%));
+  box-shadow: 0 18px 42px hsl(281 50% 12% / 0.15);
+  color: white;
+}
+
+[data-portal="seller"] .seller-document-standing :is(h2, p) {
+  color: inherit;
+}
+
+[data-portal="seller"] .seller-document-standing .u-provenance {
+  color: hsl(280 14% 82%);
+}
+
+[data-portal="seller"] .seller-document-stats {
+  border-radius: var(--radius-lg);
+}
+
+[data-portal="seller"] .seller-document-stats > * {
+  display: flex;
+  min-height: 126px;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px;
+}
+
+[data-portal="seller"] .seller-document-stats .u-micro {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  line-height: 1.25;
+}
+
+[data-portal="seller"] .seller-document-empty {
+  border-style: dashed;
+  border-color: hsl(var(--border-strong));
+  background:
+    radial-gradient(circle at 50% 0%, hsl(281 45% 45% / 0.07), transparent 24rem),
+    hsl(var(--surface-1));
+}
+
+[data-portal="seller"] .seller-document-empty .u-empty {
+  min-height: 260px;
+}
+
+@media (max-width: 639px) {
+  [data-portal="seller"] .seller-products-ledger :is(table, thead, tbody, tr) {
+    display: block;
+    width: 100%;
+  }
+
+  [data-portal="seller"] .seller-products-ledger tr {
+    height: auto !important;
+  }
+
+  [data-portal="seller"] .seller-products-ledger :is(th, td):not(.hidden) {
+    display: block;
+    width: 100% !important;
+  }
+}
+
+@media (max-width: 767px) {
+  [data-portal="seller"] .seller-dashboard-header {
+    padding: 18px;
+  }
+
+  [data-portal="seller"] .seller-dashboard-header > div {
+    align-items: flex-start;
+  }
+
+  [data-portal="seller"] .seller-dashboard-header > div > div:last-child {
+    width: 100%;
+    min-width: 0;
+    flex-basis: 100%;
+  }
+
+  [data-portal="seller"] .seller-quick-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  [data-portal="seller"] .seller-quick-actions > * {
+    min-width: 0;
+  }
+
+  [data-portal="seller"] .seller-quick-actions > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-portal="seller"] .seller-topbar {
+    background: hsl(var(--surface-2));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 /* Windows High Contrast suppresses the box-shadow used by the Meridian focus
    ring. Restore a system-colour outline for Seller Central so every custom
    link and button keeps a visible keyboard position in forced-colours mode. */
 @media (forced-colors: active) {
+  [data-portal="seller"] .seller-rail-surface,
+  [data-portal="seller"] .seller-mobile-drawer,
+  [data-portal="seller"] .seller-dashboard-header {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+
+  [data-portal="seller"] .seller-dashboard-header :is(h1, p, a, button),
+  [data-portal="seller"] .seller-rail-surface :is(p, a, button) {
+    color: CanvasText;
+  }
+
   [data-portal="seller"] :is(.u-focus, [data-focus-lift]):focus-visible {
     outline: 2px solid Highlight !important;
     outline-offset: 2px;

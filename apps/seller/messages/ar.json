@@ -1555,6 +1555,7 @@
       "PLATINUM": "بلاتيني"
     },
     "shell": {
+      "skipToContent": "تخطَّ إلى المحتوى الرئيسي",
       "navAriaLabel": "أقسام مركز البائع",
       "navItemWithCount": "{label} ({count})",
       "openMenu": "فتح قائمة التنقل",

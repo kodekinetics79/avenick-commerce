@@ -53,7 +53,11 @@ export function toIdentityLocale(raw: string | undefined | null): IdentityLocale
  * across both locales, which is GCC commerce convention and what lets a figure
  * stay tabular.
  */
-export function resetTtlLabel(locale: IdentityLocale, ttlSeconds: number, englishLabel: string): string {
+export function resetTtlLabel(
+  locale: IdentityLocale,
+  ttlSeconds: number,
+  englishLabel: string,
+): string {
   if (locale === "en") return englishLabel;
   if (ttlSeconds % 86400 === 0) return arabicCount(ttlSeconds / 86400, DAY);
   if (ttlSeconds % 3600 === 0) return arabicCount(ttlSeconds / 3600, HOUR);
@@ -164,11 +168,21 @@ interface IdentityDictionary {
     readonly genericError: string;
     readonly errorInvalid: string;
     readonly errorThrottled: string;
-    /* The company door. One form, not two — see the note on <CompanyDoor>. */
+    /** The visible account-mode chooser. Credentials stay shared; intent and destination do not. */
+    readonly accountTypeLabel: string;
+    readonly individualTitle: string;
+    readonly individualBody: string;
+    readonly individualAction: string;
     readonly companyTitle: string;
     readonly companyBody: string;
     readonly companyAction: string;
+    readonly companyNoAccount: string;
     readonly companyRegister: string;
+    readonly selected: string;
+    readonly individualFormTitle: string;
+    readonly companyFormTitle: string;
+    readonly individualSubmit: string;
+    readonly companySubmit: string;
     /** Shown once the validated callbackUrl is a buyer-workspace path. */
     readonly destinationB2B: string;
   };
@@ -297,7 +311,8 @@ const EN: IdentityDictionary = {
   brand: {
     eyebrow: "Account",
     ledger: "What the account reaches",
-    provenance: "Every line above is a record this account holds — never an estimate, a delivery window or a response time",
+    provenance:
+      "Every line above is a record this account holds — never an estimate, a delivery window or a response time",
   },
   surfaces: [
     {
@@ -325,9 +340,9 @@ const EN: IdentityDictionary = {
     label: "Show password",
   },
   login: {
-    eyebrow: "Sign in",
-    title: "Welcome back",
-    subtitle: "Sign in to see your orders, returns and support tickets.",
+    eyebrow: "Secure sign in",
+    title: "Choose your account",
+    subtitle: "Choose whether you are signing in for yourself or for company work.",
     // What this may NOT say is "your account has been created". Both
     // registration endpoints answer identically whether or not the address was
     // already registered — that neutrality is what stops the endpoint being a
@@ -354,20 +369,28 @@ const EN: IdentityDictionary = {
     // build has the same two outcomes in its own language; see localiseSignInError.
     errorInvalid: "Invalid email or password.",
     errorThrottled: "Too many sign-in attempts. Please wait a few minutes and try again.",
-    companyTitle: "Buying for a company?",
-    // States the two things a company user cannot work out from this page: that
-    // it IS their door, and that the workspace is gated on verification rather
-    // than on some second credential they have not been given.
-    companyBody:
-      "Company accounts sign in here, with the same email and password. The buyer workspace opens once the company's registration has been verified.",
-    companyAction: "Sign in to the buyer workspace",
+    accountTypeLabel: "Where do you want to continue?",
+    individualTitle: "Individual account",
+    individualBody: "Personal orders, returns and support.",
+    individualAction: "Use individual account",
+    companyTitle: "Company account",
+    companyBody: "Buyer workspace, RFQs, approvals and company orders.",
+    companyAction: "Use company account",
+    companyNoAccount: "No company account yet?",
     companyRegister: "Register a company",
-    destinationB2B: "After signing in you will be taken to the buyer workspace.",
+    selected: "Selected",
+    individualFormTitle: "Sign in to your individual account",
+    companyFormTitle: "Sign in to your company account",
+    individualSubmit: "Sign in to individual account",
+    companySubmit: "Sign in to company account",
+    destinationB2B:
+      "We will open the buyer workspace when your company membership is active; otherwise you will see its registration or review status.",
   },
   invite: {
     eyebrow: "Team invitation",
     title: "Set your password",
-    subtitle: (company) => `You have been invited to buy on behalf of ${company}. Choose a password to finish joining.`,
+    subtitle: (company) =>
+      `You have been invited to buy on behalf of ${company}. Choose a password to finish joining.`,
     subtitleUnusable: "This page needs a working invitation link.",
     note: (until) => `This invitation link works until ${until}.`,
     joining: "You are joining",
@@ -394,7 +417,8 @@ const EN: IdentityDictionary = {
     // redeem route admits that case on purpose rather than adding a fifth
     // refusal — so this sentence has to be true either way. The button still
     // carries a callbackUrl to /b2b, which either opens or explains itself.
-    done: (company) => `Your password is set and you have joined ${company}. Sign in with your email address and the password you just chose.`,
+    done: (company) =>
+      `Your password is set and you have joined ${company}. Sign in with your email address and the password you just chose.`,
     signIn: "Sign in",
     missingToken:
       "This page needs the link from your invitation email — the invitation code is missing from the address.",
@@ -441,7 +465,8 @@ const EN: IdentityDictionary = {
     // this points there instead of promising a purchase the catalogue may not
     // allow. (The wishlist needs no account at all — it is browser storage —
     // so it is not offered as the reason to register either.)
-    consumerBody: "For individuals. A product can be ordered on a personal account only where its supplier sells to individuals; the product page says which.",
+    consumerBody:
+      "For individuals. A product can be ordered on a personal account only where its supplier sells to individuals; the product page says which.",
     businessTitle: "Business account",
     businessBody: "Buy on behalf of a company. Needs a commercial registration number.",
     changeType: "Change account type",
@@ -466,7 +491,8 @@ const EN: IdentityDictionary = {
     formLabel: "Request a password reset",
     email: "Email address",
     submit: "Send reset link",
-    sent: (ttl) => `If an account exists for that address, a reset link has been sent. It expires in ${ttl}.`,
+    sent: (ttl) =>
+      `If an account exists for that address, a reset link has been sent. It expires in ${ttl}.`,
     remembered: "Remembered it?",
     signIn: "Sign in",
     genericError: "Something went wrong. Please try again.",
@@ -487,7 +513,8 @@ const EN: IdentityDictionary = {
     done: "Your password has been updated. Sign in with the new one.",
     signIn: "Sign in",
     signInSeller: "Sign in to the seller portal",
-    missingToken: "This page needs the link from your reset email — the reset code is missing from the address.",
+    missingToken:
+      "This page needs the link from your reset email — the reset code is missing from the address.",
     deadToken: "This reset link is invalid or has expired.",
     usedToken: "This reset link is invalid, has expired, or has already been used.",
     noSecret: "Password reset is not available from this environment.",
@@ -505,9 +532,11 @@ const EN: IdentityDictionary = {
       `Your address is confirmed. Your request is now with the administrators at ${company}, who decide whether to admit you. You will be able to sign in once one of them approves it.`,
     doneNoAdmins: (company) =>
       `Your address is confirmed. ${company} currently has no active administrator to review the request, so it will wait until one is available. Contact your colleague at the company directly.`,
-    whatNext: "Nothing on this platform is visible to you until an administrator at the company approves the request.",
+    whatNext:
+      "Nothing on this platform is visible to you until an administrator at the company approves the request.",
     signIn: "Sign in",
-    missingToken: "This page needs the link from your confirmation email \u2014 the confirmation code is missing from the address.",
+    missingToken:
+      "This page needs the link from your confirmation email \u2014 the confirmation code is missing from the address.",
     deadToken: "This confirmation link is invalid or has expired.",
     noSecret: "Email confirmation is not available from this environment.",
     applyAgain: "Apply to join the company again",
@@ -548,9 +577,9 @@ const AR: IdentityDictionary = {
     label: "إظهار كلمة المرور",
   },
   login: {
-    eyebrow: "تسجيل الدخول",
-    title: "أهلاً بعودتك",
-    subtitle: "سجّل الدخول لعرض طلباتك ومرتجعاتك وتذاكر الدعم.",
+    eyebrow: "تسجيل دخول آمن",
+    title: "اختر نوع حسابك",
+    subtitle: "اختر ما إذا كنت تسجّل الدخول لنفسك أو للعمل نيابة عن شركة.",
     subtitleRegistered:
       "تم استلام طلب التسجيل. سجّل الدخول بهذا البريد الإلكتروني — وإن كان مسجّلاً من قبل، فاستخدم كلمة المرور الحالية.",
     subtitleQuote: "سجّل الدخول لمتابعة طلب عرض السعر.",
@@ -565,12 +594,22 @@ const AR: IdentityDictionary = {
     genericError: "حدث خطأ غير متوقع. حاول مرة أخرى.",
     errorInvalid: "بيانات الدخول غير صحيحة.",
     errorThrottled: "محاولات تسجيل دخول كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.",
-    companyTitle: "تشتري لحساب شركة؟",
-    companyBody:
-      "حسابات الشركات تسجّل الدخول من هنا، بالبريد وكلمة المرور نفسها. وتُفتح مساحة عمل المشتري بعد التحقق من السجل التجاري للشركة.",
-    companyAction: "الدخول إلى مساحة عمل المشتري",
+    accountTypeLabel: "إلى أين تريد المتابعة؟",
+    individualTitle: "حساب فردي",
+    individualBody: "طلباتك الشخصية والمرتجعات والدعم.",
+    individualAction: "استخدام الحساب الفردي",
+    companyTitle: "حساب شركة",
+    companyBody: "مساحة المشتري وطلبات عروض الأسعار والاعتمادات وطلبات الشركة.",
+    companyAction: "استخدام حساب الشركة",
+    companyNoAccount: "ليس لديك حساب شركة؟",
     companyRegister: "تسجيل شركة",
-    destinationB2B: "بعد تسجيل الدخول ستُنقل إلى مساحة عمل المشتري.",
+    selected: "محدد",
+    individualFormTitle: "تسجيل الدخول إلى حسابك الفردي",
+    companyFormTitle: "تسجيل الدخول إلى حساب الشركة",
+    individualSubmit: "الدخول إلى الحساب الفردي",
+    companySubmit: "الدخول إلى حساب الشركة",
+    destinationB2B:
+      "سنفتح مساحة عمل المشتري عندما تكون عضويتك في الشركة نشطة؛ وإلا فسترى حالة التسجيل أو المراجعة.",
   },
   invite: {
     eyebrow: "دعوة إلى فريق",
@@ -594,11 +633,15 @@ const AR: IdentityDictionary = {
     mismatch: "كلمتا المرور غير متطابقتين.",
     weak: "اختر كلمة مرور أقوى: من 8 إلى 128 حرفاً، مع حرف لاتيني كبير ورقم.",
     submit: "تعيين كلمة المرور والانضمام",
-    done: (company) => `تم تعيين كلمة المرور وانضممت إلى ${company}. سجّل الدخول ببريدك الإلكتروني وكلمة المرور التي اخترتها للتو.`,
+    done: (company) =>
+      `تم تعيين كلمة المرور وانضممت إلى ${company}. سجّل الدخول ببريدك الإلكتروني وكلمة المرور التي اخترتها للتو.`,
     signIn: "تسجيل الدخول",
-    missingToken: "تحتاج هذه الصفحة إلى الرابط الوارد في رسالة الدعوة — رمز الدعوة غير موجود في العنوان.",
-    deadToken: "لا يمكن استخدام رابط الدعوة هذا. ربما انتهت صلاحيته أو سبق استخدامه أو سُحبت الدعوة.",
-    usedToken: "لا يمكن استخدام رابط الدعوة هذا. ربما انتهت صلاحيته أو سبق استخدامه أو سُحبت الدعوة.",
+    missingToken:
+      "تحتاج هذه الصفحة إلى الرابط الوارد في رسالة الدعوة — رمز الدعوة غير موجود في العنوان.",
+    deadToken:
+      "لا يمكن استخدام رابط الدعوة هذا. ربما انتهت صلاحيته أو سبق استخدامه أو سُحبت الدعوة.",
+    usedToken:
+      "لا يمكن استخدام رابط الدعوة هذا. ربما انتهت صلاحيته أو سبق استخدامه أو سُحبت الدعوة.",
     noSecret: "قبول الدعوات غير متاح من هذه البيئة.",
     askAgain: "اطلب من زميلك الذي دعاك إرسال دعوة جديدة.",
     backTo: "العودة إلى",
@@ -622,7 +665,8 @@ const AR: IdentityDictionary = {
     subtitle: (platform) => `اختر طريقة الشراء على ${platform}.`,
     chooserLabel: "نوع الحساب",
     consumerTitle: "حساب شخصي",
-    consumerBody: "للأفراد. لا يُطلب المنتج بحساب شخصي إلا إذا كان مورّده يبيع للأفراد، وتوضح صفحة المنتج ذلك.",
+    consumerBody:
+      "للأفراد. لا يُطلب المنتج بحساب شخصي إلا إذا كان مورّده يبيع للأفراد، وتوضح صفحة المنتج ذلك.",
     businessTitle: "حساب تجاري",
     businessBody: "الشراء نيابة عن شركة. يتطلب رقم سجل تجاري.",
     changeType: "تغيير نوع الحساب",
@@ -647,7 +691,8 @@ const AR: IdentityDictionary = {
     formLabel: "طلب إعادة تعيين كلمة المرور",
     email: "البريد الإلكتروني",
     submit: "إرسال رابط إعادة التعيين",
-    sent: (ttl) => `إذا كان هناك حساب مرتبط بهذا العنوان، فقد أُرسل إليه رابط إعادة التعيين. تنتهي صلاحيته خلال ${ttl}.`,
+    sent: (ttl) =>
+      `إذا كان هناك حساب مرتبط بهذا العنوان، فقد أُرسل إليه رابط إعادة التعيين. تنتهي صلاحيته خلال ${ttl}.`,
     remembered: "تذكّرتها؟",
     signIn: "تسجيل الدخول",
     genericError: "حدث خطأ غير متوقع. حاول مرة أخرى.",
@@ -668,7 +713,8 @@ const AR: IdentityDictionary = {
     done: "تم تحديث كلمة المرور. سجّل الدخول بالكلمة الجديدة.",
     signIn: "تسجيل الدخول",
     signInSeller: "تسجيل الدخول إلى بوابة الموردين",
-    missingToken: "تحتاج هذه الصفحة إلى الرابط الوارد في رسالة إعادة التعيين — رمز إعادة التعيين غير موجود في العنوان.",
+    missingToken:
+      "تحتاج هذه الصفحة إلى الرابط الوارد في رسالة إعادة التعيين — رمز إعادة التعيين غير موجود في العنوان.",
     deadToken: "رابط إعادة التعيين غير صالح أو انتهت صلاحيته.",
     usedToken: "رابط إعادة التعيين غير صالح أو انتهت صلاحيته أو سبق استخدامه.",
     noSecret: "إعادة تعيين كلمة المرور غير متاحة من هذه البيئة.",
@@ -688,7 +734,8 @@ const AR: IdentityDictionary = {
       `تم تأكيد عنوانك. لا يوجد لدى ${company} حالياً مدير نشط لمراجعة الطلب، فسيبقى الطلب معلَّقاً حتى يتوفّر مدير. تواصل مع زميلك في الشركة مباشرة.`,
     whatNext: "لا يظهر لك شيء على المنصّة حتى يوافق أحد مديري الشركة على الطلب.",
     signIn: "تسجيل الدخول",
-    missingToken: "تحتاج هذه الصفحة إلى الرابط الوارد في رسالة التأكيد — رمز التأكيد غير موجود في العنوان.",
+    missingToken:
+      "تحتاج هذه الصفحة إلى الرابط الوارد في رسالة التأكيد — رمز التأكيد غير موجود في العنوان.",
     deadToken: "رابط التأكيد غير صالح أو انتهت صلاحيته.",
     noSecret: "تأكيد البريد الإلكتروني غير متاح من هذه البيئة.",
     applyAgain: "قدّم طلب الانضمام إلى الشركة من جديد",

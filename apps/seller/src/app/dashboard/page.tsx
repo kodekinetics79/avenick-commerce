@@ -9,9 +9,10 @@ import {
 } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { requireSellerPermission } from "@/lib/auth";
+import { sellerHasPermission } from "@/lib/seller-permissions";
 import { orderStatusMeta } from "@/components/orders/status-meta";
 import { cn, formatCurrency } from "@avenick/utils";
 import {
@@ -40,6 +41,8 @@ import {
   ShoppingCart,
   Wallet,
   Zap,
+  Send,
+  Upload,
 } from "lucide-react";
 
 /**
@@ -67,7 +70,8 @@ const MONTH_KEYS = [
 ] as const;
 
 export default async function DashboardPage() {
-  const { seller, membership } = await requireSellerPermission("dashboard.view");
+  const { seller, membership, userRole } = await requireSellerPermission("dashboard.view");
+  const locale = await getLocale();
   const t = await getTranslations("sellerShell");
   const orderT = await getTranslations("sellerOps");
   const [dash, expiringDocs, openRfqCount, performance] = await Promise.all([
@@ -151,6 +155,27 @@ export default async function DashboardPage() {
   const CELL_FOCUS =
     "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
+  // The previous dashboard always promoted the Arabic legal name whenever it
+  // existed, even in the English interface. That made the workspace appear to
+  // switch languages at its most prominent point. The active locale now owns
+  // the primary name, with the alternate-language name kept as supporting
+  // identity only when it is genuinely different.
+  const primaryBusinessName =
+    locale === "ar" ? (seller.businessNameAr ?? seller.businessNameEn) : seller.businessNameEn;
+  const secondaryBusinessName =
+    locale === "ar"
+      ? seller.businessNameAr
+        ? seller.businessNameEn
+        : undefined
+      : seller.businessNameAr || undefined;
+
+  const permissionContext = { user: { role: userRole }, membership };
+  const canAddProduct = sellerHasPermission(permissionContext, "catalog.manage");
+  const canSubmitQuote = sellerHasPermission(permissionContext, "quotes.submit");
+  const canOpenDocuments =
+    sellerHasPermission(permissionContext, "documents.view") ||
+    sellerHasPermission(permissionContext, "documents.manage");
+
   // Work that is queued rather than wrong. "Documents in review" belongs here
   // and not in the panel above: a filed document is waiting on the platform, not
   // on the seller, and listing it under "Action required" asked the supplier to
@@ -205,12 +230,40 @@ export default async function DashboardPage() {
       performance={performance}
       permissions={membership.permissions}
     >
-      <div className="space-y-block">
+      <div className="seller-dashboard space-y-block">
         <PageHeader
-          className="mb-0"
+          className="seller-dashboard-header mb-0"
           eyebrow={t("dashboard.eyebrow")}
-          title={seller.businessNameAr ?? seller.businessNameEn}
-          description={seller.businessNameEn}
+          title={primaryBusinessName}
+          description={secondaryBusinessName}
+          actions={
+            <div className="seller-quick-actions flex flex-wrap items-center gap-2">
+              {canAddProduct && (
+                <Button variant="primary" size="sm" asChild>
+                  <Link href="/products/new">
+                    <Package className="h-4 w-4" aria-hidden="true" />
+                    {t("command.addProduct")}
+                  </Link>
+                </Button>
+              )}
+              {canSubmitQuote && (
+                <Button variant="secondary" size="sm" asChild>
+                  <Link href="/quotes/submit">
+                    <Send className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
+                    {t("nav.items.submitQuote")}
+                  </Link>
+                </Button>
+              )}
+              {canOpenDocuments && (
+                <Button variant="ghost" size="sm" asChild>
+                  <Link href="/documents">
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    {t("onboarding.steps.documents.cta")}
+                  </Link>
+                </Button>
+              )}
+            </div>
+          }
         />
 
         <OnboardingChecklist seller={seller} permissions={membership.permissions} />

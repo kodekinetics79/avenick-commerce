@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { cookies } from "next/headers";
 import { Skeleton } from "@avenick/ui";
 import { AuthShell } from "../auth/auth-shell";
@@ -68,9 +67,6 @@ export default async function LoginPage(props: {
   // produce the same bare /register link, rather than a link to the fallback
   // path that the visitor never asked for.
   const returnTo = safeReturnTo(rawCallback, "");
-  const registerHref = returnTo
-    ? `/register?callbackUrl=${encodeURIComponent(returnTo)}`
-    : "/register";
 
   return (
     <AuthShell
@@ -78,17 +74,6 @@ export default async function LoginPage(props: {
       eyebrow={t.eyebrow}
       title={t.title}
       subtitle={loginSubtitle(t, { justRegistered, returnTo })}
-      footer={
-        <p className="u-meta text-ink-3">
-          {t.noAccount}{" "}
-          <Link
-            href={registerHref}
-            className="u-focus rounded-nested font-medium text-primary-ink hover:underline"
-          >
-            {t.register}
-          </Link>
-        </p>
-      }
     >
       {/* useSearchParams needs a boundary. The fallback occupies the form's own
           box, so the card does not resize under the reader when the island
@@ -102,16 +87,24 @@ export default async function LoginPage(props: {
 }
 
 /**
- * Same box as the real form: two fields, a reserved error line, one button, and
- * the company door beneath it. The door is part of the island because it reads
- * the validated callbackUrl (see <CompanyDoor>), so its height has to be
- * reserved here as well — a card that grows by a panel on hydration is the
- * cheapest possible way to look unfinished, which is the whole point of this
- * fallback.
+ * Same box as the real form: the two account-mode choices, a mode title, two
+ * fields, a reserved error line and one button. The chooser reads the validated
+ * callbackUrl in the island, so all of its height is reserved here as well.
  */
 function SignInSkeleton() {
   return (
-    <div className="space-y-4" aria-hidden="true">
+    <div className="space-y-6" aria-hidden="true">
+      <div>
+        <Skeleton className="h-3 w-28" />
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-32 w-full" />
+        </div>
+      </div>
+      <div className="space-y-2 border-t border-hairline pt-5">
+        <Skeleton className="h-6 w-64 max-w-full" />
+        <Skeleton className="h-4 w-72 max-w-full" />
+      </div>
       <div className="space-y-1.5">
         <Skeleton className="h-4 w-28" />
         <Skeleton className="h-[var(--control-h-md)] w-full" />
