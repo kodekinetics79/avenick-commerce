@@ -56,7 +56,7 @@ export function ZoneEditor() {
   }
 
   return (
-    <Surface rung={2} className="p-block">
+    <Surface id="shipping-zone-editor" rung={2} className="scroll-mt-4 p-block">
       <h2 className="u-h3 mb-1 text-ink-1">{t("shipping.add.title")}</h2>
       <p className="u-meta mb-4 text-ink-2">{t("shipping.add.help")}</p>
 

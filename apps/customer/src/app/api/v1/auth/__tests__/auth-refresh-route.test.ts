@@ -112,6 +112,8 @@ function tokenLookups(row: typeof LIVE_ROW | null, origin: Date | null = FAMILY_
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-09-08T12:00:00.000Z"));
   vi.resetAllMocks();
   process.env.AUTH_SECRET = "v1-auth-refresh-route-test-secret";
   mocks.findUniqueUser.mockResolvedValue({ ...USER });
@@ -135,6 +137,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete process.env.AUTH_SECRET;
 });
 

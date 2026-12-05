@@ -25,6 +25,7 @@ describe("customer public API paths", () => {
     "/api/search",
     "/api/signals",
     "/api/cart",
+    "/api/auth/invite/redeem",
   ])("%s is reachable without a session", (path) => {
     expect(
       block,
@@ -41,5 +42,9 @@ describe("customer public page paths", () => {
     // The page renders its own sign-in prompt for anonymous visitors; bouncing
     // them to /login before it can is how a prospective B2B buyer meets a wall.
     expect(block).toContain('"/b2b/register"');
+  });
+
+  it("the one-time invitation door is reachable before the owner has a session", () => {
+    expect(block).toContain('"/auth/accept-invite"');
   });
 });

@@ -15,7 +15,8 @@
     "./credentials": "./src/credentials.ts",
     "./session-revocation": "./src/session-revocation.ts",
     "./app-secret": "./src/app-secret.ts",
-    "./access-token": "./src/access-token.ts"
+    "./access-token": "./src/access-token.ts",
+    "./invite-token": "./src/invite-token.ts"
   },
   "dependencies": {
     "@avenick/database": "workspace:*",

@@ -2,7 +2,7 @@ import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { listShippingZones } from "@avenick/database";
 import { getTranslations } from "next-intl/server";
-import { Dateline, EmptyState, PageHeader, StatusPill, Surface } from "@avenick/ui";
+import { Button, Dateline, EmptyState, PageHeader, StatusPill, Surface } from "@avenick/ui";
 import { Globe2, Scale } from "lucide-react";
 import { ZoneEditor } from "./zone-editor";
 
@@ -44,6 +44,11 @@ export default async function ShippingZonesPage() {
             eyebrow={t("shipping.empty.eyebrow")}
             headline={t("shipping.empty.headline")}
             body={t("shipping.empty.body")}
+            action={
+              <Button asChild>
+                <a href="#shipping-zone-editor">{t("shipping.add.submit")}</a>
+              </Button>
+            }
           />
         ) : (
           <div className="space-y-block">

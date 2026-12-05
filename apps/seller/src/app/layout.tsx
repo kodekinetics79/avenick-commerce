@@ -46,8 +46,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // the type half is keyed off this attribute so the RTL overrides still win.
     <html lang={locale} dir={dir} data-portal="seller" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/*
           THE ARABIC DISPLAY FACES, loaded only for the Arabic build.
           globals.css cannot be conditional and the English build must not pay

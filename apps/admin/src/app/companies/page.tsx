@@ -2,6 +2,7 @@ import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getAdminCompanies, CompanyStatus } from "@avenick/database";
 import { CompanyStatusActions } from "./company-actions";
+import { CompanyCreateForm } from "./company-create-form";
 import { FilterTabs, Pager, ConsoleSearch, queryHref } from "@/components/console/chrome";
 import { Building2, Users, ShoppingCart, FileText } from "lucide-react";
 import { format } from "date-fns";
@@ -78,6 +79,8 @@ export default async function CompaniesPage(props: PageProps) {
           description="Verify, activate and suspend buyer organisations. Every status change is written to the audit stream."
           dateline="Registered companies, newest first. Counts in the band below are of the whole register; the table shows one page of it."
         />
+
+        <CompanyCreateForm />
 
         <CellGrid cols={{ base: 2, lg: 4 }} density="compact">
           <Stat label="Registered" value={allCount} icon={Building2} />
