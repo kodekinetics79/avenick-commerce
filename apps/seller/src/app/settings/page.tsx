@@ -62,12 +62,19 @@ export default async function SettingsPage() {
 
   return (
     <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} permissions={membership.permissions}>
-      <div className="max-w-3xl space-y-block">
+      <div className="mx-auto w-full max-w-4xl space-y-6 sm:space-y-8">
         <PageHeader
           eyebrow={t("settings.eyebrow")}
           title={t("settings.title")}
           description={t("settings.description")}
         />
+        <nav aria-label={t("settings.title")} className="flex flex-wrap gap-2 border-b border-hairline pb-4">
+          {(["profile", "registration", "payout"] as const).map((section) => (
+            <a key={section} href={`#${section}`} className="u-focus u-ui inline-flex min-h-11 items-center rounded-nested bg-surface-2 px-4 py-2 font-medium text-ink-2 hover:bg-surface-3 hover:text-primary-ink">
+              {t(`settings.${section}.title`)}
+            </a>
+          ))}
+        </nav>
 
         {/* Profile summary — re-read from the database after every save */}
         <Surface rung={2} className="flex items-center gap-4 p-5">
@@ -78,7 +85,7 @@ export default async function SettingsPage() {
             {seller.businessNameEn.charAt(0).toUpperCase()}
           </span>
           <div className="min-w-0">
-            <p className="u-h3 truncate text-ink-1">{seller.businessNameEn}</p>
+            <p className="u-h3 break-words text-ink-1">{seller.businessNameEn}</p>
             {seller.businessNameAr && (
               <p className="u-ui text-ink-2" dir="rtl" lang="ar">
                 {seller.businessNameAr}
@@ -92,7 +99,7 @@ export default async function SettingsPage() {
         </Surface>
 
         {/* Business profile — seller-editable */}
-        <Surface as="section" rung={2} className="p-5">
+        <Surface as="section" id="profile" rung={2} className="scroll-mt-4 p-4 sm:p-6">
           <SectionHeader
             icon={Building2}
             eyebrow={t("settings.sellerEditable")}
@@ -111,7 +118,7 @@ export default async function SettingsPage() {
         </Surface>
 
         {/* Registration — read-only */}
-        <Surface as="section" rung={2} className="p-5">
+        <Surface as="section" id="registration" rung={2} className="scroll-mt-4 p-4 sm:p-6">
           <SectionHeader
             icon={ShieldCheck}
             eyebrow={t("settings.readOnly")}
@@ -121,9 +128,9 @@ export default async function SettingsPage() {
           {/* Recessed, because this block is context rather than something to act on. */}
           <FieldWell className="divide-y divide-hairline overflow-hidden">
             {registration.map((item) => (
-              <div key={item.label} className="flex items-center justify-between gap-4 px-4 py-2.5">
+              <div key={item.label} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                 <Eyebrow>{item.label}</Eyebrow>
-                <span className="u-ui fig text-end font-medium text-ink-1">{item.value}</span>
+                <span className="u-ui fig min-w-0 break-words font-medium text-ink-1 sm:text-end">{item.value}</span>
               </div>
             ))}
           </FieldWell>
@@ -141,7 +148,7 @@ export default async function SettingsPage() {
         </Surface>
 
         {/* Payout account — seller-editable, IBAN shown masked */}
-        <Surface as="section" rung={2} className="p-5">
+        <Surface as="section" id="payout" rung={2} className="scroll-mt-4 p-4 sm:p-6">
           <SectionHeader
             icon={CreditCard}
             eyebrow={t("settings.sellerEditable")}
@@ -163,13 +170,13 @@ export default async function SettingsPage() {
                   <dt>
                     <Eyebrow as="span">{t("settings.payout.bank")}</Eyebrow>
                   </dt>
-                  <dd className="u-ui mt-0.5 truncate font-medium text-ink-1">{bank.bankName}</dd>
+                  <dd className="u-ui mt-0.5 break-words font-medium text-ink-1">{bank.bankName}</dd>
                 </div>
                 <div className="min-w-0">
                   <dt>
                     <Eyebrow as="span">{t("settings.payout.accountHolder")}</Eyebrow>
                   </dt>
-                  <dd className="u-ui mt-0.5 truncate font-medium text-ink-1">{bank.accountName}</dd>
+                  <dd className="u-ui mt-0.5 break-words font-medium text-ink-1">{bank.accountName}</dd>
                 </div>
                 {bank.updatedAt && !Number.isNaN(Date.parse(bank.updatedAt)) && (
                   <div className="sm:col-span-3">

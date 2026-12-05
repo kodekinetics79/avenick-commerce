@@ -1392,7 +1392,7 @@
       "empty": {
         "eyebrow": "No tariff",
         "headline": "No shipping zone has been configured yet.",
-        "body": "Until a zone exists, delivery is not charged and every order ships at no freight cost."
+      "body": "Checkout cannot quote delivery until at least one active shipping zone is configured."
       },
       "zone": {
         "active": "Active",

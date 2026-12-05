@@ -74,6 +74,8 @@ async function errorOf(response: Response) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(CREATED_AT);
   vi.resetAllMocks();
   process.env.AUTH_SECRET = "v1-auth-token-route-test-secret";
   mocks.checkRateLimit.mockResolvedValue({ ok: true, count: 1, limit: 30, resetAt: Date.now() + 60_000 });
@@ -84,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete process.env.AUTH_SECRET;
 });
 

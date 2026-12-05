@@ -25,6 +25,7 @@ const PUBLIC_PATHS: Record<PortalType, string[]> = {
     "/auth/forgot-password",
     "/auth/reset-password",
     "/auth/verify-email",
+    "/auth/accept-invite",
     "/deals",
     "/brands",
     "/cart",
@@ -132,6 +133,10 @@ const PUBLIC_API_PATHS: Record<PortalType, string[]> = {
     "/api/v1/brands",
     "/api/v1/checkout/quote",
     "/api/v1/auth",
+    // An invited account has no session until this endpoint writes its first
+    // password and activates it. Requiring a session here makes accepting any
+    // invitation impossible.
+    "/api/auth/invite/redeem",
   ],
   seller: [],
   admin: ["/api/integrations/inbound"],

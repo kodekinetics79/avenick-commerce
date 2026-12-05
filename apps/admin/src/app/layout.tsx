@@ -43,8 +43,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // RTL overrides for Arabic.
     <html lang={locale} dir={locale === "ar" ? "rtl" : "ltr"} data-portal="admin" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/* The Arabic display and provenance faces, loaded only for the Arabic
             build — globals.css cannot be conditional and the English build must
             not pay for two families it will never render. Noto Kufi Arabic is

@@ -333,6 +333,7 @@ export default async function B2BRegisterPage(props: {
    */
   if (member) {
     const { company } = member;
+    const informationRequested = company.status === "INFO_REQUESTED" && !company.deletedAt;
     const pending = company.status === "PENDING_VERIFICATION" && !company.deletedAt;
     const suspended = company.status === "SUSPENDED" || Boolean(company.deletedAt);
     // The filed Arabic name where one exists, the filed English name otherwise.
@@ -360,6 +361,28 @@ export default async function B2BRegisterPage(props: {
      * business days" here would be the one sentence on the page that could turn
      * out to be a lie.
      */
+    if (informationRequested && member.role === "COMPANY_ADMIN") {
+      return (
+        <MainLayout>
+          <div className="mx-auto max-w-2xl space-y-block px-4 py-block lg:py-section">
+            <header>
+              <Eyebrow>{t("status.eyebrow")}</Eyebrow>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <h1 className="u-h2 text-ink-1">{companyName}</h1>
+                <StatusPill tone="warning" dot>Information needed</StatusPill>
+              </div>
+              <p className="u-lead mt-3 text-ink-2">The platform administrator created this company record. Complete the missing legal details to send it for verification.</p>
+            </header>
+            <Surface rung={2} tone="warning" className="p-5 sm:p-6">
+              <h2 className="u-h3 text-ink-1">Your action is required</h2>
+              <p className="u-body mt-2 text-ink-2">Check the company name, registration, VAT, industry and size. The buyer workspace stays closed until an administrator verifies the completed profile.</p>
+              <Button asChild className="mt-4"><Link href="/b2b/company/complete">Complete company profile</Link></Button>
+            </Surface>
+          </div>
+        </MainLayout>
+      );
+    }
+
     if (pending) {
       const countryKey = COUNTRY_LABELS[company.country];
       const record: Array<{ label: string; value: string }> = [

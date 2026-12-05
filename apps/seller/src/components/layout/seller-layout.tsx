@@ -709,7 +709,7 @@ export function SellerLayout({
       {/* No background on the shell. <body> paints --surface-0 and the ambient
           field sits behind it at z-index -1; an opaque wrapper here would cover
           both, which is how a tinted ground silently becomes flat white again. */}
-      <div className="flex h-screen overflow-hidden">
+      <div className="flex h-dvh overflow-hidden">
         {/* Desktop rail. The width is deliberately NOT transitioned: width is a
             layout property, and animating one thrashes layout on every frame of
             the collapse. The state has already changed, so it arrives at once. */}
@@ -922,7 +922,7 @@ export function SellerLayout({
               shell. <body> never does — the shell is h-screen overflow-hidden — so
               anything that wants to lock scrolling behind a layer has to lock this
               box, not the document. */}
-          <main data-scroll-container className="flex-1 overflow-y-auto p-4 lg:p-6">
+          <main data-scroll-container className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-6">
             {children}
           </main>
         </div>

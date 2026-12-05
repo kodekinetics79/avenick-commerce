@@ -85,7 +85,11 @@ export function LedgerTable<Row>({
         </div>
       )}
 
-      <div className="overflow-x-auto scrollbar-thin">
+      <div
+        className="overflow-x-auto scrollbar-thin"
+        tabIndex={0}
+        aria-label={title ?? "Data table"}
+      >
         <table className="w-full border-collapse">
           <thead
             className={cn(

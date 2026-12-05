@@ -342,13 +342,18 @@ describe("unrouted paths reach the 404 page", () => {
     "/orders/1",
     "/checkout",
     "/b2b/team",
-    "/auth/accept-invite",
   ])("still sends anonymous %s to sign in", async (path) => {
     const res = await customer()(req(path));
     expect(res.status, path).toBe(307);
     const location = new URL(res.headers.get("location")!);
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("callbackUrl")).toBe(path);
+  });
+
+  it("lets an invited owner reach the one-time acceptance page without a session", async () => {
+    const res = await customer()(req("/auth/accept-invite?token=signed-token"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
   });
 
   it("still answers a protected API with a JSON 401", async () => {
