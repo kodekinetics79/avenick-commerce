@@ -2105,3 +2105,59 @@
    the focus ring, the brass rule, <LedgerTable>, <Layer>, the corrected
    reduced-motion contract and the RTL shimmer fix. The storefront and the
    console share every OBJECT and differ only in INTENSITY, RATIO and DENSITY. */
+
+/* Category discovery uses the current storefront palette and public catalog. */
+.category-landing { padding-block: clamp(2rem, 5vw, 4.5rem) 4rem; }
+.category-discovery-hero { display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, .8fr); align-items:center; gap:clamp(2rem, 5vw, 5rem); padding-block-end:clamp(2rem, 5vw, 4.5rem); }
+.category-hero-copy h1 { max-width:12ch; margin-block:1.2rem; font-size:clamp(2.5rem, 4.8vw, 4.6rem); line-height:1.04; letter-spacing:-.045em; font-weight:600; text-wrap:balance; }
+.category-hero-copy > p { max-width:38rem; font-size:clamp(1rem, 1.3vw, 1.15rem); line-height:1.7; color:hsl(var(--ink-2)); }
+.category-hero-visual { min-width:0; border:1px solid hsl(var(--border)); border-radius:1.5rem; background:hsl(var(--surface-2)); overflow:hidden; }
+.category-visual-caption { display:flex; align-items:center; gap:.65rem; padding:1.2rem 1.5rem; font-size:.7rem; font-weight:600; letter-spacing:.13em; text-transform:uppercase; color:hsl(var(--ink-2)); }
+.category-caption-rule { width:1.8rem; height:2px; background:hsl(var(--brass)); }
+.category-scene .marketplace-three-mark { border-radius:0; border-inline:0; margin:0; height:clamp(14rem, 22vw, 20rem); box-shadow:none; }
+.category-scene-static { display:grid; place-items:center; height:clamp(14rem, 22vw, 20rem); background:hsl(var(--surface-1)); }
+.category-visual-footer { display:flex; align-items:center; gap:.75rem; padding:1.2rem 1.5rem; font-size:.8rem; color:hsl(var(--ink-2)); }
+.category-browse-section { scroll-margin-top:9rem; padding-block:2rem; border-block-start:1px solid hsl(var(--border-strong)); }
+.category-explorer-toolbar { display:flex; align-items:end; justify-content:space-between; gap:1.5rem; margin-block-end:2rem; }
+.category-search-wrap { width:min(100%, 23rem); flex-shrink:0; }
+.category-search-field { display:flex; align-items:center; gap:.7rem; padding-inline:.9rem .3rem; border:1px solid hsl(var(--border)); border-radius:.75rem; background:hsl(var(--surface-1)); color:hsl(var(--ink-2)); }
+.category-search-field:focus-within { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
+.category-card-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.25rem; }
+.category-discovery-card { display:flex; flex-direction:column; min-width:0; border:1px solid hsl(var(--border)); border-radius:1rem; background:hsl(var(--surface-2)); overflow:hidden; transition:box-shadow .2s,border-color .2s; }
+.category-discovery-card:hover { border-color:hsl(var(--primary) / .4); box-shadow:0 12px 30px -20px hsl(var(--ink-1) / .28); }
+.category-card-art { position:relative; height:9.5rem; display:grid; place-items:center; overflow:hidden; background:hsl(var(--surface-1)); border-block-end:1px solid hsl(var(--hairline)); }
+.category-card-orbit { position:absolute; width:10rem; height:10rem; border:1px solid hsl(var(--ink-3) / .14); border-radius:50%; }
+.category-card-orbit::after { content:""; position:absolute; inset:1.3rem; border:1px solid hsl(var(--ink-3) / .1); border-radius:50%; }
+.category-card-glyph { position:relative; width:3.7rem; height:3.7rem; color:hsl(var(--primary-ink)); transition:transform .2s; }
+.category-discovery-card:hover .category-card-glyph { transform:translateY(-3px); }
+.category-card-arrow { position:absolute; inset-inline-end:1.1rem; inset-block-end:1rem; color:hsl(var(--ink-3)); }
+.category-card-body { padding:1.5rem; display:flex; flex-direction:column; flex:1; overflow-wrap:anywhere; }
+.category-card-body h3 { font-size:1.2rem; font-weight:600; line-height:1.35; letter-spacing:-.02em; }
+.category-card-preview { margin-block:.7rem 1.4rem; color:hsl(var(--ink-2)); font-size:.82rem; line-height:1.7; flex:1; }
+.category-card-action { display:flex; align-items:center; gap:.6rem; font-size:.8rem; font-weight:600; color:hsl(var(--primary-ink)); }
+.category-journey { display:grid; grid-template-columns:1fr 1.6fr; gap:3rem; padding-block:4rem; margin-block-start:2rem; border-block:1px solid hsl(var(--border)); }
+.category-journey-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.7rem; align-items:start; }
+.category-journey-steps article { padding-block-start:.3rem; min-width:0; }
+.category-journey-steps svg { width:1.7rem; height:1.7rem; color:hsl(var(--primary-ink)); margin-block-end:1.5rem; stroke-width:1.3; }
+.category-journey-steps h3 { font-size:.98rem; font-weight:600; margin-block-end:.6rem; }
+.category-journey-steps p { font-size:.85rem; line-height:1.7; color:hsl(var(--ink-2)); }
+.category-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.25rem; margin-block:2rem; }
+.category-shortcut { display:flex; align-items:center; gap:1.2rem; padding:1.7rem; border:1px solid hsl(var(--border)); border-radius:1rem; background:hsl(var(--surface-2)); }
+.category-shortcut > svg:first-child { flex-shrink:0; width:1.5rem; height:1.5rem; color:hsl(var(--primary-ink)); }
+.category-shortcut h2 { font-size:1rem; font-weight:600; margin-block-end:.4rem; }
+.category-shortcut p { font-size:.83rem; line-height:1.7; color:hsl(var(--ink-2)); }
+.category-rfq { display:grid; grid-template-columns:1.3fr 1fr; gap:3rem; padding:clamp(1.5rem,4vw,3.5rem); background:hsl(var(--surface-1)); border:1px solid hsl(var(--border)); border-radius:1.25rem; }
+.category-rfq h2 { margin-block:1rem; font-size:clamp(1.6rem,3vw,2.5rem); line-height:1.15; font-weight:600; letter-spacing:-.025em; }
+.category-rfq p { font-size:.95rem; line-height:1.8; color:hsl(var(--ink-2)); max-width:34rem; }
+.category-rfq-action { align-self:center; }
+.category-rfq-action ul { margin-block-end:1.5rem; list-style:disc; padding-inline-start:1.25rem; font-size:.85rem; line-height:2; color:hsl(var(--ink-2)); }
+.category-parent-return { display:inline-flex; align-items:center; gap:.5rem; min-height:44px; margin-block-end:1rem; color:hsl(var(--primary-ink)); font-size:.85rem; font-weight:500; }
+[dir="rtl"] .category-hero-copy h1 { letter-spacing:0; max-width:15ch; line-height:1.4; }
+@media(min-width:1440px) { .category-card-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media(max-width:1000px) { .category-journey { grid-template-columns:1fr; gap:2rem; } .category-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:700px) { .category-discovery-hero { grid-template-columns:1fr; gap:2rem; } .category-hero-copy h1 { max-width:15ch; } .category-explorer-toolbar { flex-direction:column; align-items:stretch; } .category-search-wrap { width:100%; } .category-shortcuts,.category-rfq { grid-template-columns:1fr; gap:1.5rem; } .category-journey { padding-block:2.5rem; } .category-journey-steps { gap:1rem; } }
+@media(max-width:480px) { .category-card-grid { grid-template-columns:1fr; } .category-card-art { height:8rem; } .category-journey-steps { grid-template-columns:1fr; } .category-journey-steps article { padding-block:.7rem; } .category-journey-steps svg { margin-block-end:.75rem; } }
+@media(prefers-reduced-motion:reduce) { .category-discovery-card,.category-card-glyph { transition:none; } .category-discovery-card:hover .category-card-glyph { transform:none; } }
+
+.category-detail-header > nav { flex-wrap: wrap; min-width: 0; }
+.category-detail-header > nav a, .category-detail-header > nav span { min-width: 0; overflow-wrap: anywhere; }

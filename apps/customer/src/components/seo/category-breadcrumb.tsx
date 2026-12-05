@@ -34,11 +34,11 @@ export async function CategoryBreadcrumbJsonLd({ slug }: { slug: string }) {
   if (trail.length === 0) return null;
 
   const locale = (await cookies()).get("AVENICK_LOCALE")?.value ?? "en";
-  const t = await getTranslations("catalogue");
+  const t = await getTranslations("categoryDiscovery");
   return (
     <JsonLd
       data={breadcrumbList(origin, [
-        { name: t("filters.allProducts"), path: "/products" },
+        { name: t("allCategories"), path: "/categories" },
         ...trail.map((node) => ({
           name: locale === "ar" ? node.nameAr?.trim() || node.nameEn : node.nameEn,
           path: `/categories/${encodeURIComponent(node.slug)}`,

@@ -31,6 +31,7 @@ import type { CategoryNode } from "@/lib/category-tree";
 export const SITEMAP_STATIC_PATHS = [
   "/",
   "/products",
+  "/categories",
   "/brands",
   "/deals",
   "/b2b/register",

@@ -14,7 +14,7 @@ import { categoryLabel } from "@/lib/catalog-categories";
 import { toCatalogListDto } from "@/lib/catalog-list-dto";
 import { categoryTrail, findCategory, type CategoryNode } from "@/lib/category-tree";
 import { toCardRow, type CardRow } from "@/lib/product-card-row";
-import { readPublicCategoryTree } from "@/lib/public-category-tree";
+import { CategoryExplorer } from "@/components/categories/category-explorer";
 import { canonicalFor } from "@/lib/page-metadata";
 import { readCategoryTreeOnce } from "@/components/seo/category-breadcrumb";
 
@@ -104,7 +104,8 @@ export default async function CategoryPage(props: Props) {
   const params = await props.params;
   const locale = ((await cookies()).get("AVENICK_LOCALE")?.value ?? "en") as "en" | "ar";
   const t = await getTranslations("catalogue");
-  const categories = (await readPublicCategoryTree()) as unknown as CategoryNode[];
+  const td = await getTranslations("categoryDiscovery");
+  const categories = (await readCategoryTreeOnce()) as unknown as CategoryNode[];
   const category = findCategory(categories, params.slug);
   const trail = categoryTrail(categories, params.slug);
   if (!category) return notFound();
@@ -135,6 +136,7 @@ export default async function CategoryPage(props: Props) {
     <MainLayout>
       <div className="mx-auto max-w-shell px-gutter py-block">
         <PageHeader
+          className="category-detail-header"
           eyebrow={t("category.eyebrow")}
           title={primaryName}
           description={secondaryName}
@@ -147,7 +149,7 @@ export default async function CategoryPage(props: Props) {
             is the page you are on.
           */
           breadcrumbs={[
-            { label: t("filters.allProducts"), href: "/products" },
+            { label: td("allCategories"), href: "/categories" },
             ...trail.map((node, index) => ({
               label: locale === "ar" ? node.nameAr?.trim() || node.nameEn : node.nameEn,
               ...(index < trail.length - 1 ? { href: `/categories/${node.slug}` } : {}),
@@ -155,6 +157,10 @@ export default async function CategoryPage(props: Props) {
           ]}
           linkComponent={Link}
         />
+
+        <Link className="category-parent-return u-focus rounded-nested px-1" href={trail.length > 1 ? `/categories/${encodeURIComponent(trail[trail.length - 2]!.slug)}` : "/categories"}>
+          {td("backParent", { category: trail.length > 1 ? (locale === "ar" ? trail[trail.length - 2]!.nameAr || trail[trail.length - 2]!.nameEn : trail[trail.length - 2]!.nameEn) : td("allCategories") })}
+        </Link>
 
         {products.length === 0 ? (
           /*
@@ -189,27 +195,10 @@ export default async function CategoryPage(props: Props) {
               filter panel; the breadcrumb above is the way back up.
             */}
             {category.children.length > 0 && (
-              <nav
-                aria-label={t("context.browseWithin", { category: primaryName })}
-                className="mb-6"
-              >
-                <Eyebrow as="h2" className="mb-2">
-                  {t("context.browseWithin", { category: primaryName })}
-                </Eyebrow>
-                <ul className="flex flex-wrap gap-2">
-                  {category.children.map((child) => (
-                    <li key={child.slug}>
-                      <Link
-                        href={`/categories/${encodeURIComponent(child.slug)}`}
-                        className="u-focus u-state-wash u-meta inline-block rounded-pill bg-neutral-soft px-3 py-1 font-medium text-ink-2 ring-1 ring-neutral-rule"
-                      >
-                        {categoryLabel(child, locale)}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <Dateline className="mt-2">{t("context.browseWithinBasis")}</Dateline>
-              </nav>
+              <section className="mb-10">
+                <CategoryExplorer nodes={category.children} locale={locale} />
+                <p className="u-ui mt-5 text-ink-2">{td("detailHint")}</p>
+              </section>
             )}
 
             {/*
@@ -297,9 +286,8 @@ export default async function CategoryPage(props: Props) {
                 "({formatted} in total)", so it is the whole category. Both were
                 the not-shown figure once, and the sentence then said "96
                 further listings are not shown here (96 in total)". */}
-            {total > products.length && (
-              <p className="u-ui mt-block text-ink-2">
-                {t("category.moreNotShown", {
+            <p className="u-ui mt-block text-ink-2">
+                {total > products.length && t("category.moreNotShown", {
                   count: total - products.length,
                   formatted: String(total),
                 })}{" "}
@@ -310,7 +298,6 @@ export default async function CategoryPage(props: Props) {
                   {t("category.seeFull")}
                 </Link>
               </p>
-            )}
           </>
         )}
       </div>
