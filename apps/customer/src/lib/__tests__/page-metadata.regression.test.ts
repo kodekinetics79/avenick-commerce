@@ -57,8 +57,11 @@ describe("listingCanonicalFor", () => {
     expect(listingCanonicalFor("/products", page).alternates?.canonical).toBe("https://storefront.test/products");
   });
 
-  it.each(["2", "17"])("names no canonical past the first page (page=%s)", (page) => {
-    expect(listingCanonicalFor("/products", page)).toEqual({});
-    expect(listingCanonicalFor("/categories/cable-glands", page)).toEqual({});
+  it.each(["2", "17"])("gives each later page its own canonical (page=%s)", (page) => {
+    expect(listingCanonicalFor("/products", page).alternates?.canonical).toBe(`https://storefront.test/products?page=${page}`);
+  });
+
+  it("retains both filter identities and normalizes pagination without tracking", () => {
+    expect(listingCanonicalFor("/products?utm_source=linkedin#grid", "02", { category: "cable glands", brand: "a&b" }).alternates?.canonical).toBe("https://storefront.test/products?category=cable+glands&brand=a%26b&page=2");
   });
 });

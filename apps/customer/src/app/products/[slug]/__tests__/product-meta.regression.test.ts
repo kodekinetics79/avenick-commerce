@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), selfOrigin: vi.fn((): string | null => "https://shop.example") }));
 
@@ -42,8 +42,10 @@ import {
 // A block body on purpose: vitest runs a function RETURNED from beforeEach as
 // that test's teardown, and mockReset() returns the mock itself.
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_DEFAULT_CURRENCY", "AED");
   mocks.findFirst.mockReset();
 });
+afterEach(() => vi.unstubAllEnvs());
 
 const product: ProductMeta = {
   slug: "pilot-3m-itm-004049-aabf56f5",
@@ -89,21 +91,74 @@ describe("readProductMeta", () => {
 });
 
 describe("readProductSeoOffer", () => {
-  it("derives the public VAT-inclusive price and stock state without inventing a listing", async () => {
-    mocks.findFirst.mockResolvedValue({
-      moq: 2,
-      prices: [{ price: 285, vatRate: 5, minQty: 1 }],
-      inventory: [{ qty: 3, reservedQty: 1 }],
-    });
-    await expect(readProductSeoOffer(product.slug)).resolves.toEqual({
-      price: 299.25,
-      currency: "AED",
-      inStock: true,
-    });
+  const offerSource = (overrides: Record<string, unknown> = {}) => ({
+    moq: 2,
+    prices: [{ price: 285, vatRate: 5, minQty: 1, maxQty: null }],
+    inventory: [{ qty: 3, reservedQty: 1 }],
+    variants: [],
+    ...overrides,
   });
 
-  it("fails closed for a quote-only product", async () => {
-    mocks.findFirst.mockResolvedValue({ moq: 1, prices: [], inventory: [{ qty: 10, reservedQty: 0 }] });
+  it("derives the public VAT-inclusive price and stock state at the default quantity", async () => {
+    mocks.findFirst.mockResolvedValue(offerSource());
+    await expect(readProductSeoOffer(product.slug)).resolves.toEqual({ price: 299.25, currency: "AED", inStock: true });
+    const { where, select } = mocks.findFirst.mock.calls[0]![0];
+    expect(where).toMatchObject({ status: "ACTIVE", isPubliclyDiscoverable: true, isB2CEnabled: true });
+    expect(select.prices.where).toMatchObject({ type: "B2C", currency: "AED", isActive: true, variantId: null });
+    expect(select.inventory.where).toEqual({ variantId: null });
+    expect(select.variants.where).toEqual({ isActive: true });
+    expect(select).not.toHaveProperty("commercialMetadata");
+  });
+
+  it("uses the highest applicable tier at MOQ and respects the tier's upper bound", async () => {
+    mocks.findFirst.mockResolvedValue(offerSource({
+      moq: 10,
+      prices: [
+        { price: 200, vatRate: 5, minQty: 1, maxQty: 5 },
+        { price: 100, vatRate: 5, minQty: 1, maxQty: null },
+        { price: 80, vatRate: 5, minQty: 10, maxQty: 20 },
+        { price: 60, vatRate: 5, minQty: 21, maxQty: null },
+      ],
+      inventory: [{ qty: 10, reservedQty: 0 }],
+    }));
+    await expect(readProductSeoOffer(product.slug)).resolves.toEqual({ price: 84, currency: "AED", inStock: true });
+  });
+
+  it("distinguishes recorded zero stock from unknown inventory", async () => {
+    mocks.findFirst.mockResolvedValue(offerSource({ inventory: [{ qty: 2, reservedQty: 2 }] }));
+    await expect(readProductSeoOffer(product.slug)).resolves.toMatchObject({ inStock: false });
+    mocks.findFirst.mockResolvedValue(offerSource({ inventory: [] }));
+    await expect(readProductSeoOffer(product.slug)).resolves.toBeNull();
+  });
+
+  it.each([
+    { prices: [] },
+    { variants: [{ id: "active-variant" }] },
+    { prices: [{ price: 1, vatRate: 5, minQty: 3, maxQty: null }] },
+    { prices: [{ price: 1, vatRate: 5, minQty: 1, maxQty: 1 }] },
+    { prices: [{ price: 0, vatRate: 5, minQty: 1, maxQty: null }] },
+    { prices: [{ price: -1, vatRate: 5, minQty: 1, maxQty: null }] },
+    { prices: [{ price: "invalid", vatRate: 5, minQty: 1, maxQty: null }] },
+    { prices: [{ price: Infinity, vatRate: 5, minQty: 1, maxQty: null }] },
+    { prices: [{ price: 1, vatRate: -1, minQty: 1, maxQty: null }] },
+    { prices: [{ price: 1, vatRate: NaN, minQty: 1, maxQty: null }] },
+    { prices: [{ price: 1, vatRate: 5, minQty: 0, maxQty: null }] },
+    { moq: 0 },
+    { inventory: [{ qty: NaN, reservedQty: 0 }] },
+    { inventory: [{ qty: 10, reservedQty: -1 }] },
+  ])("suppresses unsupported or invalid offers: %j", async (overrides) => {
+    mocks.findFirst.mockResolvedValue(offerSource(overrides));
+    await expect(readProductSeoOffer(product.slug)).resolves.toBeNull();
+  });
+
+  it("does not publish an AED offer when the default storefront currency differs", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DEFAULT_CURRENCY", "SAR");
+    mocks.findFirst.mockResolvedValue(offerSource());
+    await expect(readProductSeoOffer(product.slug)).resolves.toBeNull();
+  });
+
+  it("fails closed when the offer read fails", async () => {
+    mocks.findFirst.mockRejectedValue(new Error("unavailable"));
     await expect(readProductSeoOffer(product.slug)).resolves.toBeNull();
   });
 });

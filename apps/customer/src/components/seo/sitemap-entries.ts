@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { sourcingGuides } from "@/content/sourcing-guides";
 import type { CategoryNode } from "@/lib/category-tree";
 
 /**
@@ -31,7 +32,10 @@ import type { CategoryNode } from "@/lib/category-tree";
 export const SITEMAP_STATIC_PATHS = [
   "/",
   "/products",
+  "/categories",
   "/brands",
+  "/guides",
+  ...sourcingGuides.map(guide => `/guides/${guide.slug}`),
   "/deals",
   "/b2b/register",
   "/support",

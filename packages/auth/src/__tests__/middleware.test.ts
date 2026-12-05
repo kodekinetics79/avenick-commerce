@@ -21,6 +21,15 @@ afterEach(() => {
 });
 
 describe("portal middleware — anonymous access", () => {
+  it("opens sourcing guides only on the customer portal without weakening private prefixes", async () => {
+    const customer = createMiddleware("customer", anon);
+    for (const path of ["/guides", "/guides/industrial-rfq-checklist", "/guides/feed.xml"]) {
+      expect((await customer(req(path)))!.status).toBe(200);
+    }
+    expect((await customer(req("/guides-admin")))!.status).toBe(307);
+    expect((await createMiddleware("seller", anon)(req("/guides")))!.status).toBe(307);
+    expect((await customer(req("/account")))!.status).toBe(307);
+  });
   it("redirects anonymous page requests to /login", async () => {
     const mw = createMiddleware("admin", anon);
     const res = await mw(req("/users"));

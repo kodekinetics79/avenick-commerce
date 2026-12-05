@@ -107,6 +107,22 @@
         "/b2b/company": {
           "availability": "read_only",
           "limitation": "Verified company profile display; self-service profile editing is unavailable."
+        },
+        "/categories": {
+          "availability": "operational",
+          "evidence": "Public catalog category discovery with descendant search and crawlable drill-down."
+        },
+        "/categories/[slug]": {
+          "availability": "operational",
+          "evidence": "Public category subtree with ancestor breadcrumbs and discoverable products."
+        },
+        "/guides": {
+          "availability": "operational",
+          "evidence": "Public sourcing guide index with original bilingual editorial content."
+        },
+        "/guides/[slug]": {
+          "availability": "operational",
+          "evidence": "Server-rendered guide with sources, checklists and product/RFQ navigation."
         }
       }
     },

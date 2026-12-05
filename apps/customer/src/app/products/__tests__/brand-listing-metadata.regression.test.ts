@@ -26,7 +26,7 @@ vi.mock("@/lib/b2b-server", () => ({ getServerB2BContext: vi.fn() }));
 import { generateMetadata } from "../page";
 
 /**
- * A brand listing is its own page, with its own title and no borrowed canonical.
+ * A brand listing is its own page, with its own title and canonical.
  *
  * THE DEFECT. /products?brand=<slug> is the only address a brand has — there is
  * no /brands/<slug> route — and it lists only that brand's products. The branch
@@ -52,10 +52,10 @@ beforeEach(() => {
 const meta = (searchParams: Record<string, string>) => generateMetadata({ searchParams } as never);
 
 describe("catalogue metadata for a brand listing", () => {
-  it("titles the listing with the brand and names no canonical", async () => {
+  it("titles the listing with the brand and preserves its canonical", async () => {
     const head = await meta({ brand: "mennekes" });
     expect(head.title).toBe('title.brand:{"brand":"Mennekes"}');
-    expect(head.alternates).toBeUndefined();
+    expect(head.alternates).toEqual({ canonical: "https://shop.example/products?brand=mennekes" });
   });
 
   it("names the brand in the reader's language", async () => {
@@ -72,11 +72,16 @@ describe("catalogue metadata for a brand listing", () => {
   it("does not point a category narrowed by a brand at the category page", async () => {
     const head = await meta({ category: "wiring", brand: "mennekes" });
     expect(head.title).toBe('title.category:{"category":"Wiring Devices"}');
-    expect(head.alternates).toBeUndefined();
+    expect(head.alternates).toEqual({ canonical: "https://shop.example/products?category=wiring&brand=mennekes" });
   });
 
   it("still names the canonical for the plain catalogue and for a plain category", async () => {
     expect((await meta({})).alternates).toEqual({ canonical: "https://shop.example/products" });
-    expect((await meta({ category: "wiring" })).alternates).toEqual({ canonical: "https://shop.example/categories/wiring" });
+    expect((await meta({ category: "wiring" })).alternates).toEqual({ canonical: "https://shop.example/products?category=wiring" });
   });
 });
+
+ it("keeps page two of a filtered catalog distinct from category detail and page one", async () => {
+   expect((await meta({ category: "wiring", brand: "mennekes", page: "2" })).alternates).toEqual({ canonical: "https://shop.example/products?category=wiring&brand=mennekes&page=2" });
+   expect((await meta({ category: "wiring", brand: "unknown" })).alternates).toBeUndefined();
+ });

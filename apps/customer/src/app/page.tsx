@@ -792,7 +792,7 @@ function CategoryRail({
             return (
               <li key={category.slug}>
                 <Link
-                  href={`/products?category=${encodeURIComponent(category.slug)}`}
+                  href={`/categories/${encodeURIComponent(category.slug)}`}
                   className="u-focus group flex items-center gap-2.5 rounded-nested px-3.5 py-2 text-start transition-[background-color,padding-inline-start] duration-hover ease-standard hover:bg-surface-2 hover:ps-4 active:bg-surface-1 active:shadow-elev-1"
                 >
                   <Icon
@@ -811,7 +811,7 @@ function CategoryRail({
                         className={index < compact ? undefined : "hidden xl:block"}
                       >
                         <Link
-                          href={`/products?category=${encodeURIComponent(child.slug)}`}
+                          href={`/categories/${encodeURIComponent(child.slug)}`}
                           className="u-focus u-meta block truncate rounded-nested py-1 pe-3.5 ps-10 text-start text-ink-2 transition-colors duration-hover ease-standard hover:bg-surface-2 hover:text-ink-1"
                         >
                           {categoryLabel(child, locale)}
@@ -903,7 +903,7 @@ function CategoryTile({ category, locale }: { category: PublicCategory; locale: 
     // symmetric about the vertical axis, so it is byte-identical in Arabic.
     <Surface rung={2} interactive specular rim className="group h-full">
       <Link
-        href={`/products?category=${encodeURIComponent(category.slug)}`}
+        href={`/categories/${encodeURIComponent(category.slug)}`}
         className="u-focus flex h-full min-h-[8rem] flex-col justify-between gap-5 rounded-[inherit] p-4"
       >
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-nested bg-surface-1 text-ink-2 shadow-elev-1 transition-colors duration-hover ease-standard group-hover:bg-accent-soft group-hover:text-accent-ink">

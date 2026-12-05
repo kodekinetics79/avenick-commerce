@@ -203,6 +203,7 @@ export function Header() {
             links: [
               { href: "/brands", label: t("allBrands") },
               { href: "/products", label: t("products") },
+              { href: "/categories", label: t("categories") },
             ],
           },
         ];
@@ -237,7 +238,7 @@ export function Header() {
           {
             title: t("categories"),
             links: categoryMenu.map((c) => ({
-              href: `/products?category=${encodeURIComponent(c.slug)}`,
+              href: `/categories/${encodeURIComponent(c.slug)}`,
               label: locale === "ar" && c.nameAr ? c.nameAr : c.nameEn,
             })),
           },
@@ -245,6 +246,7 @@ export function Header() {
             title: t("catalogue"),
             links: [
               { href: "/products", label: t("products") },
+              { href: "/categories", label: t("categories") },
               { href: "/wishlist", label: t("wishlist") },
             ],
           },
@@ -254,6 +256,7 @@ export function Header() {
             title: t("catalogue"),
             links: [
               { href: "/products", label: t("products") },
+              { href: "/categories", label: t("categories") },
               { href: "/brands", label: t("brands") },
             ],
           },

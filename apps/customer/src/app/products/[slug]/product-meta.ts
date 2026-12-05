@@ -3,6 +3,7 @@ import { db, PUBLIC_CATALOG_SELLER } from "@avenick/database";
 import { canonicalFor } from "@/lib/page-metadata";
 import { isCatalogImageTrusted, reviewedManufacturerImage } from "@/lib/catalog-image-integrity";
 import { productOffer } from "@/components/seo/structured-data";
+import { defaultStorefrontCurrency } from "@/lib/market-context";
 
 /**
  * The product page's server-side facts: whether the URL names a product at
@@ -88,31 +89,52 @@ export async function readProductMeta(slug: string): Promise<ProductMetaRead> {
  * product page down when price or inventory storage is unavailable.
  */
 export async function readProductSeoOffer(slug: string): Promise<ProductMeta["seoOffer"]> {
+  // This schema currently models one AED base-product offer. A different
+  // launch currency or active variants need their own matching offer model.
+  if (defaultStorefrontCurrency() !== "AED") return null;
   try {
     const product = await db.product.findFirst({
-      where: { slug, deletedAt: null, seller: PUBLIC_CATALOG_SELLER },
+      where: {
+        slug, deletedAt: null, seller: PUBLIC_CATALOG_SELLER,
+        status: "ACTIVE", isPubliclyDiscoverable: true, isB2CEnabled: true,
+      },
       select: {
         moq: true,
         prices: {
-          where: { isActive: true, type: "B2C", currency: "AED" },
+          where: { isActive: true, type: "B2C", currency: "AED", variantId: null },
           orderBy: { minQty: "asc" },
-          take: 1,
-          select: { price: true, vatRate: true, minQty: true },
+          select: { price: true, vatRate: true, minQty: true, maxQty: true },
         },
-        inventory: { select: { qty: true, reservedQty: true } },
+        inventory: { where: { variantId: null }, select: { qty: true, reservedQty: true } },
+        variants: { where: { isActive: true }, take: 1, select: { id: true } },
       },
     });
-    const price = product?.prices[0];
-    if (!product || !price) return null;
+    if (!product || product.variants.length > 0 || product.inventory.length === 0) return null;
+    const quantity = product.moq;
+    if (!Number.isSafeInteger(quantity) || quantity < 1) return null;
+
+    // Match the default public page: quantity starts at MOQ and the resolver
+    // selects the highest minQty whose complete interval includes that quantity.
+    // An invalid tier is not evidence for a different, apparently usable offer.
+    if (product.prices.some((tier) => !Number.isSafeInteger(tier.minQty) || tier.minQty < 1
+      || (tier.maxQty !== null && (!Number.isSafeInteger(tier.maxQty) || tier.maxQty < tier.minQty)))) return null;
+    const tier = product.prices
+      .filter((candidate) => candidate.minQty <= quantity && (candidate.maxQty === null || quantity <= candidate.maxQty))
+      .sort((a, b) => b.minQty - a.minQty)[0];
+    if (!tier) return null;
+    const netPrice = Number(tier.price);
+    const vatRate = Number(tier.vatRate);
+    if (!Number.isFinite(netPrice) || netPrice <= 0 || !Number.isFinite(vatRate) || vatRate < 0) return null;
+    const price = Number((netPrice * (1 + vatRate / 100)).toFixed(2));
+    if (!Number.isFinite(price) || price <= 0) return null;
+
+    if (product.inventory.some((stock) => !Number.isSafeInteger(stock.qty) || stock.qty < 0
+      || !Number.isSafeInteger(stock.reservedQty) || stock.reservedQty < 0)) return null;
     const available = product.inventory.reduce(
       (sum, row) => sum + Math.max(0, row.qty - row.reservedQty),
       0,
     );
-    return {
-      price: Number((Number(price.price) * (1 + Number(price.vatRate) / 100)).toFixed(2)),
-      currency: "AED",
-      inStock: available >= Math.max(product.moq, price.minQty),
-    };
+    return { price, currency: "AED", inStock: available >= quantity };
   } catch {
     return null;
   }
