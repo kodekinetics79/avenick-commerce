@@ -583,7 +583,8 @@ export async function getVatSummary() {
              COALESCE(s.orders, 0) AS orders
       FROM sales s FULL OUTER JOIN refunded r ON r.month = s.month AND r.currency = s.currency
       ORDER BY 1, 2`,
-    db.taxInvoice.count(),
+    // Draft/rejected records are operational work, not issued tax invoices.
+    db.taxInvoice.count({ where: { submissionStatus: { in: ["REPORTED", "CLEARED"] } } }),
   ]);
 
   const rows: VatCurrencyRow[] = byCurrency.map((c) => ({
@@ -623,10 +624,18 @@ export async function getTaxInvoices(filters: { page: number; limit: number; sea
   const [invoices, total] = await Promise.all([
     db.taxInvoice.findMany({
       where,
-      orderBy: { issuedAt: "desc" },
+      orderBy: { createdAt: "desc" },
       skip: (filters.page - 1) * filters.limit,
       take: filters.limit,
-      include: {
+      select: {
+        id: true,
+        invoiceNo: true,
+        issuedAt: true,
+        totalAmount: true,
+        vatAmount: true,
+        currency: true,
+        submissionStatus: true,
+        seller: { select: { businessNameEn: true, vatNumber: true } },
         order: {
           select: {
             orderNumber: true,

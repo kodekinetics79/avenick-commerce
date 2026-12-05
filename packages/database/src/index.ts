@@ -12,6 +12,7 @@ export * from "./services/seller-order-projections";
 export * from "./services/secure-checkout";
 export * from "./services/checkout-invariants";
 export * from "./services/payments";
+export * from "./services/zatca-invoices";
 export * from "./services/seller-fulfillment";
 export * from "./services/b2b-purchase-orders";
 export * from "./services/promotions";

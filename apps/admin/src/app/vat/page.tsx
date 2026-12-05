@@ -6,7 +6,16 @@ import { Receipt } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { PageHeader, CellGrid, LedgerTable, EmptyState, Surface, Num, Dateline } from "@avenick/ui";
+import {
+  PageHeader,
+  CellGrid,
+  LedgerTable,
+  EmptyState,
+  Surface,
+  Num,
+  Dateline,
+  StatusPill,
+} from "@avenick/ui";
 import { CountStat, MoneyStat } from "@/app/finance/money-figures";
 import { Pager } from "@/components/console/chrome";
 
@@ -175,7 +184,9 @@ export default async function VATPage(props: PageProps) {
               key: "invoiceNo",
               label: t("invoices.columns.invoiceNo"),
               render: (inv) => (
-                <span className="u-mono text-meta font-medium text-ink-1">{inv.invoiceNo}</span>
+                <span className="u-mono text-meta font-medium text-ink-1">
+                  {inv.invoiceNo ?? "Draft"}
+                </span>
               ),
             },
             {
@@ -184,6 +195,11 @@ export default async function VATPage(props: PageProps) {
               render: (inv) => (
                 <span className="u-mono text-meta text-ink-2">{inv.order.orderNumber}</span>
               ),
+            },
+            {
+              key: "supplier",
+              label: "Legal supplier",
+              render: (inv) => inv.seller?.businessNameEn ?? "Legacy platform invoice",
             },
             {
               key: "buyer",
@@ -222,8 +238,21 @@ export default async function VATPage(props: PageProps) {
               hideOnMobile: true,
               render: (inv) => (
                 <span className="whitespace-nowrap text-ink-2">
-                  {format(inv.issuedAt, "MMM d, yyyy")}
+                  {inv.issuedAt ? format(inv.issuedAt, "MMM d, yyyy") : "Not issued"}
                 </span>
+              ),
+            },
+            {
+              key: "zatcaStatus",
+              label: "ZATCA",
+              render: (inv) => (
+                <StatusPill
+                  tone={
+                    ["REPORTED", "CLEARED"].includes(inv.submissionStatus) ? "success" : "warning"
+                  }
+                >
+                  {inv.submissionStatus.toLowerCase()}
+                </StatusPill>
               ),
             },
           ]}

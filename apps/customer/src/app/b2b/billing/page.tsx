@@ -82,34 +82,49 @@ export default async function BillingPage() {
   // for a company whose terms were never set; there is no default term here.
   const terms = ctx.company.paymentTerms;
   const invoices = await db.taxInvoice.findMany({
-    where: { order: { companyId: ctx.companyId } },
+    // Buyer invoice book contains only legally accepted records for this exact
+    // durable company membership. Draft/rejected XML is never buyer-visible.
+    where: {
+      order: { companyId: ctx.companyId },
+      submissionStatus: { in: ["REPORTED", "CLEARED"] },
+      issuedAt: { not: null },
+    },
     include: { order: { include: { purchaseOrder: { select: { poNumber: true } } } } },
     orderBy: { issuedAt: "desc" },
   });
 
   const now = new Date();
   const rows = invoices.map((inv) => {
+    // The query excludes null, but Prisma does not narrow nullable scalar
+    // fields from a where predicate.
+    if (!inv.issuedAt) throw new Error("Accepted invoice is missing its issue date");
     const due = new Date(inv.issuedAt.getTime() + terms * 86400000);
     const paid = inv.order.paymentStatus === "PAID";
     const overdue = !paid && due < now;
     const daysOverdue = overdue ? Math.floor((now.getTime() - due.getTime()) / 86400000) : 0;
-    return { inv, due, paid, overdue, daysOverdue, currency: inv.currency };
+    return { inv, issuedAt: inv.issuedAt, due, paid, overdue, daysOverdue, currency: inv.currency };
   });
 
   // Exposure is tracked per currency. An invoice in SAR and an invoice in AED
   // are debts in different units: the platform holds no exchange rates, so
   // adding them would produce a balance that is owed in no currency at all.
-  const exposureByCurrency = new Map<Currency, { outstanding: Prisma.Decimal; aging: Map<Bucket, Prisma.Decimal> }>();
+  const exposureByCurrency = new Map<
+    Currency,
+    { outstanding: Prisma.Decimal; aging: Map<Bucket, Prisma.Decimal> }
+  >();
   for (const row of rows) {
     if (row.paid) continue;
-    const entry = exposureByCurrency.get(row.currency) ?? { outstanding: ZERO, aging: new Map<Bucket, Prisma.Decimal>() };
+    const entry = exposureByCurrency.get(row.currency) ?? {
+      outstanding: ZERO,
+      aging: new Map<Bucket, Prisma.Decimal>(),
+    };
     const bucket: Bucket = !row.overdue
       ? "current"
       : row.daysOverdue <= 30
-      ? "1-30"
-      : row.daysOverdue <= 60
-      ? "31-60"
-      : "60+";
+        ? "1-30"
+        : row.daysOverdue <= 60
+          ? "31-60"
+          : "60+";
     entry.outstanding = entry.outstanding.add(row.inv.totalAmount);
     entry.aging.set(bucket, (entry.aging.get(bucket) ?? ZERO).add(row.inv.totalAmount));
     exposureByCurrency.set(row.currency, entry);
@@ -159,12 +174,13 @@ export default async function BillingPage() {
 
           The panel is RECESSED: a credit line is the context every other figure
           on this page is read against, not something you act on. */}
-      <div className="grid lg:grid-cols-3 gap-4 mb-block">
-        <Surface rung={1} className="lg:col-span-2 overflow-hidden">
+      <div className="mb-block grid gap-4 lg:grid-cols-3">
+        <Surface rung={1} className="overflow-hidden lg:col-span-2">
           <div className="u-drawn w-14" data-on="true" aria-hidden="true" />
           <div className="p-5">
             <Eyebrow className="mb-4 flex items-center gap-2">
-              <CreditCard className="h-3.5 w-3.5" aria-hidden="true" /> {t("billing.credit.eyebrow", { terms })}
+              <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+              {t("billing.credit.eyebrow", { terms })}
             </Eyebrow>
             {creditLimit === null ? (
               <p className="u-body max-w-prose text-ink-2">
@@ -176,18 +192,32 @@ export default async function BillingPage() {
                   <div className="min-w-0">
                     <Eyebrow>{t("billing.credit.available")}</Eyebrow>
                     <div className="mt-1">
-                      <Money amount={Number(available ?? ZERO)} currency={limitCurrency} rank="hero" />
+                      <Money
+                        amount={Number(available ?? ZERO)}
+                        currency={limitCurrency}
+                        rank="hero"
+                      />
                     </div>
                   </div>
                   {/* The workings, at a quarter the rank of the answer. */}
                   <dl className="flex flex-wrap items-end gap-x-8 gap-y-3">
                     <div>
-                      <dt><Eyebrow as="span">{t("billing.credit.limit")}</Eyebrow></dt>
-                      <dd className="mt-1"><Money amount={Number(creditLimit)} currency={limitCurrency} /></dd>
+                      <dt>
+                        <Eyebrow as="span">{t("billing.credit.limit")}</Eyebrow>
+                      </dt>
+                      <dd className="mt-1">
+                        <Money amount={Number(creditLimit)} currency={limitCurrency} />
+                      </dd>
                     </div>
                     <div>
-                      <dt><Eyebrow as="span">{t("billing.credit.outstanding", { currency: limitCurrency })}</Eyebrow></dt>
-                      <dd className="mt-1"><Money amount={Number(limitExposure)} currency={limitCurrency} /></dd>
+                      <dt>
+                        <Eyebrow as="span">
+                          {t("billing.credit.outstanding", { currency: limitCurrency })}
+                        </Eyebrow>
+                      </dt>
+                      <dd className="mt-1">
+                        <Money amount={Number(limitExposure)} currency={limitCurrency} />
+                      </dd>
                     </div>
                   </dl>
                 </div>
@@ -201,17 +231,26 @@ export default async function BillingPage() {
                     tone={usedPct >= 90 ? "danger" : usedPct >= 70 ? "warning" : "primary"}
                     label={t("billing.credit.meter", { pct: usedPct, currency: limitCurrency })}
                   />
-                  <p className="u-meta mt-1.5 text-ink-2">{t("billing.credit.drawn", { pct: usedPct })}</p>
+                  <p className="u-meta mt-1.5 text-ink-2">
+                    {t("billing.credit.drawn", { pct: usedPct })}
+                  </p>
                 </div>
 
-                <Dateline className="mt-3">{t("billing.credit.basis", { currency: limitCurrency })}</Dateline>
+                <Dateline className="mt-3">
+                  {t("billing.credit.basis", { currency: limitCurrency })}
+                </Dateline>
 
                 {uncoveredExposure.length > 0 && (
                   <Surface rung={2} tone="warning" className="mt-3 flex items-start gap-2 p-3">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" aria-hidden="true" />
+                    <AlertTriangle
+                      className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink"
+                      aria-hidden="true"
+                    />
                     <p className="u-meta text-ink-1">
                       {t("billing.credit.uncovered", {
-                        amounts: uncoveredExposure.map((e) => money(e.outstanding, e.currency)).join(" · "),
+                        amounts: uncoveredExposure
+                          .map((e) => money(e.outstanding, e.currency))
+                          .join(" · "),
                         currency: limitCurrency,
                       })}
                     </p>
@@ -237,7 +276,10 @@ export default async function BillingPage() {
             </>
           ) : (
             <CurrencyLedger
-              rows={exposure.map((e) => ({ currency: e.currency as string, total: Number(e.outstanding) }))}
+              rows={exposure.map((e) => ({
+                currency: e.currency as string,
+                total: Number(e.outstanding),
+              }))}
               rank="card"
               label={t("money.byCurrency")}
               single={t("billing.outstanding.basis")}
@@ -245,7 +287,9 @@ export default async function BillingPage() {
             />
           )}
           {/* Online settlement is not connected; invoices are settled by bank transfer per the order's payment method. */}
-          {hasOutstanding && <p className="u-meta mt-4 text-ink-2">{t("billing.outstanding.settle")}</p>}
+          {hasOutstanding && (
+            <p className="u-meta mt-4 text-ink-2">{t("billing.outstanding.settle")}</p>
+          )}
         </Surface>
       </div>
 
@@ -277,7 +321,13 @@ export default async function BillingPage() {
             render: (e: ExposureRow) => {
               const amount = e.aging.get(bucket.key);
               if (!amount) return <span className="u-meta text-ink-3">{t("common.none")}</span>;
-              return <Money amount={Number(amount)} currency={e.currency} className={BUCKET_INK[bucket.key]} />;
+              return (
+                <Money
+                  amount={Number(amount)}
+                  currency={e.currency}
+                  className={BUCKET_INK[bucket.key]}
+                />
+              );
             },
           })),
         ]}
@@ -309,26 +359,34 @@ export default async function BillingPage() {
           {
             key: "invoiceNo",
             label: t("billing.col.invoice"),
-            render: ({ inv }) => <span className="u-mono font-medium text-primary-ink">{inv.invoiceNo}</span>,
+            render: ({ inv }) => (
+              <span className="u-mono font-medium text-primary-ink">{inv.invoiceNo ?? "—"}</span>
+            ),
           },
           {
             key: "po",
             label: t("billing.col.po"),
             hideOnMobile: true,
             render: ({ inv }) => (
-              <span className="u-mono u-meta text-ink-3">{inv.order.purchaseOrder?.poNumber ?? t("billing.noPo")}</span>
+              <span className="u-mono u-meta text-ink-3">
+                {inv.order.purchaseOrder?.poNumber ?? t("billing.noPo")}
+              </span>
             ),
           },
           {
             key: "issued",
             label: t("billing.col.issued"),
             hideOnMobile: true,
-            render: ({ inv }) => <span className="u-meta whitespace-nowrap text-ink-2">{f.date(inv.issuedAt)}</span>,
+            render: ({ issuedAt }) => (
+              <span className="u-meta whitespace-nowrap text-ink-2">{f.date(issuedAt)}</span>
+            ),
           },
           {
             key: "due",
             label: t("billing.col.due"),
-            render: ({ due }) => <span className="u-meta whitespace-nowrap text-ink-2">{f.date(due)}</span>,
+            render: ({ due }) => (
+              <span className="u-meta whitespace-nowrap text-ink-2">{f.date(due)}</span>
+            ),
           },
           {
             key: "amount",
@@ -367,16 +425,13 @@ export default async function BillingPage() {
             label: t("billing.col.file"),
             align: "end",
             render: ({ inv }) =>
-              /* A download only where a file was stored on the invoice; the button that did nothing is gone. */
-              inv.fileUrl ? (
+              inv.signedXml ? (
                 <a
-                  href={inv.fileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={`/api/invoices/${inv.id}/xml`}
                   className="u-focus u-meta inline-flex items-center gap-1 rounded-nested font-medium text-primary-ink hover:underline"
-                  aria-label={t("billing.downloadPdf", { number: inv.invoiceNo })}
+                  aria-label={`Download signed XML for invoice ${inv.invoiceNo ?? ""}`}
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" /> PDF
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" /> XML
                 </a>
               ) : (
                 <span className="u-meta text-ink-3">{t("billing.noFile")}</span>

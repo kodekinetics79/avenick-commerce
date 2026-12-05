@@ -31,12 +31,9 @@ describe("B2B market truth", () => {
   it("offers no billing control that does nothing when clicked", () => {
     // The invariant is that a control on this page either works or is not
     // rendered. It was first met by labelling both exports "unavailable"; the
-    // page now goes further — the statement button, which had no export behind
-    // it at all, is gone, and the invoice download is rendered only for an
-    // invoice that actually has a stored file, with "No file" otherwise. Both
-    // satisfy the rule, so the assertions below test the rule and not either
-    // wording: no payment action, no unconditional download, and a guard on the
-    // one download that remains.
+    // page now goes further — the statement button is gone, drafts/rejections
+    // are excluded, and signed XML is downloaded through an account-scoped API
+    // rather than a database file URL. The assertions test that trust boundary.
     const billing = readFileSync(resolve(customerRoot, "app/b2b/billing/page.tsx"), "utf8");
     // Comments are stripped first: a note explaining that a dead button was
     // removed names the button, and matching it would fail the file for
@@ -44,8 +41,10 @@ describe("B2B market truth", () => {
     const rendered = billing.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(rendered).not.toContain(">Pay now<");
     expect(rendered).not.toMatch(/Download statement|Export statement/);
-    // The PDF link must be behind a check on the stored file, never bare.
-    expect(rendered).toMatch(/inv\.fileUrl \?/);
+    expect(rendered).toMatch(/submissionStatus: \{ in: \["REPORTED", "CLEARED"\] \}/);
+    expect(rendered).toMatch(/inv\.signedXml \?/);
+    expect(rendered).toMatch(/href=\{`\/api\/invoices\/\$\{inv\.id\}\/xml`\}/);
+    expect(rendered).not.toMatch(/href=\{inv\.fileUrl\}/);
     // The fallback is translated now, so match the key OR the old literals —
     // what must hold is that the guarded branch has an else, not its wording.
     expect(rendered).toMatch(/No file|PDF unavailable|billing\.noFile/);
