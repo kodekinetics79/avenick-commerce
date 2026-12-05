@@ -1,7 +1,11 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
-import { createMiddleware, MAX_MUTATION_BYTES } from "../middleware";
+import {
+  createMiddleware,
+  MAX_ADMIN_CATALOG_IMPORT_BYTES,
+  MAX_MUTATION_BYTES,
+} from "../middleware";
 import { UserRole } from "@avenick/database";
 
 function makeSession(role: UserRole): Session {
@@ -159,6 +163,52 @@ describe("portal middleware — mutation origin", () => {
 
     expect(res.status).toBe(413);
     expect(auth).not.toHaveBeenCalled();
+  });
+
+  it("admits the exact bounded admin catalog-import route up to its documented 8 MB limit", async () => {
+    const mw = createMiddleware("admin", as(UserRole.SUPER_ADMIN));
+    const request = new NextRequest("https://admin.avenick.test/api/pilot/catalog-import", {
+      method: "POST",
+      headers: {
+        "content-length": String(MAX_MUTATION_BYTES + 1),
+        host: "admin.avenick.test",
+        origin: "https://admin.avenick.test",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+
+    expect((await mw(request)).status).toBe(200);
+  });
+
+  it("still rejects catalog imports above the route's 8 MB limit", async () => {
+    const auth = vi.fn(async () => makeSession(UserRole.SUPER_ADMIN));
+    const mw = createMiddleware("admin", auth);
+    const request = new NextRequest("https://admin.avenick.test/api/pilot/catalog-import", {
+      method: "POST",
+      headers: {
+        "content-length": String(MAX_ADMIN_CATALOG_IMPORT_BYTES + 1),
+        host: "admin.avenick.test",
+        origin: "https://admin.avenick.test",
+      },
+    });
+
+    const response = await mw(request);
+    expect(response.status).toBe(413);
+    expect(auth).not.toHaveBeenCalled();
+  });
+
+  it("does not extend the 8 MB exception to another portal or a similar path", async () => {
+    for (const [portal, path] of [
+      ["customer", "/api/pilot/catalog-import"],
+      ["admin", "/api/pilot/catalog-import-copy"],
+    ] as const) {
+      const mw = createMiddleware(portal, anon);
+      const response = await mw(new NextRequest(`https://${portal}.avenick.test${path}`, {
+        method: "POST",
+        headers: { "content-length": String(MAX_MUTATION_BYTES + 1) },
+      }));
+      expect(response.status, `${portal}:${path}`).toBe(413);
+    }
   });
 
   it("rejects a browser cross-site mutation before route execution", async () => {
@@ -357,6 +407,13 @@ describe("unrouted paths reach the 404 page", () => {
       ).toBe(true);
     },
   );
+
+  it("lets the private unrouted sentinel reach Next instead of rewriting it forever", async () => {
+    const res = await customer()(req("/_unrouted"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(res.headers.get("location")).toBeNull();
+  });
 
   it("gives a signed-in buyer the same 404, because who is asking does not change whether a page exists", async () => {
     const res = await customer(as(UserRole.COMPANY_BUYER))(req("/this-page-does-not-exist"));

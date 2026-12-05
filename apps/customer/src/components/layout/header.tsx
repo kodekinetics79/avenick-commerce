@@ -34,9 +34,11 @@ import {
   ThemeToggle,
 } from "@avenick/ui";
 import { useCartStore } from "@/stores/cart";
+import { useWishlist } from "@/stores/wishlist";
 import { useSearchSuggest } from "@/lib/search-suggest-client";
 import { useBrandMenu } from "@/lib/brand-menu-client";
 import { useCategoryMenu } from "@/lib/category-menu-client";
+import { claimCommerceStorage, COMMERCE_OWNER_KEY } from "@/lib/commerce-storage-scope";
 import { useDiscoveryLauncher } from "@/components/discovery/discovery-context";
 import { useSession, signOut } from "next-auth/react";
 import { useLocale, useTranslations } from "next-intl";
@@ -139,11 +141,43 @@ export function Header() {
    */
   const anonymous = status === "unauthenticated";
   const storeCount = useCartStore((s) => s.itemCount());
+  const activeCartChannel = useCartStore((s) => s.activeChannel);
+  const clearAllCarts = useCartStore((s) => s.clearAllCarts);
+  const clearWishlist = useWishlist((s) => s.clear);
   // Persisted (localStorage) cart count differs between server and client —
   // only reflect it after mount to avoid a hydration mismatch.
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   const itemCount = mounted ? storeCount : 0;
+
+  const commerceIdentity = session?.user?.id
+    ? `user:${session.user.id}`
+    : status === "unauthenticated"
+      ? "guest"
+      : null;
+
+  React.useEffect(() => {
+    if (!commerceIdentity) return;
+    try {
+      claimCommerceStorage(window.localStorage, commerceIdentity, () => {
+        clearAllCarts();
+        clearWishlist();
+      });
+    } catch {
+      // Storage can be disabled. The stores remain in-memory for this session.
+    }
+  }, [clearAllCarts, clearWishlist, commerceIdentity]);
+
+  const signOutSafely = React.useCallback(() => {
+    clearAllCarts();
+    clearWishlist();
+    try {
+      window.localStorage.setItem(COMMERCE_OWNER_KEY, "guest");
+    } catch {
+      // Clearing the in-memory state is still the safe outcome.
+    }
+    void signOut({ callbackUrl: "/" });
+  }, [clearAllCarts, clearWishlist]);
 
   const [mobileOpen, setMobileOpen] = React.useState(false);
   // The discovery panel has no floating launcher below lg, so the sheet opens
@@ -265,7 +299,7 @@ export function Header() {
             links: [
               { href: "/account/orders", label: t("trackOrder") },
               { href: "/wishlist", label: t("wishlist") },
-              { href: "/cart", label: t("cart") },
+              { href: "/cart?channel=B2C", label: t("cart") },
             ],
           },
         ];
@@ -363,13 +397,13 @@ export function Header() {
   const mobileAccountItems: MobileNavItem[] = anonymous
     ? [
         { href: "/wishlist", label: t("wishlist"), icon: Heart },
-        { href: "/cart", label: t("cart"), icon: ShoppingCart },
+        { href: "/cart?channel=B2C", label: t("cart"), icon: ShoppingCart },
       ]
     : [
         { href: "/account", label: t("accountDetails"), icon: User },
         { href: "/account/orders", label: t("personalOrders"), icon: FileText },
         { href: "/wishlist", label: t("wishlist"), icon: Heart },
-        { href: "/cart", label: t("cart"), icon: ShoppingCart },
+        { href: "/cart?channel=B2C", label: t("cart"), icon: ShoppingCart },
       ];
 
   const mobileBusinessItems: MobileNavItem[] = [
@@ -378,17 +412,20 @@ export function Header() {
       label: anonymous ? t("registerCompany") : t("businessAccess"),
       icon: Briefcase,
     },
+    { href: "/cart?channel=B2B", label: t("companyCart"), icon: ShoppingCart },
   ];
 
   const personalAccountLinks = [
     { href: "/account", label: t("accountDetails") },
     { href: "/account/orders", label: t("personalOrders") },
+    { href: "/cart?channel=B2C", label: t("personalCart") },
   ];
   const businessAccountLinks = [
     {
       href: "/b2b",
       label: t("businessAccess"),
     },
+    { href: "/cart?channel=B2B", label: t("companyCart") },
   ];
 
   // Live-suggest state. `searchValue` is the input's own text; the hook
@@ -744,7 +781,7 @@ export function Header() {
             </Link>
 
             <Link
-              href="/cart"
+              href={`/cart?channel=${activeCartChannel}`}
               aria-label={
                 itemCount > 0
                   ? t("cartWithCount", { count: itemCount, n: String(itemCount) })
@@ -845,7 +882,7 @@ export function Header() {
                   {session?.user ? (
                     <button
                       type="button"
-                      onClick={() => signOut({ callbackUrl: "/" })}
+                      onClick={signOutSafely}
                       className="u-focus u-ui flex w-full items-center gap-2 rounded-nested px-2.5 py-2 text-start text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
                     >
                       <LogOut aria-hidden="true" className="h-3.5 w-3.5" /> {t("signOut")}
@@ -920,7 +957,7 @@ export function Header() {
         signIn={{ href: "/login", label: t("signIn"), icon: LogIn }}
         signOut={
           session?.user
-            ? { label: t("signOut"), onSelect: () => signOut({ callbackUrl: "/" }) }
+            ? { label: t("signOut"), onSelect: signOutSafely }
             : null
         }
         signedInAs={session?.user ? session.user.name || session.user.email : null}

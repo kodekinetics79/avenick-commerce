@@ -1,4 +1,9 @@
-import { OpenAPIRegistry, OpenApiGeneratorV31, extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
+import "./setup";
+import {
+  OpenAPIRegistry,
+  OpenApiGeneratorV31,
+  zodToOpenAPIRegistry,
+} from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 
 import {
@@ -91,13 +96,6 @@ import {
 import { ApiErrorSchema, ErrorEnvelopeSchema, PageMetaSchema } from "../envelope";
 import { ImageSchema, QueryBooleanSchema } from "../primitives";
 
-/**
- * Teach zod the `.openapi()` metadata method. This mutates the zod prototype,
- * so it happens HERE — in the generation entry — and never in a schema module.
- * Nothing an application imports pulls the generator in as a result.
- */
-extendZodWithOpenApi(z);
-
 /** The error taxonomy, mapped to the status each code is served with. */
 const ERROR_RESPONSES = [
   { status: 400, code: "validation_failed", description: "The request failed schema or business validation." },
@@ -187,8 +185,10 @@ export const V1_ENDPOINTS = [
  * changes no parsing behaviour whatsoever.
  */
 function named<T extends z.ZodTypeAny>(registry: OpenAPIRegistry, refId: string, schema: T): T {
-  const tagged = schema.openapi(refId);
-  (schema as { _def: { openapi?: unknown } })._def.openapi = (tagged as { _def: { openapi?: unknown } })._def.openapi;
+  // Composites keep references to the original schema objects. Register the
+  // ref id on those originals so the generator emits shared components rather
+  // than inlining duplicate shapes.
+  zodToOpenAPIRegistry.add(schema, { _internal: { refId } });
   registry.register(refId, schema);
   return schema;
 }

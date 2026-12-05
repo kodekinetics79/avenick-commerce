@@ -162,6 +162,16 @@ export async function requireSellerPermission(permission: string, options: Selle
   const context = await requireSellerSession(options);
   const permissions = context.membership.permissions ?? [];
   if (!permissions.includes("*") && !permissions.includes(permission)) {
+    redirect("/forbidden");
+  }
+  return context;
+}
+
+/** Action/API variant: callers translate the refusal without navigating the browser. */
+export async function requireSellerActionPermission(permission: string, options: SellerSessionOptions = {}) {
+  const context = await requireSellerSession(options);
+  const permissions = context.membership.permissions ?? [];
+  if (!permissions.includes("*") && !permissions.includes(permission)) {
     throw new Error(`Seller permission required: ${permission}`);
   }
   return context;
@@ -169,6 +179,19 @@ export async function requireSellerPermission(permission: string, options: Selle
 
 /** Require at least one explicit capability. Useful for read pages shared by viewers and managers. */
 export async function requireSellerAnyPermission(required: readonly string[], options: SellerSessionOptions = {}) {
+  const context = await requireSellerSession(options);
+  const permissions = context.membership.permissions ?? [];
+  if (!permissions.includes("*") && !required.some((permission) => permissions.includes(permission))) {
+    redirect("/forbidden");
+  }
+  return context;
+}
+
+/** Action/API variant of requireSellerAnyPermission. */
+export async function requireSellerActionAnyPermission(
+  required: readonly string[],
+  options: SellerSessionOptions = {},
+) {
   const context = await requireSellerSession(options);
   const permissions = context.membership.permissions ?? [];
   if (!permissions.includes("*") && !required.some((permission) => permissions.includes(permission))) {
@@ -182,7 +205,7 @@ export async function requireSellerPermissions(required: readonly string[]) {
   const context = await requireSellerSession();
   const permissions = context.membership.permissions ?? [];
   if (!permissions.includes("*") && !required.every((permission) => permissions.includes(permission))) {
-    throw new Error(`Seller permissions required: ${required.join(" and ")}`);
+    redirect("/forbidden");
   }
   return context;
 }

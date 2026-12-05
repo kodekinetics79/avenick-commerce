@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, CheckCircle2 } from "lucide-react";
-import { Button, Surface } from "@avenick/ui";
+import { Button, Surface, Textarea } from "@avenick/ui";
 import { DecisionNoticeInline } from "@/app/approvals/decision-notice";
 
 interface Props {
@@ -36,6 +36,7 @@ export function CompanyStatusActions({ companyId, name, status }: Props) {
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState<"ACTIVE" | "SUSPENDED" | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
 
   async function changeStatus(nextStatus: "ACTIVE" | "SUSPENDED") {
     setPending(true);
@@ -44,7 +45,10 @@ export function CompanyStatusActions({ companyId, name, status }: Props) {
       const res = await fetch(`/api/admin/companies/${companyId}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          ...(nextStatus === "SUSPENDED" ? { reason: reason.trim() } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
@@ -52,6 +56,7 @@ export function CompanyStatusActions({ companyId, name, status }: Props) {
         return;
       }
       setConfirming(null);
+      setReason("");
       router.refresh();
     } catch {
       setRefusal("The platform could not be reached, so nothing was written. Retry when the connection is back.");
@@ -71,6 +76,10 @@ export function CompanyStatusActions({ companyId, name, status }: Props) {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (confirming === "SUSPENDED" && !reason.trim()) {
+      setRefusal("Enter the operational reason for suspending this company.");
+      return;
+    }
     if (confirming) void changeStatus(confirming);
   }
 
@@ -110,8 +119,28 @@ export function CompanyStatusActions({ companyId, name, status }: Props) {
               </>
             )}
           </p>
+          {suspending && (
+            <div>
+              <label htmlFor={`${promptId}-reason`} className="u-ui mb-1.5 block font-medium text-ink-1">
+                Suspension reason
+              </label>
+              <Textarea
+                id={`${promptId}-reason`}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={3}
+                maxLength={500}
+                required
+                disabled={pending}
+                aria-describedby={`${promptId}-reason-hint`}
+              />
+              <p id={`${promptId}-reason-hint`} className="u-meta mt-1 text-ink-3">
+                This is written to the company review record and audit trail.
+              </p>
+            </div>
+          )}
           <div className="flex items-center justify-end gap-1.5">
-            <Button type="button" variant="ghost" size="xs" disabled={pending} onClick={() => setConfirming(null)}>
+            <Button type="button" variant="ghost" size="xs" disabled={pending} onClick={() => { setConfirming(null); setReason(""); }}>
               Cancel
             </Button>
             <Button type="submit" variant={suspending ? "danger" : "secondary"} size="xs" loading={pending}>
@@ -131,11 +160,13 @@ export function CompanyStatusActions({ companyId, name, status }: Props) {
           <Ban className="h-3.5 w-3.5" aria-hidden="true" />
           Suspend<span className="sr-only"> {name}</span>
         </Button>
-      ) : (
+      ) : status === "PENDING_VERIFICATION" || status === "SUSPENDED" ? (
         <Button type="button" variant="secondary" size="xs" className="text-success-ink" onClick={() => setConfirming("ACTIVE")}>
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           {activating}<span className="sr-only"> {name}</span>
         </Button>
+      ) : (
+        <span className="u-meta text-ink-3">Awaiting applicant action</span>
       )}
       {refusal && <DecisionNoticeInline message={refusal} className="w-full max-w-xs" />}
     </div>

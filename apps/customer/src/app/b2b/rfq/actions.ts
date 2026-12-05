@@ -28,7 +28,21 @@ export async function submitRFQ(_prev: B2BActionState, formData: FormData): Prom
   const t = actionT();
   let payload: z.infer<typeof CreateRFQSchema>;
   try {
-    payload = CreateRFQSchema.parse(JSON.parse(String(formData.get("payload") ?? "{}")));
+    const rawPayload = String(formData.get("payload") ?? "{}");
+    if (new TextEncoder().encode(rawPayload).byteLength > 128 * 1024) {
+      return { error: t("act.rfq.invalid") };
+    }
+    const candidate: unknown = JSON.parse(rawPayload);
+    if (candidate && typeof candidate === "object") {
+      const collections = candidate as { sellerIds?: unknown; items?: unknown };
+      if (
+        (Array.isArray(collections.sellerIds) && collections.sellerIds.length > 20) ||
+        (Array.isArray(collections.items) && collections.items.length > 50)
+      ) {
+        return { error: t("act.rfq.invalid") };
+      }
+    }
+    payload = CreateRFQSchema.parse(candidate);
   } catch (e) {
     // Zod's own issue message names the offending field and is more actionable
     // than anything written here; the translated line is the fallback for a

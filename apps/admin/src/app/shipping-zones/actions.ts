@@ -32,8 +32,9 @@ const zoneSchema = (t: Translator) =>
       .string()
       .trim()
       .min(2)
+      .max(1000)
       .transform((value) => value.split(/[,\s]+/).filter(Boolean).map((code) => code.toUpperCase()))
-      .pipe(z.array(z.string().regex(/^[A-Z]{2}$/, t("actions.shipping.countryShape"))).min(1)),
+      .pipe(z.array(z.string().regex(/^[A-Z]{2}$/, t("actions.shipping.countryShape"))).min(1).max(249)),
     fallbackPrice: z.coerce.number().min(0).max(999_999),
     freeOverSubtotal: z.coerce.number().min(0).max(9_999_999).nullable(),
     etaMinDays: z.coerce.number().int().min(0).max(365).nullable(),

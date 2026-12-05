@@ -22,13 +22,14 @@ vi.mock("@avenick/database", () => ({
   getTrendingProducts: mocks.getTrendingProducts,
   getCartCompletions: mocks.getCartCompletions,
 }));
-vi.mock("@avenick/auth/rate-limit", () => ({
-  checkRateLimit: mocks.checkRateLimit,
-  clientIpFrom: () => "127.0.0.1",
-  // catalog-throttle reads the shared rule; an undefined RATE_LIMITS
-  // makes every route under test answer 500 for the wrong reason.
-  RATE_LIMITS: { catalogRead: { name: "catalog-read", limit: 120, windowMs: 60_000 } },
-}));
+vi.mock("@avenick/auth/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@avenick/auth/rate-limit")>();
+  return {
+    ...actual,
+    checkRateLimit: mocks.checkRateLimit,
+    clientIpFrom: () => "127.0.0.1",
+  };
+});
 
 import { GET as recommendations } from "./products/[slug]/recommendations/route";
 import { POST as cartCompletions } from "./cart/completions/route";

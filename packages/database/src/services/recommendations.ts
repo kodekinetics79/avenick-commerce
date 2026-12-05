@@ -2,6 +2,7 @@ import { db } from "../index";
 import { read } from "../resilient-ops";
 import {
   PRODUCT_LIST_INCLUDE,
+  PUBLIC_PRODUCT_REVIEW_WHERE,
   attachProductRatings,
   shapeProductRating,
   type ProductListRow,
@@ -617,7 +618,7 @@ async function fetchRatings(ids: string[]): Promise<Map<string, ProductRating | 
   if (ids.length === 0) return byId;
   const groups = await db.productReview.groupBy({
     by: ["productId"],
-    where: { productId: { in: ids } },
+    where: { productId: { in: ids }, ...PUBLIC_PRODUCT_REVIEW_WHERE },
     _avg: { rating: true },
     _count: { rating: true },
   });

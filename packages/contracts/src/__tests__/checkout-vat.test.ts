@@ -27,7 +27,7 @@ describe("OrderTotals mirrors composeOrderTotals", () => {
   });
 
   it("carries exactly the seven fields composeOrderTotals returns", () => {
-    expect(Object.keys(OrderTotalsSchema.innerType().shape).sort()).toEqual([
+    expect(Object.keys(OrderTotalsSchema.shape).sort()).toEqual([
       "discountAmount",
       "goodsVatAmount",
       "shippingAmount",

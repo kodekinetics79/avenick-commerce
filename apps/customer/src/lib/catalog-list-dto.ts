@@ -24,6 +24,7 @@ export type CatalogListSource = {
   category: { nameEn: string; nameAr: string; slug: string };
   brand: { nameEn: string; nameAr: string | null } | null;
   seller: { businessNameEn: string; businessNameAr: string | null; tier: string; rating: unknown };
+  commercialMetadata?: { manufacturerPartNumber: string | null } | null;
   /**
    * The buyer-review aggregate listProducts attaches. Null means NOT YET
    * REVIEWED, which the tile renders differently from a zero score — five empty
@@ -84,6 +85,7 @@ export function toCatalogListDto(source: CatalogListSource, channel: "B2C" | "B2
     rating: source.rating ?? null,
     sellerId: source.sellerId,
     sku: source.sku,
+    manufacturerPartNumber: source.commercialMetadata?.manufacturerPartNumber ?? null,
     slug: source.slug,
     nameEn: source.nameEn,
     nameAr: source.nameAr,

@@ -2,42 +2,37 @@ import { Prisma } from "@prisma/client";
 import { isEncryptionConfigured } from "@avenick/utils/crypto";
 import { db } from "../src/index";
 import {
-  encryptSellerBankDetails,
   isEncryptedSellerBankDetails,
-  parseSellerBankDetails,
 } from "../src/services/seller-settings";
+import { backfillLegacySellerBankDetails } from "../src/services/seller-bank-backfill";
 
 async function main() {
-  if (!isEncryptionConfigured()) {
-    throw new Error("PII encryption keys must be configured before banking details can be backfilled");
-  }
-
   const sellers = await db.sellerProfile.findMany({
     where: { bankDetails: { not: Prisma.JsonNull } },
     select: { id: true, bankDetails: true },
   });
 
-  let migrated = 0;
-  let skipped = 0;
-  for (const seller of sellers) {
-    if (isEncryptedSellerBankDetails(seller.bankDetails)) {
-      skipped += 1;
-      continue;
-    }
-    const details = parseSellerBankDetails(seller.bankDetails);
-    if (!details) {
-      skipped += 1;
-      continue;
-    }
-    const encrypted = encryptSellerBankDetails(details, details.updatedAt || new Date().toISOString());
-    await db.sellerProfile.update({
-      where: { id: seller.id },
-      data: { bankDetails: encrypted as unknown as Prisma.InputJsonObject },
-    });
-    migrated += 1;
+  const legacy = sellers.filter((seller) => !isEncryptedSellerBankDetails(seller.bankDetails));
+  const verifyOnly = process.argv.includes("--verify-only");
+  if (legacy.length > 0 && verifyOnly) {
+    throw new Error(`Seller banking encryption verification failed: ${legacy.length} legacy record(s) remain`);
+  }
+  if (legacy.length > 0 && !isEncryptionConfigured()) {
+    throw new Error("PII encryption keys must be configured before banking details can be backfilled");
   }
 
-  process.stdout.write(`Encrypted ${migrated} seller banking record(s); skipped ${skipped}.\n`);
+  const { migrated, skipped } = await backfillLegacySellerBankDetails(db.sellerProfile);
+
+  const remaining = await db.sellerProfile.findMany({
+    where: { bankDetails: { not: Prisma.JsonNull } },
+    select: { id: true, bankDetails: true },
+  });
+  const unencrypted = remaining.filter((seller) => !isEncryptedSellerBankDetails(seller.bankDetails));
+  if (unencrypted.length > 0) {
+    throw new Error(`Seller banking encryption verification failed: ${unencrypted.length} legacy record(s) remain`);
+  }
+
+  process.stdout.write(`Encrypted ${migrated} seller banking record(s); verified ${remaining.length}; skipped ${skipped}.\n`);
 }
 
 main()

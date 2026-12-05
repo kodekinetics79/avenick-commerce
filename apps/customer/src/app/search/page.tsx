@@ -540,6 +540,7 @@ export default async function SearchPage(props: {
                     vatRate={p.cardPrice?.vatRate}
                     priceIsFrom={p.cardPrice?.isFrom === true}
                     sku={p.sku}
+                    manufacturerPartNumber={p.manufacturerPartNumber}
                     sellerId={p.sellerId}
                     sellerName={p.seller?.businessNameEn}
                     sellerNameAr={p.seller?.businessNameAr ?? undefined}

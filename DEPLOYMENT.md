@@ -17,13 +17,14 @@ so splits JWT issuance and validation across independently configured secrets.
 1. Push this repo to GitHub, then in Render: **New → Blueprint** → select the
    repo. Render reads [render.yaml](render.yaml) and creates:
    - `avenick-customer`, `avenick-seller`, `avenick-admin` web services
-     (Frankfurt, health-checked on `/api/health`)
+     (Frankfurt, readiness-checked on `/api/ready`)
    - prompts for the Neon `DATABASE_URL` and `DIRECT_URL`
    - prompts for each portal's `AUTH_SECRET` and `NEXTAUTH_SECRET`
 2. Each independently exposed portal runtime owns its own auth-secret values.
    Do not forward its authenticated traffic into another portal runtime.
-3. Every deploy runs `prisma migrate deploy` automatically (safe under
-   concurrency — Prisma serializes with an advisory lock).
+3. Every deploy runs `prisma migrate deploy`, then idempotently encrypts and
+   verifies every non-null seller banking record. The deploy fails closed if a
+   legacy plaintext or malformed banking record remains.
 4. Seed demo data once against the dedicated Neon pilot database:
 
    ```bash
@@ -81,7 +82,7 @@ Notes:
   `UPSTASH_REDIS_REST_*` variables are set. Without them every instance falls
   back to a per-process in-memory store, which does not throttle across instances.
 
-## Vercel Frontends
+## Vercel Portals
 
 Three Vercel projects, one repo (monorepo). One Neon Postgres shared by all three.
 
@@ -111,25 +112,25 @@ Create three projects from this repo, differing only in **Root Directory**:
 | avenick-seller | `apps/seller` |
 | avenick-admin | `apps/admin` |
 
-Vercel detects Next.js and the pnpm workspace automatically; the default
-build command (`next build`) is correct. `@prisma/nextjs-monorepo-workaround-plugin`
-is already wired into each app's Next config.
+Each app's committed `vercel.json` is authoritative. Its build command generates
+the Prisma client, applies migrations, and then builds only that portal.
+`@prisma/nextjs-monorepo-workaround-plugin` is already wired into each app's
+Next config.
 
 ### 3. Environment variables
 
-Every frontend requires:
+Every Vercel portal requires:
 
-- `AUTH_SECRET` / `NEXTAUTH_SECRET` — identical to its matching Render service
-- `NEXTAUTH_URL` — that project's public URL
+- `AUTH_SECRET` / `NEXTAUTH_SECRET` for that portal's authentication boundary
+- `NEXTAUTH_URL` set to that project's public URL
+- pooled `DATABASE_URL` for runtime queries
+- direct `DIRECT_URL` for the migration step in the committed build command
 
-Backend URL by project (the matching Render service's public origin):
-
-- Customer: `NEXT_PUBLIC_BACKEND_URL=https://<your-customer-backend>`
-- Seller: `NEXT_PUBLIC_SELLER_BACKEND_URL=https://<your-seller-backend>`
-- Admin: `NEXT_PUBLIC_ADMIN_BACKEND_URL=https://<your-admin-backend>`
-
-Do not put `DATABASE_URL` or `DIRECT_URL` on Vercel. Database access belongs to
-the Render services.
+Leave `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_SELLER_BACKEND_URL`, and
+`NEXT_PUBLIC_ADMIN_BACKEND_URL` unset in this topology. Each Vercel deployment
+serves its own API routes. Setting one of those values opts that portal into a
+separate full-runtime backend topology and must not be mixed into an ordinary
+Vercel portal deployment.
 
 #### Portal origins, sender and contacts
 
@@ -141,22 +142,27 @@ operation, rather than inventing a host or an address. `NEXT_PUBLIC_*` values
 are inlined at **build** time — set them before the build and rebuild after
 changing one; a restart is not enough.
 
-Set on **all three** Render portal services and on **every** Vercel project.
-Each portal needs all three origins, not only its own, because each one links
-into the others:
+Set on every deployed portal runtime (the three Vercel projects in the primary
+topology, or each independently exposed Render portal in the alternative
+topology). Each portal needs all three origins, not only its own, because each
+one links into the others:
 
 | Variable | Value | Missing in production |
 | --- | --- | --- |
 | `NEXT_PUBLIC_CUSTOMER_PORTAL_URL` | `https://<your-customer-domain>` — origin only, no path | "Forgot password" link hidden on seller login; every link back to the storefront hidden. On the customer portal itself, **password reset refuses outright** (the request route answers 500 and logs at error — no other variable substitutes), and invitation / already-registered emails refuse to send unless `NEXTAUTH_URL`, `RENDER_EXTERNAL_URL` or `VERCEL_PROJECT_PRODUCTION_URL` supplies the origin |
 | `NEXT_PUBLIC_SELLER_PORTAL_URL` | `https://<your-seller-domain>` | "Become a seller" hidden on the storefront; every link into the seller portal hidden |
 | `NEXT_PUBLIC_ADMIN_PORTAL_URL` | `https://<your-admin-domain>` | Every link into the admin portal hidden |
+| `NEXT_PUBLIC_GOOGLE_BUSINESS_PROFILE_URL` | Verified Google Business Profile URL | Omitted from Organization `sameAs`; never invent a placeholder |
+| `NEXT_PUBLIC_BING_PLACES_PROFILE_URL` | Verified Bing Places listing URL | Omitted from Organization `sameAs`; never invent a placeholder |
+| `NEXT_PUBLIC_LINKEDIN_COMPANY_URL` | Verified LinkedIn company page URL | Omitted from Organization `sameAs`; never invent a placeholder |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | bare address, `support@<your-domain>` | Support contact line omitted from footers, legal pages and emails — no address is substituted |
 | `NEXT_PUBLIC_LEGAL_EMAIL` | bare address (optional) | Falls back to `NEXT_PUBLIC_SUPPORT_EMAIL`; omitted when that is unset too |
 | `NEXT_PUBLIC_PRIVACY_EMAIL` | bare address (optional) | Falls back to `NEXT_PUBLIC_SUPPORT_EMAIL`; omitted when that is unset too |
 | `NEXT_PUBLIC_PLATFORM_NAME` | brand name (optional) | Defaults to `Avenick` |
 
-Set wherever email is sent — today the **customer** Render service and Vercel
-project (invitations, password reset, already-registered notices):
+Set wherever email is sent — today the **customer** portal (buyer invitations,
+password reset, already-registered notices) and the **admin** portal (manual
+seller invitations):
 
 | Variable | Value | Missing |
 | --- | --- | --- |
@@ -185,8 +191,8 @@ Per-feature (only where used):
 Object storage (browser-direct uploads: product images, seller documents):
 
 - `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` on the
-  **seller** Render service (it presigns) and — at minimum `S3_ENDPOINT` (and
-  `S3_PUBLIC_BASE_URL` when used) — on **every** Vercel project. The portals
+  **seller** portal (it presigns) and — at minimum `S3_ENDPOINT` (and
+  `S3_PUBLIC_BASE_URL` when used) — on every other portal deployment. The portals
   add the storage host to next/image's allow-list at build time; without it,
   uploaded product images render as a blank catalog rather than an error.
 - `S3_PUBLIC_BASE_URL` (optional): the public-read origin when it differs from
@@ -199,13 +205,16 @@ Object storage (browser-direct uploads: product images, seller documents):
   Seller documents (`sellers/*/documents/*`) are private and are served through
   short-lived signed GETs; a bucket-wide anonymous read policy exposes them.
 
-For the customer frontend on Vercel, set:
+For the customer portal on Vercel, set:
 
 - `NEXTAUTH_URL` = `https://<your-customer-domain>`
-- `NEXT_PUBLIC_BACKEND_URL` = `https://<your-customer-backend>`
+- `DATABASE_URL` = the pooled Neon URL
+- `DIRECT_URL` = the direct Neon URL
+- leave `NEXT_PUBLIC_BACKEND_URL` unset so authenticated API calls stay
+  same-origin
 - `NEXT_PUBLIC_CUSTOMER_PORTAL_URL` = the same `https://<your-customer-domain>`,
   plus the seller and admin origins from the table above
-- `AUTH_SECRET` and `NEXTAUTH_SECRET` must match the Render backend values so the frontend can read the same session cookies
+- `AUTH_SECRET` and `NEXTAUTH_SECRET` = that portal's deployment-owned secret
 
 The complete environment blocks and the rehearsal sequence are in
 [PILOT_DEMO.md](PILOT_DEMO.md).

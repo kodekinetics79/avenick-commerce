@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import type { ZodIssue } from "zod";
 import { Building2, UserRound } from "lucide-react";
 import { Button, Divider, Eyebrow, Field, Input, Textarea } from "@avenick/ui";
 import { COUNTRY_VALUES, LANGUAGE_VALUES, RegisterSellerSchema } from "@avenick/types/schemas";
@@ -45,6 +44,15 @@ const FIELD_KEYS = [
 ] as const;
 
 type FieldLabels = Record<string, string>;
+
+type RegistrationIssue = {
+  code: string;
+  message: string;
+  minimum?: number | bigint;
+  maximum?: number | bigint;
+  validation?: unknown;
+  format?: string;
+};
 
 type FormValues = {
   businessNameEn: string;
@@ -119,7 +127,7 @@ const SELECT_STYLE = { height: "var(--control-h-md)" } as const;
  */
 function messageFor(
   field: string,
-  issue: ZodIssue,
+  issue: RegistrationIssue,
   raw: unknown,
   labels: FieldLabels,
   t: (key: string, values?: Record<string, string | number>) => string,
@@ -130,16 +138,20 @@ function messageFor(
     case "too_small":
       // The bound is passed as a string so it stays in Western digits inside an
       // Arabic sentence.
-      return issue.type === "string"
+      return typeof raw === "string" && issue.minimum !== undefined
         ? t("register.validation.tooShort", { label, min: String(issue.minimum) })
         : issue.message;
     case "too_big":
-      return issue.type === "string"
+      return typeof raw === "string" && issue.maximum !== undefined
         ? t("register.validation.tooLong", { label, max: String(issue.maximum) })
         : issue.message;
     case "invalid_string":
-      return issue.validation === "email" ? t("register.validation.invalidEmail") : issue.message;
+    case "invalid_format":
+      return issue.validation === "email" || issue.format === "email"
+        ? t("register.validation.invalidEmail")
+        : issue.message;
     case "invalid_enum_value":
+    case "invalid_value":
       return t("register.validation.chooseOne", { label: label.toLowerCase() });
     default:
       return issue.message;
@@ -164,6 +176,19 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  function focusFirstInvalid(fields: readonly string[]) {
+    const first = FIELD_KEYS.find((field) => fields.includes(field));
+    requestAnimationFrame(() => {
+      const control = first
+        ? formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)
+        : null;
+      if (control) control.focus();
+      else errorRef.current?.focus();
+    });
+  }
 
   /** Editing a field retires its message: the value it described is gone. */
   function clearFieldError(key: string) {
@@ -197,6 +222,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
       }
       setFieldErrors(next);
       setError(t("register.errors.correctFields"));
+      focusFirstInvalid(Object.keys(next));
       return;
     }
 
@@ -217,22 +243,33 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
       }
 
       if (data && !data.success) {
-        if (data.fieldErrors) setFieldErrors(data.fieldErrors);
-        else if (data.field && data.error) setFieldErrors({ [data.field]: data.error });
+        if (data.fieldErrors) {
+          setFieldErrors(data.fieldErrors);
+          focusFirstInvalid(Object.keys(data.fieldErrors));
+        } else if (data.field && data.error) {
+          setFieldErrors({ [data.field]: data.error });
+          focusFirstInvalid([data.field]);
+        } else {
+          focusFirstInvalid([]);
+        }
         setError(data.error ?? t("register.errors.failed"));
       } else if (res.status === 429) {
         setError(t("register.errors.rateLimited"));
+        focusFirstInvalid([]);
       } else {
         setError(t("register.errors.failed"));
+        focusFirstInvalid([]);
       }
     } catch {
       setError(t("register.errors.unexpected"));
+      focusFirstInvalid([]);
     }
     setLoading(false);
   }
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
       className="space-y-6"
       aria-label={t("register.formLabel")}
@@ -500,7 +537,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
       </div>
 
       {error && (
-        <p className="u-ui text-danger-ink" role="alert">
+        <p ref={errorRef} className="u-ui text-danger-ink" role="alert" tabIndex={-1}>
           {error}
         </p>
       )}

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AuditAction, Country, db, lockCompanyApprovalRows } from "@avenick/database";
 import { claimableDomainOf } from "@avenick/utils";
 import { auth } from "@/lib/auth-instance";
+import { actionT } from "@/components/b2b/action-i18n";
 
 const Schema = z.object({
   nameEn: z.string().trim().min(2).max(160),
@@ -36,19 +37,20 @@ export type CompleteCompanyResult = {
 };
 
 export async function completeCompanyAction(formData: FormData): Promise<CompleteCompanyResult> {
+  const t = actionT();
   const session = await auth();
   const actorId = (session?.user as { id?: string } | undefined)?.id;
-  if (!actorId) return { ok: false, error: "Sign in again to complete the company profile." };
+  if (!actorId) return { ok: false, error: t("act.companyComplete.signIn") };
 
   const parsed = Schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     const fieldErrors = Object.fromEntries(
-      Object.entries(parsed.error.flatten().fieldErrors).map(([key, messages]) => [
+      Object.entries(parsed.error.flatten().fieldErrors).map(([key]) => [
         key,
-        messages?.[0] ?? "Check this value.",
+        t("act.companyComplete.value"),
       ]),
     );
-    return { ok: false, error: "Check the highlighted fields.", fieldErrors };
+    return { ok: false, error: t("act.companyComplete.fields"), fieldErrors };
   }
 
   try {
@@ -120,22 +122,22 @@ export async function completeCompanyAction(formData: FormData): Promise<Complet
     });
   } catch (error) {
     if (error instanceof Error && error.message === "NOT_ALLOWED")
-      return { ok: false, error: "Only the active company owner can complete this profile." };
+      return { ok: false, error: t("act.companyComplete.ownerOnly") };
     if (error instanceof Error && error.message === "WRONG_STATE")
       return {
         ok: false,
         error:
-          "This company is no longer waiting for profile completion. Refresh to see its current status.",
+          t("act.companyComplete.wrongState"),
       };
     if (error && typeof error === "object" && "code" in error && error.code === "P2002")
       return {
         ok: false,
         error:
-          "That registration or VAT number is already used by another company in this country.",
+          t("act.companyComplete.duplicate"),
       };
     return {
       ok: false,
-      error: "The profile could not be submitted. Your company remains unchanged.",
+      error: t("act.companyComplete.failed"),
     };
   }
 

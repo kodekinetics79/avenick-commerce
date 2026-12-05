@@ -24,6 +24,7 @@ import {
   cartLineNeedsRepricing,
   cartQuantityBounds,
   cartQuantityChangeHref,
+  cartItemsForChannel,
   useCartStore,
   type CartItem,
 } from "@/stores/cart";
@@ -110,7 +111,12 @@ export function CartDrawer({ completions, loadCompletions }: CartDrawerProps) {
   const locale: Locale = useLocale() === "ar" ? "ar" : "en";
   const pathname = usePathname();
 
-  const items = useCartStore((s) => s.items);
+  const allItems = useCartStore((s) => s.items);
+  const activeChannel = useCartStore((s) => s.activeChannel);
+  const items = React.useMemo(
+    () => cartItemsForChannel(allItems, activeChannel),
+    [allItems, activeChannel],
+  );
   const setQty = useCartStore((s) => s.setQty);
   const open = useCartDrawerStore((s) => s.open);
   const setOpen = useCartDrawerStore((s) => s.setOpen);
@@ -187,7 +193,7 @@ export function CartDrawer({ completions, loadCompletions }: CartDrawerProps) {
       )}
       <div className="grid grid-cols-2 gap-2">
         <Button asChild variant="secondary" size="md">
-          <Link href="/cart" onClick={close}>
+          <Link href={channel === "B2B" ? "/cart?channel=B2B" : "/cart?channel=B2C"} onClick={close}>
             {t("drawer.viewCart")}
           </Link>
         </Button>
@@ -221,7 +227,7 @@ export function CartDrawer({ completions, loadCompletions }: CartDrawerProps) {
             onNavigate={close}
           />
         ) : (
-          <p className="u-body text-ink-2">{t("empty")}</p>
+          <p className="u-body text-ink-2">{t("empty.headline")}</p>
         )}
 
         {/* The running subtotal, stated on the same basis as the cart page:

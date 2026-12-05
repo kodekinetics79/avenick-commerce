@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { resolve } from "node:path";
 import {
   expect,
   test,
@@ -9,6 +10,11 @@ import {
 } from "@playwright/test";
 import { PERSONAS, PERSONA_SET, storageStatePath } from "../../personas.mjs";
 import { isLocalTarget, url } from "../../targets.mjs";
+
+const CERTIFICATION_PRODUCT_IMAGE = resolve(
+  process.cwd(),
+  "../../apps/customer/public/catalog/demo/ups-600va.webp",
+);
 
 type CatalogProduct = {
   id: string;
@@ -101,7 +107,16 @@ test.describe("seller listing to individual and company orders", () => {
 
       const sellerPage = await seller.newPage();
       await sellerPage.goto(url("seller", "/products/new"), { waitUntil: "domcontentloaded" });
-      await sellerPage.getByLabel("Product name (English)").fill(productName);
+      // Next's streamed server tree and hydrated client tree can briefly
+      // overlap. Wait for the accessible form to settle instead of choosing
+      // arbitrarily between duplicate controls during that transition.
+      const productNameField = sellerPage.getByRole("textbox", {
+        name: "Product name (English)",
+        exact: true,
+      });
+      await expect(productNameField).toHaveCount(1);
+      await productNameField.fill(productName);
+      await sellerPage.getByLabel(/Product name \(Arabic\)/).fill(`مرحل اعتماد التجارة ${token}`);
       await sellerPage.getByLabel("SKU").fill(sku);
       await sellerPage.getByLabel("Minimum order quantity").fill("1");
 
@@ -124,6 +139,36 @@ test.describe("seller listing to individual and company orders", () => {
 
       await sellerPage.getByRole("button", { name: "Stock" }).click();
       await sellerPage.getByLabel("Opening stock on hand").fill("40");
+
+      await sellerPage.getByRole("button", { name: "Images" }).click();
+      const objectUploadEvents: Array<Record<string, unknown>> = [];
+      sellerPage.on("requestfailed", (request) => {
+        if (request.url().includes(":9000/")) {
+          objectUploadEvents.push({
+            kind: "requestfailed",
+            method: request.method(),
+            url: request.url().replace(/\?.*$/, "?[redacted]"),
+            error: request.failure()?.errorText ?? "unknown",
+          });
+        }
+      });
+      sellerPage.on("response", (response) => {
+        if (response.url().includes(":9000/")) {
+          objectUploadEvents.push({
+            kind: "response",
+            method: response.request().method(),
+            url: response.url().replace(/\?.*$/, "?[redacted]"),
+            status: response.status(),
+          });
+        }
+      });
+      await sellerPage.locator('input[type="file"]').setInputFiles(CERTIFICATION_PRODUCT_IMAGE);
+      await expect.poll(() => objectUploadEvents.length).toBeGreaterThan(0);
+      await testInfo.attach("seller-object-upload-network.json", {
+        body: JSON.stringify(objectUploadEvents, null, 2),
+        contentType: "application/json",
+      });
+      await expect(sellerPage.getByText("Primary", { exact: true })).toBeVisible();
       await evidence(sellerPage, testInfo, "seller-dual-channel-listing-ready.png");
       await assertNoSeriousA11yViolations(sellerPage, testInfo, "seller-product-create");
 

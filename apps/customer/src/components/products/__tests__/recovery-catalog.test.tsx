@@ -30,7 +30,7 @@ vi.mock("next-intl/server", () => ({
     createTranslator({
       locale: state.locale,
       messages: state.locale === "ar" ? ar : en,
-      namespace,
+      namespace: namespace as keyof typeof en,
     }),
 }));
 vi.mock("@avenick/database", () => ({
@@ -65,7 +65,12 @@ vi.mock("@/components/products/product-card", () => ({
 // Resolve the real async server component tree while leaving client components
 // for React/testing-library. No test-only exports are needed on the Next page.
 async function resolveServerTree(node: React.ReactNode): Promise<React.ReactNode> {
-  if (Array.isArray(node)) return Promise.all(React.Children.toArray(node).map(resolveServerTree));
+  if (Array.isArray(node)) {
+    const resolved = await Promise.all(React.Children.toArray(node).map(resolveServerTree));
+    return resolved.map((child, index) => (
+      <React.Fragment key={index}>{child}</React.Fragment>
+    ));
+  }
   if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return node;
   if (typeof node.type === "function" && node.type.constructor.name === "AsyncFunction") {
     return resolveServerTree(await (node.type as Function)(node.props));

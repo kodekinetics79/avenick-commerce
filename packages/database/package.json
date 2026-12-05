@@ -25,6 +25,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:certification": "tsx prisma/seed-certification.ts",
     "db:enrich:demo-products": "tsx prisma/enrich-demo-products.ts",
+    "db:reconcile:demo-catalog": "tsx scripts/reconcile-demo-catalog-assets.ts",
     "db:provision:industrial-demo": "tsx prisma/provision-industrial-demo.ts",
     "db:import-pilot": "tsx prisma/import-pilot-catalog.ts",
     "db:encrypt-seller-bank-details": "tsx scripts/encrypt-seller-bank-details.ts",

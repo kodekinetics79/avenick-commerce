@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useLocale } from "next-intl";
-import { useCartStore } from "@/stores/cart";
+import { cartItemsForChannel, useCartStore } from "@/stores/cart";
 import { toCardRow } from "@/lib/product-card-row";
 import { CartDrawer } from "./cart-drawer";
 import type { CartCompletionRow, CartCompletionsLoader } from "./completions";
@@ -28,9 +28,11 @@ import type { CartCompletionRow, CartCompletionsLoader } from "./completions";
  */
 export function CartDrawerConnected() {
   const locale = useLocale() as "en" | "ar";
-  const items = useCartStore((s) => s.items);
+  const allItems = useCartStore((s) => s.items);
+  const activeChannel = useCartStore((s) => s.activeChannel);
+  const items = useMemo(() => cartItemsForChannel(allItems, activeChannel), [allItems, activeChannel]);
   const currency = useCartStore((s) => s.currency);
-  const b2b = items.some((line) => line.channel === "B2B");
+  const b2b = activeChannel === "B2B";
 
   const loadCompletions = useCallback<CartCompletionsLoader>(
     async (productIds) => {

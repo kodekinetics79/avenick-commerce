@@ -46,7 +46,7 @@ describe("the mark refuses rather than guesses", () => {
   it("gives the Avenick mark only to Avenick", () => {
     expect(isAvenick("Avenick")).toBe(true);
     expect(isAvenick("  Avenick  ")).toBe(true); // platformName() trims
-    expect(isAvenick("Manzil")).toBe(false);
+    expect(isAvenick("LegacyBrand")).toBe(false);
     expect(isAvenick("avenick")).toBe(false); // a different string is a different brand
     expect(isAvenick("Avenick Commerce")).toBe(false);
     expect(isAvenick("")).toBe(false);

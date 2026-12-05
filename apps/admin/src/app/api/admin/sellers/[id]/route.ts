@@ -14,7 +14,7 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ id: stri
     const seller = await db.sellerProfile.findUnique({
       where: { id: params.id },
       include: {
-        user: { select: { email: true, firstName: true, lastName: true } },
+        user: { select: { email: true, firstName: true, lastName: true, passwordHash: true } },
         // fileUrl is a private object key, never a link the browser can open;
         // the page links to /documents/<id>/view, which signs it per request.
         documents: {
@@ -53,9 +53,17 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ id: stri
       reviewCount > 0 && reviews._avg.rating !== null
         ? Math.round(reviews._avg.rating * 10) / 10
         : null;
+    const { passwordHash, ...safeUser } = seller.user;
     return NextResponse.json({
       success: true,
-      data: { ...seller, rating, reviewCount, performance },
+      data: {
+        ...seller,
+        user: safeUser,
+        requiresPasswordSetup: passwordHash === null,
+        rating,
+        reviewCount,
+        performance,
+      },
     });
   } catch {
     return NextResponse.json({ success: false, error: "Failed" }, { status: 500 });

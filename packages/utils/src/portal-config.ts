@@ -237,6 +237,41 @@ export function platformContacts(): { support: string | null; legal: string | nu
   return { support, legal, privacy };
 }
 
+/**
+ * Verified profiles that independently identify the organization. These are
+ * deliberately explicit environment variables: inventing a profile URL or
+ * accepting an insecure redirect would publish a false identity claim in
+ * Organization.sameAs markup. External profile creation and ownership
+ * verification remain operational steps; this function only publishes URLs
+ * the deployment owner has supplied.
+ */
+export function platformProfileUrls(): string[] {
+  const candidates: Array<[string, string | undefined]> = [
+    ["NEXT_PUBLIC_GOOGLE_BUSINESS_PROFILE_URL", process.env.NEXT_PUBLIC_GOOGLE_BUSINESS_PROFILE_URL],
+    ["NEXT_PUBLIC_BING_PLACES_PROFILE_URL", process.env.NEXT_PUBLIC_BING_PLACES_PROFILE_URL],
+    ["NEXT_PUBLIC_LINKEDIN_COMPANY_URL", process.env.NEXT_PUBLIC_LINKEDIN_COMPANY_URL],
+  ];
+
+  const urls: string[] = [];
+  for (const [name, raw] of candidates) {
+    const value = raw?.trim();
+    if (!value) continue;
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      warnOnce(name, `${name} is not an absolute HTTPS URL; ignoring it`);
+      continue;
+    }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      warnOnce(name, `${name} must be a public HTTPS URL without credentials; ignoring it`);
+      continue;
+    }
+    urls.push(parsed.href);
+  }
+  return [...new Set(urls)];
+}
+
 // ─── Identity ─────────────────────────────────────────────────────────────────
 
 /** Brand name for titles, subjects and copy. The only value here with a default. */

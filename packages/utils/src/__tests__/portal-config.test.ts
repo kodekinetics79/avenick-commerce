@@ -21,6 +21,9 @@ const ENV_KEYS = [
   "NEXT_PUBLIC_LEGAL_EMAIL",
   "NEXT_PUBLIC_PRIVACY_EMAIL",
   "NEXT_PUBLIC_PLATFORM_NAME",
+  "NEXT_PUBLIC_GOOGLE_BUSINESS_PROFILE_URL",
+  "NEXT_PUBLIC_BING_PLACES_PROFILE_URL",
+  "NEXT_PUBLIC_LINKEDIN_COMPANY_URL",
 ] as const;
 
 type EnvKey = (typeof ENV_KEYS)[number];
@@ -279,6 +282,35 @@ describe("platformName", () => {
     expect((await load(PROD)).platformName()).toBe("Avenick");
     expect((await load({ NEXT_PUBLIC_PLATFORM_NAME: "" })).platformName()).toBe("Avenick");
     expect((await load({ NEXT_PUBLIC_PLATFORM_NAME: "   " })).platformName()).toBe("Avenick");
-    expect((await load({ NEXT_PUBLIC_PLATFORM_NAME: "  Manzil  " })).platformName()).toBe("Manzil");
+    expect((await load({ NEXT_PUBLIC_PLATFORM_NAME: "  Avenick Commerce  " })).platformName()).toBe("Avenick Commerce");
+  });
+});
+
+describe("platformProfileUrls", () => {
+  it("returns only configured HTTPS organization profiles, in stable order", async () => {
+    const m = await load({
+      NEXT_PUBLIC_GOOGLE_BUSINESS_PROFILE_URL: " https://maps.app.goo.gl/avenick ",
+      NEXT_PUBLIC_BING_PLACES_PROFILE_URL: "https://www.bing.com/maps?osid=avenick",
+      NEXT_PUBLIC_LINKEDIN_COMPANY_URL: "https://www.linkedin.com/company/avenick/",
+    });
+
+    expect(m.platformProfileUrls()).toEqual([
+      "https://maps.app.goo.gl/avenick",
+      "https://www.bing.com/maps?osid=avenick",
+      "https://www.linkedin.com/company/avenick/",
+    ]);
+  });
+
+  it("omits malformed, credential-bearing, and insecure profile URLs without exposing them", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const m = await load({
+      NEXT_PUBLIC_GOOGLE_BUSINESS_PROFILE_URL: "http://maps.example/avenick",
+      NEXT_PUBLIC_BING_PLACES_PROFILE_URL: "https://user:secret@bing.example/avenick",
+      NEXT_PUBLIC_LINKEDIN_COMPANY_URL: "javascript:alert(1)",
+    });
+
+    expect(m.platformProfileUrls()).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(3);
+    for (const call of warn.mock.calls) expect(String(call[0])).not.toContain("secret");
   });
 });

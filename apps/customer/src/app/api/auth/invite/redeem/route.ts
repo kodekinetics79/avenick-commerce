@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { RegisterBusinessSchema } from "@avenick/types";
 import { acceptInvite } from "@/lib/invite-acceptance";
@@ -71,7 +71,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body: unknown = await req.json().catch(() => null);
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 32 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    }
+    const body: unknown = bodyResult.data;
     const parsed = AcceptSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

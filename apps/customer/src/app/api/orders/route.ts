@@ -10,7 +10,12 @@ import {
   assertMatchingIdempotencyFingerprint,
   canonicalOrderRequest,
 } from "@avenick/database/commerce-governance";
-import { checkRateLimit, RATE_LIMITS } from "@avenick/auth";
+import {
+  checkRateLimit,
+  RATE_LIMITS,
+  readJsonBodyLimited,
+  requestBodyErrorStatus,
+} from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { z } from "zod";
 import type { PaymentMethod, Currency, OrderStatus } from "@avenick/database";
@@ -125,7 +130,19 @@ export async function POST(req: NextRequest) {
     if (idempotencyKey && idempotencyKey.length > 128) {
       return NextResponse.json({ success: false, error: "Idempotency-Key is too long" }, { status: 400 });
     }
-    const body = await req.json();
+    let body: unknown;
+    try {
+      body = await readJsonBodyLimited(req);
+    } catch (error) {
+      const status = requestBodyErrorStatus(error);
+      if (status) {
+        return NextResponse.json(
+          { success: false, error: status === 413 ? "Request body is too large" : "Invalid JSON body" },
+          { status },
+        );
+      }
+      throw error;
+    }
     const parsed = CreateOrderSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

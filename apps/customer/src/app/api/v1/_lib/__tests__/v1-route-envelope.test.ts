@@ -26,7 +26,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
 vi.mock("@avenick/database", () => ({ db: { user: { findUnique: mocks.findUniqueUser } } }));
-vi.mock("@avenick/auth/rate-limit", () => ({
+vi.mock("@avenick/auth/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@avenick/auth/rate-limit")>()),
   checkRateLimit: mocks.checkRateLimit,
   clientIpFrom: () => "203.0.113.7",
 }));
@@ -164,7 +165,7 @@ describe("the error envelope", () => {
     expect(parsed.error.code).toBe("validation_failed");
     // The path is the one the CLIENT sent, so the app can put the message next
     // to the input rather than in a banner.
-    expect(parsed.error.fieldErrors?.name?.[0]).toMatch(/at least 3/i);
+    expect(parsed.error.fieldErrors?.name?.[0]).toMatch(/(?:at least 3|>=3)/i);
     expect(handle).not.toHaveBeenCalled();
   });
 
@@ -174,6 +175,26 @@ describe("the error envelope", () => {
     const parsed = ErrorEnvelopeSchema.parse(await envelopeOf(response));
     expect(parsed.error.code).toBe("validation_failed");
     expect(parsed.error.fieldErrors?.body).toBeDefined();
+  });
+
+  it("rejects an oversized body before the route schema or handler runs", async () => {
+    const response = await testRoute(post({ name: "x".repeat(300 * 1024) }));
+
+    expect(response.status).toBe(413);
+    const parsed = ErrorEnvelopeSchema.parse(await envelopeOf(response));
+    expect(parsed.error.code).toBe("validation_failed");
+    expect(parsed.error.fieldErrors?.body).toBeDefined();
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  it("rejects an overly complex body before the route schema or handler runs", async () => {
+    const response = await testRoute(post({ name: "kettle", items: Array.from({ length: 1_001 }, () => 0) }));
+
+    expect(response.status).toBe(413);
+    const parsed = ErrorEnvelopeSchema.parse(await envelopeOf(response));
+    expect(parsed.error.code).toBe("validation_failed");
+    expect(parsed.error.fieldErrors?.body).toBeDefined();
+    expect(handle).not.toHaveBeenCalled();
   });
 
   it("refuses an unknown key rather than ignoring it", async () => {

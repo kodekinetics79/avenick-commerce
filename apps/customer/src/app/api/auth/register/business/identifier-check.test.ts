@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
   notice: vi.fn(),
 }));
 
-vi.mock("@avenick/auth/rate-limit", () => ({
+vi.mock("@avenick/auth/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@avenick/auth/rate-limit")>()),
   checkRateLimit: mocks.checkRateLimit,
   clientIpFrom: () => "127.0.0.1",
   RATE_LIMITS: { register: { name: "register", limit: 5, windowMs: 3_600_000 } },

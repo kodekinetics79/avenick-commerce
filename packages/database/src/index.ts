@@ -45,6 +45,7 @@ export * from "./services/seller-registration";
 export * from "./services/seller-settings";
 export * from "./services/seller-traffic";
 export * from "./services/seller-documents";
+export * from "./services/product-compliance";
 export * from "./services/messaging";
 export * from "./services/product-reviews";
 export * from "./services/admin-operations";

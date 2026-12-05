@@ -67,7 +67,7 @@ production deployment of this commit go live.
 Run from the repository root, on the branch carrying these migrations.
 
 ```bash
-cd /path/to/manzil
+cd /path/to/avenick
 git status --short          # know what is in your tree; do not commit anything here
 pnpm --filter @avenick/database db:manifest
 git diff --stat packages/database/src/generated/migration-manifest.ts

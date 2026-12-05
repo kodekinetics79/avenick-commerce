@@ -24,7 +24,7 @@ const PUBLIC_PATHS: Record<PortalType, string[]> = {
     "/register",
     "/auth/forgot-password",
     "/auth/reset-password",
-    "/auth/verify-email",
+    "/auth/confirm-email",
     "/auth/accept-invite",
     "/deals",
     "/brands",
@@ -153,7 +153,7 @@ const PUBLIC_API_PATHS: Record<PortalType, string[]> = {
  * boundary and the first route to trust it would have been open.
  */
 const STATIC_ASSET_EXTENSION =
-  /\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|bmp|css|js|mjs|map|txt|xml|json|webmanifest|woff2?|ttf|otf|eot|mp4|webm)$/i;
+  /\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|bmp|pdf|css|js|mjs|map|txt|xml|json|webmanifest|woff2?|ttf|otf|eot|mp4|webm)$/i;
 
 function isStaticAsset(pathname: string): boolean {
   // An API route is never a static asset, whatever it is named. `/api/x.json`
@@ -169,11 +169,23 @@ function isPublicApiPath(pathname: string, portal: PortalType): boolean {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 export const MAX_MUTATION_BYTES = 1024 * 1024;
+export const MAX_ADMIN_CATALOG_IMPORT_BYTES = 8 * 1024 * 1024;
 
-function oversizedMutation(request: NextRequest): boolean {
+function mutationByteLimit(portal: PortalType, pathname: string): number {
+  // This one authenticated route deliberately receives a catalog file in the
+  // request body and enforces the same compressed/decompressed bounds again in
+  // its Node handler. Keep the exception exact so similarly named paths and the
+  // customer/seller portals retain the ordinary 1 MB allocation fence.
+  if (portal === "admin" && pathname === "/api/pilot/catalog-import") {
+    return MAX_ADMIN_CATALOG_IMPORT_BYTES;
+  }
+  return MAX_MUTATION_BYTES;
+}
+
+function oversizedMutation(request: NextRequest, portal: PortalType, pathname: string): boolean {
   if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
   const declared = Number(request.headers.get("content-length") ?? 0);
-  return Number.isFinite(declared) && declared > MAX_MUTATION_BYTES;
+  return Number.isFinite(declared) && declared > mutationByteLimit(portal, pathname);
 }
 
 /**
@@ -302,10 +314,10 @@ export function createMiddleware(
   return async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
-    // Reject ordinary oversized form/API mutations at the edge before JSON
-    // parsing or schema validation allocates an attacker-controlled collection.
-    // File uploads use presigned object-storage URLs and do not cross this seam.
-    if (oversizedMutation(request)) {
+    // Reject oversized form/API mutations at the edge before parsing allocates
+    // attacker-controlled memory. The exact admin pilot-import route has its own
+    // bounded 8 MB allowance; ordinary file uploads use presigned storage.
+    if (oversizedMutation(request, portal, pathname)) {
       return NextResponse.json(
         { success: false, error: "Payload too large" },
         { status: 413 },
@@ -321,6 +333,14 @@ export function createMiddleware(
       pathname === "/api/status" ||
       isStaticAsset(pathname)
     ) {
+      return NextResponse.next();
+    }
+
+    // Unknown customer URLs are rewritten here once so Next can render the
+    // app's custom 404 without exposing a private route. Middleware runs again
+    // for that internal rewrite; allow the private sentinel through on the
+    // second pass or it rewrites to itself until the request times out as 500.
+    if (pathname === UNROUTED_PATH) {
       return NextResponse.next();
     }
 

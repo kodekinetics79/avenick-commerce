@@ -19,7 +19,7 @@ import {
 } from "@avenick/ui";
 import { sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
 import { Pager, queryHref } from "@/components/console/chrome";
-import { ArrowUpRight, BadgeCheck, CircleSlash2, Clock3, UsersRound } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, CircleSlash2, Clock3, Plus, UsersRound } from "lucide-react";
 
 export async function generateMetadata() {
   const t = await getTranslations("adminReview");
@@ -177,14 +177,19 @@ export default async function SellersPage(props: {
             total: total.toLocaleString(numberLocale),
           })}
           actions={
-            pendingCount > 0 ? (
-              <Button size="sm" asChild>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" asChild>
+                <Link href="/sellers/new">
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Add seller
+                </Link>
+              </Button>
+              {pendingCount > 0 && <Button size="sm" asChild>
                 <Link href="/sellers/pending">
                   {t("sellers.filters.PENDING_REVIEW")}
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
-              </Button>
-            ) : undefined
+              </Button>}
+            </div>
           }
         />
 

@@ -32,12 +32,12 @@ describe("OrderTotals mirrors the checkout service", () => {
     const body = /export interface OrderTotals\s*\{([\s\S]*?)^\}/m.exec(source);
     expect(body, "OrderTotals interface not found in checkout-invariants.ts").not.toBeNull();
     const serviceFields = [...body![1].matchAll(/^\s*([A-Za-z][A-Za-z0-9]*)\s*:/gm)].map((match) => match[1]).sort();
-    const contractFields = Object.keys(OrderTotalsSchema.innerType().shape).sort();
+    const contractFields = Object.keys(OrderTotalsSchema.shape).sort();
     expect(contractFields).toEqual(serviceFields);
   });
 
   it("keeps both VAT components, which is the property PR #21 depends on", () => {
-    const contractFields = Object.keys(OrderTotalsSchema.innerType().shape);
+    const contractFields = Object.keys(OrderTotalsSchema.shape);
     expect(contractFields).toContain("goodsVatAmount");
     expect(contractFields).toContain("shippingVatAmount");
     expect(source).toContain("shippingVatAmount");

@@ -10,6 +10,7 @@ import { ValidatedForm } from "@/components/b2b/validated-form";
 import { ReorderButton } from "@/components/b2b/reorder-button";
 import { ActionBanner } from "@/components/b2b/action-banner";
 import { ListChecks, Plus, Trash2, X } from "lucide-react";
+import { ConfirmSubmitButton } from "@/components/b2b/confirm-submit-button";
 
 export async function generateMetadata() {
   return b2bMetadata("lists.title");
@@ -139,15 +140,15 @@ export default async function RequisitionListsPage(props: {
                       </div>
                     </div>
                     <form action={deleteList.bind(null, l.id)}>
-                      <Button
-                        type="submit"
+                      <ConfirmSubmitButton
                         variant="ghost"
                         size="icon"
                         aria-label={t("lists.delete", { name: l.name })}
+                        confirmation={t("lists.deleteConfirm", { name: l.name })}
                         className="hover:text-danger-ink"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </Button>
+                      </ConfirmSubmitButton>
                     </form>
                   </div>
 
@@ -168,15 +169,18 @@ export default async function RequisitionListsPage(props: {
                             </p>
                           </div>
                           <form action={removeItem.bind(null, it.id)}>
-                            <Button
-                              type="submit"
+                            <ConfirmSubmitButton
                               variant="ghost"
                               size="icon"
                               aria-label={t("lists.removeItem", { item: it.nameEn, list: l.name })}
+                              confirmation={t("lists.removeItemConfirm", {
+                                item: it.nameEn,
+                                list: l.name,
+                              })}
                               className="hover:text-danger-ink"
                             >
                               <X className="h-3.5 w-3.5" aria-hidden="true" />
-                            </Button>
+                            </ConfirmSubmitButton>
                           </form>
                         </li>
                       ))}

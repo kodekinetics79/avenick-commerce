@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { CompanyJoinRequestStatus, db, UserRole } from "@avenick/database";
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { selfOrigin } from "@avenick/utils/portal-config";
 import { sendJoinRequestPendingEmail } from "@/lib/email";
@@ -45,7 +45,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body: unknown = await req.json().catch(() => null);
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    }
+    const body: unknown = bodyResult.data;
     const parsed = VerifySchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ success: false, error: "Invalid input" }, { status: 400 });
 

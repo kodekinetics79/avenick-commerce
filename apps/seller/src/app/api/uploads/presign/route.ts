@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { auth } from "@/lib/auth-instance";
-import { ONBOARDING_SELLER_STATUSES, requireSellerPermission, type SellerSessionOptions } from "@/lib/auth";
+import {
+  ONBOARDING_SELLER_STATUSES,
+  requireSellerActionPermission as requireSellerPermission,
+  type SellerSessionOptions,
+} from "@/lib/auth";
 import { SELLER_ROLES, checkRateLimit, guarded, jsonErr, jsonOk } from "@avenick/auth";
+import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 import {
   UPLOAD_PRESIGN_RATE_LIMIT,
   browserDirectUploadsEnabled,
@@ -19,12 +24,13 @@ export const dynamic = "force-dynamic";
  * and that mapping only exists in this app's auth context (a SELLER_STAFF user
  * uploads into their employer's prefix, not their own).
  *
- * Two purposes, both blocked before this existed:
+ * Three purposes, all bound to the signed-in seller:
  *   product-image   → public/sellers/<sellerId>/products/…   (public read)
+ *   product-document → private/sellers/<sellerId>/product-documents/… (private review evidence)
  *   seller-document → private/sellers/<sellerId>/documents/…  (private; trade licence,
  *                     CR, VAT — the evidence the seller approval gate needs)
  */
-type SellerUploadPurpose = "product-image" | "seller-document";
+type SellerUploadPurpose = "product-image" | "product-document" | "seller-document";
 
 interface SellerUploadRule {
   permission: string;
@@ -47,6 +53,11 @@ const SELLER_UPLOAD_RULES: Readonly<Record<SellerUploadPurpose, SellerUploadRule
     session: {},
     statusRefusal: "This seller account is not active yet, so it cannot upload catalog media",
   },
+  "product-document": {
+    permission: "catalog.manage",
+    session: {},
+    statusRefusal: "This seller account is not active yet, so it cannot upload product documents",
+  },
   "seller-document": {
     permission: "documents.manage",
     session: { allowedSellerStatuses: ONBOARDING_SELLER_STATUSES },
@@ -55,7 +66,7 @@ const SELLER_UPLOAD_RULES: Readonly<Record<SellerUploadPurpose, SellerUploadRule
 };
 
 const PresignSchema = z.object({
-  purpose: z.enum(["product-image", "seller-document"]),
+  purpose: z.enum(["product-image", "product-document", "seller-document"]),
   filename: z.string().min(1).max(255),
   contentType: z.string().min(1).max(128),
   /** Exact byte length. It is signed into the URL, so it must be the truth. */
@@ -63,8 +74,8 @@ const PresignSchema = z.object({
 });
 
 /**
- * requireSellerPermission() is written for pages: it throws for a missing
- * capability and redirect()s — a NEXT_REDIRECT throw — for a seller whose
+ * The action permission helper throws for a missing capability and
+ * requireSellerSession redirect()s — a NEXT_REDIRECT throw — for a seller whose
  * status the purpose does not admit (SUSPENDED, REJECTED, deleted; also
  * PENDING_REVIEW for catalog media) or a staff member without a live
  * membership. Both are 403 to the caller, but they are not the
@@ -109,7 +120,9 @@ export const POST = guarded({ auth, roles: SELLER_ROLES }, async ({ req, userId,
     return jsonErr("Too many upload requests. Please try again shortly.", 429, requestId);
   }
 
-  const body = PresignSchema.parse(await req.json().catch(() => ({})));
+  const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+  if (!bodyResult.ok) return jsonErr(bodyResult.error, bodyResult.status, requestId);
+  const body = PresignSchema.parse(bodyResult.data);
 
   // Capability is checked per purpose: a staff member with catalog rights must
   // not thereby be able to file the organization's compliance documents.

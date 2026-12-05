@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createGovernedPurchaseOrder, db, type Currency } from "@avenick/database";
 import { z } from "zod";
 import { getServerB2BContext, B2B_APPROVER_ROLES } from "@/lib/b2b-server";
+import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "Active company account required" }, { status: 401 });
   }
 
-  const parsed = CreatePOSchema.safeParse(await request.json().catch(() => null));
+  let body: unknown;
+  try {
+    body = await readJsonBodyLimited(request);
+  } catch (error) {
+    const status = requestBodyErrorStatus(error);
+    if (status) return NextResponse.json(
+      { success: false, error: status === 413 ? "Request body is too large" : "Invalid JSON body" },
+      { status },
+    );
+    throw error;
+  }
+  const parsed = CreatePOSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { success: false, error: parsed.error.issues[0]?.message ?? "Invalid purchase order" },

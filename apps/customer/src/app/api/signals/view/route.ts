@@ -3,7 +3,7 @@ import { recordProductView } from "@avenick/database";
 import { log } from "@avenick/observability";
 // Narrow subpath on purpose: the package barrel pulls in next-auth, which is
 // unnecessary here and breaks tests that never touch authentication.
-import { checkRateLimit, clientIpFrom, type RateLimitRule } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, readJsonBodyResult, type RateLimitRule } from "@avenick/auth/rate-limit";
 import { z } from "zod";
 
 /**
@@ -140,21 +140,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Read as text and parse by hand: navigator.sendBeacon — the right way for a
-    // page to emit this — sends a Blob whose content type the browser chooses,
-    // and req.json() rejects anything that is not application/json. The length
-    // cap is applied before parsing so an oversized body is refused rather than
-    // deserialised.
-    const raw = await req.text().catch(() => "");
-    if (raw.length > MAX_BODY_BYTES) {
-      return NextResponse.json({ success: false, error: "Body too large." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    // `sendBeacon` may choose the content type, so validation is based on the
+    // actual streamed bytes and JSON value rather than the header label.
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: MAX_BODY_BYTES, maxArrayItems: 10, maxTotalNodes: 50 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status, headers: { "Cache-Control": "no-store" } });
     }
-    let body: unknown = null;
-    try {
-      body = raw ? JSON.parse(raw) : null;
-    } catch {
-      body = null;
-    }
+    const body = bodyResult.data;
 
     const parsed = ViewSignalSchema.safeParse(body);
     if (!parsed.success) {

@@ -100,6 +100,13 @@ jobs:
       E2E_CUSTOMER_URL: http://localhost:13100
       E2E_SELLER_URL: http://localhost:13101
       E2E_ADMIN_URL: http://localhost:13102
+      # The catalogue certification uploads a real seller image through a
+      # browser-signed PUT. These values are CI-only credentials for the
+      # disposable MinIO container started below; they are also present during
+      # `next build` so the seller CSP permits the upload origin.
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_BUCKET: avenick-ci-uploads
+      S3_REGION: us-east-1
       # This job seeds an empty Postgres with prisma/seed.ts, so the personas
       # are the seed's addresses (seller@, company@, ...). The harness defaults
       # to the `shared` set — the cert-* accounts on the shared database local
@@ -120,6 +127,39 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Start disposable object storage
+        run: |
+          S3_ACCESS_KEY="avenickci$(openssl rand -hex 8)"
+          S3_SECRET_KEY="$(openssl rand -hex 24)"
+          export S3_ACCESS_KEY S3_SECRET_KEY
+          echo "::add-mask::$S3_ACCESS_KEY"
+          echo "::add-mask::$S3_SECRET_KEY"
+          {
+            echo "S3_ACCESS_KEY=$S3_ACCESS_KEY"
+            echo "S3_SECRET_KEY=$S3_SECRET_KEY"
+          } >> "$GITHUB_ENV"
+
+          docker run --detach --name avenick-ci-minio \
+            --publish 9000:9000 \
+            --env MINIO_ROOT_USER="$S3_ACCESS_KEY" \
+            --env MINIO_ROOT_PASSWORD="$S3_SECRET_KEY" \
+            --env MINIO_API_CORS_ALLOW_ORIGIN="http://localhost:13101" \
+            minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e \
+            server /data
+
+          for _ in $(seq 1 30); do
+            if curl --fail --silent "$S3_ENDPOINT/minio/health/live" > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent "$S3_ENDPOINT/minio/health/live" > /dev/null
+
+          docker exec avenick-ci-minio \
+            mc alias set ci "$S3_ENDPOINT" "$S3_ACCESS_KEY" "$S3_SECRET_KEY"
+          docker exec avenick-ci-minio mc mb --ignore-existing "ci/$S3_BUCKET"
+          docker exec avenick-ci-minio mc anonymous set download "ci/$S3_BUCKET"
 
       # Browser binaries are large and version-stable; key on the lockfile.
       - name: Cache browser binaries
@@ -276,3 +316,7 @@ jobs:
           path: /tmp/*.log
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Stop disposable object storage
+        if: always()
+        run: docker rm --force avenick-ci-minio > /dev/null 2>&1 || true

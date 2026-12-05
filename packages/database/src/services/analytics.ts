@@ -425,67 +425,40 @@ export async function getExecutiveDashboardData() {
 
   // Rule-based operational recommendations from live signals (no ML claims).
   const recommendations: Array<{
+    key: "pendingSellers" | "unshippedPaid" | "lowStock" | "openRfqs";
+    count: number;
     icon: string;
-    iconStyle: string;
-    title: string;
-    description: string;
-    confidence: number;
-    tag: string;
-    tagStyle: string;
-    actionLabel: string;
     actionHref: string;
   }> = [];
   if (pendingSellers > 0) {
     recommendations.push({
+      key: "pendingSellers",
+      count: pendingSellers,
       icon: "ShoppingCart",
-      iconStyle: "bg-amber-500/15 text-amber-600",
-      title: `${pendingSellers} seller application${pendingSellers === 1 ? "" : "s"} awaiting review`,
-      description:
-        "New suppliers cannot list products until approved. Review the onboarding queue.",
-      confidence: 100,
-      tag: "Onboarding",
-      tagStyle: "bg-amber-500/15 text-amber-600",
-      actionLabel: "Review sellers",
       actionHref: "/sellers/pending",
     });
   }
   if (unshippedPaid > 0) {
     recommendations.push({
+      key: "unshippedPaid",
+      count: unshippedPaid,
       icon: "Truck",
-      iconStyle: "bg-blue-500/15 text-primary",
-      title: `${unshippedPaid} paid order${unshippedPaid === 1 ? "" : "s"} not yet fulfilled`,
-      description:
-        "Orders are paid and waiting in the pick & pack queue. Aging orders hurt delivery SLAs.",
-      confidence: 100,
-      tag: "Fulfilment",
-      tagStyle: "bg-blue-500/15 text-primary",
-      actionLabel: "Open queue",
       actionHref: "/warehouse/pickpack",
     });
   }
   if (lowStockCount > 0) {
     recommendations.push({
+      key: "lowStock",
+      count: lowStockCount,
       icon: "Boxes",
-      iconStyle: "bg-red-500/15 text-red-600",
-      title: `${lowStockCount} stock line${lowStockCount === 1 ? "" : "s"} at or below reorder point`,
-      description: "Low availability risks oversells and lost sales. Ask sellers to restock.",
-      confidence: 100,
-      tag: "Inventory",
-      tagStyle: "bg-red-500/15 text-red-600",
-      actionLabel: "View stock",
       actionHref: "/warehouse/stock?filter=low",
     });
   }
   if (openRFQs > 0) {
     recommendations.push({
+      key: "openRfqs",
+      count: openRFQs,
       icon: "FileQuestion",
-      iconStyle: "bg-purple-500/15 text-purple-600",
-      title: `${openRFQs} open RFQ${openRFQs === 1 ? "" : "s"} without an assigned seller`,
-      description: "Unassigned RFQs stall B2B pipeline. Route them to matching suppliers.",
-      confidence: 100,
-      tag: "B2B Pipeline",
-      tagStyle: "bg-purple-500/15 text-purple-600",
-      actionLabel: "View RFQs",
       actionHref: "/rfqs",
     });
   }
@@ -566,25 +539,25 @@ export async function getExecutiveDashboardData() {
       aiRecommendations: recommendations,
       operationalHealth: [
         {
-          label: "Pending seller reviews",
+          key: "pendingSellers" as const,
           value: pendingSellers,
           severity: pendingSellers > 0 ? "warn" : "ok",
           href: "/sellers/pending",
         },
         {
-          label: "Open support tickets",
+          key: "openTickets" as const,
           value: openTickets,
           severity: openTickets > 5 ? "warn" : "ok",
           href: "/support",
         },
         {
-          label: "Low stock lines",
+          key: "lowStock" as const,
           value: lowStockCount,
           severity: lowStockCount > 0 ? "warn" : "ok",
           href: "/warehouse/stock?filter=low",
         },
         {
-          label: "Unfulfilled paid orders",
+          key: "unshippedPaid" as const,
           value: unshippedPaid,
           severity: unshippedPaid > 3 ? "warn" : "ok",
           href: "/warehouse/pickpack",

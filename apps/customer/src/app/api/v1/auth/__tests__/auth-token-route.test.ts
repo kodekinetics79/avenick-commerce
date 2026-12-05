@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
 vi.mock("@avenick/auth/credentials", () => ({ verifyCredentials: mocks.verifyCredentials }));
-vi.mock("@avenick/auth/rate-limit", () => ({
+vi.mock("@avenick/auth/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@avenick/auth/rate-limit")>()),
   checkRateLimit: mocks.checkRateLimit,
   clientIpFrom: () => "203.0.113.7",
   RATE_LIMITS: {

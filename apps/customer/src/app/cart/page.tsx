@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import { Trash2, ShoppingBag, ArrowRight, Heart, Minus, Plus, Undo2, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -10,7 +11,7 @@ import {
   StatusPill, Surface,
 } from "@avenick/ui";
 import { formatCurrency } from "@avenick/utils";
-import { cartLineNeedsRepricing, cartQuantityBounds, cartQuantityChangeHref, useCartStore, type CartItem } from "@/stores/cart";
+import { cartItemsForChannel, cartLineNeedsRepricing, cartQuantityBounds, cartQuantityChangeHref, useCartStore, type CartItem } from "@/stores/cart";
 import { CartCompletionsRail } from "@/components/cart/cart-completions-rail";
 import { useCartDrawerStore } from "@/components/cart/cart-drawer-store";
 import { useWishlist } from "@/stores/wishlist";
@@ -359,7 +360,11 @@ function CartLine({
 }
 
 export default function CartPage() {
-  const { items, removeItem, setQty, addItem } = useCartStore();
+  const searchParams = useSearchParams();
+  const requestedChannel = searchParams.get("channel") === "B2B" ? "B2B" : "B2C";
+  const { items: allItems, removeItem, setQty, addItem, setActiveChannel } = useCartStore();
+  const items = cartItemsForChannel(allItems, requestedChannel);
+  React.useEffect(() => setActiveChannel(requestedChannel), [requestedChannel, setActiveChannel]);
   const { toggle, has: wishlistHas } = useWishlist();
   /*
    * Rows for the "Complete your order" rail. They arrive in the drawer store
@@ -439,11 +444,28 @@ export default function CartPage() {
     setLastAction(null);
   }
 
-  const pageTitle = c("cart.title", "Your cart");
-  const pageDateline = c(
-    "cart.dateline",
-    "Held in this browser · each price is the one recorded when the line was added",
+  const pageTitle = t("cart.title");
+  const personalCount = cartItemsForChannel(allItems, "B2C").reduce((sum, item) => sum + item.qty, 0);
+  const businessCount = cartItemsForChannel(allItems, "B2B").reduce((sum, item) => sum + item.qty, 0);
+  const basketSwitch = (
+    <nav aria-label={locale === "ar" ? "اختيار سلة الحساب" : "Choose account basket"} className="mb-6 flex flex-wrap gap-2">
+      <Link
+        href="/cart?channel=B2C"
+        aria-current={requestedChannel === "B2C" ? "page" : undefined}
+        className={`u-focus rounded-control border px-4 py-2 text-sm font-semibold ${requestedChannel === "B2C" ? "border-primary bg-primary text-white" : "border-hairline bg-surface text-ink-2"}`}
+      >
+        {locale === "ar" ? "السلة الشخصية" : "Personal cart"} · {personalCount}
+      </Link>
+      <Link
+        href="/cart?channel=B2B"
+        aria-current={requestedChannel === "B2B" ? "page" : undefined}
+        className={`u-focus rounded-control border px-4 py-2 text-sm font-semibold ${requestedChannel === "B2B" ? "border-primary bg-primary text-white" : "border-hairline bg-surface text-ink-2"}`}
+      >
+        {locale === "ar" ? "سلة الشركة" : "Company cart"} · {businessCount}
+      </Link>
+    </nav>
   );
+  const pageDateline = t("cart.dateline");
 
   /**
    * THE LOADING STATE, and it exists because of a defect the redesign made
@@ -465,7 +487,8 @@ export default function CartPage() {
     return (
       <MainLayout>
         <div className="mx-auto max-w-6xl px-4 py-block">
-          <PageHeader eyebrow={c("cart.eyebrow", "Cart")} title={pageTitle} dateline={pageDateline} />
+          <PageHeader eyebrow={t("cart.eyebrow")} title={pageTitle} dateline={pageDateline} />
+          {basketSwitch}
           <div className="grid grid-cols-1 gap-block lg:grid-cols-[minmax(0,1fr)_minmax(320px,404px)]">
             <SkeletonList rows={3} />
             <Surface rung={2} className="p-5 sm:p-6" aria-hidden="true">
@@ -495,7 +518,8 @@ export default function CartPage() {
           measure through max-w-4xl, the same measure it has on /wishlist.
         */}
         <div className="mx-auto max-w-6xl px-4 py-block">
-          <PageHeader eyebrow={c("cart.eyebrow", "Cart")} title={pageTitle} dateline={pageDateline} />
+          <PageHeader eyebrow={t("cart.eyebrow")} title={pageTitle} dateline={pageDateline} />
+          {basketSwitch}
           {/*
             THE CERTIFICATE. Not a centred grey apology in a card — a composed,
             left-aligned plate with the brass rule across its top edge, faint
@@ -511,14 +535,14 @@ export default function CartPage() {
           */}
           <EmptyState
             variant="certificate"
-            eyebrow={c("cart.empty.eyebrow", "Nothing in the cart")}
-            headline={c("cart.empty.headline", "Your cart is empty.")}
-            body={c("cart.empty.body", "Anything you add from the marketplace is held here, in this browser, until you check out.")}
+            eyebrow={t("cart.empty.eyebrow")}
+            headline={t("cart.empty.headline")}
+            body={t("cart.empty.body")}
             glyph={<ShoppingBag aria-hidden="true" />}
             action={
               <Button asChild variant="primary" size="lg">
                 <Link href="/products">
-                  {c("cart.browse", "Browse products")}
+                  {t("cart.browse")}
                   <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
                 </Link>
               </Button>
@@ -541,7 +565,8 @@ export default function CartPage() {
   return (
     <MainLayout>
       <div className="mx-auto max-w-6xl px-4 py-block">
-        <PageHeader eyebrow={c("cart.eyebrow", "Cart")} title={pageTitle} dateline={pageDateline} />
+        <PageHeader eyebrow={t("cart.eyebrow")} title={pageTitle} dateline={pageDateline} />
+        {basketSwitch}
 
         {lastAction && (
           // .u-pop is the system's @starting-style entry: it scales from 0.965

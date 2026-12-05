@@ -4,6 +4,7 @@ import {
   encryptSellerBankDetails,
   isEncryptedSellerBankDetails,
   parseSellerBankDetails,
+  sellerCanChangeBankDetails,
 } from "../services/seller-settings";
 
 beforeAll(() => {
@@ -12,6 +13,21 @@ beforeAll(() => {
 });
 
 describe("seller banking details", () => {
+  it("allows only the durable seller profile owner to change banking details", () => {
+    expect(sellerCanChangeBankDetails(
+      { role: "SELLER_OWNER", sellerProfile: { id: "seller-a" } },
+      "seller-a",
+    )).toBe(true);
+    expect(sellerCanChangeBankDetails(
+      { role: "SELLER_STAFF", sellerProfile: null },
+      "seller-a",
+    )).toBe(false);
+    expect(sellerCanChangeBankDetails(
+      { role: "SELLER_OWNER", sellerProfile: { id: "seller-b" } },
+      "seller-a",
+    )).toBe(false);
+  });
+
   it("stores versioned ciphertext and returns the canonical decrypted shape", () => {
     const stored = encryptSellerBankDetails({
       iban: "SA03 8000 0000 6080 1016 7519",

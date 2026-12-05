@@ -3,6 +3,7 @@ import { createInvitedRFQ, getRFQsForBuyer } from "@avenick/database";
 import { z } from "zod";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
+import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "Company account required" }, { status: 401 });
   }
 
-  const parsed = CreateRFQSchema.safeParse(await request.json().catch(() => null));
+  let body: unknown;
+  try {
+    body = await readJsonBodyLimited(request);
+  } catch (error) {
+    const status = requestBodyErrorStatus(error);
+    if (status) return NextResponse.json(
+      { success: false, error: status === 413 ? "Request body is too large" : "Invalid JSON body" },
+      { status },
+    );
+    throw error;
+  }
+  const parsed = CreateRFQSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { success: false, error: parsed.error.issues[0]?.message ?? "Invalid RFQ" },

@@ -13,8 +13,8 @@ interface DocumentStatusProps {
    * Platform display name. REQUIRED — the sender passes platformName() from
    * portal-config.
    *
-   * It used to be optional with a fallback of `isAr ? "منزل" : "Avenick"`, which
-   * was wrong three ways at once. "منزل" is the PREVIOUS brand, so an Arabic
+   * It used to be optional with a locale-dependent legacy-brand fallback, which
+   * was wrong three ways at once. The Arabic value was the previous brand, so an Arabic
    * recipient was mailed a name the product no longer uses. The two scripts
    * disagreed, while every other Arabic string in the platform carries the Latin
    * name through a {platform} placeholder. And a silent default is the failure
@@ -44,9 +44,9 @@ export function DocumentStatusEmail({
 
   return (
     <Html dir={dir} lang={isAr ? "ar" : "en"}>
-      <Head />
       <Preview>{title}</Preview>
       <Tailwind>
+        <Head />
         <Body className="bg-gray-50 font-sans">
           <Container className="mx-auto my-8 max-w-xl rounded-2xl bg-white p-8 shadow-sm">
             <Heading className={`text-2xl font-semibold mb-4 ${isApproved ? "text-green-600" : "text-red-600"}`}>

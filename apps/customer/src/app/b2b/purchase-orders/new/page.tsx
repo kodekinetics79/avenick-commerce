@@ -20,7 +20,7 @@ import { Money } from "@/components/b2b/money";
 import { TextField } from "@/components/b2b/controls";
 import { useB2BT } from "@/components/b2b/use-b2b-t";
 import type { B2BKey } from "@/components/b2b/messages";
-import { useCartStore } from "@/stores/cart";
+import { cartItemsForChannel, useCartStore } from "@/stores/cart";
 import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { storefrontProductHref } from "@/lib/product-card-commerce";
 
@@ -71,7 +71,8 @@ type CreatedPO = {
 
 export default function NewPurchaseOrderPage() {
   const t = useB2BT();
-  const { items, removeItem, clearCart } = useCartStore();
+  const { items: allItems, removeItem, clearCart, setActiveChannel } = useCartStore();
+  const items = cartItemsForChannel(allItems, "B2B");
   const [context, setContext] = useState<CompanyContext | null>(null);
   const [contextError, setContextError] = useState("");
   const [requiredDate, setRequiredDate] = useState("");
@@ -79,6 +80,10 @@ export default function NewPurchaseOrderPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedPO | null>(null);
+
+  useEffect(() => {
+    setActiveChannel("B2B");
+  }, [setActiveChannel]);
 
   useEffect(() => {
     void fetch("/api/b2b/context", { cache: "no-store" })

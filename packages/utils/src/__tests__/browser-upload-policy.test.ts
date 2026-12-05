@@ -317,12 +317,17 @@ describe("upload namespace membership", () => {
     expect(isKeyInUploadNamespace(upload.key, SELLER, "product-image")).toBe(true);
     const doc = okGrant({ purpose: "seller-document", filename: "cr.pdf", contentType: "application/pdf" });
     expect(isKeyInUploadNamespace(doc.key, SELLER, "seller-document")).toBe(true);
+    const productDoc = okGrant({ purpose: "product-document", filename: "pump.pdf", contentType: "application/pdf" });
+    expect(productDoc.visibility).toBe("private");
+    expect(productDoc.publicUrl).toBeNull();
+    expect(isKeyInUploadNamespace(productDoc.key, SELLER, "product-document")).toBe(true);
   });
 
   it("refuses keys from another principal, another purpose, or a hand-built path", () => {
     const upload = okGrant();
     expect(isKeyInUploadNamespace(upload.key, { kind: "seller", sellerId: "clseller000000000000002" }, "product-image")).toBe(false);
     expect(isKeyInUploadNamespace(upload.key, SELLER, "seller-document")).toBe(false);
+    expect(isKeyInUploadNamespace(upload.key, SELLER, "product-document")).toBe(false);
     expect(isKeyInUploadNamespace(`${uploadKeyPrefixFor(SELLER, "product-image")}../../x.png`, SELLER, "product-image")).toBe(false);
     expect(isKeyInUploadNamespace(`${uploadKeyPrefixFor(SELLER, "product-image")}a/b.png`, SELLER, "product-image")).toBe(false);
     expect(isKeyInUploadNamespace("public/sellers/clseller000000000000001/products/", SELLER, "product-image")).toBe(false);
@@ -331,8 +336,12 @@ describe("upload namespace membership", () => {
   it("puts public and private purposes under different top-level prefixes", () => {
     expect(uploadKeyPrefixFor(SELLER, "product-image")).toMatch(/^public\//);
     expect(uploadKeyPrefixFor(SELLER, "seller-document")).toMatch(/^private\//);
+    expect(uploadKeyPrefixFor(SELLER, "product-document")).toBe(
+      "private/sellers/clseller000000000000001/product-documents/",
+    );
     expect(uploadKeyPrefixFor(BUYER, "avatar")).toMatch(/^public\//);
     expect(uploadKeyPrefixFor(BUYER, "message-attachment")).toMatch(/^private\//);
     expect(uploadKeyPrefixFor(BUYER, "product-image")).toBeNull();
+    expect(uploadKeyPrefixFor(BUYER, "product-document")).toBeNull();
   });
 });

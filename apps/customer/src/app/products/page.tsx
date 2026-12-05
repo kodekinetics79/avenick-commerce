@@ -705,6 +705,7 @@ async function ProductGridSection({ searchParams }: { searchParams: SearchParams
               vatRate={p.cardPrice?.vatRate}
               priceIsFrom={p.cardPrice?.isFrom === true}
               sku={p.sku}
+              manufacturerPartNumber={p.manufacturerPartNumber}
               sellerId={p.sellerId}
               sellerName={p.seller?.businessNameEn}
               sellerNameAr={p.seller?.businessNameAr ?? undefined}

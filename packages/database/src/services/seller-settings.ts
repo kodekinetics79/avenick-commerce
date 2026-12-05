@@ -143,6 +143,16 @@ export interface UpdateSellerSettingsInput {
   bank?: SellerBankEdit;
 }
 
+type SellerBankActor = {
+  role: string;
+  sellerProfile?: { id: string } | null;
+};
+
+/** Banking authority belongs to the durable profile owner, never to a delegated wildcard grant. */
+export function sellerCanChangeBankDetails(actor: SellerBankActor, sellerId: string): boolean {
+  return actor.role === "SELLER_OWNER" && actor.sellerProfile?.id === sellerId;
+}
+
 const PROFILE_FIELDS: Array<keyof SellerProfileEdit> = [
   "businessNameEn",
   "businessNameAr",
@@ -166,7 +176,10 @@ export async function updateSellerSettings(input: UpdateSellerSettingsInput): Pr
   }
 
   return db.$transaction(async (tx) => {
-    await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "settings.manage");
+    const actor = await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "settings.manage");
+    if (input.bank && !sellerCanChangeBankDetails(actor, input.sellerId)) {
+      throw new Error("Only the seller owner can change the payout account");
+    }
 
     const current = await tx.sellerProfile.findUnique({
       where: { id: input.sellerId },

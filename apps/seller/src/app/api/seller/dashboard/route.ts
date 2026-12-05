@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { countSellerActionableRfqInvitations, db, getSellerDashboard } from "@avenick/database";
 import { getServerSellerContext, sellerHasPermission } from "@/lib/seller-server";
+import { sellerDashboardProfile } from "@/lib/seller-dashboard-profile";
 
 export async function GET() {
   try {
@@ -28,7 +29,11 @@ export async function GET() {
     ]);
     return NextResponse.json({
       success: true,
-      data: { seller: ctx.seller, dashboard: { ...dashboard, rfqCount }, expiringDocs },
+      data: {
+        seller: sellerDashboardProfile(ctx.seller),
+        dashboard: { ...dashboard, rfqCount },
+        expiringDocs,
+      },
     });
   } catch {
     return NextResponse.json({ success: false, error: "Failed" }, { status: 500 });

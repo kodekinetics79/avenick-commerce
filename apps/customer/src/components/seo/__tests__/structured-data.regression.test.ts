@@ -93,4 +93,20 @@ describe("structured data", () => {
     const serialized = serializeJsonLd({ "@graph": siteIdentity(ORIGIN, "Storefront", "/apple-icon/512") });
     expect(serialized).not.toMatch(/"@type":"(Product|Offer|AggregateOffer|AggregateRating|Review)"/);
   });
+
+  it("links only the verified external organization profiles supplied by configuration", () => {
+    const [, organization] = siteIdentity(
+      ORIGIN,
+      "Storefront",
+      "/apple-icon/512",
+      ["https://www.linkedin.com/company/avenick", "https://maps.app.goo.gl/avenick"],
+    );
+    expect(organization.sameAs).toEqual([
+      "https://www.linkedin.com/company/avenick",
+      "https://maps.app.goo.gl/avenick",
+    ]);
+
+    const [, withoutProfiles] = siteIdentity(ORIGIN, "Storefront", "/apple-icon/512", []);
+    expect(withoutProfiles).not.toHaveProperty("sameAs");
+  });
 });

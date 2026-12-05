@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth-instance";
-import { guarded, jsonOk } from "@avenick/auth";
+import { guarded, jsonErr, jsonOk } from "@avenick/auth";
+import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { db } from "@avenick/database";
 import { z } from "zod";
 
@@ -25,8 +26,10 @@ export const GET = guarded({ auth }, async ({ userId }) => {
 
 const MarkReadSchema = z.object({ id: z.string().optional() });
 
-export const POST = guarded({ auth }, async ({ req, userId }) => {
-  const body = MarkReadSchema.parse(await req.json().catch(() => ({})));
+export const POST = guarded({ auth }, async ({ req, userId, requestId }) => {
+  const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+  if (!bodyResult.ok) return jsonErr(bodyResult.error, bodyResult.status, requestId);
+  const body = MarkReadSchema.parse(bodyResult.data);
   const result = body.id
     ? await db.notification.updateMany({ where: { id: body.id, userId }, data: { isRead: true } })
     : await db.notification.updateMany({

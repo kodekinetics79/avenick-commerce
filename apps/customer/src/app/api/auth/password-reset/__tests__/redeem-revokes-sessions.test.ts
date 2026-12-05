@@ -32,7 +32,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("bcryptjs", () => ({ default: { hash: mocks.hash, compare: vi.fn() } }));
-vi.mock("@avenick/auth/rate-limit", () => ({
+vi.mock("@avenick/auth/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@avenick/auth/rate-limit")>()),
   checkRateLimit: mocks.checkRateLimit,
   clientIpFrom: mocks.clientIpFrom,
   RATE_LIMITS: { passwordResetRedeem: { name: "prr", limit: 10, windowMs: 900_000 } },

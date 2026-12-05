@@ -19,7 +19,7 @@ const adjustInput = (t: Msg) =>
   z.object({
     stockId: z.string().trim().regex(RECORD_ID, t("invalidStockRef")),
     newQty: z.coerce
-      .number({ invalid_type_error: t("enterQty") })
+      .number({ error: t("enterQty") })
       .int(t("wholeNumber"))
       .min(0, t("notNegative"))
       .max(1_000_000_000, t("tooLarge")),

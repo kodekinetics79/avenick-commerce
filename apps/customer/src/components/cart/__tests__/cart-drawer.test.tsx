@@ -82,7 +82,7 @@ describe("CartDrawer", () => {
     expect(dialog.textContent).toContain("Busbar 400 A");
     expect(dialog.textContent).toContain("drawer.exclVat");
     expect(within(dialog).getByRole("link", { name: /^checkout/ }).getAttribute("href")).toBe("/checkout");
-    expect(within(dialog).getByRole("link", { name: /drawer\.viewCart/ }).getAttribute("href")).toBe("/cart");
+    expect(within(dialog).getByRole("link", { name: /drawer\.viewCart/ }).getAttribute("href")).toBe("/cart?channel=B2C");
     expect(push).not.toHaveBeenCalled();
     // "You might also need" is absent when there is nothing to say.
     expect(dialog.textContent).not.toContain("drawer.alsoNeed");

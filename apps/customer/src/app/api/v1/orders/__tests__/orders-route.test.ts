@@ -34,7 +34,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
-vi.mock("@avenick/auth/rate-limit", () => ({
+vi.mock("@avenick/auth/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@avenick/auth/rate-limit")>()),
   checkRateLimit: async () => ({ ok: true, count: 1, limit: 120, resetAt: Date.now() + 60_000 }),
   clientIpFrom: () => "203.0.113.7",
   // The route module also declares POST, which draws on the SHARED order-create

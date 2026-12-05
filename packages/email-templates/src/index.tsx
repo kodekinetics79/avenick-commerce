@@ -14,8 +14,8 @@
  * `platformName` is now a REQUIRED prop on all three rather than an optional one
  * with a brand literal behind it. The note that used to sit here asked the
  * future sender to remember to pass it; a request in a docstring is not a
- * guarantee, and the fallback it was guarding against ("منزل", the previous
- * brand) would have gone out silently the first time somebody forgot. The type
+ * guarantee, and the locale-dependent previous-brand fallback it was guarding
+ * against would have gone out silently the first time somebody forgot. The type
  * enforces it now, so that mistake fails at compile time instead of in an
  * Arabic recipient's inbox.
  */

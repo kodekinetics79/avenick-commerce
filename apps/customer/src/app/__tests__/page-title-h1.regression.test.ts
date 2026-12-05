@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import ar from "../../../messages/ar.json";
+import en from "../../../messages/en.json";
 
 const appDir = fileURLToPath(new URL("..", import.meta.url));
 const read = (rel: string) => readFileSync(join(appDir, rel), "utf8");
@@ -42,10 +44,32 @@ describe("screens whose content is a single plate still carry a title", () => {
     const source = read("cart/page.tsx");
     const emptyBranch = source.slice(source.indexOf("if (items.length === 0)"));
     const beforePopulated = emptyBranch.slice(0, emptyBranch.indexOf("const lineCount"));
-    expect(beforePopulated).toMatch(/<PageHeader eyebrow=\{c\("cart\.eyebrow", "Cart"\)\} title=\{pageTitle\}/);
+    expect(beforePopulated).toMatch(/<PageHeader eyebrow=\{t\("cart\.eyebrow"\)\} title=\{pageTitle\}/);
     expect(beforePopulated.indexOf("<PageHeader")).toBeLessThan(beforePopulated.indexOf("<EmptyState"));
     // Same container as the skeleton and the populated branch, so the header
     // does not move when hydration decides which branch is true.
     expect(beforePopulated).toMatch(/mx-auto max-w-6xl px-4 py-block/);
+  });
+
+  it("renders the empty-cart plate from the complete locale schema without English fallbacks", () => {
+    const source = read("cart/page.tsx");
+    const emptyBranch = source.slice(source.indexOf("if (items.length === 0)"));
+    const beforePopulated = emptyBranch.slice(0, emptyBranch.indexOf("const lineCount"));
+
+    expect(en.cart.empty).toEqual({
+      eyebrow: "Nothing in the cart",
+      headline: "Your cart is empty.",
+      body: "Anything you add from the marketplace is held here, in this browser, until you check out.",
+    });
+    expect(ar.cart.empty).toEqual({
+      eyebrow: "لا شيء في السلة",
+      headline: "سلتك فارغة.",
+      body: "يُحفظ كل ما تضيفه من السوق هنا، في هذا المتصفح، حتى تتابع إلى إتمام الشراء.",
+    });
+    expect(beforePopulated).toContain('eyebrow={t("cart.empty.eyebrow")}');
+    expect(beforePopulated).toContain('headline={t("cart.empty.headline")}');
+    expect(beforePopulated).toContain('body={t("cart.empty.body")}');
+    expect(beforePopulated).toContain('{t("cart.browse")}');
+    expect(beforePopulated).not.toMatch(/c\("cart\.(?:eyebrow|empty\.|browse)/);
   });
 });

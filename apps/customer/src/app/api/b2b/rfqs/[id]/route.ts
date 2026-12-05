@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { decideRFQ, getBuyerRFQDealLedger } from "@avenick/database";
 import { z } from "zod";
 import { getServerB2BContext } from "@/lib/b2b-server";
+import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,9 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
     );
   }
 
-  const parsed = DecisionSchema.safeParse(await request.json().catch(() => null));
+  const bodyResult = await readJsonBodyResult(request, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+  if (!bodyResult.ok) return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+  const parsed = DecisionSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: "Invalid RFQ decision" }, { status: 400 });
   }
