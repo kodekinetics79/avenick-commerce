@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { PASSWORD_RESET_TTL_SECONDS, passwordResetTtlLabel } from "@/lib/password-reset";
+import { safeReturnTo } from "@avenick/auth/safe-redirect";
 import { AuthShell } from "../auth-shell";
 import { identityCopy, LOCALE_COOKIE, resetTtlLabel, toIdentityLocale } from "../identity-copy";
 import { ForgotForm } from "./forgot-form";
@@ -17,10 +18,18 @@ import { ForgotForm } from "./forgot-form";
  * make the Arabic a copy of a copy, and a promise that can drift from the
  * expiry the verifier actually enforces is a truth defect, not a wording one.
  */
-export default async function ForgotPasswordPage() {
+export default async function ForgotPasswordPage(props: {
+  searchParams?: Promise<{ callbackUrl?: string | string[] }>;
+}) {
+  const searchParams = await props.searchParams;
   const locale = toIdentityLocale((await cookies()).get(LOCALE_COOKIE)?.value);
   const t = identityCopy(locale).forgot;
   const ttl = resetTtlLabel(locale, PASSWORD_RESET_TTL_SECONDS, passwordResetTtlLabel());
+  const rawCallback = Array.isArray(searchParams?.callbackUrl)
+    ? searchParams?.callbackUrl[0]
+    : searchParams?.callbackUrl;
+  const returnTo = safeReturnTo(rawCallback, "");
+  const loginHref = returnTo ? `/login?callbackUrl=${encodeURIComponent(returnTo)}` : "/login";
 
   return (
     <AuthShell
@@ -33,13 +42,16 @@ export default async function ForgotPasswordPage() {
       footer={
         <p className="u-meta text-ink-3">
           {t.remembered}{" "}
-          <Link href="/login" className="u-focus rounded-nested font-medium text-primary-ink hover:underline">
+          <Link
+            href={loginHref}
+            className="u-focus rounded-nested font-medium text-primary-ink hover:underline"
+          >
             {t.signIn}
           </Link>
         </p>
       }
     >
-      <ForgotForm locale={locale} expiresIn={ttl} />
+      <ForgotForm locale={locale} expiresIn={ttl} returnTo={returnTo} />
     </AuthShell>
   );
 }

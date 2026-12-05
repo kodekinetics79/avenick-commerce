@@ -236,8 +236,9 @@ export default async function DocumentsPage(props: {
         initialOpen={initialOpen}
         initialType={initialType}
       >
-        <div className="space-y-block">
+        <div className="seller-document-center space-y-block">
           <PageHeader
+            className="seller-section-header"
             title={t("documents.title")}
             description={t("documents.description")}
             density="compact"
@@ -277,9 +278,9 @@ export default async function DocumentsPage(props: {
 
           <section
             aria-labelledby="document-readiness-heading"
-            className="grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(36rem,1.35fr)]"
+            className="seller-document-readiness grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(36rem,1.35fr)]"
           >
-            <Surface rung={3} rim className="overflow-hidden">
+            <Surface rung={3} rim className="seller-document-standing overflow-hidden">
               <div
                 data-rule-ground=""
                 className="flex h-full flex-col justify-between gap-5 p-5 [&>*]:relative"
@@ -341,7 +342,11 @@ export default async function DocumentsPage(props: {
               </div>
             </Surface>
 
-            <CellGrid cols={{ base: 2, lg: 4 }} density="compact" className="h-full">
+            <CellGrid
+              cols={{ base: 2, lg: 4 }}
+              density="compact"
+              className="seller-document-stats h-full"
+            >
               <Stat
                 label={t("documents.stats.valid")}
                 value={validDocs.length}
@@ -445,7 +450,7 @@ export default async function DocumentsPage(props: {
 
           {/* The filing itself */}
           {documents.length === 0 ? (
-            <Surface rung={1}>
+            <Surface rung={1} className="seller-document-empty">
               <EmptyState
                 variant="compact"
                 eyebrow={t("common.nothingRecorded")}

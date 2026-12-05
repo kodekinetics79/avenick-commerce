@@ -9,6 +9,11 @@ import { AiAssist } from "@/components/ai-assist";
 import { ProductsTable, type ProductRow } from "@/components/products-table";
 import { portalUrl } from "@avenick/utils/portal-config";
 
+export async function generateMetadata() {
+  const t = await getTranslations("sellerCatalog");
+  return { title: t("list.title") };
+}
+
 export default async function ProductsPage(props: {
   searchParams?: Promise<{ submitted?: string }>;
 }) {

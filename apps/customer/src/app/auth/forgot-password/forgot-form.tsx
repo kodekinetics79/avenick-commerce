@@ -13,7 +13,15 @@ import { identityCopy, type IdentityLocale } from "../identity-copy";
  * component must not carry its own copy of the number or its own translation
  * of it.
  */
-export function ForgotForm({ locale, expiresIn }: { locale: IdentityLocale; expiresIn: string }) {
+export function ForgotForm({
+  locale,
+  expiresIn,
+  returnTo,
+}: {
+  locale: IdentityLocale;
+  expiresIn: string;
+  returnTo: string;
+}) {
   const t = identityCopy(locale).forgot;
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -28,7 +36,7 @@ export function ForgotForm({ locale, expiresIn }: { locale: IdentityLocale; expi
       const res = await fetch("/api/auth/password-reset/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, returnTo: returnTo || undefined }),
       });
       const data: { success?: boolean; error?: string } = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
@@ -44,11 +52,7 @@ export function ForgotForm({ locale, expiresIn }: { locale: IdentityLocale; expi
   }
 
   if (done) {
-    return (
-      <AuthNotice icon={<CheckCircle2 className="h-4 w-4" />}>
-        {t.sent(expiresIn)}
-      </AuthNotice>
-    );
+    return <AuthNotice icon={<CheckCircle2 className="h-4 w-4" />}>{t.sent(expiresIn)}</AuthNotice>;
   }
 
   return (

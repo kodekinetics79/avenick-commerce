@@ -1555,6 +1555,7 @@
       "PLATINUM": "Platinum"
     },
     "shell": {
+      "skipToContent": "Skip to main content",
       "navAriaLabel": "Seller Central sections",
       "navItemWithCount": "{label} ({count})",
       "openMenu": "Open navigation menu",

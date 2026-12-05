@@ -24,13 +24,13 @@ const spatialCommerceCsp = [
   // The failure is invisible in a screenshot — a fallback face is still a face
   // — and shows up only as one CSP violation in the console.
   //
-  // These two hosts are allowed for stylesheets and font files ONLY. They are
-  // deliberately absent from script-src and connect-src, so this widens the
-  // policy exactly as far as typography needs and no further.
+  // React 19 preinitializes the stylesheet through fetch in production, so the
+  // stylesheet host also appears in connect-src. It remains absent from
+  // script-src and the font files stay restricted to fonts.gstatic.com.
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https://*.avenick.com https://placehold.co",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self'",
+  "connect-src 'self' https://fonts.googleapis.com",
   "worker-src 'none'",
   "child-src 'none'",
   "frame-src 'none'",
@@ -110,19 +110,21 @@ const nextConfig = {
   // @avenick/config/security-headers so all three portals stay in step.
   async headers() {
     const backend = process.env.NEXT_PUBLIC_BACKEND_URL?.trim();
+    const isLocalPreview = process.env.AVENICK_LOCAL_PREVIEW === "1";
+    const isDevLike = process.env.NODE_ENV !== "production" || isLocalPreview;
     return [
       securityHeadersRoute({
         imgSrc: imageOriginsFrom(remoteImagePatterns, {
-          isDev: process.env.NODE_ENV !== "production",
+          isDev: isDevLike,
         }),
         connectSrc: backend ? [backend] : [],
-        isDev: process.env.NODE_ENV !== "production",
+        isDev: isDevLike,
       }),
       // The spatial-commerce shell is stricter than the baseline: it renders a
       // WebGL canvas behind an authenticated route, so it pins its own CSP and
       // is never cached or framed. Route rules are additive in Next, and the
       // more specific source wins for the headers it names.
-      ...(process.env.NODE_ENV === "production"
+      ...(process.env.NODE_ENV === "production" && !isLocalPreview
         ? [{ source: "/b2b/spatial-commerce/:path*", headers: spatialCommerceHeaders }]
         : []),
     ];

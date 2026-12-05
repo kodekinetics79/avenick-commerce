@@ -59,11 +59,17 @@ describe("font policy", () => {
     );
   });
 
-  it("does not widen script-src or connect-src for fonts", () => {
-    // Typography needs stylesheets and font files. Nothing else.
-    const scriptSrc = /"script-src([^"]*)"/.exec(config)?.[1] ?? "";
-    const connectSrc = /"connect-src([^"]*)"/.exec(config)?.[1] ?? "";
+  it("keeps fonts out of script-src and permits React's stylesheet preinitialization", () => {
+    const scriptStart = config.indexOf("const scriptSrc");
+    const scriptEnd = config.indexOf("const csp", scriptStart);
+    const scriptSrc = config.slice(scriptStart, scriptEnd);
+    const connectStart = config.indexOf("`connect-src ${[");
+    const connectSrc = config.slice(connectStart, connectStart + 400);
+
+    expect(scriptStart).toBeGreaterThanOrEqual(0);
+    expect(connectStart).toBeGreaterThanOrEqual(0);
     expect(scriptSrc).not.toContain("fonts.g");
-    expect(connectSrc).not.toContain("fonts.g");
+    expect(connectSrc).toContain("https://fonts.googleapis.com");
+    expect(connectSrc).not.toContain("https://fonts.gstatic.com");
   });
 });

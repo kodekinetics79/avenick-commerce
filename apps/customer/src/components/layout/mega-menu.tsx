@@ -72,7 +72,7 @@ export function MegaMenu({ id, href, label, menuLabel, active = false, columns }
         <button
           {...triggerProps}
           aria-label={menuLabel}
-          className="u-focus -ms-1.5 grid h-7 w-6 place-items-center rounded-nested text-ink-3 transition-colors duration-hover ease-standard hover:text-ink-1"
+          className="u-focus grid h-8 w-8 place-items-center rounded-nested text-ink-3 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
         >
           <ChevronDown
             aria-hidden="true"
@@ -111,7 +111,12 @@ export function MegaMenu({ id, href, label, menuLabel, active = false, columns }
           )}
         >
           <Surface rung={4} id={id} className="u-pop w-full p-5">
-            <div className={cn("grid gap-x-8 gap-y-5", wide ? "grid-cols-2 xl:grid-cols-3" : "grid-cols-2")}>
+            <div
+              className={cn(
+                "grid gap-x-8 gap-y-5",
+                wide ? "grid-cols-2 xl:grid-cols-3" : "grid-cols-2",
+              )}
+            >
               {columns.map((column) => (
                 <div key={column.title}>
                   <Eyebrow as="h2" className="mb-2 px-2">

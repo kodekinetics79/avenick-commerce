@@ -453,7 +453,7 @@ function SellerMark({ name, className }: { name: string; className?: string }) {
       rung={1}
       aria-hidden="true"
       className={cn(
-        "grid shrink-0 place-items-center rounded-nested font-medium text-ink-1",
+        "seller-mark grid shrink-0 place-items-center rounded-nested font-medium text-ink-1",
         className,
       )}
     >
@@ -639,7 +639,7 @@ function SidebarBody({
           bar's, even for a page that passed neither a name nor a tier. */}
       <div
         className={cn(
-          "flex h-16 shrink-0 items-center gap-3 border-b border-hairline px-3",
+          "seller-identity flex h-16 shrink-0 items-center gap-3 border-b border-hairline px-3",
           collapsed && "justify-center px-2",
         )}
       >
@@ -659,7 +659,7 @@ function SidebarBody({
       <nav
         aria-label={t("shell.navAriaLabel")}
         className={cn(
-          "px-2 py-3",
+          "seller-navigation px-2 py-3",
           // scrollbar-thin, not scrollbar-hide: a nineteen-item nav that scrolls
           // with no visible scrollbar hides the fact that there is more below it.
           isRail && "scrollbar-thin flex-1 overflow-y-auto",
@@ -674,7 +674,7 @@ function SidebarBody({
         />
       </nav>
 
-      <div className="shrink-0 space-y-0.5 border-t border-hairline p-2">
+      <div className="seller-rail-footer shrink-0 space-y-0.5 border-t border-hairline p-2">
         {canManageSettings && (
           <span className="block" title={collapsed ? t("shell.settings") : undefined}>
             <NavItem
@@ -713,7 +713,11 @@ function SidebarBody({
   // coloured bar painted on top of it. Square corners and a single inline-end
   // edge, because a full-height rail is not a card.
   return (
-    <Surface rung={1} bare className="flex h-full flex-col rounded-none border-e border-border">
+    <Surface
+      rung={1}
+      bare
+      className="seller-rail-surface flex h-full flex-col rounded-none border-e border-border"
+    >
       {body}
     </Surface>
   );
@@ -848,14 +852,25 @@ export function SellerLayout({
   return (
     <ToastProvider>
       <CommandPalette permissions={permissions} />
+      <a
+        href="#seller-main-content"
+        className="u-focus u-ui sr-only focus:not-sr-only focus:absolute focus:start-3 focus:top-3 focus:z-layer focus:rounded-nested focus:bg-primary focus:px-4 focus:py-2 focus:font-medium focus:text-primary-foreground"
+      >
+        {t("shell.skipToContent")}
+      </a>
       {/* No background on the shell. <body> paints --surface-0 and the ambient
           field sits behind it at z-index -1; an opaque wrapper here would cover
           both, which is how a tinted ground silently becomes flat white again. */}
-      <div className="flex h-dvh overflow-hidden">
+      <div className="seller-shell flex h-dvh overflow-hidden">
         {/* Desktop rail. The width is deliberately NOT transitioned: width is a
             layout property, and animating one thrashes layout on every frame of
             the collapse. The state has already changed, so it arrives at once. */}
-        <aside className={cn("hidden shrink-0 lg:flex lg:flex-col", collapsed ? "w-14" : "w-56")}>
+        <aside
+          className={cn(
+            "seller-rail hidden shrink-0 lg:flex lg:flex-col",
+            collapsed ? "w-[4.5rem]" : "w-64",
+          )}
+        >
           <SidebarBody
             variant="rail"
             collapsed={collapsed}
@@ -892,7 +907,7 @@ export function SellerLayout({
           // but the scrim, the focus trap and the scroll lock are portalled
           // siblings that no media query reaches — the effect is what actually
           // retires the drawer when the rail takes over.
-          className="lg:hidden"
+          className="seller-mobile-drawer lg:hidden"
         >
           {/* Tapping the entry for the page you are already on produces no route
               change, so the pathname effect never fires and the drawer sat open
@@ -930,7 +945,7 @@ export function SellerLayout({
               own box and never passes underneath this bar, so a backdrop-filter
               here would blur nothing while spending one of the portal's two
               permitted blurred surfaces. */}
-          <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
+          <header className="seller-topbar flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border px-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-1">
               <button
                 ref={sidebarTriggerRef}
@@ -975,7 +990,7 @@ export function SellerLayout({
                 aria-haspopup="dialog"
                 aria-keyshortcuts="Meta+K Control+K"
                 onClick={() => window.dispatchEvent(new Event("open-command-palette"))}
-                className="u-focus ms-3 hidden items-center gap-2 rounded-nested border border-border px-2.5 text-meta text-ink-3 transition-colors duration-hover ease-standard hover:text-ink-1 md:flex"
+                className="seller-command-search u-focus ms-3 hidden items-center gap-2 rounded-nested border border-border px-3 text-meta text-ink-3 transition-colors duration-hover ease-standard hover:text-ink-1 md:flex"
                 style={{ height: "var(--control-h-md)" }}
               >
                 <Search className="h-3.5 w-3.5" aria-hidden="true" />
@@ -986,7 +1001,7 @@ export function SellerLayout({
               </button>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="seller-topbar-actions flex shrink-0 items-center gap-1">
               <ThemeToggle
                 labels={{ toDark: t("shell.themeToDark"), toLight: t("shell.themeToLight") }}
               />
@@ -1096,11 +1111,12 @@ export function SellerLayout({
               anything that wants to lock scrolling behind a layer has to lock this
               box, not the document. */}
           <main
+            id="seller-main-content"
             data-scroll-container
             tabIndex={0}
-            className="u-focus min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-6"
+            className="seller-main u-focus min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 lg:p-8"
           >
-            {children}
+            <div className="seller-workspace mx-auto w-full max-w-[1500px]">{children}</div>
           </main>
         </div>
       </div>
