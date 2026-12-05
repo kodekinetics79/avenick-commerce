@@ -32,7 +32,9 @@ export interface CartItem {
 
 interface CartStore {
   items: CartItem[];
+  activeChannel: "B2C" | "B2B";
   currency: string;
+  setActiveChannel: (channel: "B2C" | "B2B") => void;
   addItem: (item: Omit<CartItem, "id"> & { id?: string }) => void;
   removeItem: (id: string) => void;
   /**
@@ -43,9 +45,15 @@ interface CartStore {
    */
   setQty: (id: string, qty: number) => void;
   clearCart: () => void;
+  clearAllCarts: () => void;
   total: () => number;
   itemCount: () => number;
 }
+
+export const cartItemsForChannel = (
+  items: readonly CartItem[],
+  channel: "B2C" | "B2B",
+) => items.filter((item) => (item.channel ?? "B2C") === channel);
 
 /**
  * Upper bound for the cart stepper (the brief's limit for the in-cart
@@ -95,16 +103,31 @@ export const useCartStore = create<CartStore>()(
   persist(
     (set, get) => ({
       items: [],
+      activeChannel: "B2C",
       currency: defaultStorefrontCurrency(),
+      setActiveChannel: (activeChannel) => set({ activeChannel }),
 
       addItem: (item) => {
-        const key = `${item.productId}-${item.variantId ?? ""}`;
+        const channel = item.channel ?? "B2C";
+        const key = `${channel}-${item.productId}-${item.variantId ?? ""}`;
         set((state) => {
-          const existing = state.items.find((i) => `${i.productId}-${i.variantId ?? ""}` === key);
+          const existing = state.items.find(
+            (i) => `${i.channel ?? "B2C"}-${i.productId}-${i.variantId ?? ""}` === key,
+          );
           if (existing) {
-            return { items: state.items.map((i) => `${i.productId}-${i.variantId ?? ""}` === key ? replaceCartCommercialSelection(i, item) : i) };
+            return {
+              activeChannel: channel,
+              items: state.items.map((i) =>
+                `${i.channel ?? "B2C"}-${i.productId}-${i.variantId ?? ""}` === key
+                  ? replaceCartCommercialSelection(i, { ...item, channel })
+                  : i,
+              ),
+            };
           }
-          return { items: [...state.items, { ...item, id: item.id ?? key }] };
+          return {
+            activeChannel: channel,
+            items: [...state.items, { ...item, channel, id: key }],
+          };
         });
       },
 
@@ -127,12 +150,27 @@ export const useCartStore = create<CartStore>()(
         }));
       },
 
-      clearCart: () => set({ items: [] }),
+      clearCart: () => set((state) => ({
+        items: state.items.filter((item) => (item.channel ?? "B2C") !== state.activeChannel),
+      })),
+      clearAllCarts: () => set({ items: [], activeChannel: "B2C" }),
 
-      total: () => get().items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0),
+      total: () => cartItemsForChannel(get().items, get().activeChannel)
+        .reduce((sum, i) => sum + i.unitPrice * i.qty, 0),
 
-      itemCount: () => get().items.reduce((sum, i) => sum + i.qty, 0),
+      itemCount: () => cartItemsForChannel(get().items, get().activeChannel)
+        .reduce((sum, i) => sum + i.qty, 0),
     }),
-    { name: "avenick-cart" }
+    {
+      name: "avenick-cart",
+      version: 2,
+      migrate: (persisted) => {
+        const state = persisted as Partial<CartStore> | undefined;
+        const items = Array.isArray(state?.items)
+          ? state.items.map((item) => ({ ...item, channel: item.channel ?? "B2C" as const }))
+          : [];
+        return { ...state, items, activeChannel: state?.activeChannel ?? "B2C" } as CartStore;
+      },
+    }
   )
 );

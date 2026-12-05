@@ -61,15 +61,15 @@ const PRIORITY_LABEL: Record<string, string> = {
 const TICKET_LIMIT = 50;
 
 export default async function TicketsPage() {
-  const { seller, membership } = await requireSellerPermission("support.view");
+  const { seller, membership, userId } = await requireSellerPermission("support.view");
 
   const [tickets, total] = await Promise.all([
     db.supportTicket.findMany({
-      where: { userId: seller.userId },
+      where: { userId },
       orderBy: { createdAt: "desc" },
       take: TICKET_LIMIT,
     }),
-    db.supportTicket.count({ where: { userId: seller.userId } }),
+    db.supportTicket.count({ where: { userId } }),
   ]);
 
   const openTickets = tickets.filter((ticket) => statusView(ticket.status).open);

@@ -82,7 +82,6 @@ function expectPublicSafe(value: unknown) {
     "commercialMetadata",
     "listingHealth",
     "issues",
-    "manufacturerPartNumber",
     "erpCode",
     "PRIVATE",
     '"type":"B2B"',
@@ -112,6 +111,7 @@ describe("public catalog API discovery boundary", () => {
       isB2CEnabled: false,
       prices: [],
       cardPrice: null,
+      manufacturerPartNumber: "1145A",
     });
     expect(body.products[0].inventory).toEqual([{ inStock: false, status: "UNCONFIRMED" }]);
     expectPublicSafe(body);
@@ -134,6 +134,7 @@ describe("public catalog API discovery boundary", () => {
       isB2CEnabled: false,
       prices: [],
       brand: { nameEn: "Mennekes", nameAr: null },
+      manufacturerPartNumber: "1145A",
     });
     expect(JSON.stringify(body.data)).not.toContain("private-brand-id");
     expect(body.data.inventory).toEqual([

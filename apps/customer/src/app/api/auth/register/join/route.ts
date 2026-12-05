@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { CompanyStatus, db } from "@avenick/database";
 import { RegisterJoinSchema } from "@avenick/types";
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { domainMatchesCompany, emailDomainOf } from "@avenick/utils";
 import { selfOrigin } from "@avenick/utils/portal-config";
@@ -106,7 +106,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body: unknown = await req.json().catch(() => null);
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 32 * 1024, maxArrayItems: 50, maxTotalNodes: 500 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    }
+    const body: unknown = bodyResult.data;
     const parsed = RegisterJoinSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

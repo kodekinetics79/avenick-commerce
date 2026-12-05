@@ -34,6 +34,15 @@ export type CatalogDetailSource = {
   origin: string | null;
   weight: unknown;
   moq: number;
+  commercialMetadata?: {
+    manufacturerPartNumber: string | null;
+    uom: string | null;
+    packQty: number | null;
+    deliveryLeadTimeDays: number | null;
+    leadTimeText: string | null;
+    hsCode: string | null;
+    incoterms: string | null;
+  } | null;
   images: Array<{ url: string; altEn: string | null; altAr: string | null; isPrimary: boolean; sortOrder: number }>;
   prices: DetailPrice[];
   inventory: Array<{ variantId: string | null; available: number }>;
@@ -79,6 +88,13 @@ export type CatalogDetailSource = {
    * "recent" when it has to.
    */
   reviewTotal?: number;
+  compliance?: Array<{
+    id: string;
+    type: string;
+    fileName: string;
+    issuingBody: string | null;
+    validUntil: Date | string | null;
+  }>;
 };
 
 /** Explicit anonymous/B2B storefront detail projection. */
@@ -91,6 +107,18 @@ export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" |
     id: source.id,
     sellerId: source.sellerId,
     sku: source.sku,
+    manufacturerPartNumber: source.commercialMetadata?.manufacturerPartNumber ?? null,
+    commercial: source.commercialMetadata
+      ? {
+          manufacturerPartNumber: source.commercialMetadata.manufacturerPartNumber,
+          uom: source.commercialMetadata.uom,
+          packQty: source.commercialMetadata.packQty,
+          deliveryLeadTimeDays: source.commercialMetadata.deliveryLeadTimeDays,
+          leadTimeText: source.commercialMetadata.leadTimeText,
+          hsCode: source.commercialMetadata.hsCode,
+          incoterms: source.commercialMetadata.incoterms,
+        }
+      : null,
     slug: source.slug,
     nameEn: source.nameEn,
     nameAr: source.nameAr,
@@ -157,6 +185,13 @@ export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" |
     },
     reviews: source.reviews.map(({ id, rating, title, body, isVerified, createdAt, user }) => ({
       id, rating, title, body, isVerified, createdAt, user,
+    })),
+    documents: (source.compliance ?? []).map(({ id, type, fileName, issuingBody, validUntil }) => ({
+      id,
+      type,
+      fileName,
+      issuingBody,
+      validUntil,
     })),
     ...(typeof source.reviewTotal === "number" ? { reviewTotal: source.reviewTotal } : {}),
   };

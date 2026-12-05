@@ -91,8 +91,8 @@ describe("cart completions", () => {
     store.addItem(cartLineFromCompletion(row(), "B2C")!);
     store.addItem({ ...cartLineFromCompletion(row({ id: "p2" }), "B2C")!, variantId: "v9" });
     const [plain, variant] = useCartStore.getState().items;
-    expect(plain!.id).toBe(cartLineKey("p1"));
-    expect(variant!.id).toBe(cartLineKey("p2", "v9"));
+    expect(plain!.id).toBe(`B2C-${cartLineKey("p1")}`);
+    expect(variant!.id).toBe(`B2C-${cartLineKey("p2", "v9")}`);
   });
 
   it("opens only through openFor, keeps the featured line across a close, and is never persisted", () => {

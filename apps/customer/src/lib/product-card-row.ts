@@ -25,6 +25,7 @@ export interface CardRow {
   vatRate?: number;
   priceIsFrom?: boolean;
   sku: string;
+  manufacturerPartNumber?: string | null;
   sellerId: string;
   sellerName?: string;
   sellerNameAr?: string;
@@ -50,6 +51,7 @@ export function toCardRow(p: any, locale: "en" | "ar"): CardRow {
     vatRate: p.cardPrice?.vatRate,
     priceIsFrom: p.cardPrice?.isFrom === true,
     sku: p.sku,
+    manufacturerPartNumber: p.manufacturerPartNumber ?? null,
     sellerId: p.sellerId,
     sellerName: p.seller?.businessNameEn,
     sellerNameAr: p.seller?.businessNameAr ?? undefined,

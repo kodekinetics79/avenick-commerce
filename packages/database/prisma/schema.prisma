@@ -125,6 +125,7 @@ enum SellerStatus {
 }
 
 enum DocumentType {
+  DATASHEET
   COMMERCIAL_REGISTRATION
   TRADE_LICENSE
   VAT_CERTIFICATE

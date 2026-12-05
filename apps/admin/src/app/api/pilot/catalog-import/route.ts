@@ -13,6 +13,38 @@ export const dynamic = "force-dynamic";
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024;
 
+class CatalogUploadTooLargeError extends Error {
+  constructor() {
+    super("Catalog upload exceeds the 8 MB pilot-import limit");
+    this.name = "CatalogUploadTooLargeError";
+  }
+}
+
+/** Bound chunked requests too; Content-Length is an early hint, not authority. */
+async function readBoundedBody(request: NextRequest): Promise<Uint8Array> {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_UPLOAD_BYTES) {
+      await reader.cancel();
+      throw new CatalogUploadTooLargeError();
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 function canApplyPilotImport() {
   if (process.env.PILOT_CATALOG_IMPORT !== "1") return false;
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_PILOT_CATALOG_IMPORT !== "1") return false;
@@ -42,11 +74,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const arrayBuffer = await request.arrayBuffer();
-    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > MAX_UPLOAD_BYTES) {
+    const bytes = await readBoundedBody(request);
+    if (bytes.byteLength === 0) {
       return NextResponse.json({ success: false, error: "Catalog file is empty or too large" }, { status: 400 });
     }
-    const file = decodeCatalog(new Uint8Array(arrayBuffer), request.headers.get("content-type") ?? "");
+    const file = decodeCatalog(bytes, request.headers.get("content-type") ?? "");
     const validation = validatePilotCatalog(file);
     const apply = request.nextUrl.searchParams.get("apply") === "1";
 
@@ -91,7 +123,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, applied: true, data: result });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Catalog import failed";
-    const tooLarge = /output length|decompressed limit|buffer/i.test(message);
-    return NextResponse.json({ success: false, error: tooLarge ? "Catalog expands beyond the allowed decompressed size" : message }, { status: tooLarge ? 413 : 400 });
+    const uploadTooLarge = error instanceof CatalogUploadTooLargeError;
+    const expandedTooLarge = /output length|decompressed limit|buffer/i.test(message);
+    return NextResponse.json(
+      {
+        success: false,
+        error: uploadTooLarge
+          ? message
+          : expandedTooLarge
+            ? "Catalog expands beyond the allowed decompressed size"
+            : message,
+      },
+      { status: uploadTooLarge || expandedTooLarge ? 413 : 400 },
+    );
   }
 }

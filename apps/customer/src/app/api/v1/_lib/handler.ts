@@ -9,7 +9,15 @@ import { instrumentRequest, type Logger } from "@avenick/observability";
 // imports it; /api/products already reaches for this subpath for the same
 // reason. Importing the barrel here is a trap this repository has been bitten
 // by before.
-import { checkRateLimit, clientIpFrom, type RateLimitRule } from "@avenick/auth/rate-limit";
+import {
+  checkRateLimit,
+  clientIpFrom,
+  InvalidJsonBodyError,
+  readJsonBodyLimited,
+  RequestBodyTooComplexError,
+  RequestBodyTooLargeError,
+  type RateLimitRule,
+} from "@avenick/auth/rate-limit";
 
 import { errorBody, normalizeRequestId, successBody } from "./envelope";
 import { V1Error, fromZodError, isZodError } from "./errors";
@@ -127,11 +135,28 @@ function searchParamsToObject(params: URLSearchParams): Record<string, string | 
 
 async function readJsonBody(req: NextRequest): Promise<unknown> {
   try {
-    return await req.json();
-  } catch {
+    return await readJsonBodyLimited(req);
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError || error instanceof RequestBodyTooComplexError) {
+      throw new V1PayloadTooLargeError();
+    }
+    if (!(error instanceof InvalidJsonBodyError)) throw error;
     throw new V1Error("validation_failed", "The request body is not valid JSON.", {
       fieldErrors: { body: ["Send a JSON object with Content-Type: application/json."] },
     });
+  }
+}
+
+/** HTTP 413 with the existing validation envelope until the mobile contract's
+ * closed code set gains a dedicated payload-too-large member. */
+class V1PayloadTooLargeError extends V1Error {
+  override readonly status = 413;
+
+  constructor() {
+    super("validation_failed", "The request body is too large.", {
+      fieldErrors: { body: ["Reduce the number of items and try again."] },
+    });
+    this.name = "V1PayloadTooLargeError";
   }
 }
 

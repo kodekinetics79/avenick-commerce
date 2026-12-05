@@ -55,6 +55,23 @@ async function selectFirstOption(page: Page, trigger: Locator) {
 
 async function submitSellerQuote(page: Page, rfqId: string, unitPrice: string, freight: string, testInfo: TestInfo, evidenceName: string) {
   await page.goto(url("seller", `/quotes/submit?rfq=${encodeURIComponent(rfqId)}`), { waitUntil: "domcontentloaded" });
+  expect(new URL(page.url()).pathname).toBe("/quotes/submit");
+
+  // Prove the seller-scoped API projection contains quoteable inventory before
+  // we inspect the rendered form. This separates a real empty-catalog state
+  // from a server-rendering/backend-origin failure that would otherwise look
+  // like the same missing selector.
+  const projectionResponse = await page.request.get(
+    url("seller", `/api/seller/rfqs/${encodeURIComponent(rfqId)}`),
+  );
+  expect(projectionResponse.status()).toBe(200);
+  const projection = await projectionResponse.json();
+  const productCount = Number(projection?.data?.products?.length ?? 0);
+  await testInfo.attach(`${evidenceName}.projection.json`, {
+    body: JSON.stringify({ rfqId, productCount }, null, 2),
+    contentType: "application/json",
+  });
+  expect(productCount, "Invited seller has no eligible products for this RFQ").toBeGreaterThan(0);
 
   const form = page.locator("form").filter({ has: page.locator('[id^="product-"]') });
   await expect(form).toHaveCount(1);

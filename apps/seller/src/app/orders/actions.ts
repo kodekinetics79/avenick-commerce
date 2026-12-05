@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireSellerPermission } from "@/lib/auth";
+import { requireSellerActionPermission as requireSellerPermission } from "@/lib/auth";
 import { db, advanceSellerOrderItems } from "@avenick/database";
 
 const ALLOWED = ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"] as const;

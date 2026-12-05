@@ -5,12 +5,16 @@ import { Button, Eyebrow, StatusPill } from "@avenick/ui";
 import { db } from "@avenick/database";
 import { MainLayout } from "@/components/layout/main-layout";
 import { auth } from "@/lib/auth-instance";
+import { b2bMetadata, getB2BT } from "@/components/b2b/i18n";
 import { CompanyCompletionForm } from "./company-completion-form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Complete company profile" };
+export async function generateMetadata() {
+  return b2bMetadata("meta.companyComplete");
+}
 
 export default async function CompleteCompanyPage() {
+  const t = await getB2BT();
   const session = await auth();
   const userId = (session?.user as { id?: string } | undefined)?.id;
   if (!userId) redirect("/login?callbackUrl=%2Fb2b%2Fcompany%2Fcomplete");
@@ -37,22 +41,23 @@ export default async function CompleteCompanyPage() {
       <main className="mx-auto max-w-3xl space-y-block px-4 py-block lg:py-section">
         <header>
           <Eyebrow className="flex items-center gap-1.5">
-            <Building2 className="h-3.5 w-3.5" aria-hidden="true" /> Company onboarding
+            <Building2 className="h-3.5 w-3.5" aria-hidden="true" /> {t("companyComplete.eyebrow")}
           </Eyebrow>
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <h1 className="u-h2 text-ink-1">Complete {member.company.nameEn}</h1>
+            <h1 className="u-h2 text-ink-1">
+              {t("companyComplete.title", { company: member.company.nameEn })}
+            </h1>
             <StatusPill tone="warning" dot>
-              Information needed
+              {t("companyComplete.status")}
             </StatusPill>
           </div>
           <p className="u-lead mt-3 max-w-prose text-ink-2">
-            Confirm the company’s legal details. Submitting sends the profile to the platform
-            administrator for verification; it does not activate purchasing yet.
+            {t("companyComplete.description")}
           </p>
         </header>
         <CompanyCompletionForm company={member.company} />
         <Button asChild variant="ghost">
-          <Link href="/b2b/register">Back to account status</Link>
+          <Link href="/b2b/register">{t("companyComplete.back")}</Link>
         </Button>
       </main>
     </MainLayout>

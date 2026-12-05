@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { db, recordIntegrationInbound } from "@avenick/database";
 import { z } from "zod";
+import { readTextBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -131,9 +132,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sy
   if (contentLength > MAX_BODY_BYTES)
     return NextResponse.json({ error: "Payload too large" }, { status: 413 });
 
-  const rawBody = await request.text();
-  if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  let rawBody: string;
+  try {
+    rawBody = await readTextBodyLimited(request, { maxBytes: MAX_BODY_BYTES });
+  } catch (error) {
+    const status = requestBodyErrorStatus(error) ?? 400;
+    return NextResponse.json({ error: status === 413 ? "Payload too large" : "Invalid integration event" }, { status });
   }
   const timestamp = request.headers.get("x-avenick-timestamp") ?? "";
   const signature = request.headers.get("x-avenick-signature") ?? "";

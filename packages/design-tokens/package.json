@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "postcss": "^8.4.49"
+    "postcss": "^8.5.23"
   },
   "devDependencies": {
     "@avenick/config": "workspace:*",

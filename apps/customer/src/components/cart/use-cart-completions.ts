@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useCartStore } from "@/stores/cart";
+import { cartItemsForChannel, useCartStore } from "@/stores/cart";
 import { useCartDrawerStore } from "./cart-drawer-store";
 import type { CartCompletionsLoader } from "./completions";
 
@@ -22,7 +22,12 @@ import type { CartCompletionsLoader } from "./completions";
  * props or written with `useCartDrawerStore.getState().setCompletions`.
  */
 export function useCartCompletions(loader: CartCompletionsLoader | undefined, active: boolean) {
-  const items = useCartStore((s) => s.items);
+  const allItems = useCartStore((s) => s.items);
+  const activeChannel = useCartStore((s) => s.activeChannel);
+  const items = React.useMemo(
+    () => cartItemsForChannel(allItems, activeChannel),
+    [allItems, activeChannel],
+  );
   const setCompletions = useCartDrawerStore((s) => s.setCompletions);
   // One string per distinct cart composition, so the effect keys on WHAT is in
   // the cart rather than on the array identity that changes on every quantity

@@ -217,6 +217,23 @@ export function isSellerDocumentType(value: string): value is SellerDocumentType
   return (SELLER_DOCUMENT_TYPES as readonly string[]).includes(value);
 }
 
+/** Product evidence is deliberately separate from organization identity/KYC. */
+export const PRODUCT_DOCUMENT_TYPES = [
+  "DATASHEET",
+  "SASO_CERTIFICATE",
+  "SFDA_APPROVAL",
+  "HALAL_CERTIFICATE",
+  "ESMA_CERTIFICATE",
+  "ISO_CERTIFICATE",
+  "OTHER",
+] as const;
+
+export type ProductDocumentType = (typeof PRODUCT_DOCUMENT_TYPES)[number];
+
+export function isProductDocumentType(value: string): value is ProductDocumentType {
+  return (PRODUCT_DOCUMENT_TYPES as readonly string[]).includes(value);
+}
+
 /**
  * The RFQ form's address for THIS product, not just for its supplier.
  *

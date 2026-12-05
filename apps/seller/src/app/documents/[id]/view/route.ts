@@ -8,7 +8,10 @@ import {
   isKeyInUploadNamespace,
 } from "@avenick/utils/browser-upload-policy";
 import { presignGetUrl } from "@avenick/utils/s3";
-import { ONBOARDING_SELLER_STATUSES, requireSellerAnyPermission } from "@/lib/auth";
+import {
+  ONBOARDING_SELLER_STATUSES,
+  requireSellerActionAnyPermission as requireSellerAnyPermission,
+} from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 

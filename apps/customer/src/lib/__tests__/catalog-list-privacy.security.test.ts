@@ -16,13 +16,19 @@ describe("public catalog list privacy DTO", () => {
       variants: [{ id: "variant", prices: [] }],
       category: { nameEn: "Category", nameAr: "Category", slug: "category" }, brand: null,
       seller: { businessNameEn: "Seller", businessNameAr: null, tier: "VERIFIED", rating: 5 },
+      commercialMetadata: {
+        manufacturerPartNumber: "1145A",
+        purchasePrice: 1,
+        vendorCode: "PRIVATE-VENDOR",
+      },
       listingHealth: 12, issues: [{ message: "Missing confidential document" }], createdAt: new Date(),
     } as never, "B2C", "AED");
     expect(dto.prices).toHaveLength(1);
     expect(dto.inventory).toEqual([{ inStock: true, status: "IN_STOCK" }]);
     expect(dto.hasVariants).toBe(true);
+    expect(dto.manufacturerPartNumber).toBe("1145A");
     const serialized = JSON.stringify(dto);
-    for (const privateField of ["reservedQty", "qty", "listingHealth", "issues", "createdAt", "Missing confidential document"]) {
+    for (const privateField of ["reservedQty", "qty", "listingHealth", "issues", "createdAt", "Missing confidential document", "purchasePrice", "PRIVATE-VENDOR", "commercialMetadata"]) {
       expect(serialized).not.toContain(privateField);
     }
   });

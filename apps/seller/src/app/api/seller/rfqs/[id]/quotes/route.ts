@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSellerRfqQuoteWorkspace, submitSupplierQuote } from "@avenick/database";
 import { getServerSellerContext, sellerHasPermission } from "@/lib/seller-server";
 import { SellerQuotePayloadSchema } from "@/lib/seller-quote-contract";
+import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,18 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
     );
   }
 
-  const parsed = SellerQuotePayloadSchema.safeParse(await request.json().catch(() => null));
+  let body: unknown;
+  try {
+    body = await readJsonBodyLimited(request);
+  } catch (error) {
+    const status = requestBodyErrorStatus(error);
+    if (status) return NextResponse.json(
+      { success: false, error: status === 413 ? "Request body is too large" : "Invalid JSON body" },
+      { status },
+    );
+    throw error;
+  }
+  const parsed = SellerQuotePayloadSchema.safeParse(body);
   if (!parsed.success || parsed.data.rfqId !== params.id) {
     return NextResponse.json(
       {

@@ -1876,6 +1876,12 @@
   }
 }
 
+@media (min-width: 768px) and (max-width: 899px) {
+  .marketplace-search-form {
+    grid-template-columns: minmax(0, 1fr) 9rem 7.5rem 10rem;
+  }
+}
+
 @media (max-width: 767px) {
   .marketplace-hero-stage {
     min-height: 38rem;

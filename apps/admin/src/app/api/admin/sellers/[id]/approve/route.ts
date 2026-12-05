@@ -18,6 +18,12 @@ export async function PUT(_req: NextRequest, props: { params: Promise<{ id: stri
     const seller = await approveSeller(params.id, admin.userId);
     return NextResponse.json({ success: true, data: seller });
   } catch (error) {
+    if (error instanceof Error && error.name === "SellerApprovalEvidenceError") {
+      return NextResponse.json(
+        { success: false, error: error.message, code: "SELLER_EVIDENCE_INCOMPLETE" },
+        { status: 409 },
+      );
+    }
     // A stale-page refusal is an expected outcome, told apart from a failure so
     // the reviewer reloads instead of retrying a decision that cannot land.
     if (error instanceof SellerNotPendingError) {

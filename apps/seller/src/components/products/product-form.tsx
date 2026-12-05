@@ -1323,6 +1323,7 @@ export function ProductForm({
               type="file"
               accept={IMAGE_ACCEPT}
               multiple
+              aria-label={t("form.images.dropzoneIdle")}
               className="sr-only"
               onChange={(event) => event.target.files && uploadFiles(event.target.files)}
             />

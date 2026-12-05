@@ -74,6 +74,8 @@ export default async function ShipmentsPage() {
     "shipments.view",
     "shipments.manage",
   ]);
+  const canManage =
+    membership.permissions.includes("*") || membership.permissions.includes("shipments.manage");
 
   /**
    * A status arrives as a string from this page's own query. An enum nobody has
@@ -192,7 +194,7 @@ export default async function ShipmentsPage() {
                         </p>
                       </div>
 
-                      {nextTarget && (
+                      {canManage && nextTarget && (
                         <form
                           action={advanceShipment.bind(null, sh.id)}
                           className="shrink-0 text-end"

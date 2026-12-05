@@ -63,6 +63,20 @@ describe("getProductBySlug seller verification basis", () => {
     expect(documents.select).toEqual({ type: true, reviewedAt: true });
   });
 
+  it("selects only customer-safe commercial identifiers and fulfilment facts", async () => {
+    mocks.findFirst.mockResolvedValue(row([]));
+    await getProductBySlug("p1");
+    expect(mocks.findFirst.mock.calls[0]![0].include.commercialMetadata.select).toEqual({
+      manufacturerPartNumber: true,
+      uom: true,
+      packQty: true,
+      deliveryLeadTimeDays: true,
+      leadTimeText: true,
+      hsCode: true,
+      incoterms: true,
+    });
+  });
+
   it("returns the citation as `verification` and never the relation", async () => {
     const reviewedAt = new Date("2026-02-14T09:00:00.000Z");
     mocks.findFirst.mockResolvedValue(row([{ type: "TRADE_LICENSE", reviewedAt }]));

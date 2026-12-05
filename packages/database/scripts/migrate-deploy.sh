@@ -60,7 +60,13 @@ SLEEP="${MIGRATE_BACKOFF_SECONDS:-6}"
 for i in $(seq 1 "${ATTEMPTS}"); do
   echo "[migrate] prisma migrate deploy — attempt ${i}/${ATTEMPTS}"
   if npx --no-install prisma migrate deploy; then
-    echo "[migrate] migrations applied (or already up to date). ✅"
+    echo "[migrate] migrations applied (or already up to date)."
+    echo "[migrate] encrypting and verifying legacy seller banking details."
+    if ! npx --no-install tsx scripts/encrypt-seller-bank-details.ts; then
+      echo "[migrate] FATAL: seller banking encryption backfill or verification failed" >&2
+      exit 1
+    fi
+    echo "[migrate] banking encryption verified. ✅"
     exit 0
   fi
   if [[ "${i}" -lt "${ATTEMPTS}" ]]; then

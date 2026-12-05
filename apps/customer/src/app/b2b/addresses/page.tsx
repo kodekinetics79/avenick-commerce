@@ -9,6 +9,7 @@ import type { B2BKey } from "@/components/b2b/messages";
 import { createAddress, setDefaultAddress, deleteAddress } from "./actions";
 import { ValidatedForm } from "@/components/b2b/validated-form";
 import { MapPin, Plus, Star } from "lucide-react";
+import { ConfirmSubmitButton } from "@/components/b2b/confirm-submit-button";
 
 export async function generateMetadata() {
   return b2bMetadata("sites.title");
@@ -155,9 +156,14 @@ export default async function AddressesPage() {
                       </form>
                     )}
                     <form action={deleteAddress.bind(null, a.id)} className="ms-auto">
-                      <Button type="submit" variant="ghost" size="xs" className="hover:text-danger-ink">
+                      <ConfirmSubmitButton
+                        variant="ghost"
+                        size="xs"
+                        className="hover:text-danger-ink"
+                        confirmation={t("sites.deleteConfirm", { name: a.label })}
+                      >
                         {t("common.remove")}
-                      </Button>
+                      </ConfirmSubmitButton>
                     </form>
                   </div>
                 )}

@@ -8,7 +8,7 @@ Help Avenick buyers discover industrial products through a five-level category h
 
 ## Existing foundations and provenance
 
-Inspected /Users/zackkhan/manzil at 8bd505d7 on feat/mobile-foundations. Category already has parentId and arbitrary-depth traversal. readPublicCategoryTree includes published discoverable products and their active ancestors. Category detail pages resolve descendants, render full breadcrumbs, show immediate child links, and offer RFQ when empty. Product listing has its existing filtering and pagination. Reuse these; no new category database model is needed.
+Inspected the Avenick repository at 8bd505d7 on feat/mobile-foundations. Category already has parentId and arbitrary-depth traversal. readPublicCategoryTree includes published discoverable products and their active ancestors. Category detail pages resolve descendants, render full breadcrumbs, show immediate child links, and offer RFQ when empty. Product listing has its existing filtering and pagination. Reuse these; no new category database model is needed.
 
 Local port 13100 belongs to /private/tmp/avenick-portal-refresh-20261204/apps/customer at d5a83edc, not this checkout. Implementation must use an isolated branch/runtime with explicit baseline selection, preserve other worktrees, and identify its preview URL before browser verification. Production deployment is a separate step, not implied by creating a preview.
 

@@ -2,6 +2,7 @@ import { db } from "../index";
 import { read } from "../resilient-ops";
 import {
   PRODUCT_LIST_INCLUDE,
+  PUBLIC_PRODUCT_REVIEW_WHERE,
   PUBLIC_CATALOG_SELLER,
   attachProductRatings,
   type ProductListRow,
@@ -409,7 +410,7 @@ export async function getStorefrontSections(
         // the database never returns the single-review products at all.
         db.productReview.groupBy({
           by: ["productId"],
-          where: { product: visible },
+          where: { product: visible, ...PUBLIC_PRODUCT_REVIEW_WHERE },
           _avg: { rating: true },
           _count: { rating: true },
           having: { rating: { _count: { gte: minReviews } } },

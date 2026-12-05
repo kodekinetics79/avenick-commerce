@@ -106,7 +106,15 @@ const ADVANCE: Array<{
  * same recessed filter well, the same raised bulk bar, the same <ActionReport>
  * and the same always-present 3px commit rule that only ever changes colour.
  */
-export function OrdersTable({ rows, total }: { rows: OrderRow[]; total: number }) {
+export function OrdersTable({
+  rows,
+  total,
+  canFulfill,
+}: {
+  rows: OrderRow[];
+  total: number;
+  canFulfill: boolean;
+}) {
   const t = useTranslations("sellerOps");
   const router = useRouter();
   const { toast } = useToast();
@@ -230,13 +238,15 @@ export function OrdersTable({ rows, total }: { rows: OrderRow[]; total: number }
       width: "30%",
       render: (row) => (
         <div className="flex items-center gap-3">
-          <input
-            type="checkbox"
-            aria-label={t("orders.table.selectOrder", { order: row.orderNumber })}
-            checked={selected.has(row.id)}
-            onChange={() => toggle(row.id)}
-            className="u-focus h-4 w-4 shrink-0 rounded-sm border-border accent-primary"
-          />
+          {canFulfill && (
+            <input
+              type="checkbox"
+              aria-label={t("orders.table.selectOrder", { order: row.orderNumber })}
+              checked={selected.has(row.id)}
+              onChange={() => toggle(row.id)}
+              className="u-focus h-4 w-4 shrink-0 rounded-sm border-border accent-primary"
+            />
+          )}
           <div className="min-w-0">
             {/* Mono is for the reference, never for the money beside it. */}
             <Link
@@ -358,17 +368,21 @@ export function OrdersTable({ rows, total }: { rows: OrderRow[]; total: number }
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-ui text-ink-2">
-            <input
-              type="checkbox"
-              checked={allVisibleSelected}
-              onChange={toggleAllVisible}
-              disabled={visibleIds.length === 0}
-              className="u-focus h-4 w-4 rounded-sm border-border accent-primary"
-            />
-            {t("orders.table.selectAll", { count: visibleIds.length })}
-          </label>
-          <Divider orientation="vertical" className="h-5" />
+          {canFulfill && (
+            <>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-ui text-ink-2">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleAllVisible}
+                  disabled={visibleIds.length === 0}
+                  className="u-focus h-4 w-4 rounded-sm border-border accent-primary"
+                />
+                {t("orders.table.selectAll", { count: visibleIds.length })}
+              </label>
+              <Divider orientation="vertical" className="h-5" />
+            </>
+          )}
           <span className="u-meta text-ink-3">
             {visible.length === rows.length
               ? t("orders.table.rangeAll", { shown: rows.length, total })
@@ -431,7 +445,7 @@ export function OrdersTable({ rows, total }: { rows: OrderRow[]; total: number }
       {/* The bulk bar. Raised and OPAQUE rather than glass: body text and three
           commit actions live on it, and law 5 does not allow that contrast to
           depend on whatever happens to be scrolled behind it. */}
-      {selected.size > 0 && (
+      {canFulfill && selected.size > 0 && (
         <Surface
           rung={4}
           role="group"

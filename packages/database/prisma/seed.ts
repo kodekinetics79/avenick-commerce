@@ -110,10 +110,7 @@ async function main() {
   
   await prisma.message.deleteMany({});
   await prisma.messageThread.deleteMany({});
-  
-  await prisma.rFQItem.deleteMany({});
-  await prisma.rFQRequest.deleteMany({});
-  
+
   await prisma.sellerPayoutItem.deleteMany({});
   await prisma.sellerPayout.deleteMany({});
   await prisma.commission.deleteMany({});
@@ -127,7 +124,32 @@ async function main() {
   await prisma.orderStatusHistory.deleteMany({});
   await prisma.orderItem.deleteMany({});
   await prisma.order.deleteMany({});
-  await prisma.purchaseOrder.deleteMany({});
+
+  // Quote-sourced purchase orders, accepted quotes and supersession pointers
+  // are immutable under normal commerce writes. This deliberately destructive
+  // local/pilot reset unwinds them inside one atomic transaction, temporarily
+  // disabling the USER triggers on the four commerce tables that protect those transitions.
+  // ALTER TABLE is transactional in PostgreSQL, so any failure restores every
+  // trigger automatically rather than leaving the database unguarded.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('ALTER TABLE "PurchaseOrderItem" DISABLE TRIGGER USER');
+    await tx.$executeRawUnsafe('ALTER TABLE "RFQRequest" DISABLE TRIGGER USER');
+    await tx.$executeRawUnsafe('ALTER TABLE "RFQQuote" DISABLE TRIGGER USER');
+    await tx.$executeRawUnsafe('ALTER TABLE "RFQQuoteItem" DISABLE TRIGGER USER');
+
+    await tx.purchaseOrder.deleteMany({});
+    await tx.rFQRequest.updateMany({ data: { acceptedQuoteId: null } });
+    await tx.rFQQuoteItem.deleteMany({});
+    await tx.rFQQuote.deleteMany({});
+    await tx.rFQSupplierInvitation.deleteMany({});
+    await tx.rFQItem.deleteMany({});
+    await tx.rFQRequest.deleteMany({});
+
+    await tx.$executeRawUnsafe('ALTER TABLE "RFQQuoteItem" ENABLE TRIGGER USER');
+    await tx.$executeRawUnsafe('ALTER TABLE "RFQQuote" ENABLE TRIGGER USER');
+    await tx.$executeRawUnsafe('ALTER TABLE "RFQRequest" ENABLE TRIGGER USER');
+    await tx.$executeRawUnsafe('ALTER TABLE "PurchaseOrderItem" ENABLE TRIGGER USER');
+  });
   await prisma.approvalPolicy.deleteMany({});
   
   await prisma.supportTicket.deleteMany({});
@@ -227,11 +249,6 @@ async function main() {
       // (customer products/[slug]) reads the column and shows no star when it is
       // null. A literal here would have been a rating no review backs, shown to
       // buyers as if it were one, so the schema defaults stand.
-      bankDetails: {
-        iban: "AE070331234567890123456",
-        bankName: "Emirates NBD",
-        accountName: "Gulf Industrial Supplies LLC",
-      },
       documents: {
         create: [
           {
@@ -473,6 +490,18 @@ async function main() {
     }),
   ]);
   const [industCat, elecCat, officeCat, safetyCat, foodCat, buildCat] = cats;
+  const protectiveWorkwearCat = await prisma.category.upsert({
+    where: { slug: "protective-workwear" },
+    update: { parentId: safetyCat.id, isActive: true },
+    create: {
+      nameEn: "Protective Workwear",
+      nameAr: "ملابس واقية",
+      slug: "protective-workwear",
+      iconName: "ShieldCheck",
+      sortOrder: 1,
+      parentId: safetyCat.id,
+    },
+  });
   console.log("✅ Categories seeded");
 
   // ── BRANDS ──────────────────────────────────────────────────────────────────
@@ -499,7 +528,7 @@ async function main() {
     create: {
       id: "wh-platform-dubai",
       nameEn: "Avenick Fulfillment Center - Dubai",
-      nameAr: "مركز توزيع منزل - دبي",
+      nameAr: "مركز توزيع أفينيك - دبي",
       type: WarehouseType.PLATFORM,
       country: Country.AE,
       city: "Dubai",
@@ -576,10 +605,12 @@ async function main() {
       origin: Country.AE, moq: 10,
       stock: 5000, b2bPrice: 18.50, b2bBulkPrice: 15.00, b2bBulkQty: 100,
       listingHealth: 92,
-      images: [
-        { url: "https://placehold.co/600x600/FFD700/000?text=Safety+Helmet", isPrimary: true },
-        { url: "https://placehold.co/600x600/FFD700/000?text=Side+View", isPrimary: false },
-      ],
+      images: [{
+        url: "/catalog/demo/safety-helmet.webp",
+        altEn: "Safety helmet in an industrial facility",
+        altAr: "خوذة سلامة في منشأة صناعية",
+        isPrimary: true,
+      }],
     },
     {
       sku: "SAFETY-VEST-HI-VIS-M",
@@ -588,7 +619,7 @@ async function main() {
       nameAr: "سترة أمان عاكسة - مقاس متوسط",
       descriptionEn: "EN ISO 20471 Class 2 high-visibility vest for road workers and site personnel.",
       descriptionAr: "سترة عاكسة للرؤية العالية EN ISO 20471 فئة 2 لعمال الطريق وموظفي المواقع.",
-      categoryId: safetyCat.id,
+      categoryId: protectiveWorkwearCat.id,
       status: ProductStatus.ACTIVE, isB2C: true, isB2B: true,
       origin: Country.AE, moq: 1,
       stock: 8000, b2cPrice: 22.00, b2bPrice: 15.00, b2bBulkPrice: 11.50, b2bBulkQty: 50,
@@ -612,7 +643,7 @@ async function main() {
       origin: Country.SA, moq: 1,
       stock: 50000, b2cPrice: 45.00, b2bPrice: 35.00, b2bBulkPrice: 29.00, b2bBulkQty: 100,
       listingHealth: 95,
-      images: [{ url: "https://placehold.co/600x600/1A73E8/fff?text=Nitrile+Gloves", isPrimary: true }],
+      images: [{ url: "/catalog/demo/nitrile-gloves.webp", altEn: "Illustrative box of blue nitrile gloves", altAr: "صورة توضيحية لعلبة قفازات نيتريل زرقاء", isPrimary: true }],
     },
     {
       sku: "OFF-A4-PAPER-80GSM-5R",
@@ -626,7 +657,7 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 12000, b2cPrice: 58.00, b2bPrice: 49.00, b2bBulkPrice: 42.00, b2bBulkQty: 50,
       listingHealth: 90,
-      images: [{ url: "https://placehold.co/600x600/FFFFFF/333?text=A4+Paper", isPrimary: true }],
+      images: [{ url: "/catalog/demo/copy-paper.webp", altEn: "Stack of white office copy paper", altAr: "رزمة من ورق الطباعة المكتبي الأبيض", isPrimary: true }],
     },
     {
       sku: "OFF-CHAIR-ERGO-PRO",
@@ -659,7 +690,7 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 450, b2bPrice: 850.00, b2bBulkPrice: 780.00, b2bBulkQty: 10,
       listingHealth: 78,
-      images: [{ url: "https://placehold.co/600x600/607D8B/fff?text=Water+Pump", isPrimary: true }],
+      images: [{ url: "/catalog/demo/industrial-pump.webp", altEn: "Industrial water-pumping machinery", altAr: "معدات ضخ مياه صناعية", isPrimary: true }],
     },
     {
       sku: "BUILD-CEMENT-OPC-50KG",
@@ -673,7 +704,7 @@ async function main() {
       origin: Country.SA, moq: 50,
       stock: 100000, b2bPrice: 18.50, b2bBulkPrice: 16.00, b2bBulkQty: 500,
       listingHealth: 75,
-      images: [{ url: "https://placehold.co/600x600/9E9E9E/fff?text=Cement", isPrimary: true }],
+      images: [{ url: "/catalog/demo/cement-bags.webp", altEn: "Stacked cement bags in a warehouse", altAr: "أكياس أسمنت مكدسة في مستودع", isPrimary: true }],
     },
     {
       sku: "BUILD-REBAR-10MM-12M",
@@ -687,7 +718,7 @@ async function main() {
       origin: Country.SA, moq: 100,
       stock: 500000, b2bPrice: 12.00, b2bBulkPrice: 10.50, b2bBulkQty: 1000,
       listingHealth: 70,
-      images: [{ url: "https://placehold.co/600x600/78909C/fff?text=Steel+Rebar", isPrimary: true }],
+      images: [{ url: "/catalog/demo/steel-rebar.webp", altEn: "Ribbed steel reinforcement bars", altAr: "قضبان حديد تسليح مضلعة", isPrimary: true }],
     },
     {
       sku: "ELEC-LED-BULB-12W-E27",
@@ -720,7 +751,7 @@ async function main() {
       origin: Country.SA, moq: 1,
       stock: 8000, b2cPrice: 95.00, b2bPrice: 78.00, b2bBulkPrice: 68.00, b2bBulkQty: 50,
       listingHealth: 96,
-      images: [{ url: "https://placehold.co/600x600/8B4513/fff?text=Medjool+Dates", isPrimary: true }],
+      images: [{ url: "/catalog/demo/medjool-dates.webp", altEn: "Bowl of Medjool dates", altAr: "وعاء من تمر المجدول", isPrimary: true }],
     },
     // Incomplete / suppressed products for demo of product issues
     {
@@ -745,7 +776,7 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 200, b2cPrice: 25.00, b2bPrice: 20.00,
       listingHealth: 45,
-      images: [{ url: "https://placehold.co/600x600/E53935/fff?text=Red+Hard+Hat", isPrimary: true }],
+      images: [{ url: "/catalog/demo/safety-helmet.webp", isPrimary: true }],
     },
     // Products with pricing tiers
     {
@@ -760,7 +791,7 @@ async function main() {
       origin: Country.SA, moq: 1,
       stock: 30000, b2cPrice: 38.00, b2bPrice: 29.00, b2bBulkPrice: 24.00, b2bBulkQty: 50,
       listingHealth: 88,
-      images: [{ url: "https://placehold.co/600x600/E0E0E0/333?text=Latex+Gloves", isPrimary: true }],
+      images: [{ url: "/catalog/demo/nitrile-gloves.webp", altEn: "Illustrative box of disposable examination gloves", altAr: "صورة توضيحية لعلبة قفازات فحص للاستعمال مرة واحدة", isPrimary: true }],
     },
     {
       sku: "ELEC-POWER-STRIP-6WAY",
@@ -812,7 +843,7 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 150, b2cPrice: 2800.00, b2bPrice: 2450.00,
       listingHealth: 60,
-      images: [{ url: "https://placehold.co/600x600/37474F/fff?text=Standing+Desk", isPrimary: true }],
+      images: [{ url: "/catalog/demo/standing-desk.webp", isPrimary: true }],
     },
     {
       sku: "INDUS-PIPE-GI-2IN-6M",
@@ -826,7 +857,7 @@ async function main() {
       origin: Country.SA, moq: 20,
       stock: 10000, b2bPrice: 48.00, b2bBulkPrice: 42.00, b2bBulkQty: 100,
       listingHealth: 72,
-      images: [{ url: "https://placehold.co/600x600/546E7A/fff?text=GI+Pipe", isPrimary: true }],
+      images: [{ url: "/catalog/demo/gi-pipes.webp", altEn: "Metal pipes stored in an industrial warehouse", altAr: "أنابيب معدنية مخزنة في مستودع صناعي", isPrimary: true }],
     },
     {
       sku: "SAFETY-BOOT-STEEL-42",
@@ -854,7 +885,7 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 1800, b2cPrice: 320.00, b2bPrice: 275.00, b2bBulkPrice: 245.00, b2bBulkQty: 10,
       listingHealth: 79,
-      images: [{ url: "https://placehold.co/600x600/1A237E/fff?text=UPS+600VA", isPrimary: true }],
+      images: [{ url: "/catalog/demo/ups-600va.webp", isPrimary: true }],
     },
     {
       sku: "FOOD-WATER-5GAL",
@@ -905,6 +936,29 @@ async function main() {
             : {}),
         },
       });
+      // Preserve seller photography, but repair fixture rows that still have
+      // no image or only the old placehold.co demo art. This makes re-seeding
+      // an existing demo database actually apply the reviewed local assets
+      // without overwriting a human-managed listing.
+      const currentImages = await prisma.productImage.findMany({
+        where: { productId: existing.id },
+        select: { url: true },
+      });
+      const hasReviewedImage = currentImages.some(
+        ({ url }) => url.length > 0 && !url.includes("placehold.co"),
+      );
+      if (!hasReviewedImage && p.images.length > 0) {
+        await prisma.$transaction([
+          prisma.productImage.deleteMany({ where: { productId: existing.id } }),
+          prisma.productImage.createMany({
+            data: p.images.map((image, sortOrder) => ({
+              productId: existing.id,
+              ...image,
+              sortOrder,
+            })),
+          }),
+        ]);
+      }
       createdProducts.push({ id: existing.id, sku: existing.sku });
       continue;
     }
@@ -953,6 +1007,55 @@ async function main() {
     createdProducts.push({ id: product.id, sku: product.sku });
   }
   console.log(`✅ Products seeded (${createdProducts.length})`);
+
+  // First-party catalogue sheets give the demo a real, reviewable document
+  // journey without pretending an illustrative listing carries a manufacturer
+  // certificate. They use same-origin static PDF files, are explicitly typed as
+  // DATASHEET, and are idempotently reconciled on repeat seeds.
+  const demoDatasheets = [
+    {
+      sku: "SAFETY-HELM-ANSI-YEL",
+      fileName: "avenick-safety-helmet-datasheet.pdf",
+      fileUrl: "/catalog/demo/datasheets/safety-helmet.pdf",
+    },
+    {
+      sku: "ELEC-UPS-600VA",
+      fileName: "avenick-ups-600va-datasheet.pdf",
+      fileUrl: "/catalog/demo/datasheets/ups-600va.pdf",
+    },
+    {
+      sku: "INDUS-PUMP-CENTRI-2HP",
+      fileName: "avenick-centrifugal-pump-datasheet.pdf",
+      fileUrl: "/catalog/demo/datasheets/industrial-pump.pdf",
+    },
+  ] as const;
+  const reviewedAt = new Date();
+  for (const sheet of demoDatasheets) {
+    const product = createdProducts.find(({ sku }) => sku === sheet.sku);
+    if (!product) continue;
+    const existing = await prisma.productComplianceDocument.findFirst({
+      where: { productId: product.id, type: DocumentType.DATASHEET, fileName: sheet.fileName },
+      select: { id: true },
+    });
+    const data = {
+      productId: product.id,
+      sellerId: seller.id,
+      type: DocumentType.DATASHEET,
+      fileName: sheet.fileName,
+      fileUrl: sheet.fileUrl,
+      issuingBody: "Avenick catalogue team",
+      countries: [] as Country[],
+      status: DocumentStatus.APPROVED,
+      rejectionReason: null,
+      reviewedAt,
+    };
+    if (existing) {
+      await prisma.productComplianceDocument.update({ where: { id: existing.id }, data });
+    } else {
+      await prisma.productComplianceDocument.create({ data });
+    }
+  }
+  console.log(`✅ Product datasheets seeded (${demoDatasheets.length})`);
 
   const sellerBProduct = await prisma.product.upsert({
     where: { sku: "CERT-SELLER-B-TOOL" },
@@ -1047,7 +1150,7 @@ async function main() {
         hasArabicDesc: !!p.descriptionAr,
         hasPrice: p.b2bPrice > 0 || (p.b2cPrice ?? 0) > 0,
         hasStock: p.stock > 0,
-        hasCompliance: false,
+        hasCompliance: demoDatasheets.some(({ sku }) => sku === p.sku),
         isApproved: p.status === ProductStatus.ACTIVE,
         hasBrand: !!p.brandId,
       },

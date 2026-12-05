@@ -32,6 +32,15 @@ export type StorefrontProduct = {
   inventory: Array<{ inStock: boolean; availableQty: number; status?: "IN_STOCK" | "OUT_OF_STOCK" | "UNCONFIRMED" }>;
   variants: StorefrontVariant[];
   moq?: number;
+  commercial?: {
+    manufacturerPartNumber: string | null;
+    uom: string | null;
+    packQty: number | null;
+    deliveryLeadTimeDays: number | null;
+    leadTimeText: string | null;
+    hsCode: string | null;
+    incoterms: string | null;
+  } | null;
 };
 
 const money = (value: number) => Number(value.toFixed(2));

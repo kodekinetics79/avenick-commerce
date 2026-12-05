@@ -53,6 +53,7 @@ import {
   BUTTON_TYPE,
   type CrumbCategory,
   FOCUS_INSET,
+  isProductDocumentType,
   isSellerDocumentType,
   quoteOnlyAction,
   rfqHrefForProduct,
@@ -61,6 +62,14 @@ import type { SubmittedReview } from "@/components/product/review-form";
 import { Stars } from "@/components/product/stars";
 
 type Section = "description" | "specs" | "reviews" | "shipping";
+
+type ProductDocument = {
+  id: string;
+  type: string;
+  fileName: string;
+  issuingBody: string | null;
+  validUntil: Date | string | null;
+};
 
 /**
  * THE PRODUCT DETAIL PAGE — the highest-intent surface in the storefront.
@@ -113,11 +122,14 @@ export default function ProductPage({
   const searchParams = React.use(searchParamsPromise);
   const t = useTranslations("pdp");
   const tc = useTranslations("catalogue");
+  const te = useTranslations("errorPage");
   const locale = useLocale() as "en" | "ar";
   const router = useRouter();
 
   const [product, setProduct] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<"not-found" | "unavailable" | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [qty, setQty] = useState(1);
   const [section, setSection] = useState<Section>("description");
   const [selectedVariantId, setSelectedVariantId] = useState<string>();
@@ -249,8 +261,12 @@ export default function ProductPage({
   }, [productUrl, params.slug]);
 
   useEffect(() => {
-    fetch(productUrl())
-      .then((r) => {
+    let cancelled = false;
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(null);
+    fetch(productUrl(), { signal: controller.signal })
+      .then(async (r) => {
         // A business link (?b2b=true) opened without a live company session — an
         // expired sign-in, a forwarded link, a buyer who has left their company.
         // The API refuses the business channel with a 401, and that refusal used
@@ -265,22 +281,32 @@ export default function ProductPage({
           router.replace(`/products/${encodeURIComponent(params.slug)}${rest ? `?${rest}` : ""}`);
           return undefined;
         }
-        return r.json();
+        const data = await r.json().catch(() => null);
+        if (r.status === 404) return { kind: "not-found" as const };
+        if (!r.ok || !data?.success) throw new Error("product request failed");
+        return { kind: "ready" as const, data: data.data };
       })
-      .then((data) => {
+      .then((result) => {
+        if (cancelled) return;
         // Still loading: the replaced URL changes searchParams, which re-runs
         // this effect against the public channel.
-        if (data === undefined) return;
-        setProduct(data.data);
+        if (result === undefined) return;
+        if (result.kind === "not-found" || !result.data) {
+          setProduct(null);
+          setLoadError("not-found");
+          setLoading(false);
+          return;
+        }
+        setProduct(result.data);
         setLoading(false);
-        if (data.data) {
+        if (result.data) {
           const requestedQty = Number(searchParams.qty);
           setQty(
-            Number.isInteger(requestedQty) && requestedQty >= (data.data.moq ?? 1)
+            Number.isInteger(requestedQty) && requestedQty >= (result.data.moq ?? 1)
               ? requestedQty
-              : (data.data.moq ?? 1),
+              : (result.data.moq ?? 1),
           );
-          const variants = data.data.variants ?? [];
+          const variants = result.data.variants ?? [];
           setSelectedVariantId(
             variants.some((variant: { id: string }) => variant.id === searchParams.variantId)
               ? searchParams.variantId
@@ -289,8 +315,17 @@ export default function ProductPage({
           );
         }
       })
-      .catch(() => setLoading(false));
-  }, [productUrl, searchParams.variantId, searchParams.qty, searchParams.b2b, params.slug, router]);
+      .catch((error: unknown) => {
+        if (cancelled || (error instanceof DOMException && error.name === "AbortError")) return;
+        setProduct(null);
+        setLoadError("unavailable");
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [productUrl, searchParams.variantId, searchParams.qty, searchParams.b2b, params.slug, router, retryNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -390,9 +425,38 @@ export default function ProductPage({
       </MainLayout>
     );
 
-  if (!product) return notFound();
+  if (loadError === "not-found") return notFound();
+
+  if (loadError === "unavailable")
+    return (
+      <MainLayout>
+        <div className="mx-auto max-w-3xl px-gutter py-block">
+          <Surface rung={2} className="p-6 sm:p-8" role="alert">
+            <Eyebrow>{te("eyebrow")}</Eyebrow>
+            <h1 className="u-display mt-3 text-ink-1">{te("headline")}</h1>
+            <p className="u-body mt-3 max-w-2xl text-ink-2">{te("body")}</p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => setRetryNonce((value) => value + 1)}
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                {te("retry")}
+              </Button>
+              <Button asChild variant="secondary">
+                <Link href="/support">{te("support")}</Link>
+              </Button>
+            </div>
+          </Surface>
+        </div>
+      </MainLayout>
+    );
+
+  if (!product) return null;
 
   const p = product as Record<string, unknown> & StorefrontProduct;
+  const documents = Array.isArray(p.documents) ? (p.documents as ProductDocument[]) : [];
   const images = ((p.images as GalleryImage[]) ?? []).filter((image) => !!image?.url);
   const variants = p.variants ?? [];
   const isB2B = searchParams.b2b === "true";
@@ -498,6 +562,21 @@ export default function ProductPage({
 
   const specRows: SpecRow[] = [
     { label: t("specs.sku"), value: skuText, mono: true },
+    { label: t("specs.mpn"), value: p.commercial?.manufacturerPartNumber ?? null, mono: true },
+    { label: t("specs.uom"), value: p.commercial?.uom ?? null },
+    {
+      label: t("specs.packQty"),
+      value: p.commercial?.packQty ? String(p.commercial.packQty) : null,
+    },
+    {
+      label: t("specs.leadTime"),
+      value: p.commercial?.leadTimeText
+        ?? (p.commercial?.deliveryLeadTimeDays
+          ? t("specs.leadTimeDays", { count: p.commercial.deliveryLeadTimeDays })
+          : null),
+    },
+    { label: t("specs.hsCode"), value: p.commercial?.hsCode ?? null, mono: true },
+    { label: t("specs.incoterms"), value: p.commercial?.incoterms ?? null },
     { label: t("specs.brand"), value: brandName || null },
     { label: t("specs.origin"), value: p.origin ? String(p.origin) : null },
     {
@@ -866,7 +945,7 @@ export default function ProductPage({
                 {/* A CellGrid cell is flush to the panel's clipped edge, so this
                     link's ring has to be drawn inside its own box. */}
                 <Link
-                  href="/returns"
+                  href="/returns-policy"
                   className={`${FOCUS_INSET} flex items-start gap-2 text-start`}
                 >
                   <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
@@ -975,6 +1054,46 @@ export default function ProductPage({
                     unrecordedLabel={(fields) => t("specs.unrecorded", { fields })}
                   />
                 </div>
+                {documents.length > 0 && (
+                  <div className="mt-8 border-t border-hairline pt-6">
+                    <h3 className="u-ui font-semibold text-ink-1">{t("documents.title")}</h3>
+                    <Dateline className="mt-1">{t("documents.basis")}</Dateline>
+                    <ul className="mt-4 divide-y divide-hairline rounded-control border border-border">
+                      {documents.map((document) => {
+                        const type = isProductDocumentType(document.type) ? document.type : "OTHER";
+                        const href = `/api/products/${encodeURIComponent(params.slug)}/documents/${encodeURIComponent(document.id)}${isB2B ? "?b2b=true" : ""}`;
+                        return (
+                          <li key={document.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
+                            <div className="min-w-0">
+                              <p className="u-ui font-medium text-ink-1">
+                                {t(`seller.document.${type}`)}
+                              </p>
+                              <p className="u-meta mt-1 break-all text-ink-3">{document.fileName}</p>
+                              {(document.issuingBody || document.validUntil) && (
+                                <p className="u-meta mt-1 text-ink-2">
+                                  {[
+                                    document.issuingBody,
+                                    document.validUntil
+                                      ? t("documents.expires", {
+                                          date: formatDate(document.validUntil, locale),
+                                        })
+                                      : null,
+                                  ].filter(Boolean).join(" · ")}
+                                </p>
+                              )}
+                            </div>
+                            <Button asChild variant="secondary" size="sm">
+                              <a href={href} target="_blank" rel="noopener noreferrer">
+                                <FileText className="h-4 w-4" aria-hidden="true" />
+                                {t("documents.open")}
+                              </a>
+                            </Button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </section>
 
               <section id="reviews" className="scroll-mt-28 border-t border-hairline p-5 sm:p-8">

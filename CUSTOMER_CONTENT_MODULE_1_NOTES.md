@@ -3,7 +3,7 @@
 ## Workstream
 
 - Branch: `feature/app-content-design`
-- Worktree: `/Users/zackkhan/manzil-content`
+- Worktree: an isolated Avenick content worktree
 - Current feature: `C01-CONTENT-FOUNDATION-AND-SAFETY`
 - Status: complete with documented product, legal, accessibility, and localization follow-up work
 

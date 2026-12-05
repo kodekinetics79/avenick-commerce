@@ -387,7 +387,7 @@
         "title": "Product details",
         "nameEn": "Product name (English)",
         "nameEnPlaceholder": "e.g. Hardened steel bearing assortment",
-        "nameAr": "Product name (Arabic) — optional",
+        "nameAr": "Product name (Arabic) — required for approval",
         "arabicPlaceholder": "اتركه فارغًا إذا لم تتوفر ترجمة",
         "nameArHint": "Leave blank if you don't have a translation yet. We never copy the English name here — an untranslated listing is reported as an issue so it can be fixed properly.",
         "sku": "SKU",
@@ -497,6 +497,52 @@
         "submitForReview": "Submit for review",
         "saveChanges": "Save changes",
         "cancel": "Cancel"
+      }
+    },
+    "productDocuments": {
+      "eyebrow": "Product evidence",
+      "title": "Data sheets & compliance",
+      "description": "Attach technical data sheets and product certificates. New files stay private and pending until a platform reviewer approves them; only approved, in-date documents can appear on the storefront.",
+      "count": "{count, plural, one {# document} other {# documents}}",
+      "empty": "No product document has been filed yet. Add the manufacturer data sheet first so buyers can verify specifications.",
+      "typeLabel": "Document type",
+      "fileLabel": "File",
+      "fileHint": "PDF, JPG, PNG or WebP · maximum 10 MB",
+      "issuerLabel": "Issuer or manufacturer — optional",
+      "referenceLabel": "Certificate or document reference — optional",
+      "validFromLabel": "Valid from — optional",
+      "validUntilLabel": "Valid until — optional",
+      "countriesLabel": "Markets covered — optional",
+      "validUntil": "Valid until {date}",
+      "storageUnavailable": "File storage is not configured in this environment, so product documents cannot be uploaded.",
+      "submit": "Upload for review",
+      "uploading": "Uploading…",
+      "queued": "Document uploaded and queued for platform review.",
+      "types": {
+        "DATASHEET": "Technical data sheet",
+        "SASO_CERTIFICATE": "SASO certificate",
+        "SFDA_APPROVAL": "SFDA approval",
+        "HALAL_CERTIFICATE": "Halal certificate",
+        "ESMA_CERTIFICATE": "ESMA certificate",
+        "ISO_CERTIFICATE": "ISO certificate",
+        "OTHER": "Other product document"
+      },
+      "countries": { "AE": "UAE", "SA": "Saudi Arabia", "QA": "Qatar", "KW": "Kuwait", "OM": "Oman", "BH": "Bahrain" },
+      "status": { "PENDING_REVIEW": "Pending review", "APPROVED": "Approved", "REJECTED": "Rejected", "EXPIRED": "Expired" },
+      "errors": {
+        "chooseFile": "Choose a file to upload.",
+        "uploadsDisabled": "File storage is not configured, so this document cannot be recorded.",
+        "invalidDetails": "Review the document details and try again.",
+        "foreignKey": "That upload does not belong to this seller account.",
+        "typeMismatch": "The uploaded file type does not match its extension.",
+        "tooLarge": "The file must be 10 MB or smaller.",
+        "invalidDate": "Enter a valid calendar date.",
+        "validityRange": "The valid-until date cannot be before the valid-from date.",
+        "validUntilFuture": "The valid-until date must be in the future.",
+        "rateLimited": "Too many documents were submitted. Try again shortly.",
+        "notRecorded": "The document could not be recorded. Try again.",
+        "uploadUnavailable": "The upload service is unavailable right now.",
+        "uploadFailed": "The file upload failed. No document was recorded."
       }
     },
     "archive": {
@@ -1306,6 +1352,12 @@
         "nothingChanged": "That is already the payout account on file."
       }
     },
+    "forbidden": {
+      "eyebrow": "Access restricted",
+      "headline": "This workspace is not assigned to your role.",
+      "body": "Your account is active, but it does not have access to this area. No seller records were disclosed or changed.",
+      "action": "Go to an assigned workspace"
+    },
     "settingsErrors": {
       "businessNameRequired": "Business name is required",
       "cityRequired": "City is required",
@@ -1315,6 +1367,7 @@
       "bankNameRequired": "Bank name is required",
       "accountNameRequired": "Account holder name is required",
       "permissionWithdrawn": "You no longer have permission to manage these settings.",
+      "payoutOwnerRequired": "Only the seller account owner can change payout bank details.",
       "checkBusinessDetails": "Check the business details and try again.",
       "checkPayoutDetails": "Check the payout account details and try again.",
       "profileSaveFailed": "Couldn't save the business details — please retry.",

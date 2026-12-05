@@ -10,6 +10,7 @@ import { requireSellerPermission } from "@/lib/auth";
 import { sellerHasPermission } from "@/lib/seller-permissions";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { ArchiveListing } from "@/components/products/archive-listing";
+import { ProductDocumentsPanel } from "@/components/products/product-documents-panel";
 import {
   ProductForm,
   type ProductFormOption,
@@ -80,6 +81,22 @@ export default async function EditProductPage(props: { params: Promise<{ id: str
       inventory: { where: { variantId: null }, select: { qty: true, reservedQty: true } },
       category: { select: { nameEn: true, isActive: true } },
       brand: { select: { nameEn: true, isActive: true } },
+      compliance: {
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          type: true,
+          fileName: true,
+          status: true,
+          issuingBody: true,
+          certificateNo: true,
+          validFrom: true,
+          validUntil: true,
+          countries: true,
+          rejectionReason: true,
+          createdAt: true,
+        },
+      },
     },
   });
   if (!product) notFound();
@@ -243,6 +260,17 @@ export default async function EditProductPage(props: { params: Promise<{ id: str
           currentStatus={product.status}
           reservedQty={reservedQty}
           stockIsSplit={stockIsSplit}
+        />
+
+        <ProductDocumentsPanel
+          productId={product.id}
+          uploadsEnabled={browserDirectUploadsEnabled()}
+          documents={product.compliance.map((document) => ({
+            ...document,
+            validFrom: document.validFrom?.toISOString() ?? null,
+            validUntil: document.validUntil?.toISOString() ?? null,
+            createdAt: document.createdAt.toISOString(),
+          }))}
         />
 
         {/* Product.deletedAt was read by every catalogue query and written by

@@ -182,10 +182,9 @@ export const AVENICK = "Avenick";
  * Does this deployment get the Avenick mark, or its own initial?
  *
  * `platformName()` reads NEXT_PUBLIC_PLATFORM_NAME and falls back to "Avenick";
- * DEPLOYMENT.md documents the override, portal-config's own test asserts it
- * resolves "  Manzil  " to "Manzil", and this repository is called `manzil`
- * because the brand HAS already been renamed once. So the override is live, not
- * theoretical.
+ * DEPLOYMENT.md documents the override, and portal-config's own test asserts
+ * that a configured deployment name is trimmed and preserved. So the override
+ * is live, not theoretical.
  *
  * A fixed A drawn beside a wordmark that says something else is a logo asserting
  * a brand the deployment does not have — a claim rendered as fact, which is

@@ -17,6 +17,14 @@ function productRailSource(): string {
   return page.slice(start, end === -1 ? undefined : end);
 }
 
+/** The compact operations shelf must never fade readable content to transparent. */
+function operationsShelfSource(): string {
+  const start = page.indexOf("function OperationsShelf(");
+  const end = page.indexOf("\nasync function ", start + 1);
+  expect(start).toBeGreaterThan(-1);
+  return page.slice(start, end === -1 ? undefined : end);
+}
+
 /**
  * The home page's three product rails were ten tiles in a two-column grid on a
  * phone: five rows of about 480px each, so the rails were 7,700px of an
@@ -60,5 +68,13 @@ describe("home page product rails", () => {
   it("does not describe the next-newest products as a category selection", () => {
     expect(en.home.featuredProductsSub).not.toMatch(/categor/i);
     expect(ar.home.featuredProductsSub).not.toMatch(/الفئات/);
+  });
+});
+
+describe("home page operations shelf", () => {
+  it("keeps every item fully opaque while reveal motion settles", () => {
+    const shelf = operationsShelfSource();
+    expect(shelf).toContain("[&[data-reveal][data-reveal-state=hidden]]:opacity-100");
+    expect(shelf).not.toContain("max-md:[&[data-reveal][data-reveal-state=hidden]]:opacity-100");
   });
 });

@@ -26,7 +26,10 @@ import { platformName } from "@avenick/utils/portal-config";
 import { isKeyInUploadNamespace } from "@avenick/utils/browser-upload-policy";
 import { isObjectStorageConfigured, objectPublicUrl } from "@avenick/utils/s3";
 import { z } from "zod";
-import { requireSellerPermission, requireSellerSession } from "@/lib/auth";
+import {
+  requireSellerActionPermission as requireSellerPermission,
+  requireSellerSession,
+} from "@/lib/auth";
 import { assertProductImportPermissions } from "@/lib/product-import-policy";
 import {
   materialListingChanges,
@@ -355,6 +358,16 @@ const ProductInputSchema = z
 
 export type ProductFormInput = z.infer<typeof ProductInputSchema>;
 
+function hasOversizedProductCollections(input: unknown): boolean {
+  if (!input || typeof input !== "object") return false;
+  const value = input as { tags?: unknown; images?: unknown; prices?: unknown };
+  return (
+    (Array.isArray(value.tags) && value.tags.length > 20) ||
+    (Array.isArray(value.images) && value.images.length > 8) ||
+    (Array.isArray(value.prices) && value.prices.length > 12)
+  );
+}
+
 const CreateIntentSchema = z.enum(["SAVE_DRAFT", "SUBMIT_FOR_REVIEW"]);
 const UpdateIntentSchema = z.enum(["SAVE", "SAVE_DRAFT", "SUBMIT_FOR_REVIEW"]);
 type UpdateIntent = z.infer<typeof UpdateIntentSchema>;
@@ -536,6 +549,7 @@ export async function createProduct(input: unknown, intent: unknown): Promise<Pr
 
   const parsedIntent = CreateIntentSchema.safeParse(intent);
   if (!parsedIntent.success) return { error: "Unknown save action." };
+  if (hasOversizedProductCollections(input)) return { error: "Too many product values were submitted." };
   const parsed = ProductInputSchema.safeParse(input);
   if (!parsed.success) return fieldErrorsFrom(parsed.error);
   const data = parsed.data;
@@ -745,6 +759,7 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
   if (!parsedId.success) return { error: "Unknown product." };
   const parsedIntent = UpdateIntentSchema.safeParse(intent);
   if (!parsedIntent.success) return { error: "Unknown save action." };
+  if (hasOversizedProductCollections(input)) return { error: "Too many product values were submitted." };
   const parsed = ProductInputSchema.safeParse(input);
   if (!parsed.success) return fieldErrorsFrom(parsed.error);
   const data = parsed.data;

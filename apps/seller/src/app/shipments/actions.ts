@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireSellerPermission } from "@/lib/auth";
+import { requireSellerActionPermission as requireSellerPermission } from "@/lib/auth";
 import { AuditAction, db, Prisma, requireCurrentSellerActor } from "@avenick/database";
 
 const NEXT: Record<string, string> = {

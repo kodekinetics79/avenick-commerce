@@ -23,7 +23,20 @@ export async function submitQuoteAction(
   const t = await getTranslations("sellerRelations");
   let payload: SellerQuotePayload;
   try {
-    payload = SellerQuotePayloadSchema.parse(JSON.parse(String(formData.get("payload") ?? "{}")));
+    const rawPayload = String(formData.get("payload") ?? "{}");
+    if (new TextEncoder().encode(rawPayload).byteLength > 64 * 1024) {
+      return { error: t("quoteErrors.invalidPayload") };
+    }
+    const candidate: unknown = JSON.parse(rawPayload);
+    if (
+      candidate &&
+      typeof candidate === "object" &&
+      Array.isArray((candidate as { items?: unknown }).items) &&
+      (candidate as { items: unknown[] }).items.length > 50
+    ) {
+      return { error: t("quoteErrors.invalidPayload") };
+    }
+    payload = SellerQuotePayloadSchema.parse(candidate);
   } catch {
     return { error: t("quoteErrors.invalidPayload") };
   }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db, placeGovernedPurchaseOrder, transitionGovernedPurchaseOrder } from "@avenick/database";
 import { z } from "zod";
 import { getServerB2BContext, B2B_APPROVER_ROLES } from "@/lib/b2b-server";
+import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,9 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
     );
   }
 
-  const parsed = TransitionSchema.safeParse(await request.json().catch(() => null));
+  const bodyResult = await readJsonBodyResult(request, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+  if (!bodyResult.ok) return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+  const parsed = TransitionSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: "Invalid transition" }, { status: 400 });
   }

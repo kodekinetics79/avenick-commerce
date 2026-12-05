@@ -21,6 +21,19 @@ export interface RateLimitResult {
   resetAt: number;
 }
 
+// Kept on this Edge-safe subpath so route wrappers can enforce streamed body
+// limits without importing the @avenick/auth barrel (which also exports the
+// NextAuth/Prisma-backed configuration).
+export {
+  InvalidJsonBodyError,
+  RequestBodyTooComplexError,
+  RequestBodyTooLargeError,
+  readJsonBodyLimited,
+  readJsonBodyResult,
+  readTextBodyLimited,
+  requestBodyErrorStatus,
+} from "./request-body";
+
 export interface RateLimitStore {
   /** Increment `key` and return the new count plus the window's reset time. */
   incr(key: string, windowMs: number): Promise<{ count: number; resetAt: number }>;

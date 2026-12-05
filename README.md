@@ -1,4 +1,4 @@
-# Avenick — منزل
+# Avenick
 
 GCC B2B + B2C Marketplace Platform — Stage 1 MVP
 

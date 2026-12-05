@@ -1615,6 +1615,30 @@
         }
       }
     },
+    "productCompliance": {
+      "title": "Product documents awaiting review",
+      "description": "Seller-uploaded data sheets and certificates. Approval makes an in-date document eligible for the public product page; rejection returns an actionable reason to the seller.",
+      "count": "{count, plural, one {# pending} other {# pending}}",
+      "columns": { "product": "Product", "seller": "Seller", "document": "Document", "submitted": "Submitted", "decision": "Decision" },
+      "types": {
+        "DATASHEET": "Technical data sheet",
+        "SASO_CERTIFICATE": "SASO certificate",
+        "SFDA_APPROVAL": "SFDA approval",
+        "HALAL_CERTIFICATE": "Halal certificate",
+        "ESMA_CERTIFICATE": "ESMA certificate",
+        "ISO_CERTIFICATE": "ISO certificate",
+        "OTHER": "Other product document"
+      },
+      "openNewTab": "Open the private product document in a new tab",
+      "approve": "Approve",
+      "reject": "Reject",
+      "reasonLabel": "Reason the seller will see",
+      "reasonRequired": "Enter a rejection reason.",
+      "confirmReject": "Confirm rejection",
+      "cancel": "Cancel",
+      "decisionFailed": "The decision was not recorded. Reload and try again.",
+      "empty": { "eyebrow": "Queue clear", "headline": "No product document is awaiting review.", "body": "A seller upload appears here immediately and remains private until an administrator approves it." }
+    },
     "categories": {
       "eyebrow": "Catalogue structure",
       "title": "Categories",
@@ -1851,6 +1875,9 @@
       "decisionBody": "Approving activates the account and lets this supplier publish listings. Rejecting writes the reason to the audit log and shows it to the applicant.",
       "decisionNoDocuments": "No documents have been filed against this application.",
       "approveSeller": "Approve seller",
+      "resendInvitation": "Resend setup email",
+      "invitationSent": "The setup email was accepted for delivery.",
+      "invitationFailed": "The setup email could not be sent. The pending seller was kept for retry.",
       "sellerRejectLabel": "Reason for rejecting this application",
       "sellerRejectHint": "Written to the audit log and shown to the applicant.",
       "sellerRejectPlaceholder": "Why this application cannot be accepted",
@@ -2115,6 +2142,48 @@
         "body": "This searches the console's own pages, not your data."
       }
     },
+    "companyCreate": {
+      "summary": "Add company",
+      "title": "Create a company and prepare owner onboarding",
+      "description": "Enter only verified details. This creates the company workspace and a secure link for an administrator to send to the owner manually; Avenick does not email it automatically.",
+      "fields": {
+        "companyName": "Company name (English)",
+        "ownerFirstName": "Owner first name",
+        "ownerLastName": "Owner last name",
+        "ownerEmail": "Owner work email",
+        "country": "Country",
+        "city": "City",
+        "crNumber": "Commercial registration number — optional"
+      },
+      "validation": {
+        "companyName": "Enter the company name",
+        "ownerFirstName": "Enter the owner's first name",
+        "ownerLastName": "Enter the owner's last name",
+        "ownerEmail": "Enter a valid work email",
+        "city": "Enter the city"
+      },
+      "errors": {
+        "unreachable": "The admin portal could not reach the server. Try again.",
+        "checkFields": "Check the highlighted fields.",
+        "portalNotConfigured": "The customer portal URL is not configured, so an onboarding link cannot be created.",
+        "ownerNotEligible": "That account cannot own another company workspace.",
+        "ownerEmailNotEligible": "Use an active personal account with no company workspace, or a new email address.",
+        "duplicateRegistration": "A company with that registration number already exists in this country.",
+        "createFailed": "The company could not be created. No partial account was saved."
+      },
+      "success": {
+        "created": "{company} was created.",
+        "companyFallback": "The company",
+        "accountSetup": "Copy this single-use account setup link and send it to the owner through an approved private channel. It expires in 7 days.",
+        "profileCompletion": "Copy this company profile-completion link and send it to the existing account owner through an approved private channel.",
+        "securityWarning": "Treat the link as a credential. Do not place it in shared chats, tickets, screenshots, or logs.",
+        "linkLabel": "Company owner onboarding link",
+        "copied": "Copied",
+        "copy": "Copy link"
+      },
+      "creating": "Creating company…",
+      "submit": "Create company & secure link"
+    },
     "dashboard": {
       "quickActions": {
         "createRfq": "Review RFQs",
@@ -2149,6 +2218,12 @@
         "delayedNote": "paid, still awaiting shipment",
         "disputesLabel": "Open disputes",
         "disputesNote": "awaiting resolution",
+        "live": {
+          "pendingSellers": "Pending seller reviews",
+          "openTickets": "Open support tickets",
+          "lowStock": "Low stock lines",
+          "unshippedPaid": "Unfulfilled paid orders"
+        },
         "empty": {
           "eyebrow": "Nothing flagged",
           "headline": "No operational signal is currently being tracked.",
@@ -2160,6 +2235,12 @@
         "title": "Recommended actions",
         "dateline": "Derived by fixed rules from the live counts above. No model is involved and nothing here is a prediction.",
         "aiStatus": "AI status",
+        "items": {
+          "pendingSellers": { "title": "{count, plural, one {# seller application awaiting review} other {# seller applications awaiting review}}", "description": "New suppliers cannot list products until approved. Review the onboarding queue.", "tag": "Onboarding", "action": "Review sellers" },
+          "unshippedPaid": { "title": "{count, plural, one {# paid order not yet fulfilled} other {# paid orders not yet fulfilled}}", "description": "Paid orders are waiting in the pick and pack queue.", "tag": "Fulfilment", "action": "Open queue" },
+          "lowStock": { "title": "{count, plural, one {# stock line at or below its reorder point} other {# stock lines at or below their reorder point}}", "description": "Low availability risks oversells and lost sales. Ask sellers to restock.", "tag": "Inventory", "action": "View stock" },
+          "openRfqs": { "title": "{count, plural, one {# open RFQ without an assigned seller} other {# open RFQs without an assigned seller}}", "description": "Unassigned RFQs stall the B2B pipeline. Route them to matching suppliers.", "tag": "B2B pipeline", "action": "View RFQs" }
+        },
         "empty": {
           "eyebrow": "No rule triggered",
           "headline": "Nothing needs routing right now.",

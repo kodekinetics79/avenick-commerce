@@ -61,9 +61,10 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  * and the browser blocked images the config had already allowed. `imageOriginsFrom`
  * derives the second from the first so they cannot disagree again.
  */
+const objectStoragePatterns = objectStorageRemotePatterns();
 const remoteImagePatterns = [
   // Uploaded media (S3/MinIO/R2), resolved from env at build time.
-  ...objectStorageRemotePatterns(),
+  ...objectStoragePatterns,
   { protocol: "https", hostname: "*.avenick.com", pathname: "/**" },
   { protocol: "http", hostname: "localhost", pathname: "/**" },
   { protocol: "https", hostname: "placehold.co", pathname: "/**" },
@@ -112,12 +113,13 @@ const nextConfig = {
     const backend = process.env.NEXT_PUBLIC_BACKEND_URL?.trim();
     const isLocalPreview = process.env.AVENICK_LOCAL_PREVIEW === "1";
     const isDevLike = process.env.NODE_ENV !== "production" || isLocalPreview;
+    const uploadOrigins = imageOriginsFrom(objectStoragePatterns, { isDev: isDevLike });
     return [
       securityHeadersRoute({
         imgSrc: imageOriginsFrom(remoteImagePatterns, {
           isDev: isDevLike,
         }),
-        connectSrc: backend ? [backend] : [],
+        connectSrc: [...(backend ? [backend] : []), ...uploadOrigins],
         isDev: isDevLike,
       }),
       // The spatial-commerce shell is stricter than the baseline: it renders a

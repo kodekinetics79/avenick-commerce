@@ -70,6 +70,8 @@ interface ProductCardProps {
    */
   priceBands?: ProductCardPriceBand[];
   sku: string;
+  /** Public manufacturer identifier; especially important when search matched it. */
+  manufacturerPartNumber?: string | null;
   sellerId: string;
   /**
    * The supplier's English trading name. It is also what the wishlist store
@@ -161,6 +163,7 @@ export function ProductCard({
   priceTiered,
   priceBands,
   sku,
+  manufacturerPartNumber,
   sellerId,
   sellerName,
   sellerNameAr,
@@ -488,6 +491,13 @@ export function ProductCard({
               <span className="sr-only">{tc("skuLabel")} </span>
               {sku}
             </span>
+            {manufacturerPartNumber && manufacturerPartNumber !== sku && (
+              <span className="u-mono u-meta block text-ink-2 [overflow-wrap:anywhere]">
+                <span className="sr-only">{tc("mpnLabel")} </span>
+                <span aria-hidden="true">{tc("mpnLabel")}: </span>
+                {manufacturerPartNumber}
+              </span>
+            )}
           </div>
 
           {/*

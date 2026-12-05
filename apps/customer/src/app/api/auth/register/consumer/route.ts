@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@avenick/database";
 import bcrypt from "bcryptjs";
 import { RegisterConsumerSchema } from "@avenick/types";
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { sendAlreadyRegisteredNotice } from "@/lib/email";
 
@@ -35,7 +35,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 32 * 1024, maxArrayItems: 50, maxTotalNodes: 500 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    }
+    const body = bodyResult.data;
     const parsed = RegisterConsumerSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ success: false, error: parsed.error.issues[0]?.message }, { status: 400 });
 

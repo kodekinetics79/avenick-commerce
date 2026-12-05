@@ -259,6 +259,7 @@ export default async function CategoryPage(props: Props) {
                     vatRate={p.cardPrice?.vatRate}
                     priceIsFrom={p.cardPrice?.isFrom === true}
                     sku={p.sku}
+                    manufacturerPartNumber={p.manufacturerPartNumber}
                     sellerId={p.sellerId}
                     sellerName={p.seller?.businessNameEn}
                     // The eyebrow follows the visitor's language. No `category`

@@ -373,6 +373,7 @@ export const PRODUCT_LIST_INCLUDE = {
   category: { select: { nameEn: true, nameAr: true, slug: true } },
   brand: { select: { nameEn: true, nameAr: true } },
   seller: { select: { businessNameEn: true, businessNameAr: true, tier: true, rating: true } },
+  commercialMetadata: { select: { manufacturerPartNumber: true } },
 } satisfies Prisma.ProductInclude;
 
 /**
@@ -406,6 +407,30 @@ export interface ProductRating {
 }
 
 /**
+ * Stage reviews are deliberately identifiable but the legacy schema has no
+ * moderation/status column. Keep one shared exclusion at every public read so
+ * demo data can support an internal rehearsal without becoming customer
+ * testimony, a rating, or a seller-performance claim.
+ */
+export const PUBLIC_PRODUCT_REVIEW_WHERE = {
+  AND: [
+    {
+      OR: [
+        { title: null },
+        { NOT: { title: { startsWith: "[DEMO REVIEW — not a real customer]" } } },
+      ],
+    },
+    {
+      OR: [
+        { body: null },
+        { NOT: { body: { startsWith: "[DEMO REVIEW — not a real customer]" } } },
+      ],
+    },
+    { NOT: { user: { email: { endsWith: "@demo-reviewer.avenick.test" } } } },
+  ],
+} satisfies Prisma.ProductReviewWhereInput;
+
+/**
  * Shape one grouped aggregate into a rating, or into NOTHING.
  *
  * null and 0 are different claims. "0 stars" says buyers rated this product and
@@ -432,10 +457,9 @@ export function shapeProductRating(average: number | null | undefined, count: nu
  * is genuinely unreviewed and gets `rating: null` — the absence is the answer,
  * not a failure to look.
  *
- * No visibility filter on the reviews themselves: ProductReview has no status or
- * moderation column, and the product detail page counts them unfiltered too. If
- * one is ever added, it must be added in both places or the tile and the detail
- * page will disagree about the same product.
+ * The shared public-review predicate excludes tagged stage data here and on the
+ * detail page. When a first-class moderation status is added, extend that one
+ * predicate so every public aggregate keeps agreeing.
  */
 export async function attachProductRatings<T extends { id: string }>(
   rows: T[],
@@ -443,7 +467,7 @@ export async function attachProductRatings<T extends { id: string }>(
   if (rows.length === 0) return [];
   const groups = await db.productReview.groupBy({
     by: ["productId"],
-    where: { productId: { in: rows.map((row) => row.id) } },
+    where: { productId: { in: rows.map((row) => row.id) }, ...PUBLIC_PRODUCT_REVIEW_WHERE },
     _avg: { rating: true },
     _count: { rating: true },
   });
@@ -525,7 +549,7 @@ export async function listProducts(params: ProductListParams) {
           by: ["productId"],
           // Soft-deleted products are excluded from every listing below, so
           // ranking them would spend the cap on rows that can never be returned.
-          where: { product: { deletedAt: null } },
+          where: { product: { deletedAt: null }, ...PUBLIC_PRODUCT_REVIEW_WHERE },
           _avg: { rating: true },
           _count: { rating: true },
           having: { rating: { _avg: { gte: minRating ?? 1 } } },
@@ -730,6 +754,19 @@ export async function getProductBySlug(
       inventory: { include: { location: { include: { warehouse: true } } } },
       category: true,
       brand: true,
+      // Explicit public projection. Purchase cost, vendor identity, ERP codes,
+      // source payloads and fingerprints remain server-only.
+      commercialMetadata: {
+        select: {
+          manufacturerPartNumber: true,
+          uom: true,
+          packQty: true,
+          deliveryLeadTimeDays: true,
+          leadTimeText: true,
+          hsCode: true,
+          incoterms: true,
+        },
+      },
       // Not `rating`/`reviewCount`: nothing writes those SellerProfile columns
       // (no service updates them and the seed no longer does), so selecting
       // them would print a number nobody vouches for. The seller's standing is
@@ -761,28 +798,33 @@ export async function getProductBySlug(
           },
         },
       },
-      compliance: { where: { status: "APPROVED" } },
+      compliance: {
+        where: {
+          status: "APPROVED",
+          OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
+        },
+        orderBy: [{ type: "asc" }, { fileName: "asc" }],
+      },
       variants: { include: { prices: { where: { isActive: true } } } },
       reviews: {
+        where: PUBLIC_PRODUCT_REVIEW_WHERE,
         orderBy: { createdAt: "desc" },
         take: 20,
         include: { user: { select: { firstName: true, lastName: true } } },
       },
       // The page shows the newest twenty above and must not present that
-      // window's length as the total. ProductReview has no status or
-      // visibility column and the window applies no filter, so the count
-      // needs none either — if a filter is ever added to `reviews`, mirror
-      // it here as `reviews: { where }` or the two will disagree again.
-      _count: { select: { reviews: true } },
+      // window's length as the total. The count deliberately mirrors the
+      // visible review predicate so stage data can affect neither surface.
+      _count: { select: { reviews: { where: PUBLIC_PRODUCT_REVIEW_WHERE } } },
     },
   });
   if (!product) return null;
   // The seller's standing across every product they list — the same aggregate
   // the seller portal's performance page and the admin seller detail run, so
-  // the three portals show one number. No visibility filter: ProductReview has
-  // none, and the product's own `reviews` window above applies none either.
+  // the three portals show one number. Stage data is excluded from this public
+  // supplier standing by the same predicate used on product ratings.
   const sellerReviews = await db.productReview.aggregate({
-    where: { product: { sellerId: product.sellerId } },
+    where: { product: { sellerId: product.sellerId }, ...PUBLIC_PRODUCT_REVIEW_WHERE },
     _avg: { rating: true },
     _count: { _all: true },
   });
@@ -814,6 +856,30 @@ export async function getProductBySlug(
       prices: variant.prices.filter((price) => price.type === channel && (!currency || price.currency === currency)),
     })),
   };
+}
+
+export async function getApprovedPublicProductDocument(
+  slug: string,
+  documentId: string,
+  channel: "B2C" | "B2B" = "B2C",
+) {
+  return db.productComplianceDocument.findFirst({
+    where: {
+      id: documentId,
+      status: "APPROVED",
+      OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
+      product: {
+        slug,
+        status: "ACTIVE",
+        deletedAt: null,
+        seller: PUBLIC_CATALOG_SELLER,
+        ...(channel === "B2B"
+          ? { isB2BEnabled: true }
+          : { isPubliclyDiscoverable: true, isB2CEnabled: true }),
+      },
+    },
+    select: { id: true, sellerId: true, fileUrl: true, fileName: true, type: true },
+  });
 }
 
 export async function getSellerDashboard(sellerId: string) {

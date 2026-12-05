@@ -247,7 +247,11 @@ export default function WishlistPage() {
   // element remounts, and keying on the count alone meant a second press with
   // the same count re-keyed nothing and the buyer got no acknowledgement at all
   // for a press that did change the cart.
-  const [addedBatch, setAddedBatch] = React.useState<{ count: number; seq: number } | null>(null);
+  const [addedBatch, setAddedBatch] = React.useState<{
+    count: number;
+    seq: number;
+    channels: ("B2C" | "B2B")[];
+  } | null>(null);
   // The wishlist is persisted in localStorage, which the server cannot read, so
   // the first render on both sides is empty. Without this gate a buyer with
   // twenty saved products is shown the certificate — "Your wishlist is empty" —
@@ -264,7 +268,12 @@ export default function WishlistPage() {
   function addAllToCart() {
     const batch = items.filter((i) => i.inStock);
     batch.forEach(addToCart);
-    setAddedBatch((previous) => ({ count: batch.length, seq: (previous?.seq ?? 0) + 1 }));
+    const channels = [...new Set(batch.map((item) => item.channel ?? "B2C"))];
+    setAddedBatch((previous) => ({
+      count: batch.length,
+      seq: (previous?.seq ?? 0) + 1,
+      channels,
+    }));
   }
 
   return (
@@ -312,9 +321,20 @@ export default function WishlistPage() {
               </span>
             </p>
             <div className="flex shrink-0 items-center gap-2">
-              <Button asChild size="sm" variant="secondary">
-                <Link href="/cart">{c("wishlist.viewCart", "View cart")}</Link>
-              </Button>
+              {addedBatch.channels.includes("B2C") && (
+                <Button asChild size="sm" variant="secondary">
+                  <Link href="/cart?channel=B2C">
+                    {locale === "ar" ? "السلة الشخصية" : "Personal cart"}
+                  </Link>
+                </Button>
+              )}
+              {addedBatch.channels.includes("B2B") && (
+                <Button asChild size="sm" variant="secondary">
+                  <Link href="/cart?channel=B2B">
+                    {locale === "ar" ? "سلة الشركة" : "Company cart"}
+                  </Link>
+                </Button>
+              )}
               <button
                 type="button"
                 aria-label={c("wishlist.dismiss", "Dismiss")}

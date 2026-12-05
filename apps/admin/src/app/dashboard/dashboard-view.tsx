@@ -83,17 +83,17 @@ interface ExecData {
     tier: string;
   }[];
   aiRecommendations: {
+    key: "pendingSellers" | "unshippedPaid" | "lowStock" | "openRfqs";
+    count: number;
     icon: string;
-    iconStyle: string;
-    title: string;
-    description: string;
-    confidence: number;
-    tag: string;
-    tagStyle: string;
-    actionLabel: string;
     actionHref: string;
   }[];
-  operationalHealth: { label: string; value: number; severity: string; href: string }[];
+  operationalHealth: {
+    key: "pendingSellers" | "openTickets" | "lowStock" | "unshippedPaid";
+    value: number;
+    severity: string;
+    href: string;
+  }[];
 }
 
 interface TopCustomer {
@@ -156,6 +156,38 @@ export function DashboardView({
   const t = useTranslations("adminShell.dashboard");
   const locale = useLocale() === "ar" ? "ar" : "en";
   const k = exec.kpis;
+  const operationalLabels: Record<ExecData["operationalHealth"][number]["key"], string> = {
+    pendingSellers: t("signals.live.pendingSellers"),
+    openTickets: t("signals.live.openTickets"),
+    lowStock: t("signals.live.lowStock"),
+    unshippedPaid: t("signals.live.unshippedPaid"),
+  };
+  const recommendationCopy = {
+    pendingSellers: {
+      title: (count: number) => t("recommendations.items.pendingSellers.title", { count }),
+      description: t("recommendations.items.pendingSellers.description"),
+      tag: t("recommendations.items.pendingSellers.tag"),
+      action: t("recommendations.items.pendingSellers.action"),
+    },
+    unshippedPaid: {
+      title: (count: number) => t("recommendations.items.unshippedPaid.title", { count }),
+      description: t("recommendations.items.unshippedPaid.description"),
+      tag: t("recommendations.items.unshippedPaid.tag"),
+      action: t("recommendations.items.unshippedPaid.action"),
+    },
+    lowStock: {
+      title: (count: number) => t("recommendations.items.lowStock.title", { count }),
+      description: t("recommendations.items.lowStock.description"),
+      tag: t("recommendations.items.lowStock.tag"),
+      action: t("recommendations.items.lowStock.action"),
+    },
+    openRfqs: {
+      title: (count: number) => t("recommendations.items.openRfqs.title", { count }),
+      description: t("recommendations.items.openRfqs.description"),
+      tag: t("recommendations.items.openRfqs.tag"),
+      action: t("recommendations.items.openRfqs.action"),
+    },
+  } satisfies Record<ExecData["aiRecommendations"][number]["key"], unknown>;
 
   // The service reports null for any trend it did not measure — no prior
   // month to compare against, or a figure it never compares at all — and the
@@ -231,8 +263,8 @@ export function DashboardView({
   // for "danger", which never arrives, so every healthy row was painted amber.
   const signals: Signal[] = [
     ...exec.operationalHealth.map<Signal>((item) => ({
-      key: item.label,
-      label: item.label,
+      key: item.key,
+      label: operationalLabels[item.key],
       value: item.value,
       href: item.href,
       tone: item.severity === "warn" ? "warning" : "neutral",
@@ -490,13 +522,15 @@ export function DashboardView({
                 // names above, and a fallback that implied a model would contradict
                 // the provenance line directly beneath this heading.
                 const Icon = ICON_MAP[rec.icon] ?? Circle;
+                const copy = recommendationCopy[rec.key];
+                const title = copy.title(rec.count);
                 return (
                   // The whole card is the link. Raised = actionable, so it sits
                   // at rung 2 and crosses to 3 on hover; nothing is nested inside
                   // the anchor that would itself be interactive, which is what
                   // keeps a single tab stop per recommendation.
                   <Link
-                    key={rec.title}
+                    key={rec.key}
                     href={rec.actionHref}
                     className="u-focus block rounded-lg no-underline"
                   >
@@ -506,15 +540,15 @@ export function DashboardView({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-2">
-                          <span className="u-ui font-medium text-ink-1">{rec.title}</span>
+                          <span className="u-ui font-medium text-ink-1">{title}</span>
                           {/* The tag names a domain, not a severity, so it is
                               neutral — the four raw hues it used to carry
                               (amber / blue / red / purple) said nothing. */}
-                          {rec.tag && <StatusPill>{rec.tag}</StatusPill>}
+                          <StatusPill>{copy.tag}</StatusPill>
                         </span>
-                        <span className="u-meta mt-1 block text-ink-2">{rec.description}</span>
+                        <span className="u-meta mt-1 block text-ink-2">{copy.description}</span>
                         <span className="u-meta mt-2 inline-flex items-center gap-1 font-medium text-primary-ink">
-                          {rec.actionLabel}
+                          {copy.action}
                           {/* A direction-implying icon must flip in Arabic. */}
                           <ArrowRight className="h-3 w-3 rtl:rotate-180" aria-hidden="true" />
                         </span>

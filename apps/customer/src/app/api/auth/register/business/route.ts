@@ -9,7 +9,7 @@ import { checkIdentifier, describeIdentifier } from "@avenick/utils/gcc-identifi
 // barrel pulls in next-auth, which this route never touches, and which drags
 // the whole credentials provider — and therefore Prisma — into any test or
 // bundle that imports it.
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { claimableDomainOf } from "@avenick/utils";
 import { log } from "@avenick/observability";
 import { sendAlreadyRegisteredNotice } from "@/lib/email";
@@ -48,7 +48,7 @@ function labelFor(field: string) {
  * (which names the accepted enum values) rather than inventing a summary.
  */
 function describeValidationFailure(
-  issues: readonly { path: (string | number)[]; message: string }[],
+  issues: readonly { path: PropertyKey[]; message: string }[],
 ) {
   const fieldErrors: Record<string, string> = {};
   for (const issue of issues) {
@@ -85,7 +85,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 32 * 1024, maxArrayItems: 50, maxTotalNodes: 500 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    }
+    const body = bodyResult.data;
     const parsed = RegisterBusinessSchema.safeParse(body);
     if (!parsed.success) {
       // `fieldErrors` lets a caller mark the offending inputs; `error` is the

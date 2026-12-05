@@ -9,12 +9,12 @@ import { portalOrigin } from "@avenick/utils/portal-config";
 import { requireAdminSession } from "@/lib/auth";
 
 const CreateCompanySchema = z.object({
-  companyName: z.string().trim().min(2, "Enter the company name").max(160),
-  ownerFirstName: z.string().trim().min(1, "Enter the owner's first name").max(80),
-  ownerLastName: z.string().trim().min(1, "Enter the owner's last name").max(80),
-  ownerEmail: z.string().trim().toLowerCase().email("Enter a valid work email").max(254),
+  companyName: z.string().trim().min(2, "validation.companyName").max(160),
+  ownerFirstName: z.string().trim().min(1, "validation.ownerFirstName").max(80),
+  ownerLastName: z.string().trim().min(1, "validation.ownerLastName").max(80),
+  ownerEmail: z.string().trim().toLowerCase().email("validation.ownerEmail").max(254),
   country: z.nativeEnum(Country),
-  city: z.string().trim().min(2, "Enter the city").max(100),
+  city: z.string().trim().min(2, "validation.city").max(100),
   crNumber: z.string().trim().max(80).optional(),
 });
 
@@ -22,7 +22,10 @@ export type CreateCompanyResult = {
   ok: boolean;
   error?: string;
   fieldErrors?: Record<string, string>;
+  errorCode?: string;
+  fieldErrorCodes?: Record<string, string>;
   inviteUrl?: string;
+  inviteKind?: "accountSetup" | "profileCompletion";
   companyName?: string;
 };
 
@@ -38,12 +41,12 @@ export async function createCompanyAction(formData: FormData): Promise<CreateCom
     crNumber: String(formData.get("crNumber") ?? "").trim() || undefined,
   });
   if (!parsed.success) {
-    const fieldErrors = Object.fromEntries(
+    const fieldErrorCodes = Object.fromEntries(
       Object.entries(parsed.error.flatten().fieldErrors)
         .map(([key, messages]) => [key, messages?.[0]])
         .filter((entry): entry is [string, string] => Boolean(entry[1])),
     );
-    return { ok: false, error: "Check the highlighted fields.", fieldErrors };
+    return { ok: false, errorCode: "errors.checkFields", fieldErrorCodes };
   }
 
   const input = parsed.data;
@@ -53,7 +56,7 @@ export async function createCompanyAction(formData: FormData): Promise<CreateCom
   if (!origin)
     return {
       ok: false,
-      error: "The customer portal URL is not configured, so an onboarding link cannot be created.",
+      errorCode: "errors.portalNotConfigured",
     };
 
   try {
@@ -151,24 +154,28 @@ export async function createCompanyAction(formData: FormData): Promise<CreateCom
     );
     if (created.token) inviteUrl.searchParams.set("token", created.token);
     revalidatePath("/companies");
-    return { ok: true, inviteUrl: inviteUrl.toString(), companyName: created.company.nameEn };
+    return {
+      ok: true,
+      inviteUrl: inviteUrl.toString(),
+      inviteKind: created.token ? "accountSetup" : "profileCompletion",
+      companyName: created.company.nameEn,
+    };
   } catch (error) {
     if (error instanceof Error && error.message === "OWNER_ACCOUNT_NOT_ELIGIBLE") {
       return {
         ok: false,
-        error: "That account cannot own another company workspace.",
-        fieldErrors: {
-          ownerEmail:
-            "Use an active personal account with no company workspace, or a new email address.",
+        errorCode: "errors.ownerNotEligible",
+        fieldErrorCodes: {
+          ownerEmail: "errors.ownerEmailNotEligible",
         },
       };
     }
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
       return {
         ok: false,
-        error: "A company with that registration number already exists in this country.",
+        errorCode: "errors.duplicateRegistration",
       };
     }
-    return { ok: false, error: "The company could not be created. No partial account was saved." };
+    return { ok: false, errorCode: "errors.createFailed" };
   }
 }
