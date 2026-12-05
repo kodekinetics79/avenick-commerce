@@ -75,7 +75,7 @@
   .marketplace-header-inner { padding-inline: .5rem; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .marketplace-main-header.u-chrome { background: hsl(var(--glass-bg)); }
+  .marketplace-main-header.u-chrome { background: hsl(var(--glass-bg)); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 
 .marketplace-utility-bar :is(.u-provenance, a) {
