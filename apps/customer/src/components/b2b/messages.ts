@@ -86,38 +86,47 @@ const en = {
   "common.department": "Department",
   "common.noCompany.eyebrow": "No company context",
   "common.noCompany.headline": "This session is not attached to an active company account.",
-  "common.noCompany.body": "The buyer workspace belongs to a company rather than to a person. Sign in with an active company membership to open it.",
+  "common.noCompany.body":
+    "The buyer workspace belongs to a company rather than to a person. Sign in with an active company membership to open it.",
   "common.noCompany.action": "Register a business",
   "common.browseCatalogue": "Browse the catalogue",
 
   /* ── Money: the register ────────────────────────────────────────────────── */
   "money.byCurrency": "By currency",
-  "money.noConversion": "Each amount is shown in the currency it was recorded in. The platform holds no exchange rates, so these are separate facts and never one total.",
+  "money.noConversion":
+    "Each amount is shown in the currency it was recorded in. The platform holds no exchange rates, so these are separate facts and never one total.",
   "money.nothingRecorded": "Nothing recorded",
-  "money.readAs": "Recorded without a currency · read as {currency}, this company's jurisdiction currency",
+  "money.readAs":
+    "Recorded without a currency · read as {currency}, this company's jurisdiction currency",
 
   /* ── Dashboard ──────────────────────────────────────────────────────────── */
   "dash.eyebrow": "Overview",
   "dash.spatial.eyebrow": "Interactive procurement",
   "dash.spatial.badge": "3D preview",
   "dash.spatial.title": "Explore an assembly by SKU",
-  "dash.spatial.body": "Select a part number in the standard SKU list and see the matching component highlighted in the 3D assembly. The list remains the authoritative buying path.",
-  "dash.spatial.fixture": "Preview workspace · synthetic demonstration SKUs · nothing here can be ordered",
+  "dash.spatial.body":
+    "Select a part number in the standard SKU list and see the matching component highlighted in the 3D assembly. The list remains the authoritative buying path.",
+  "dash.spatial.fixture":
+    "Preview workspace · synthetic demonstration SKUs · nothing here can be ordered",
   "dash.spatial.action": "Open spatial explorer",
   "dash.desk.eyebrow": "Open now",
   "dash.desk.heading": "What is open on this company's desk",
-  "dash.desk.basis": "Counts this company's purchase orders awaiting approval and its requests for quotation still open. These are the company's queues, not the viewer's.",
+  "dash.desk.basis":
+    "Counts this company's purchase orders awaiting approval and its requests for quotation still open. These are the company's queues, not the viewer's.",
   "dash.desk.clear.headline": "Nothing is waiting on this company.",
-  "dash.desk.clear.body": "No purchase order is held for approval and no request for quotation is still open. A queue that vanishes when it empties leaves you unsure whether it ran, so it stays here and says so.",
+  "dash.desk.clear.body":
+    "No purchase order is held for approval and no request for quotation is still open. A queue that vanishes when it empties leaves you unsure whether it ran, so it stays here and says so.",
   "dash.desk.clear.action": "Raise a request for quotation",
   "dash.queue.approvals.one": "purchase order awaiting approval",
   "dash.queue.approvals.other": "purchase orders awaiting approval",
   "dash.queue.approvals.note": "Held for an approver or admin at your company.",
   "dash.queue.rfqs.one": "open request for quotation",
   "dash.queue.rfqs.other": "open requests for quotation",
-  "dash.queue.rfqs.note": "No alert is sent when a supplier prices one, so checking the quote list is the buyer's job.",
+  "dash.queue.rfqs.note":
+    "No alert is sent when a supplier prices one, so checking the quote list is the buyer's job.",
   "dash.lifetimeSpend": "Lifetime spend",
-  "dash.lifetimeSpend.basis": "Paid order totals as recorded, each in its own currency · no conversion applied",
+  "dash.lifetimeSpend.basis":
+    "Paid order totals as recorded, each in its own currency · no conversion applied",
   "dash.creditLimit": "Credit limit",
   "dash.creditLimit.basis": "Read in {currency}, this company's jurisdiction currency",
   "dash.ordersToDate": "Orders to date",
@@ -128,16 +137,19 @@ const en = {
   "dash.col.placed": "Placed",
   "dash.orders.empty.eyebrow": "Nothing recorded",
   "dash.orders.empty.headline": "No order has been placed by this company yet.",
-  "dash.orders.empty.body": "Orders raised from the catalogue, or from a quote this company accepted, are listed here newest first.",
+  "dash.orders.empty.body":
+    "Orders raised from the catalogue, or from a quote this company accepted, are listed here newest first.",
   "dash.orders.empty.action": "Browse the B2B catalogue",
   "dash.buyAgain": "Buy again",
-  "dash.buyAgain.basis": "Products this company has ordered before · repriced from the current catalogue, never from the old order",
+  "dash.buyAgain.basis":
+    "Products this company has ordered before · repriced from the current catalogue, never from the old order",
   "dash.buyAgain.lastOrdered": "Last ordered ×{qty}",
   "dash.buyAgain.reorder": "Reorder",
   "dash.buyAgain.unavailable": "Not listed",
   "dash.buyAgain.empty.eyebrow": "Nothing recorded",
   "dash.buyAgain.empty.headline": "No previously ordered product to repeat.",
-  "dash.buyAgain.empty.body": "Products from this company's past orders appear here so a repeat purchase does not start with a search.",
+  "dash.buyAgain.empty.body":
+    "Products from this company's past orders appear here so a repeat purchase does not start with a search.",
   "dash.buyAgain.empty.action": "Browse the B2B catalogue",
 
   "status.order.PENDING_PAYMENT": "Awaiting payment",
@@ -155,16 +167,20 @@ const en = {
   /* ── Approvals ──────────────────────────────────────────────────────────── */
   "approvals.eyebrow": "Working",
   "approvals.title": "Approvals",
-  "approvals.description": "Purchase orders held by your company's approval policies until somebody decides.",
+  "approvals.description":
+    "Purchase orders held by your company's approval policies until somebody decides.",
   "approvals.basis": "Drawn from the 100 most recent purchase orders raised by this company",
   "approvals.stat.awaiting": "Awaiting approval",
   "approvals.stat.approved": "Approved",
   "approvals.stat.rejected": "Rejected",
   "approvals.stat.policies": "Active policies",
-  "approvals.stat.basis": "Approved and rejected cover the ten most recent decisions listed below, not this company's whole history",
-  "approvals.notApprover": "You can read this queue. Approving or rejecting a purchase order requires an approver or admin role at this company.",
+  "approvals.stat.basis":
+    "Approved and rejected cover the ten most recent decisions listed below, not this company's whole history",
+  "approvals.notApprover":
+    "You can read this queue. Approving or rejecting a purchase order requires an approver or admin role at this company.",
   "approvals.pending.title": "Pending approval",
-  "approvals.pending.basis": "Oldest request first · each total in the currency the purchase order was raised in",
+  "approvals.pending.basis":
+    "Oldest request first · each total in the currency the purchase order was raised in",
   "approvals.col.po": "Purchase order",
   "approvals.col.waiting": "Waiting",
   "approvals.col.decision": "Decision",
@@ -174,14 +190,16 @@ const en = {
   "approvals.approverOnly": "Approver only",
   "approvals.pending.empty.eyebrow": "Queue clear",
   "approvals.pending.empty.headline": "No purchase order is waiting for a decision.",
-  "approvals.pending.empty.body": "A purchase order arrives here the moment its value crosses one of this company's approval thresholds.",
+  "approvals.pending.empty.body":
+    "A purchase order arrives here the moment its value crosses one of this company's approval thresholds.",
   "approvals.pending.empty.action": "Review approval policies",
   "approvals.decided.title": "Recent decisions",
   "approvals.decided.basis": "The ten most recent decisions, newest first",
   "approvals.allPos": "All purchase orders",
   "approvals.decided.empty.eyebrow": "Nothing recorded",
   "approvals.decided.empty.headline": "No purchase order has been approved or rejected yet.",
-  "approvals.decided.empty.body": "Every decision taken on this page is written to the purchase order and listed here, most recent first.",
+  "approvals.decided.empty.body":
+    "Every decision taken on this page is written to the purchase order and listed here, most recent first.",
   "approvals.decided.empty.action": "See all purchase orders",
   "approvals.outcome.orderedLabel": "Approved · Ordered",
 
@@ -194,7 +212,8 @@ const en = {
   "quotes.stat.awaiting": "Awaiting quotes",
   "quotes.stat.accepted": "Accepted",
   "quotes.stat.listed": "Requests listed",
-  "quotes.table.basis": "Quoted totals in the currency the supplier priced in · no conversion applied",
+  "quotes.table.basis":
+    "Quoted totals in the currency the supplier priced in · no conversion applied",
   "quotes.col.rfq": "RFQ",
   "quotes.col.items": "Items",
   "quotes.col.supplier": "Supplier",
@@ -206,7 +225,8 @@ const en = {
   "quotes.notQuoted": "Not quoted",
   "quotes.empty.eyebrow": "Nothing recorded",
   "quotes.empty.headline": "This company has not put a request to a supplier yet.",
-  "quotes.empty.body": "A request for quotation asks a supplier to price a specific list of items and quantities. Nothing is committed by sending one, and it can be declined on either side.",
+  "quotes.empty.body":
+    "A request for quotation asks a supplier to price a specific list of items and quantities. Nothing is committed by sending one, and it can be declined on either side.",
   "quotes.empty.action": "Create your first RFQ",
 
   /* ── RFQ detail ─────────────────────────────────────────────────────────── */
@@ -217,9 +237,11 @@ const en = {
   "rfq.notes": "Request notes",
   "rfq.supplier.quoting": "Quoting supplier",
   "rfq.supplier.none": "No supplier assigned yet",
-  "rfq.supplier.noneBody": "A request carries at most one supplier, assigned after it is submitted.",
+  "rfq.supplier.noneBody":
+    "A request carries at most one supplier, assigned after it is submitted.",
   "rfq.items.title": "Line items",
-  "rfq.items.basis": "Quantities as requested · unit prices as quoted by the supplier, in {currency}",
+  "rfq.items.basis":
+    "Quantities as requested · unit prices as quoted by the supplier, in {currency}",
   "rfq.col.item": "Item",
   "rfq.col.qty": "Qty",
   "rfq.col.unitQuote": "Unit quote",
@@ -233,10 +255,13 @@ const en = {
   "rfq.items.empty.action": "Back to quotes",
   "rfq.decision.accept": "Accept quote",
   "rfq.decision.decline": "Decline",
-  "rfq.decision.note": "Accepting records your acceptance of the supplier's quoted price and closes this request. It does not message the supplier and it does not create an order — confirm with them directly, then raise a purchase order separately.",
+  "rfq.decision.note":
+    "Accepting records your acceptance of the supplier's quoted price and closes this request. It does not message the supplier and it does not create an order — confirm with them directly, then raise a purchase order separately.",
   "rfq.decision.noteLink": "raise a purchase order",
-  "rfq.decision.repriced": "Purchase-order lines are repriced from the catalogue, so the quoted total above is not carried across for you.",
-  "rfq.waiting": "Waiting on the supplier. No alert is sent when pricing arrives, so this page is where the answer appears.",
+  "rfq.decision.repriced":
+    "Purchase-order lines are repriced from the catalogue, so the quoted total above is not carried across for you.",
+  "rfq.waiting":
+    "Waiting on the supplier. No alert is sent when pricing arrives, so this page is where the answer appears.",
   "rfq.messages": "Messages",
   "rfq.messages.window": "Showing the latest {shown} of {total} messages",
   "rfq.sender.you": "You",
@@ -248,15 +273,19 @@ const en = {
   "rfq.tier.gold": "Gold",
   "rfq.tier.platinum": "Platinum",
   "rfq.deal.eyebrow": "Deal ledger",
-  "rfq.deal.description": "Compare the latest supplier terms on one commercial basis, then award one exact quote.",
+  "rfq.deal.description":
+    "Compare the latest supplier terms on one commercial basis, then award one exact quote.",
   "rfq.deal.requirements": "Buyer requirements",
-  "rfq.deal.requirementsBasis": "The requested lines and quantities · supplier offers are kept separately below",
+  "rfq.deal.requirementsBasis":
+    "The requested lines and quantities · supplier offers are kept separately below",
   "rfq.deal.comparisonEyebrow": "Commercial comparison",
   "rfq.deal.comparisonTitle": "Deal Ledger",
-  "rfq.deal.comparisonBasis": "Latest supplier revisions · all figures in {currency} · no exchange-rate conversion",
+  "rfq.deal.comparisonBasis":
+    "Latest supplier revisions · all figures in {currency} · no exchange-rate conversion",
   "rfq.deal.empty.eyebrow": "Awaiting offers",
   "rfq.deal.empty.headline": "No invited supplier has submitted a quote yet.",
-  "rfq.deal.empty.body": "This private request remains visible only to its invited suppliers. Their current offers will appear here without exposing one supplier's terms to another.",
+  "rfq.deal.empty.body":
+    "This private request remains visible only to its invited suppliers. Their current offers will appear here without exposing one supplier's terms to another.",
   "rfq.deal.status.SUBMITTED": "Ready to review",
   "rfq.deal.status.ACCEPTED": "Awarded",
   "rfq.deal.status.REJECTED": "Not selected",
@@ -278,36 +307,45 @@ const en = {
   "rfq.deal.dueNow": "Due on issue",
   "rfq.deal.netDays": "Net {count} days",
   "rfq.deal.lineDetail": "Quoted lines",
-  "rfq.deal.lineBasis": "Seller-owned catalogue mappings · prices are VAT-exclusive until the line total",
+  "rfq.deal.lineBasis":
+    "Seller-owned catalogue mappings · prices are VAT-exclusive until the line total",
   "rfq.deal.unitNet": "Unit net",
   "rfq.deal.vatRate": "VAT rate",
   "rfq.deal.expired": "This revision is past its validity time and cannot be awarded.",
-  "rfq.deal.readOnly": "Only the RFQ requester or a current company administrator may award this quote.",
+  "rfq.deal.readOnly":
+    "Only the RFQ requester or a current company administrator may award this quote.",
   "rfq.deal.poLinked": "Draft PO {po}",
   "rfq.deal.legacy.eyebrow": "Legacy quote record",
-  "rfq.deal.legacy.body": "This earlier single-supplier record remains readable, but it has no immutable commercial fingerprint and cannot be awarded into a draft PO.",
+  "rfq.deal.legacy.body":
+    "This earlier single-supplier record remains readable, but it has no immutable commercial fingerprint and cannot be awarded into a draft PO.",
   "rfq.deal.award.open": "Award this quote",
   "rfq.deal.award.title": "Confirm this supplier award",
   "rfq.deal.award.description": "Award {seller}'s exact current revision, valid until {validity}.",
   "rfq.deal.award.effectTitle": "This creates a draft purchase order only.",
-  "rfq.deal.award.effectBody": "It does not place an order, approve company spend, or take payment. Competing current quotes close when the draft is recorded.",
+  "rfq.deal.award.effectBody":
+    "It does not place an order, approve company spend, or take payment. Competing current quotes close when the draft is recorded.",
   "rfq.deal.award.confirm": "Award and create draft PO",
   "rfq.deal.award.doneTitle": "Supplier award recorded.",
   "rfq.deal.award.doneBody": "Draft purchase order {po} now carries the accepted quote exactly.",
-  "rfq.deal.award.doneBasis": "No order was placed and no payment was taken · the draft remains in the purchase-order register",
+  "rfq.deal.award.doneBasis":
+    "No order was placed and no payment was taken · the draft remains in the purchase-order register",
   "rfq.deal.award.viewPo": "View draft purchase order",
   "rfq.deal.award.errorTitle": "The quote was not awarded.",
-  "rfq.deal.award.error.expired": "The quote or its award window has expired. Ask the supplier for a new revision.",
-  "rfq.deal.award.error.stale": "The commercial terms changed or another quote was already awarded. Review the refreshed Deal Ledger.",
+  "rfq.deal.award.error.expired":
+    "The quote or its award window has expired. Ask the supplier for a new revision.",
+  "rfq.deal.award.error.stale":
+    "The commercial terms changed or another quote was already awarded. Review the refreshed Deal Ledger.",
   "rfq.deal.award.error.forbidden": "Your current company role cannot award this RFQ.",
-  "rfq.deal.award.error.failed": "The award could not be recorded. No draft PO was created; review the ledger and try again.",
+  "rfq.deal.award.error.failed":
+    "The award could not be recorded. No draft PO was created; review the ledger and try again.",
 
   /* ── New RFQ ────────────────────────────────────────────────────────────── */
   "newRfq.breadcrumbOverview": "Overview",
   "newRfq.breadcrumb": "New RFQ",
   "newRfq.eyebrow": "Request for quotation",
   "newRfq.title": "Create a request for quotation",
-  "newRfq.description": "Describe what you need and in what quantity. A supplier prices it; nothing is committed by sending it.",
+  "newRfq.description":
+    "Describe what you need and in what quantity. A supplier prices it; nothing is committed by sending it.",
   "newRfq.section.request": "The request",
   "newRfq.field.subject": "Subject",
   "newRfq.field.subject.placeholder": "e.g. Safety equipment for a construction site",
@@ -334,11 +372,14 @@ const en = {
   "newRfq.field.responseDue": "Supplier responses due",
   "newRfq.field.awardBy": "Award by",
   "newRfq.deadlines.title": "Commercial deadlines",
-  "newRfq.deadlines.basis": "Response deadline first, award deadline second, required delivery date last",
+  "newRfq.deadlines.basis":
+    "Response deadline first, award deadline second, required delivery date last",
   "newRfq.suppliers.title": "Invite suppliers",
-  "newRfq.suppliers.basis": "This is a private RFQ. Only suppliers selected here can see or quote it.",
+  "newRfq.suppliers.basis":
+    "This is a private RFQ. Only suppliers selected here can see or quote it.",
   "newRfq.suppliers.search": "Search active suppliers",
-  "newRfq.suppliers.singleDisclosure": "This catalogue request may be sent privately to its current supplier. Add others when you want a competitive comparison.",
+  "newRfq.suppliers.singleDisclosure":
+    "This catalogue request may be sent privately to its current supplier. Add others when you want a competitive comparison.",
   "newRfq.suppliers.minimum": "Select at least two suppliers for a comparable private RFQ.",
   "newRfq.suppliers.selected": "Selected suppliers",
   "newRfq.suppliers.verified": "Verified",
@@ -352,7 +393,8 @@ const en = {
   "newRfq.field.city.hint": "Optional — it lets the supplier quote freight.",
   "newRfq.field.city.placeholder": "City, country",
   "newRfq.priority": "Priority",
-  "newRfq.priority.basis": "Recorded in the request notes for the supplier to read · nothing routes or times a request by priority",
+  "newRfq.priority.basis":
+    "Recorded in the request notes for the supplier to read · nothing routes or times a request by priority",
   "newRfq.priority.normal": "Normal",
   "newRfq.priority.normal.desc": "Routine purchase",
   "newRfq.priority.urgent": "Urgent",
@@ -373,8 +415,10 @@ const en = {
   "newRfq.field.specs": "Specifications",
   "newRfq.field.specs.placeholder": "Brand, certifications, colour…",
   "newRfq.field.notes": "Additional notes",
-  "newRfq.field.notes.placeholder": "Delivery requirements, packaging, compliance certifications (SASO, Halal), payment preference…",
-  "newRfq.basis": "Recorded against this company and tracked in the quotes list · no review or response time is guaranteed",
+  "newRfq.field.notes.placeholder":
+    "Delivery requirements, packaging, compliance certifications (SASO, Halal), payment preference…",
+  "newRfq.basis":
+    "Recorded against this company and tracked in the quotes list · no review or response time is guaranteed",
   "newRfq.submit": "Submit RFQ",
   "newRfq.error.noItems": "Add at least one item with a description and a quantity.",
   "newRfq.error.noSupplier": "Select the supplier for this private request.",
@@ -383,7 +427,8 @@ const en = {
   "newRfq.error.failed": "The request could not be submitted. Please try again.",
   "newRfq.done.eyebrow": "Recorded",
   "newRfq.done.title": "Your request for quotation has been recorded.",
-  "newRfq.done.basis": "No response time is guaranteed and no reminder is sent · it is tracked in the quotes list",
+  "newRfq.done.basis":
+    "No response time is guaranteed and no reminder is sent · it is tracked in the quotes list",
   "newRfq.done.next": "What happens next",
   "newRfq.done.step1": "The request is recorded against this company",
   "newRfq.done.step2": "Only the suppliers you selected receive an invitation",
@@ -398,15 +443,18 @@ const en = {
   "po.description": "Raise, approve and place governed purchase orders for {company}.",
   "po.basis": "Drawn from the 100 most recent purchase orders raised by this company, newest first",
   "po.fromCart.title": "A purchase order is built from real catalogue lines",
-  "po.fromCart.body": "Add products to the cart, then raise a company purchase order from them. A total entered in a browser is never trusted as the commercial figure.",
+  "po.fromCart.body":
+    "Add products to the cart, then raise a company purchase order from them. A total entered in a browser is never trusted as the commercial figure.",
   "po.fromCart.action": "Create PO from cart",
   "po.stat.pending": "Pending approval",
   "po.stat.open": "Open POs",
   "po.stat.open.note": "Draft, pending or approved",
   "po.stat.orderedValue": "Ordered value",
-  "po.stat.orderedValue.basis": "Placed purchase orders within the window above, each in the currency it was raised in · no conversion applied",
+  "po.stat.orderedValue.basis":
+    "Placed purchase orders within the window above, each in the currency it was raised in · no conversion applied",
   "po.stat.listed": "POs listed",
-  "po.table.basis": "Each value is the server-priced total held on the purchase order, in the purchase order's own currency",
+  "po.table.basis":
+    "Each value is the server-priced total held on the purchase order, in the purchase order's own currency",
   "po.col.number": "PO #",
   "po.col.lines": "Lines",
   "po.col.requester": "Requester",
@@ -419,7 +467,8 @@ const en = {
   "po.place": "Place order",
   "po.empty.eyebrow": "Nothing recorded",
   "po.empty.headline": "This company has raised no purchase order.",
-  "po.empty.body": "A purchase order is built from products already in the cart, so its lines and prices come from the catalogue rather than from a form.",
+  "po.empty.body":
+    "A purchase order is built from products already in the cart, so its lines and prices come from the catalogue rather than from a form.",
   "po.empty.action": "Browse the B2B catalogue",
   "po.banner.recorded": "Recorded.",
   "po.banner.failed": "Not recorded.",
@@ -428,7 +477,8 @@ const en = {
   "po.done.reject": "The purchase order is rejected.",
   "po.done.order": "The order is placed.",
   "po.done.cancel": "The purchase order is cancelled.",
-  "po.error.identity": "That purchase order could not be identified. Reload the page and try again.",
+  "po.error.identity":
+    "That purchase order could not be identified. Reload the page and try again.",
   "po.error.failed": "The request could not be completed. Please try again.",
   "po.status.draft": "Draft",
   "po.status.pending": "Pending approval",
@@ -441,17 +491,20 @@ const en = {
   "newPo.breadcrumb": "New",
   "newPo.eyebrow": "Purchase order",
   "newPo.title": "Create a purchase order",
-  "newPo.description": "Built from the catalogue lines already in your cart. Every price is resolved by the server.",
+  "newPo.description":
+    "Built from the catalogue lines already in your cart. Every price is resolved by the server.",
   "newPo.loading": "Loading this company's purchasing context…",
   "newPo.lines": "Catalogue lines",
-  "newPo.lines.basis": "Seller, price and eligibility are re-derived from the product record when this is submitted",
+  "newPo.lines.basis":
+    "Seller, price and eligibility are re-derived from the product record when this is submitted",
   "newPo.lines.count.one": "{count} line",
   "newPo.lines.count.other": "{count} lines",
   "newPo.displayedPrice": "Displayed cart price",
   "newPo.changeSelection": "Change selection",
   "newPo.empty.eyebrow": "Cart empty",
   "newPo.empty.headline": "There is no product in the cart to raise a purchase order from.",
-  "newPo.empty.body": "A purchase order is built from real catalogue lines, so the cart has to hold at least one B2B-enabled product first.",
+  "newPo.empty.body":
+    "A purchase order is built from real catalogue lines, so the cart has to hold at least one B2B-enabled product first.",
   "newPo.empty.action": "Browse the B2B catalogue",
   "newPo.terms.currency": "Company currency",
   "newPo.terms.role": "Role",
@@ -462,15 +515,20 @@ const en = {
   "newPo.terms.net": "NET {days}",
   "newPo.field.requiredBy": "Required by",
   "newPo.field.notes": "Buyer notes",
-  "newPo.field.notes.placeholder": "Delivery instructions, project reference, internal cost centre…",
+  "newPo.field.notes.placeholder":
+    "Delivery instructions, project reference, internal cost centre…",
   "newPo.estimate": "Cart estimate",
-  "newPo.mixedCurrency": "Some cart display prices are in another currency. No conversion is guessed; the server resolves the company-currency B2B price.",
-  "newPo.basis": "The authoritative total is calculated from current B2B price tiers and VAT · no amount from this browser is accepted as the commercial total",
-  "newPo.notAllB2B": "Remove consumer or unknown-channel lines before raising a governed purchase order.",
+  "newPo.mixedCurrency":
+    "Some cart display prices are in another currency. No conversion is guessed; the server resolves the company-currency B2B price.",
+  "newPo.basis":
+    "The authoritative total is calculated from current B2B price tiers and VAT · no amount from this browser is accepted as the commercial total",
+  "newPo.notAllB2B":
+    "Remove consumer or unknown-channel lines before raising a governed purchase order.",
   "newPo.submit": "Create purchase order",
   "newPo.submitting": "Creating…",
   "newPo.done.eyebrow": "Created",
-  "newPo.done.basis": "Product lines, price tiers and VAT rules were snapshotted for approval · stock and commercial terms are checked again before placement",
+  "newPo.done.basis":
+    "Product lines, price tiers and VAT rules were snapshotted for approval · stock and commercial terms are checked again before placement",
   "newPo.done.total": "Server-priced total",
   "newPo.done.back": "Return to purchase orders",
   "newPo.unavailable": "This company account is unavailable.",
@@ -480,29 +538,36 @@ const en = {
   "billing.title": "Billing & Invoices",
   "billing.description": "Credit terms, exposure and tax invoices for {company}.",
   "billing.credit.eyebrow": "Credit line · NET {terms}",
-  "billing.credit.none": "No credit limit is recorded for {company}. There is no self-service credit application; an account manager sets one.",
+  "billing.credit.none":
+    "No credit limit is recorded for {company}. There is no self-service credit application; an account manager sets one.",
   "billing.credit.limit": "Limit",
   "billing.credit.outstanding": "Outstanding in {currency}",
   "billing.credit.available": "Available",
   "billing.credit.meter": "{pct}% of the {currency} credit limit drawn",
   "billing.credit.drawn": "{pct}% of the credit line drawn",
-  "billing.credit.basis": "The credit limit is recorded without a currency and is read here as {currency}, this company's jurisdiction currency. Only {currency} invoices are drawn against it.",
-  "billing.credit.uncovered": "Not counted above: {amounts} outstanding in other currencies. These cannot be measured against a {currency} limit — the platform holds no exchange rates — so they are stated separately rather than converted.",
+  "billing.credit.basis":
+    "The credit limit is recorded without a currency and is read here as {currency}, this company's jurisdiction currency. Only {currency} invoices are drawn against it.",
+  "billing.credit.uncovered":
+    "Not counted above: {amounts} outstanding in other currencies. These cannot be measured against a {currency} limit — the platform holds no exchange rates — so they are stated separately rather than converted.",
   "billing.outstanding": "Outstanding balance",
   "billing.outstanding.clear": "Nothing outstanding.",
   "billing.outstanding.basis": "Unpaid tax invoices, one line per currency · no conversion applied",
-  "billing.outstanding.settle": "Outstanding invoices are settled by bank transfer against the invoice number. Online payment is not connected.",
+  "billing.outstanding.settle":
+    "Outstanding invoices are settled by bank transfer against the invoice number. Online payment is not connected.",
   "billing.aging.title": "Aging by currency",
-  "billing.aging.basis": "Unpaid invoice totals bucketed by days past their NET date · currencies are never added together",
+  "billing.aging.basis":
+    "Unpaid invoice totals bucketed by days past their NET date · currencies are never added together",
   "billing.bucket.current": "Current",
   "billing.bucket.1to30": "1–30 days",
   "billing.bucket.31to60": "31–60 days",
   "billing.bucket.60plus": "60+ days",
   "billing.aging.empty.eyebrow": "Nothing outstanding",
   "billing.aging.empty.headline": "Every tax invoice issued to this company is settled.",
-  "billing.aging.empty.body": "An unpaid invoice is bucketed here by how far past its NET date it has run.",
+  "billing.aging.empty.body":
+    "An unpaid invoice is bucketed here by how far past its NET date it has run.",
   "billing.invoices.title": "Tax invoices",
-  "billing.invoices.basis": "Every invoice issued against this company's orders, newest first · the amount column excludes VAT, which is its own column",
+  "billing.invoices.basis":
+    "Every invoice issued against this company's orders, newest first · the amount column excludes VAT, which is its own column",
   "billing.col.invoice": "Invoice #",
   "billing.col.po": "PO",
   "billing.col.issued": "Issued",
@@ -518,7 +583,8 @@ const en = {
   "billing.status.overdue": "Overdue",
   "billing.invoices.empty.eyebrow": "Nothing recorded",
   "billing.invoices.empty.headline": "No tax invoice has been issued to this company.",
-  "billing.invoices.empty.body": "Tax invoices are not generated automatically. Request one from your account contact and it is listed here once it is issued.",
+  "billing.invoices.empty.body":
+    "Tax invoices are not generated automatically. Request one from your account contact and it is listed here once it is issued.",
   "billing.invoices.empty.action": "See purchase orders",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -538,11 +604,13 @@ const en = {
   "analytics.byDept": "Spend by department",
   "analytics.byDept.basis": "Department is taken from each requester's company membership",
   "analytics.monthly": "Monthly spend",
-  "analytics.monthly.basis": "The last six calendar months, by the date each purchase order was raised",
+  "analytics.monthly.basis":
+    "The last six calendar months, by the date each purchase order was raised",
   "analytics.meterLabel": "{name} committed spend",
   "analytics.empty.eyebrow": "Nothing committed",
   "analytics.empty.headline": "No purchase order has been approved or placed yet.",
-  "analytics.empty.body": "Spend is measured from approved and ordered purchase orders only, so this page fills in as the first approvals go through.",
+  "analytics.empty.body":
+    "Spend is measured from approved and ordered purchase orders only, so this page fills in as the first approvals go through.",
   "analytics.empty.action": "See the approval queue",
   "analytics.month.jan": "Jan",
   "analytics.month.feb": "Feb",
@@ -568,26 +636,36 @@ const en = {
      so do not "tighten" a limit out of them. */
   "team.roles": "What each role may do",
   "team.role.admin": "Admin",
-  "team.role.admin.desc": "Invites colleagues and sets every role and spend limit, writes the approval policies, adds delivery sites, and may approve any purchase order whichever policy governs it.",
-  "team.role.admin.cannot": "Cannot approve their own purchase order while any other approver is on the team.",
+  "team.role.admin.desc":
+    "Invites colleagues and sets every role and spend limit, writes the approval policies, adds delivery sites, and may approve any purchase order whichever policy governs it.",
+  "team.role.admin.cannot":
+    "Cannot approve their own purchase order while any other approver is on the team.",
   "team.role.approver": "Approver",
-  "team.role.approver.desc": "Approves and rejects the purchase orders the governing policy names their role for, and any order no policy covers. Places or cancels an order without being held to a spend limit.",
-  "team.role.approver.cannot": "Cannot invite a colleague, change a role or a spend limit, write a policy, or add a delivery site.",
+  "team.role.approver.desc":
+    "Approves and rejects the purchase orders the governing policy names their role for, and any order no policy covers. Places or cancels an order without being held to a spend limit.",
+  "team.role.approver.cannot":
+    "Cannot invite a colleague, change a role or a spend limit, write a policy, or add a delivery site.",
   "team.role.buyer": "Buyer",
-  "team.role.buyer.desc": "Raises requests for quotation and purchase orders, and places or cancels their own up to the spend limit recorded against them.",
-  "team.role.buyer.cannot": "Cannot approve or reject anything, their own request included, and cannot place an order above their spend limit.",
-  "team.roles.basis": "Read from the gates the server enforces: the team, policy and delivery-site actions admit an administrator only, and the purchase-order route decides an approval by the role the governing policy names",
-  "team.readOnly": "You can read this page but not change it. Only a company administrator can invite a colleague, change a role or a spend limit, or revoke access.",
+  "team.role.buyer.desc":
+    "Raises requests for quotation and purchase orders, and places or cancels their own up to the spend limit recorded against them.",
+  "team.role.buyer.cannot":
+    "Cannot approve or reject anything, their own request included, and cannot place an order above their spend limit.",
+  "team.roles.basis":
+    "Read from the gates the server enforces: the team, policy and delivery-site actions admit an administrator only, and the purchase-order route decides an approval by the role the governing policy names",
+  "team.readOnly":
+    "You can read this page but not change it. Only a company administrator can invite a colleague, change a role or a spend limit, or revoke access.",
   "team.invite": "Invite a member",
   "team.invite.name": "Full name",
   "team.invite.email": "Work email",
   "team.invite.role": "Role",
   "team.invite.spendLimit": "Spend limit ({currency})",
   "team.invite.spendLimit.hint": "Leave blank for no limit.",
-  "team.invite.basis": "Department is optional · an invited member joins with a pending status until they set a password",
+  "team.invite.basis":
+    "Department is optional · an invited member joins with a pending status until they set a password",
   "team.invite.submit": "Send invite",
   "team.members": "Members",
-  "team.members.basis": "Spend limits are recorded without a currency and read as {currency}, this company's jurisdiction currency",
+  "team.members.basis":
+    "Spend limits are recorded without a currency and read as {currency}, this company's jurisdiction currency",
   "team.members.pending.one": "1 invitation is outstanding",
   "team.members.pending.other": "{count} invitations are outstanding",
   "team.col.member": "Member",
@@ -611,14 +689,19 @@ const en = {
   "team.reactivate": "Reactivate",
   "team.resend": "Resend invitation",
   "team.resend.sent": "The invitation has been sent again.",
-  "team.resend.notSent": "The invitation could not be sent, because email delivery is not configured on this deployment. Nothing about the member has changed.",
-  "team.resend.notOpen": "There is no open invitation for that colleague any more, so nothing was sent. They may have accepted it already, or the company account may no longer be active.",
-  "team.resend.accepted": "That colleague has already set a password, so there is nothing to resend.",
-  "team.resend.notPending": "That membership is not live, so no invitation was sent. Reactivate it first.",
+  "team.resend.notSent":
+    "The invitation could not be sent, because email delivery is not configured on this deployment. Nothing about the member has changed.",
+  "team.resend.notOpen":
+    "There is no open invitation for that colleague any more, so nothing was sent. They may have accepted it already, or the company account may no longer be active.",
+  "team.resend.accepted":
+    "That colleague has already set a password, so there is nothing to resend.",
+  "team.resend.notPending":
+    "That membership is not live, so no invitation was sent. Reactivate it first.",
   "team.resend.notFound": "That membership is no longer on this company's record.",
   "team.empty.eyebrow": "Nothing recorded",
   "team.empty.headline": "This company has no member other than its administrator.",
-  "team.empty.body": "Invite a colleague above; they join with a pending status until they set a password, and they can buy only within the spend limit recorded against them.",
+  "team.empty.body":
+    "Invite a colleague above; they join with a pending status until they set a password, and they can buy only within the spend limit recorded against them.",
   "team.empty.action": "Read the approval policies",
 
   /* ── Company ────────────────────────────────────────────────────────────── */
@@ -636,7 +719,8 @@ const en = {
   "company.paymentTerms.unit": "days net",
   "company.paymentTerms.prepaid": "Prepaid",
   "company.lifetimeSpend": "Lifetime spend",
-  "company.lifetimeSpend.basis": "Paid orders only, each in its own currency · no conversion applied",
+  "company.lifetimeSpend.basis":
+    "Paid orders only, each in its own currency · no conversion applied",
   "company.counts": "Orders · POs · RFQs",
   "company.counts.basis": "Every record this company holds, not a window",
   "company.team": "Team",
@@ -647,7 +731,8 @@ const en = {
   "company.sites.manage": "Manage sites",
   "company.sites.empty.eyebrow": "Nothing recorded",
   "company.sites.empty.headline": "No delivery site has been recorded for this company.",
-  "company.sites.empty.body": "An order ships to a recorded site, so at least one is needed before an order can be placed.",
+  "company.sites.empty.body":
+    "An order ships to a recorded site, so at least one is needed before an order can be placed.",
   "company.sites.empty.action": "Add a delivery site",
 
   /* ── Delivery sites ─────────────────────────────────────────────────────── */
@@ -668,7 +753,8 @@ const en = {
   "sites.setDefault": "Set as default",
   "sites.empty.eyebrow": "Nothing recorded",
   "sites.empty.headline": "No delivery site has been recorded for this company.",
-  "sites.empty.body": "An order ships to a recorded site, so at least one is needed before an order can be placed. A site can be added by a company administrator.",
+  "sites.empty.body":
+    "An order ships to a recorded site, so at least one is needed before an order can be placed. A site can be added by a company administrator.",
   "sites.empty.action": "Open the company profile",
   "sites.country.AE": "United Arab Emirates",
   "sites.country.SA": "Saudi Arabia",
@@ -694,10 +780,12 @@ const en = {
   "policies.off": "Off",
   "policies.enable": "Enable",
   "policies.disable": "Disable",
-  "policies.basis": "Each threshold is recorded in the currency its policy stores · a purchase order is routed by the policy whose threshold it crosses",
+  "policies.basis":
+    "Each threshold is recorded in the currency its policy stores · a purchase order is routed by the policy whose threshold it crosses",
   "policies.empty.eyebrow": "Nothing recorded",
   "policies.empty.headline": "No approval policy is configured for this company.",
-  "policies.empty.body": "Until a threshold exists, every purchase order this company raises can be placed without a second pair of eyes.",
+  "policies.empty.body":
+    "Until a threshold exists, every purchase order this company raises can be placed without a second pair of eyes.",
   "policies.empty.action": "Read who can approve",
   "policies.role.admin": "Admin",
   "policies.role.approver": "Approver",
@@ -705,14 +793,16 @@ const en = {
   /* ── Requisition lists ──────────────────────────────────────────────────── */
   "lists.eyebrow": "Working",
   "lists.title": "Requisition Lists",
-  "lists.description": "Baskets this company buys on a cycle, repriced from the catalogue every time.",
+  "lists.description":
+    "Baskets this company buys on a cycle, repriced from the catalogue every time.",
   "lists.new": "New list",
 
   /* The provenance the outcome banner carries on THIS page. A requisition line
      is not written to a purchase order and not written to an approval trail, so
      it must not borrow the purchase-order banner's sentence — a banner that
      cites the wrong register is a claim the database does not hold. */
-  "lists.banner.basis": "Written to this requisition list · repriced from the catalogue when the list is reordered",
+  "lists.banner.basis":
+    "Written to this requisition list · repriced from the catalogue when the list is reordered",
   "lists.field.name": "List name",
   "lists.field.name.placeholder": "e.g. Monthly PPE restock",
   "lists.create": "Create list",
@@ -727,12 +817,15 @@ const en = {
   "lists.basis": "Repriced from the current catalogue when reordered",
   "lists.reorder": "Reorder",
   "lists.reorder.enabled": "Add every catalogue item on this list to the cart",
-  "lists.reorder.disabled": "Nothing to reorder — no item on this list is linked to a catalogue product",
+  "lists.reorder.disabled":
+    "Nothing to reorder — no item on this list is linked to a catalogue product",
   "lists.reorder.failed": "This list could not be repriced.",
-  "lists.reorder.incomplete": "The pricing response was incomplete, so nothing was added to the cart.",
+  "lists.reorder.incomplete":
+    "The pricing response was incomplete, so nothing was added to the cart.",
   "lists.empty.eyebrow": "Nothing recorded",
   "lists.empty.headline": "No requisition list has been saved yet.",
-  "lists.empty.body": "A list holds the SKUs and quantities this company buys on a cycle. Reordering one reprices every line from the current catalogue rather than repeating an old price.",
+  "lists.empty.body":
+    "A list holds the SKUs and quantities this company buys on a cycle. Reordering one reprices every line from the current catalogue rather than repeating an old price.",
   "lists.empty.action": "Browse the B2B catalogue",
 
   /* ── RFQ status labels ──────────────────────────────────────────────────── */
@@ -746,7 +839,6 @@ const en = {
   "status.rfq.EXPIRED": "Expired",
   "status.rfq.CANCELLED": "Cancelled",
 
-
   /* ── Server-action outcomes ─────────────────────────────────────────────
      Shown by <ValidatedForm> and by the requisition-list banner. A Server
      Action runs before the page and has no locale of its own, so these are
@@ -755,7 +847,8 @@ const en = {
   "act.list.noCompany": "Sign in with a company account to create requisition lists.",
   "act.list.needName": "Give the list a name.",
   "act.list.created": "The list “{name}” has been created.",
-  "act.list.skuUnavailable": "{sku} is no longer available for B2B ordering, so it was not added to the list.",
+  "act.list.skuUnavailable":
+    "{sku} is no longer available for B2B ordering, so it was not added to the list.",
   "act.list.itemAdded": "{name} has been added to the list.",
   "act.list.itemFreeText": "{sku} is not in the catalogue, so it was added as a free-text line.",
   "act.team.adminOnly": "Only a company administrator can invite a member.",
@@ -764,10 +857,12 @@ const en = {
   "act.team.roleInvalid": "Choose one of the three company roles.",
   "act.team.spendPositive": "A spend limit must be a positive number, or blank for no limit.",
   "act.team.emailTaken": "That email address is already registered.",
-  "act.team.alreadyInvited": "That colleague has already been invited and has not set a password yet. Use Resend invitation on their row instead.",
+  "act.team.alreadyInvited":
+    "That colleague has already been invited and has not set a password yet. Use Resend invitation on their row instead.",
   "act.team.failed": "The member could not be invited. Please try again.",
   "act.team.inviteSent": "An invitation email has been sent to {email}.",
-  "act.team.inviteNotSent": "{email} has been added and shows as invited until they set a password. No invitation email was sent, because email delivery is not configured on this deployment.",
+  "act.team.inviteNotSent":
+    "{email} has been added and shows as invited until they set a password. No invitation email was sent, because email delivery is not configured on this deployment.",
   "act.sites.adminOnly": "Only a company administrator can manage delivery sites.",
   "act.sites.required": "A site name, an address line and a city are all required.",
   "act.sites.added": "“{label}” has been added as a delivery site.",
@@ -783,24 +878,30 @@ const en = {
   "register.eyebrow": "B2B marketplace",
   "register.title": "Put your company’s purchasing in one place.",
   "register.titleAlt": "اشترِ لحساب شركتك عبر {platform}.",
-  "register.lead": "Register your company to request supplier quotes, issue purchase orders, manage buyers and keep every approval attached to one account.",
+  "register.lead":
+    "Register your company to request supplier quotes, issue purchase orders, manage buyers and keep every approval attached to one account.",
   "register.process.title": "From registration to a working buyer account",
   "register.process.company": "Register the company",
   "register.process.company.desc": "Add its legal details and commercial registration number.",
   "register.process.review": "Avenick reviews the record",
   "register.process.review.desc": "The company remains pending while its registration is checked.",
   "register.process.open": "The buyer workspace opens",
-  "register.process.open.desc": "Approved accounts can use B2B pricing, purchase orders, approval policies and team access.",
-  "register.process.basis": "No review time is promised. Sign in at any time to see the current status.",
+  "register.process.open.desc":
+    "Approved accounts can use B2B pricing, purchase orders, approval policies and team access.",
+  "register.process.basis":
+    "No review time is promised. Sign in at any time to see the current status.",
   "register.requirements.title": "Have these ready",
   "register.requirements.cr": "Commercial registration",
-  "register.requirements.cr.desc": "The registration number exactly as it appears on the company record.",
+  "register.requirements.cr.desc":
+    "The registration number exactly as it appears on the company record.",
   "register.requirements.admin": "Administrator details",
-  "register.requirements.admin.desc": "The work email and contact details of the first company administrator.",
+  "register.requirements.admin.desc":
+    "The work email and contact details of the first company administrator.",
   "register.requirements.location": "Registered location",
   "register.requirements.location.desc": "The country and city in which the company is registered.",
   "register.plate.eyebrow": "The register",
-  "register.plate.line": "One company account. One approval trail. Every figure in the currency it was recorded in.",
+  "register.plate.line":
+    "One company account. One approval trail. Every figure in the currency it was recorded in.",
   "register.feature.pricing": "B2B pricing",
   "register.feature.pricing.desc": "Quantity-based prices, wherever a supplier publishes them.",
   "register.feature.po": "Purchase orders",
@@ -809,11 +910,32 @@ const en = {
   "register.feature.team.desc": "Add buyers with role-based spend limits.",
   "register.feature.terms": "Payment terms",
   "register.feature.terms.desc": "The terms approved for your company are applied at checkout.",
-  "register.signedIn.title": "You are signed in to a personal account",
-  "register.signedIn.body": "Registering a business creates a new company and a new administrator login, so it needs an email address that is not already in use. Sign out first to continue.",
+  "register.signedIn.title": "Your personal account stays separate",
+  "register.signedIn.body":
+    "Create or join a business workspace with this sign-in. Personal orders and business purchasing remain in their own sections.",
+  "register.existing.title": "Creating a separate business workspace",
+  "register.existing.body":
+    "{email} remains your personal sign-in and becomes the first administrator of this workspace. No second email or password is needed.",
+  "register.existing.join": "Join an existing company instead",
+  "register.existing.form.title": "Add your company workspace",
+  "register.existing.form.body":
+    "Enter company details only. Your current identity is used as the workspace owner without changing the personal account.",
+  "register.existing.submit": "Create business workspace",
+  "register.existing.error.session": "Your session could not be verified. Sign in again and retry.",
+  "register.existing.error.inactive":
+    "This personal account is not active, so a business workspace cannot be added.",
+  "register.existing.error.joinPending":
+    "This account already has a company join request. Open the join page to review its status.",
+  "register.existing.error.validation": "Check the highlighted company details and try again.",
+  "register.existing.error.companyExists":
+    "That company is already registered. Use Join an existing company instead.",
+  "register.existing.error.eligibility":
+    "This account is already connected to a business workspace or join request.",
+  "register.existing.error.duplicate": "Those company details are already registered.",
   "register.signOut": "Sign out",
   "register.form.title": "Create a business account",
-  "register.form.body": "Add the company record first, then create the administrator login. Fields marked optional can be completed later.",
+  "register.form.body":
+    "Add the company record first, then create the administrator login. Fields marked optional can be completed later.",
   "register.section.company": "Company",
   "register.section.admin": "Company administrator",
   "register.field.nameEn": "Company name (English)",
@@ -835,10 +957,12 @@ const en = {
   "register.field.phone": "Phone — optional",
   "register.field.phone.hint": "International format, e.g. +9715xxxxxxx.",
   "register.field.password": "Password",
-  "register.field.password.hint": "At least 8 characters, with one uppercase letter and one number.",
+  "register.field.password.hint":
+    "At least 8 characters, with one uppercase letter and one number.",
   "register.field.language": "Preferred language",
   "register.submit": "Create business account",
-  "register.submit.basis": "Every account is reviewed before B2B pricing and credit terms are enabled",
+  "register.submit.basis":
+    "Every account is reviewed before B2B pricing and credit terms are enabled",
   "register.haveAccount": "Already have an account?",
   "register.signIn": "Sign in",
   // A second link to the same place, next to the form. It needs its own name:
@@ -846,19 +970,27 @@ const en = {
   // reader as one control repeated, with nothing to choose between them.
   "register.signInInstead": "Sign in instead",
   "register.pending.title": "{company} is awaiting verification",
-  "register.pending.body": "The company account was created on {date} and is in review. {platform} checks the commercial registration before B2B pricing, purchase orders, credit terms and team accounts are switched on, so the buyer workspace stays closed until then.",
-  "register.pending.body2": "There is nothing further to submit and no need to register again — this page opens the workspace as soon as the company is approved.",
+  "register.pending.body":
+    "The company account was created on {date} and is in review. {platform} checks the commercial registration before B2B pricing, purchase orders, credit terms and team accounts are switched on, so the buyer workspace stays closed until then.",
+  "register.pending.body2":
+    "There is nothing further to submit and no need to register again — this page opens the workspace as soon as the company is approved.",
   "register.suspended.title": "{company} is not active",
-  "register.suspended.closed": "This company account is closed, so the buyer workspace is unavailable. Personal shopping is unaffected.",
-  "register.suspended.body": "This company account is suspended, so the buyer workspace is unavailable. Personal shopping is unaffected.",
+  "register.suspended.closed":
+    "This company account is closed, so the buyer workspace is unavailable. Personal shopping is unaffected.",
+  "register.suspended.body":
+    "This company account is suspended, so the buyer workspace is unavailable. Personal shopping is unaffected.",
   "register.inactive.title": "Your access to {company} is inactive",
-  "register.inactive.body": "The company is active but your membership is not. A company administrator can re-enable it, or restore your buyer role if it was changed.",
+  "register.inactive.body":
+    "The company is active but your membership is not. A company administrator can re-enable it, or restore your buyer role if it was changed.",
   "register.support": "Ask support about this account",
   "register.submitted.title": "Registration submitted",
-  "register.submitted.body": "The company and its administrator account have been created. A new company account is reviewed before B2B pricing, purchase orders and credit terms are enabled.",
+  "register.submitted.body":
+    "The company and its administrator account have been created. A new company account is reviewed before B2B pricing, purchase orders and credit terms are enabled.",
   "register.submitted.body2": "Sign in to read the current verification status of the company.",
-  "register.error.origin": "Registration is temporarily unavailable: the application origin could not be resolved.",
-  "register.error.unreachable": "The registration service could not be reached. Please try again in a moment.",
+  "register.error.origin":
+    "Registration is temporarily unavailable: the application origin could not be resolved.",
+  "register.error.unreachable":
+    "The registration service could not be reached. Please try again in a moment.",
   "register.error.http": "Registration failed (HTTP {status}). Please try again.",
   "register.created": "Business account created (company status: {status}). Sign in to continue.",
   "register.industry.INDUSTRIAL_SUPPLIES": "Industrial supplies",
@@ -889,33 +1021,43 @@ const en = {
      nothing in this system measures one. */
   "status.eyebrow": "Application status",
   "status.pill.review": "In review",
-  "status.lead": "This company account has been created and is with {platform} for verification. The buyer workspace opens on approval — nothing is waiting on you.",
+  "status.lead":
+    "This company account has been created and is with {platform} for verification. The buyer workspace opens on approval — nothing is waiting on you.",
   "status.filed.submitted": "Application received",
   "status.filed.cr": "Commercial registration",
   "status.filed.country": "Registered in",
-  "status.filed.basis": "The values filed with this application. Quote the registration number if you contact support about this account.",
+  "status.filed.basis":
+    "The values filed with this application. Quote the registration number if you contact support about this account.",
   "status.stages": "Where the application stands",
   "status.current": "Current",
   "status.step.received": "Application received",
-  "status.step.received.desc": "The company account and its administrator login were created. You can sign in today — only the buyer workspace is closed.",
+  "status.step.received.desc":
+    "The company account and its administrator login were created. You can sign in today — only the buyer workspace is closed.",
   "status.step.review": "Verification in review",
-  "status.step.review.desc": "{platform} checks the commercial registration against the market that issued it. There is nothing further to submit.",
+  "status.step.review.desc":
+    "{platform} checks the commercial registration against the market that issued it. There is nothing further to submit.",
   "status.step.open": "Buyer workspace opens",
-  "status.step.open.desc": "B2B pricing, purchase orders, approval policies, spend limits and team accounts switch on. Sign in as usual and this page becomes the workspace.",
+  "status.step.open.desc":
+    "B2B pricing, purchase orders, approval policies, spend limits and team accounts switch on. Sign in as usual and this page becomes the workspace.",
   "status.next": "What happens next",
-  "status.next.nothingToDo": "Nothing is waiting on you. No document, no payment and no second registration: a second application would be refused, because this registration number is already filed.",
-  "status.next.noEta": "No review time is promised. A company is approved once its registration has been checked, not on a schedule.",
-  "status.next.returning": "You can close this page. Signing in again brings you back here until the company is approved, and straight into the workspace afterwards.",
+  "status.next.nothingToDo":
+    "Nothing is waiting on you. No document, no payment and no second registration: a second application would be refused, because this registration number is already filed.",
+  "status.next.noEta":
+    "No review time is promised. A company is approved once its registration has been checked, not on a schedule.",
+  "status.next.returning":
+    "You can close this page. Signing in again brings you back here until the company is approved, and straight into the workspace afterwards.",
   /* ── /b2b/join: applying to a company that already exists ─────────────── */
   "meta.join": "Join your company",
   "join.eyebrow": "Additional user",
   "join.title": "Join a company already on the platform",
-  "join.lead": "Your company is registered on {platform}. Apply with your work email address and the administrator who registered it decides whether to admit you.",
+  "join.lead":
+    "Your company is registered on {platform}. Apply with your work email address and the administrator who registered it decides whether to admit you.",
   "join.gates.title": "What has to be true",
   "join.gates.cr": "The commercial registration number matches a company already registered here.",
   "join.gates.domain": "Your email address is at a domain that company is recognised at.",
   "join.gates.email": "You confirm that address by following a link we send to it.",
-  "join.gates.admin": "An administrator at the company approves you. Nothing is visible to you before that.",
+  "join.gates.admin":
+    "An administrator at the company approves you. Nothing is visible to you before that.",
   "join.cr": "Commercial registration number",
   "join.cr.hint": "The company's CR, as printed on its registration certificate.",
   "join.firstName": "First name",
@@ -930,34 +1072,43 @@ const en = {
   "join.language": "Preferred language",
   "join.password": "Password",
   "join.password.hint": "At least 8 characters, with an uppercase letter and a number.",
-  "join.basis": "No access is granted by this form. The account stays inactive until an administrator at the company approves it.",
+  "join.basis":
+    "No access is granted by this form. The account stays inactive until an administrator at the company approves it.",
   "join.submit": "Apply to join",
-  "join.submitted.body": "If that company can accept an application from this address, a confirmation email is on its way.",
+  "join.submitted.body":
+    "If that company can accept an application from this address, a confirmation email is on its way.",
   "join.instead": "Your company is not registered yet?",
   "join.instead.link": "Register the company instead",
-  "join.error.origin": "This deployment cannot resolve its own address, so the application could not be submitted.",
+  "join.error.origin":
+    "This deployment cannot resolve its own address, so the application could not be submitted.",
   "join.error.unreachable": "The application could not be submitted. Please try again.",
   "join.error.http": "The application was refused (HTTP {status}).",
   "register.joinInstead": "Already registered by a colleague?",
   "register.joinInstead.link": "Join the existing company account",
   "join.country": "Country of registration",
-  "join.country.hint": "Which national registry issued that CR. A registration number only identifies a company within its own market.",
+  "join.country.hint":
+    "Which national registry issued that CR. A registration number only identifies a company within its own market.",
   /* ── The approvals queue on /b2b/team ─────────────────────────────────── */
   "act.join.adminOnly": "Only a company administrator can decide who joins.",
   "act.join.roleInvalid": "Choose one of the three company roles.",
   "act.join.notFound": "That request is no longer available.",
-  "act.join.notConfirmed": "This person has not confirmed their email address yet, so they cannot be admitted.",
+  "act.join.notConfirmed":
+    "This person has not confirmed their email address yet, so they cannot be admitted.",
   "act.join.alreadyDecided": "That request has already been decided.",
   "act.join.failed": "The request could not be completed. Please try again.",
   "act.join.approved": "Approved. They can now sign in and buy on behalf of the company.",
-  "act.join.approvedNotNotified": "Approved. They can now sign in \u2014 but no email could be sent, so tell {email} directly, or they have no way to know.",
-  "act.join.rejected": "Rejected. They have not been given any access, and can only be added by invitation from now on.",
+  "act.join.approvedNotNotified":
+    "Approved. They can now sign in \u2014 but no email could be sent, so tell {email} directly, or they have no way to know.",
+  "act.join.rejected":
+    "Rejected. They have not been given any access, and can only be added by invitation from now on.",
   "team.join.title": "Requests to join",
-  "team.join.basis": "People who found this company by its commercial registration number. Nobody here has any access until you approve them.",
+  "team.join.basis":
+    "People who found this company by its commercial registration number. Nobody here has any access until you approve them.",
   "team.join.askedFor": "Asked to join as {role}",
   "team.join.awaitingYou": "Waiting on you",
   "team.join.awaitingEmail": "Waiting on them",
-  "team.join.awaitingEmail.detail": "They have not confirmed their email address yet. Nothing is asked of you until they do.",
+  "team.join.awaitingEmail.detail":
+    "They have not confirmed their email address yet. Nothing is asked of you until they do.",
   "team.join.role": "Admit as",
   "team.join.approve": "Approve",
   "team.join.reject": "Reject",
@@ -1013,13 +1164,15 @@ const ar: Record<B2BKey, string> = {
   "common.department": "القسم",
   "common.noCompany.eyebrow": "لا يوجد حساب شركة",
   "common.noCompany.headline": "هذه الجلسة غير مرتبطة بحساب شركة نشط.",
-  "common.noCompany.body": "مساحة عمل المشتري تخص شركة لا شخصًا. سجّل الدخول بعضوية شركة نشطة لفتحها.",
+  "common.noCompany.body":
+    "مساحة عمل المشتري تخص شركة لا شخصًا. سجّل الدخول بعضوية شركة نشطة لفتحها.",
   "common.noCompany.action": "تسجيل شركة",
   "common.browseCatalogue": "تصفّح الكتالوج",
 
   /* ── Money: the register ────────────────────────────────────────────────── */
   "money.byCurrency": "حسب العملة",
-  "money.noConversion": "كل مبلغ معروض بالعملة التي سُجِّل بها. المنصة لا تحتفظ بأسعار صرف، فهذه وقائع منفصلة وليست إجماليًا واحدًا.",
+  "money.noConversion":
+    "كل مبلغ معروض بالعملة التي سُجِّل بها. المنصة لا تحتفظ بأسعار صرف، فهذه وقائع منفصلة وليست إجماليًا واحدًا.",
   "money.nothingRecorded": "لا يوجد مسجَّل",
   "money.readAs": "مسجَّل دون عملة · يُقرأ بعملة {currency}، عملة اختصاص الشركة",
 
@@ -1028,21 +1181,25 @@ const ar: Record<B2BKey, string> = {
   "dash.spatial.eyebrow": "مشتريات تفاعلية",
   "dash.spatial.badge": "معاينة ثلاثية الأبعاد",
   "dash.spatial.title": "استكشف التجميعة حسب رمز الصنف",
-  "dash.spatial.body": "اختر رقم القطعة من قائمة رموز الأصناف القياسية لتُميَّز القطعة المطابقة داخل التجميعة ثلاثية الأبعاد. تبقى القائمة مسار الشراء المعتمد.",
+  "dash.spatial.body":
+    "اختر رقم القطعة من قائمة رموز الأصناف القياسية لتُميَّز القطعة المطابقة داخل التجميعة ثلاثية الأبعاد. تبقى القائمة مسار الشراء المعتمد.",
   "dash.spatial.fixture": "مساحة معاينة · رموز أصناف تجريبية اصطناعية · لا يمكن طلب أي عنصر منها",
   "dash.spatial.action": "فتح المستكشف المكاني",
   "dash.desk.eyebrow": "مفتوح الآن",
   "dash.desk.heading": "ما هو مفتوح على مكتب هذه الشركة",
-  "dash.desk.basis": "يحصي أوامر شراء هذه الشركة المنتظرة للاعتماد وطلبات عروض الأسعار التي ما زالت مفتوحة. هذه طوابير الشركة لا طوابير المستخدم وحده.",
+  "dash.desk.basis":
+    "يحصي أوامر شراء هذه الشركة المنتظرة للاعتماد وطلبات عروض الأسعار التي ما زالت مفتوحة. هذه طوابير الشركة لا طوابير المستخدم وحده.",
   "dash.desk.clear.headline": "لا شيء ينتظر هذه الشركة.",
-  "dash.desk.clear.body": "لا يوجد أمر شراء محتجز للاعتماد ولا طلب عرض سعر ما زال مفتوحًا. الطابور الذي يختفي عند فراغه يترك القارئ غير واثق من أنه عمل أصلًا، فيبقى هنا ويقول ذلك.",
+  "dash.desk.clear.body":
+    "لا يوجد أمر شراء محتجز للاعتماد ولا طلب عرض سعر ما زال مفتوحًا. الطابور الذي يختفي عند فراغه يترك القارئ غير واثق من أنه عمل أصلًا، فيبقى هنا ويقول ذلك.",
   "dash.desk.clear.action": "إنشاء طلب عرض سعر",
   "dash.queue.approvals.one": "أمر شراء ينتظر الاعتماد",
   "dash.queue.approvals.other": "أوامر شراء تنتظر الاعتماد",
   "dash.queue.approvals.note": "محتجزة لدى معتمِد أو مدير في شركتك.",
   "dash.queue.rfqs.one": "طلب عرض سعر مفتوح",
   "dash.queue.rfqs.other": "طلبات عروض أسعار مفتوحة",
-  "dash.queue.rfqs.note": "لا يُرسَل تنبيه عندما يسعّر المورّد أحدها، فمتابعة قائمة العروض مسؤولية المشتري.",
+  "dash.queue.rfqs.note":
+    "لا يُرسَل تنبيه عندما يسعّر المورّد أحدها، فمتابعة قائمة العروض مسؤولية المشتري.",
   "dash.lifetimeSpend": "إجمالي الإنفاق",
   "dash.lifetimeSpend.basis": "إجماليات الطلبات المدفوعة كما سُجِّلت، كل منها بعملته · دون تحويل",
   "dash.creditLimit": "الحد الائتماني",
@@ -1055,16 +1212,19 @@ const ar: Record<B2BKey, string> = {
   "dash.col.placed": "تاريخ الطلب",
   "dash.orders.empty.eyebrow": "لا يوجد مسجَّل",
   "dash.orders.empty.headline": "لم تضع هذه الشركة أي طلب بعد.",
-  "dash.orders.empty.body": "الطلبات الصادرة من الكتالوج أو من عرض سعر قبِلته الشركة تُدرَج هنا، الأحدث أولًا.",
+  "dash.orders.empty.body":
+    "الطلبات الصادرة من الكتالوج أو من عرض سعر قبِلته الشركة تُدرَج هنا، الأحدث أولًا.",
   "dash.orders.empty.action": "تصفّح كتالوج الأعمال",
   "dash.buyAgain": "اشترِ مجددًا",
-  "dash.buyAgain.basis": "منتجات سبق لهذه الشركة طلبها · يُعاد تسعيرها من الكتالوج الحالي لا من الطلب القديم",
+  "dash.buyAgain.basis":
+    "منتجات سبق لهذه الشركة طلبها · يُعاد تسعيرها من الكتالوج الحالي لا من الطلب القديم",
   "dash.buyAgain.lastOrdered": "آخر طلب ×{qty}",
   "dash.buyAgain.reorder": "إعادة الطلب",
   "dash.buyAgain.unavailable": "غير مدرَج",
   "dash.buyAgain.empty.eyebrow": "لا يوجد مسجَّل",
   "dash.buyAgain.empty.headline": "لا يوجد منتج سابق لإعادة طلبه.",
-  "dash.buyAgain.empty.body": "المنتجات الواردة في طلبات هذه الشركة السابقة تظهر هنا حتى لا يبدأ الشراء المتكرر ببحث.",
+  "dash.buyAgain.empty.body":
+    "المنتجات الواردة في طلبات هذه الشركة السابقة تظهر هنا حتى لا يبدأ الشراء المتكرر ببحث.",
   "dash.buyAgain.empty.action": "تصفّح كتالوج الأعمال",
 
   "status.order.PENDING_PAYMENT": "بانتظار السداد",
@@ -1088,8 +1248,10 @@ const ar: Record<B2BKey, string> = {
   "approvals.stat.approved": "معتمَدة",
   "approvals.stat.rejected": "مرفوضة",
   "approvals.stat.policies": "سياسات نشطة",
-  "approvals.stat.basis": "المعتمَدة والمرفوضة تغطيان أحدث عشرة قرارات مدرجة أدناه، لا تاريخ الشركة كاملًا",
-  "approvals.notApprover": "يمكنك قراءة هذا الطابور. أما اعتماد أمر شراء أو رفضه فيتطلب دور معتمِد أو مدير في هذه الشركة.",
+  "approvals.stat.basis":
+    "المعتمَدة والمرفوضة تغطيان أحدث عشرة قرارات مدرجة أدناه، لا تاريخ الشركة كاملًا",
+  "approvals.notApprover":
+    "يمكنك قراءة هذا الطابور. أما اعتماد أمر شراء أو رفضه فيتطلب دور معتمِد أو مدير في هذه الشركة.",
   "approvals.pending.title": "بانتظار الاعتماد",
   "approvals.pending.basis": "الأقدم أولًا · كل إجمالي بالعملة التي صدر بها أمر الشراء",
   "approvals.col.po": "أمر الشراء",
@@ -1101,14 +1263,16 @@ const ar: Record<B2BKey, string> = {
   "approvals.approverOnly": "للمعتمِدين فقط",
   "approvals.pending.empty.eyebrow": "الطابور خالٍ",
   "approvals.pending.empty.headline": "لا يوجد أمر شراء ينتظر قرارًا.",
-  "approvals.pending.empty.body": "يصل أمر الشراء إلى هنا لحظة تجاوز قيمته أحد حدود الاعتماد في هذه الشركة.",
+  "approvals.pending.empty.body":
+    "يصل أمر الشراء إلى هنا لحظة تجاوز قيمته أحد حدود الاعتماد في هذه الشركة.",
   "approvals.pending.empty.action": "مراجعة سياسات الاعتماد",
   "approvals.decided.title": "أحدث القرارات",
   "approvals.decided.basis": "أحدث عشرة قرارات، الأحدث أولًا",
   "approvals.allPos": "كل أوامر الشراء",
   "approvals.decided.empty.eyebrow": "لا يوجد مسجَّل",
   "approvals.decided.empty.headline": "لم يُعتمَد أو يُرفَض أي أمر شراء بعد.",
-  "approvals.decided.empty.body": "كل قرار يُتَّخذ في هذه الصفحة يُكتب على أمر الشراء ويُدرَج هنا، الأحدث أولًا.",
+  "approvals.decided.empty.body":
+    "كل قرار يُتَّخذ في هذه الصفحة يُكتب على أمر الشراء ويُدرَج هنا، الأحدث أولًا.",
   "approvals.decided.empty.action": "عرض كل أوامر الشراء",
   "approvals.outcome.orderedLabel": "معتمَد · تم الطلب",
 
@@ -1133,7 +1297,8 @@ const ar: Record<B2BKey, string> = {
   "quotes.notQuoted": "غير مسعَّر",
   "quotes.empty.eyebrow": "لا يوجد مسجَّل",
   "quotes.empty.headline": "لم توجّه هذه الشركة أي طلب إلى مورّد بعد.",
-  "quotes.empty.body": "طلب عرض السعر يسأل المورّد أن يسعّر قائمة محددة من البنود والكميات. إرساله لا يلزم أحدًا، ولكل طرف أن يعتذر عنه.",
+  "quotes.empty.body":
+    "طلب عرض السعر يسأل المورّد أن يسعّر قائمة محددة من البنود والكميات. إرساله لا يلزم أحدًا، ولكل طرف أن يعتذر عنه.",
   "quotes.empty.action": "أنشئ أول طلب عرض سعر",
 
   /* ── RFQ detail ─────────────────────────────────────────────────────────── */
@@ -1160,10 +1325,13 @@ const ar: Record<B2BKey, string> = {
   "rfq.items.empty.action": "العودة إلى عروض الأسعار",
   "rfq.decision.accept": "قبول العرض",
   "rfq.decision.decline": "الاعتذار",
-  "rfq.decision.note": "القبول يسجّل موافقتك على السعر الذي عرضه المورّد ويُغلق هذا الطلب. لا يُرسِل رسالة إلى المورّد ولا يُنشئ طلبًا — أكّد معه مباشرة، ثم",
+  "rfq.decision.note":
+    "القبول يسجّل موافقتك على السعر الذي عرضه المورّد ويُغلق هذا الطلب. لا يُرسِل رسالة إلى المورّد ولا يُنشئ طلبًا — أكّد معه مباشرة، ثم",
   "rfq.decision.noteLink": "أصدر أمر شراء",
-  "rfq.decision.repriced": "بنود أمر الشراء يُعاد تسعيرها من الكتالوج، فالإجمالي المسعَّر أعلاه لا يُنقَل إليها.",
-  "rfq.waiting": "بانتظار المورّد. لا يُرسَل تنبيه عند وصول التسعير، وهذه الصفحة هي مكان ظهور الجواب.",
+  "rfq.decision.repriced":
+    "بنود أمر الشراء يُعاد تسعيرها من الكتالوج، فالإجمالي المسعَّر أعلاه لا يُنقَل إليها.",
+  "rfq.waiting":
+    "بانتظار المورّد. لا يُرسَل تنبيه عند وصول التسعير، وهذه الصفحة هي مكان ظهور الجواب.",
   "rfq.messages": "الرسائل",
   "rfq.messages.window": "عرض أحدث {shown} من أصل {total} رسالة",
   "rfq.sender.you": "أنت",
@@ -1180,10 +1348,12 @@ const ar: Record<B2BKey, string> = {
   "rfq.deal.requirementsBasis": "البنود والكميات المطلوبة · تُحفظ عروض المورّدين منفصلة أدناه",
   "rfq.deal.comparisonEyebrow": "المقارنة التجارية",
   "rfq.deal.comparisonTitle": "سجل الصفقة",
-  "rfq.deal.comparisonBasis": "أحدث مراجعات المورّدين · جميع الأرقام بعملة {currency} · بلا تحويل أسعار صرف",
+  "rfq.deal.comparisonBasis":
+    "أحدث مراجعات المورّدين · جميع الأرقام بعملة {currency} · بلا تحويل أسعار صرف",
   "rfq.deal.empty.eyebrow": "بانتظار العروض",
   "rfq.deal.empty.headline": "لم يرسل أي مورّد مدعو عرضًا بعد.",
-  "rfq.deal.empty.body": "يبقى هذا الطلب الخاص ظاهرًا للمورّدين المدعوين فقط. وتظهر عروضهم الحالية هنا دون كشف شروط مورّد لآخر.",
+  "rfq.deal.empty.body":
+    "يبقى هذا الطلب الخاص ظاهرًا للمورّدين المدعوين فقط. وتظهر عروضهم الحالية هنا دون كشف شروط مورّد لآخر.",
   "rfq.deal.status.SUBMITTED": "جاهز للمراجعة",
   "rfq.deal.status.ACCEPTED": "ممنوح",
   "rfq.deal.status.REJECTED": "لم يُختر",
@@ -1212,22 +1382,28 @@ const ar: Record<B2BKey, string> = {
   "rfq.deal.readOnly": "لا يمنح هذا العرض إلا منشئ الطلب أو مدير حالي للشركة.",
   "rfq.deal.poLinked": "مسودة أمر الشراء {po}",
   "rfq.deal.legacy.eyebrow": "سجل عرض قديم",
-  "rfq.deal.legacy.body": "يبقى هذا السجل السابق لمورّد واحد مقروءًا، لكنه بلا بصمة تجارية ثابتة ولا يمكن منحه إلى مسودة أمر شراء.",
+  "rfq.deal.legacy.body":
+    "يبقى هذا السجل السابق لمورّد واحد مقروءًا، لكنه بلا بصمة تجارية ثابتة ولا يمكن منحه إلى مسودة أمر شراء.",
   "rfq.deal.award.open": "منح هذا العرض",
   "rfq.deal.award.title": "تأكيد منح الطلب لهذا المورّد",
-  "rfq.deal.award.description": "امنح الطلب للمراجعة الحالية الدقيقة من {seller}، الصالحة حتى {validity}.",
+  "rfq.deal.award.description":
+    "امنح الطلب للمراجعة الحالية الدقيقة من {seller}، الصالحة حتى {validity}.",
   "rfq.deal.award.effectTitle": "ينشئ هذا مسودة أمر شراء فقط.",
-  "rfq.deal.award.effectBody": "لا يضع طلبًا ولا يعتمد إنفاق الشركة ولا يأخذ دفعة. وتُغلق العروض الحالية المنافسة عند تسجيل المسودة.",
+  "rfq.deal.award.effectBody":
+    "لا يضع طلبًا ولا يعتمد إنفاق الشركة ولا يأخذ دفعة. وتُغلق العروض الحالية المنافسة عند تسجيل المسودة.",
   "rfq.deal.award.confirm": "المنح وإنشاء مسودة أمر شراء",
   "rfq.deal.award.doneTitle": "سُجّل منح الطلب للمورّد.",
   "rfq.deal.award.doneBody": "تحمل مسودة أمر الشراء {po} الآن العرض المقبول كما هو.",
   "rfq.deal.award.doneBasis": "لم يوضع طلب ولم تؤخذ دفعة · تبقى المسودة في سجل أوامر الشراء",
   "rfq.deal.award.viewPo": "عرض مسودة أمر الشراء",
   "rfq.deal.award.errorTitle": "لم يُمنح العرض.",
-  "rfq.deal.award.error.expired": "انتهت صلاحية العرض أو نافذة المنح. اطلب مراجعة جديدة من المورّد.",
-  "rfq.deal.award.error.stale": "تغيّرت الشروط التجارية أو مُنح عرض آخر بالفعل. راجع سجل الصفقة المحدّث.",
+  "rfq.deal.award.error.expired":
+    "انتهت صلاحية العرض أو نافذة المنح. اطلب مراجعة جديدة من المورّد.",
+  "rfq.deal.award.error.stale":
+    "تغيّرت الشروط التجارية أو مُنح عرض آخر بالفعل. راجع سجل الصفقة المحدّث.",
   "rfq.deal.award.error.forbidden": "دورك الحالي في الشركة لا يجيز منح هذا الطلب.",
-  "rfq.deal.award.error.failed": "تعذّر تسجيل المنح. لم تُنشأ مسودة أمر شراء؛ راجع السجل وحاول مجددًا.",
+  "rfq.deal.award.error.failed":
+    "تعذّر تسجيل المنح. لم تُنشأ مسودة أمر شراء؛ راجع السجل وحاول مجددًا.",
 
   /* ── New RFQ ────────────────────────────────────────────────────────────── */
   "newRfq.breadcrumbOverview": "نظرة عامة",
@@ -1259,7 +1435,8 @@ const ar: Record<B2BKey, string> = {
   "newRfq.suppliers.title": "دعوة المورّدين",
   "newRfq.suppliers.basis": "هذا طلب خاص. لا يراه ولا يسعّره إلا المورّدون المختارون هنا.",
   "newRfq.suppliers.search": "ابحث في المورّدين النشطين",
-  "newRfq.suppliers.singleDisclosure": "يمكن إرسال طلب الكتالوج هذا سرًا إلى مورّده الحالي. أضف غيره عند الحاجة إلى مقارنة تنافسية.",
+  "newRfq.suppliers.singleDisclosure":
+    "يمكن إرسال طلب الكتالوج هذا سرًا إلى مورّده الحالي. أضف غيره عند الحاجة إلى مقارنة تنافسية.",
   "newRfq.suppliers.minimum": "اختر مورّدين اثنين على الأقل لطلب خاص قابل للمقارنة.",
   "newRfq.suppliers.selected": "المورّدون المختارون",
   "newRfq.suppliers.verified": "موثَّق",
@@ -1273,7 +1450,8 @@ const ar: Record<B2BKey, string> = {
   "newRfq.field.city.hint": "اختياري — يتيح للمورّد تسعير الشحن.",
   "newRfq.field.city.placeholder": "المدينة، الدولة",
   "newRfq.priority": "الأولوية",
-  "newRfq.priority.basis": "تُسجَّل في ملاحظات الطلب ليقرأها المورّد · لا شيء يوجّه الطلب أو يحدد توقيته بحسب الأولوية",
+  "newRfq.priority.basis":
+    "تُسجَّل في ملاحظات الطلب ليقرأها المورّد · لا شيء يوجّه الطلب أو يحدد توقيته بحسب الأولوية",
   "newRfq.priority.normal": "عادية",
   "newRfq.priority.normal.desc": "شراء اعتيادي",
   "newRfq.priority.urgent": "عاجلة",
@@ -1290,12 +1468,15 @@ const ar: Record<B2BKey, string> = {
   "newRfq.field.unit": "الوحدة",
   "newRfq.field.target": "السعر المستهدف للوحدة",
   "newRfq.field.targetIn": "السعر المستهدف للوحدة ({currency})",
-  "newRfq.field.target.hint": "لا توجد عملة محددة للشركة، فيُسجَّل السعر المستهدف لكل وحدة دون عملة.",
+  "newRfq.field.target.hint":
+    "لا توجد عملة محددة للشركة، فيُسجَّل السعر المستهدف لكل وحدة دون عملة.",
   "newRfq.field.specs": "المواصفات",
   "newRfq.field.specs.placeholder": "العلامة التجارية، الشهادات، اللون…",
   "newRfq.field.notes": "ملاحظات إضافية",
-  "newRfq.field.notes.placeholder": "متطلبات التسليم، التغليف، شهادات المطابقة (ساسو، الحلال)، تفضيل الدفع…",
-  "newRfq.basis": "يُسجَّل باسم هذه الشركة ويُتابَع في قائمة العروض · لا يوجد ضمان لوقت المراجعة أو الرد",
+  "newRfq.field.notes.placeholder":
+    "متطلبات التسليم، التغليف، شهادات المطابقة (ساسو، الحلال)، تفضيل الدفع…",
+  "newRfq.basis":
+    "يُسجَّل باسم هذه الشركة ويُتابَع في قائمة العروض · لا يوجد ضمان لوقت المراجعة أو الرد",
   "newRfq.submit": "إرسال الطلب",
   "newRfq.error.noItems": "أضف بندًا واحدًا على الأقل بوصف وكمية.",
   "newRfq.error.noSupplier": "اختر المورّد لهذا الطلب الخاص.",
@@ -1319,13 +1500,15 @@ const ar: Record<B2BKey, string> = {
   "po.description": "إصدار أوامر شراء منضبطة واعتمادها ووضعها لصالح {company}.",
   "po.basis": "مأخوذة من أحدث 100 أمر شراء أصدرتها هذه الشركة، الأحدث أولًا",
   "po.fromCart.title": "أمر الشراء يُبنى من بنود كتالوج حقيقية",
-  "po.fromCart.body": "أضف المنتجات إلى السلة ثم أصدر أمر شراء للشركة منها. الإجمالي المُدخَل في المتصفح لا يُعتمَد قيمةً تجارية.",
+  "po.fromCart.body":
+    "أضف المنتجات إلى السلة ثم أصدر أمر شراء للشركة منها. الإجمالي المُدخَل في المتصفح لا يُعتمَد قيمةً تجارية.",
   "po.fromCart.action": "إصدار أمر شراء من السلة",
   "po.stat.pending": "بانتظار الاعتماد",
   "po.stat.open": "أوامر مفتوحة",
   "po.stat.open.note": "مسودة أو منتظرة أو معتمَدة",
   "po.stat.orderedValue": "قيمة ما تم طلبه",
-  "po.stat.orderedValue.basis": "أوامر الشراء الموضوعة ضمن النافذة أعلاه، كل منها بالعملة التي صدر بها · دون تحويل",
+  "po.stat.orderedValue.basis":
+    "أوامر الشراء الموضوعة ضمن النافذة أعلاه، كل منها بالعملة التي صدر بها · دون تحويل",
   "po.stat.listed": "الأوامر المدرجة",
   "po.table.basis": "كل قيمة هي الإجمالي الذي سعّره الخادم وحُفظ على أمر الشراء، بعملة الأمر نفسه",
   "po.col.number": "رقم الأمر",
@@ -1340,7 +1523,8 @@ const ar: Record<B2BKey, string> = {
   "po.place": "وضع الطلب",
   "po.empty.eyebrow": "لا يوجد مسجَّل",
   "po.empty.headline": "لم تُصدِر هذه الشركة أي أمر شراء.",
-  "po.empty.body": "أمر الشراء يُبنى من منتجات موجودة في السلة، فتأتي بنوده وأسعاره من الكتالوج لا من نموذج.",
+  "po.empty.body":
+    "أمر الشراء يُبنى من منتجات موجودة في السلة، فتأتي بنوده وأسعاره من الكتالوج لا من نموذج.",
   "po.empty.action": "تصفّح كتالوج الأعمال",
   "po.banner.recorded": "تم التسجيل.",
   "po.banner.failed": "لم يُسجَّل.",
@@ -1372,7 +1556,8 @@ const ar: Record<B2BKey, string> = {
   "newPo.changeSelection": "تغيير الاختيار",
   "newPo.empty.eyebrow": "السلة فارغة",
   "newPo.empty.headline": "لا يوجد منتج في السلة لإصدار أمر شراء منه.",
-  "newPo.empty.body": "أمر الشراء يُبنى من بنود كتالوج حقيقية، فيجب أن تحوي السلة منتجًا واحدًا على الأقل متاحًا للأعمال.",
+  "newPo.empty.body":
+    "أمر الشراء يُبنى من بنود كتالوج حقيقية، فيجب أن تحوي السلة منتجًا واحدًا على الأقل متاحًا للأعمال.",
   "newPo.empty.action": "تصفّح كتالوج الأعمال",
   "newPo.terms.currency": "عملة الشركة",
   "newPo.terms.role": "الدور",
@@ -1385,13 +1570,16 @@ const ar: Record<B2BKey, string> = {
   "newPo.field.notes": "ملاحظات المشتري",
   "newPo.field.notes.placeholder": "تعليمات التسليم، مرجع المشروع، مركز التكلفة الداخلي…",
   "newPo.estimate": "تقدير السلة",
-  "newPo.mixedCurrency": "بعض الأسعار المعروضة في السلة بعملة أخرى. لا يُخمَّن أي تحويل؛ الخادم يحسم سعر الأعمال بعملة الشركة.",
-  "newPo.basis": "الإجمالي المعتمَد يُحسب من شرائح أسعار الأعمال الحالية وضريبة القيمة المضافة · لا يُقبل أي مبلغ من هذا المتصفح قيمةً تجارية",
+  "newPo.mixedCurrency":
+    "بعض الأسعار المعروضة في السلة بعملة أخرى. لا يُخمَّن أي تحويل؛ الخادم يحسم سعر الأعمال بعملة الشركة.",
+  "newPo.basis":
+    "الإجمالي المعتمَد يُحسب من شرائح أسعار الأعمال الحالية وضريبة القيمة المضافة · لا يُقبل أي مبلغ من هذا المتصفح قيمةً تجارية",
   "newPo.notAllB2B": "أزل بنود الأفراد أو البنود مجهولة القناة قبل إصدار أمر شراء منضبط.",
   "newPo.submit": "إصدار أمر الشراء",
   "newPo.submitting": "جارٍ الإصدار…",
   "newPo.done.eyebrow": "تم الإصدار",
-  "newPo.done.basis": "حُفظت بنود المنتجات وشرائح الأسعار وقواعد الضريبة لغرض الاعتماد · يُعاد فحص المخزون والشروط التجارية قبل وضع الطلب",
+  "newPo.done.basis":
+    "حُفظت بنود المنتجات وشرائح الأسعار وقواعد الضريبة لغرض الاعتماد · يُعاد فحص المخزون والشروط التجارية قبل وضع الطلب",
   "newPo.done.total": "الإجمالي المسعَّر من الخادم",
   "newPo.done.back": "العودة إلى أوامر الشراء",
   "newPo.unavailable": "حساب هذه الشركة غير متاح.",
@@ -1401,29 +1589,36 @@ const ar: Record<B2BKey, string> = {
   "billing.title": "الفوترة والفواتير",
   "billing.description": "الشروط الائتمانية والمكشوف والفواتير الضريبية لـ {company}.",
   "billing.credit.eyebrow": "الخط الائتماني · صافي {terms} يومًا",
-  "billing.credit.none": "لا يوجد حد ائتماني مسجَّل لـ {company}. لا يوجد طلب ائتمان ذاتي الخدمة؛ يحدده مدير الحساب.",
+  "billing.credit.none":
+    "لا يوجد حد ائتماني مسجَّل لـ {company}. لا يوجد طلب ائتمان ذاتي الخدمة؛ يحدده مدير الحساب.",
   "billing.credit.limit": "الحد",
   "billing.credit.outstanding": "المستحق بعملة {currency}",
   "billing.credit.available": "المتاح",
   "billing.credit.meter": "{pct}٪ من الحد الائتماني بعملة {currency} مسحوب",
   "billing.credit.drawn": "{pct}٪ من الخط الائتماني مسحوب",
-  "billing.credit.basis": "الحد الائتماني مسجَّل دون عملة ويُقرأ هنا بعملة {currency}، عملة اختصاص هذه الشركة. لا يُخصَم عليه إلا فواتير {currency}.",
-  "billing.credit.uncovered": "غير محتسَب أعلاه: {amounts} مستحقة بعملات أخرى. لا يمكن قياسها على حد بعملة {currency} — فالمنصة لا تحتفظ بأسعار صرف — فتُذكَر منفصلة بدل أن تُحوَّل.",
+  "billing.credit.basis":
+    "الحد الائتماني مسجَّل دون عملة ويُقرأ هنا بعملة {currency}، عملة اختصاص هذه الشركة. لا يُخصَم عليه إلا فواتير {currency}.",
+  "billing.credit.uncovered":
+    "غير محتسَب أعلاه: {amounts} مستحقة بعملات أخرى. لا يمكن قياسها على حد بعملة {currency} — فالمنصة لا تحتفظ بأسعار صرف — فتُذكَر منفصلة بدل أن تُحوَّل.",
   "billing.outstanding": "الرصيد المستحق",
   "billing.outstanding.clear": "لا يوجد مستحق.",
   "billing.outstanding.basis": "فواتير ضريبية غير مدفوعة، سطر لكل عملة · دون تحويل",
-  "billing.outstanding.settle": "تُسدَّد الفواتير المستحقة بحوالة بنكية مقابل رقم الفاتورة. الدفع الإلكتروني غير موصول.",
+  "billing.outstanding.settle":
+    "تُسدَّد الفواتير المستحقة بحوالة بنكية مقابل رقم الفاتورة. الدفع الإلكتروني غير موصول.",
   "billing.aging.title": "أعمار الديون حسب العملة",
-  "billing.aging.basis": "إجماليات الفواتير غير المدفوعة موزَّعة بحسب الأيام بعد تاريخ الاستحقاق · لا تُجمَع العملات ببعضها أبدًا",
+  "billing.aging.basis":
+    "إجماليات الفواتير غير المدفوعة موزَّعة بحسب الأيام بعد تاريخ الاستحقاق · لا تُجمَع العملات ببعضها أبدًا",
   "billing.bucket.current": "جارية",
   "billing.bucket.1to30": "1–30 يومًا",
   "billing.bucket.31to60": "31–60 يومًا",
   "billing.bucket.60plus": "أكثر من 60 يومًا",
   "billing.aging.empty.eyebrow": "لا يوجد مستحق",
   "billing.aging.empty.headline": "كل فاتورة ضريبية صدرت لهذه الشركة مسدَّدة.",
-  "billing.aging.empty.body": "الفاتورة غير المدفوعة تُوضَع هنا بحسب المدة التي تجاوزت بها تاريخ استحقاقها.",
+  "billing.aging.empty.body":
+    "الفاتورة غير المدفوعة تُوضَع هنا بحسب المدة التي تجاوزت بها تاريخ استحقاقها.",
   "billing.invoices.title": "الفواتير الضريبية",
-  "billing.invoices.basis": "كل فاتورة صدرت على طلبات هذه الشركة، الأحدث أولًا · عمود المبلغ لا يشمل الضريبة، ولها عمودها",
+  "billing.invoices.basis":
+    "كل فاتورة صدرت على طلبات هذه الشركة، الأحدث أولًا · عمود المبلغ لا يشمل الضريبة، ولها عمودها",
   "billing.col.invoice": "رقم الفاتورة",
   "billing.col.po": "أمر الشراء",
   "billing.col.issued": "الإصدار",
@@ -1439,7 +1634,8 @@ const ar: Record<B2BKey, string> = {
   "billing.status.overdue": "متأخرة",
   "billing.invoices.empty.eyebrow": "لا يوجد مسجَّل",
   "billing.invoices.empty.headline": "لم تصدر أي فاتورة ضريبية لهذه الشركة.",
-  "billing.invoices.empty.body": "الفواتير الضريبية لا تصدر تلقائيًا. اطلبها من جهة التواصل الخاصة بحسابك وتُدرَج هنا بعد إصدارها.",
+  "billing.invoices.empty.body":
+    "الفواتير الضريبية لا تصدر تلقائيًا. اطلبها من جهة التواصل الخاصة بحسابك وتُدرَج هنا بعد إصدارها.",
   "billing.invoices.empty.action": "عرض أوامر الشراء",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -1463,7 +1659,8 @@ const ar: Record<B2BKey, string> = {
   "analytics.meterLabel": "الإنفاق الملتزَم به لـ {name}",
   "analytics.empty.eyebrow": "لا يوجد التزام",
   "analytics.empty.headline": "لم يُعتمَد أو يوضَع أي أمر شراء بعد.",
-  "analytics.empty.body": "يُقاس الإنفاق من أوامر الشراء المعتمَدة والموضوعة فقط، فتمتلئ هذه الصفحة مع أول الاعتمادات.",
+  "analytics.empty.body":
+    "يُقاس الإنفاق من أوامر الشراء المعتمَدة والموضوعة فقط، فتمتلئ هذه الصفحة مع أول الاعتمادات.",
   "analytics.empty.action": "عرض طابور الاعتماد",
   "analytics.month.jan": "يناير",
   "analytics.month.feb": "فبراير",
@@ -1490,16 +1687,23 @@ const ar: Record<B2BKey, string> = {
      enforced rule would be the two languages disagreeing about authority. */
   "team.roles": "ما الذي يستطيعه كل دور",
   "team.role.admin": "مدير",
-  "team.role.admin.desc": "يدعو الزملاء ويحدّد كل دور وحد إنفاق، ويكتب سياسات الاعتماد، ويضيف مواقع التسليم، وله اعتماد أي أمر شراء أياً كانت السياسة الحاكمة له.",
+  "team.role.admin.desc":
+    "يدعو الزملاء ويحدّد كل دور وحد إنفاق، ويكتب سياسات الاعتماد، ويضيف مواقع التسليم، وله اعتماد أي أمر شراء أياً كانت السياسة الحاكمة له.",
   "team.role.admin.cannot": "لا يعتمد أمر الشراء الذي رفعه بنفسه ما دام في الفريق معتمِد آخر.",
   "team.role.approver": "معتمِد",
-  "team.role.approver.desc": "يعتمد ويرفض أوامر الشراء التي تسمّي السياسةُ الحاكمة دورَه لها، وأي أمر لا تغطّيه سياسة. ويصدر الأوامر أو يلغيها دون التقيّد بحد إنفاق.",
-  "team.role.approver.cannot": "لا يدعو زميلاً، ولا يغيّر دوراً أو حد إنفاق، ولا يكتب سياسة، ولا يضيف موقع تسليم.",
+  "team.role.approver.desc":
+    "يعتمد ويرفض أوامر الشراء التي تسمّي السياسةُ الحاكمة دورَه لها، وأي أمر لا تغطّيه سياسة. ويصدر الأوامر أو يلغيها دون التقيّد بحد إنفاق.",
+  "team.role.approver.cannot":
+    "لا يدعو زميلاً، ولا يغيّر دوراً أو حد إنفاق، ولا يكتب سياسة، ولا يضيف موقع تسليم.",
   "team.role.buyer": "مشترٍ",
-  "team.role.buyer.desc": "يرفع طلبات عروض الأسعار وأوامر الشراء، ويصدر أوامره أو يلغيها في حدود الإنفاق المسجَّل عليه.",
-  "team.role.buyer.cannot": "لا يعتمد شيئاً ولا يرفضه، بما في ذلك طلبه هو، ولا يصدر أمراً يتجاوز حد إنفاقه.",
-  "team.roles.basis": "مقروء من البوابات التي يفرضها الخادم: إجراءات الفريق والسياسات ومواقع التسليم لا تقبل إلا مديراً، ومسار أمر الشراء يحسم الاعتماد بالدور الذي تسمّيه السياسة الحاكمة",
-  "team.readOnly": "يمكنك قراءة هذه الصفحة لا تغييرها. لا يدعو زميلاً أو يغيّر دوراً أو حد إنفاق أو يسحب صلاحية إلا مدير الشركة.",
+  "team.role.buyer.desc":
+    "يرفع طلبات عروض الأسعار وأوامر الشراء، ويصدر أوامره أو يلغيها في حدود الإنفاق المسجَّل عليه.",
+  "team.role.buyer.cannot":
+    "لا يعتمد شيئاً ولا يرفضه، بما في ذلك طلبه هو، ولا يصدر أمراً يتجاوز حد إنفاقه.",
+  "team.roles.basis":
+    "مقروء من البوابات التي يفرضها الخادم: إجراءات الفريق والسياسات ومواقع التسليم لا تقبل إلا مديراً، ومسار أمر الشراء يحسم الاعتماد بالدور الذي تسمّيه السياسة الحاكمة",
+  "team.readOnly":
+    "يمكنك قراءة هذه الصفحة لا تغييرها. لا يدعو زميلاً أو يغيّر دوراً أو حد إنفاق أو يسحب صلاحية إلا مدير الشركة.",
   "team.invite": "دعوة عضو",
   "team.invite.name": "الاسم الكامل",
   "team.invite.email": "البريد المهني",
@@ -1509,7 +1713,8 @@ const ar: Record<B2BKey, string> = {
   "team.invite.basis": "القسم اختياري · ينضم العضو المدعو بحالة معلَّقة حتى يعيّن كلمة مرور",
   "team.invite.submit": "إرسال الدعوة",
   "team.members": "الأعضاء",
-  "team.members.basis": "حدود الإنفاق مسجَّلة دون عملة وتُقرأ بعملة {currency}، عملة اختصاص هذه الشركة",
+  "team.members.basis":
+    "حدود الإنفاق مسجَّلة دون عملة وتُقرأ بعملة {currency}، عملة اختصاص هذه الشركة",
   "team.members.pending.one": "دعوة واحدة معلَّقة",
   "team.members.pending.other": "{count} دعوات معلَّقة",
   "team.col.member": "العضو",
@@ -1527,14 +1732,17 @@ const ar: Record<B2BKey, string> = {
   "team.reactivate": "إعادة التفعيل",
   "team.resend": "إعادة إرسال الدعوة",
   "team.resend.sent": "أُعيد إرسال الدعوة.",
-  "team.resend.notSent": "تعذّر إرسال الدعوة لأن إرسال البريد غير مهيّأ في هذا النشر. ولم يتغيّر شيء بشأن العضو.",
-  "team.resend.notOpen": "لم تعد هناك دعوة مفتوحة لهذا الزميل، فلم يُرسَل شيء. ربما قبِلها بالفعل، أو لم يعد حساب الشركة نشطاً.",
+  "team.resend.notSent":
+    "تعذّر إرسال الدعوة لأن إرسال البريد غير مهيّأ في هذا النشر. ولم يتغيّر شيء بشأن العضو.",
+  "team.resend.notOpen":
+    "لم تعد هناك دعوة مفتوحة لهذا الزميل، فلم يُرسَل شيء. ربما قبِلها بالفعل، أو لم يعد حساب الشركة نشطاً.",
   "team.resend.accepted": "سبق أن عيّن هذا الزميل كلمة مرور، فلا شيء لإعادة إرساله.",
   "team.resend.notPending": "هذه العضوية غير نشطة، فلم تُرسَل دعوة. أعِد تفعيلها أولاً.",
   "team.resend.notFound": "لم تعد هذه العضوية مقيَّدة على سجل الشركة.",
   "team.empty.eyebrow": "لا يوجد مسجَّل",
   "team.empty.headline": "لا يوجد في هذه الشركة عضو غير مديرها.",
-  "team.empty.body": "ادعُ زميلًا أعلاه؛ ينضم بحالة معلَّقة حتى يعيّن كلمة مرور، ولا يشتري إلا ضمن حد الإنفاق المسجَّل عليه.",
+  "team.empty.body":
+    "ادعُ زميلًا أعلاه؛ ينضم بحالة معلَّقة حتى يعيّن كلمة مرور، ولا يشتري إلا ضمن حد الإنفاق المسجَّل عليه.",
   "team.empty.action": "قراءة سياسات الاعتماد",
 
   /* ── Company ────────────────────────────────────────────────────────────── */
@@ -1563,7 +1771,8 @@ const ar: Record<B2BKey, string> = {
   "company.sites.manage": "إدارة المواقع",
   "company.sites.empty.eyebrow": "لا يوجد مسجَّل",
   "company.sites.empty.headline": "لم يُسجَّل أي موقع تسليم لهذه الشركة.",
-  "company.sites.empty.body": "يُشحن الطلب إلى موقع مسجَّل، فيلزم موقع واحد على الأقل قبل وضع أي طلب.",
+  "company.sites.empty.body":
+    "يُشحن الطلب إلى موقع مسجَّل، فيلزم موقع واحد على الأقل قبل وضع أي طلب.",
   "company.sites.empty.action": "إضافة موقع تسليم",
 
   /* ── Delivery sites ─────────────────────────────────────────────────────── */
@@ -1584,7 +1793,8 @@ const ar: Record<B2BKey, string> = {
   "sites.setDefault": "تعيينه افتراضيًا",
   "sites.empty.eyebrow": "لا يوجد مسجَّل",
   "sites.empty.headline": "لم يُسجَّل أي موقع تسليم لهذه الشركة.",
-  "sites.empty.body": "يُشحن الطلب إلى موقع مسجَّل، فيلزم موقع واحد على الأقل قبل وضع أي طلب. يضيف المواقعَ مديرُ الشركة.",
+  "sites.empty.body":
+    "يُشحن الطلب إلى موقع مسجَّل، فيلزم موقع واحد على الأقل قبل وضع أي طلب. يضيف المواقعَ مديرُ الشركة.",
   "sites.empty.action": "فتح ملف الشركة",
   "sites.country.AE": "الإمارات العربية المتحدة",
   "sites.country.SA": "المملكة العربية السعودية",
@@ -1610,10 +1820,12 @@ const ar: Record<B2BKey, string> = {
   "policies.off": "متوقفة",
   "policies.enable": "تفعيل",
   "policies.disable": "إيقاف",
-  "policies.basis": "كل حد مسجَّل بالعملة التي تحفظها سياسته · يُوجَّه أمر الشراء بحسب السياسة التي يتجاوز حدها",
+  "policies.basis":
+    "كل حد مسجَّل بالعملة التي تحفظها سياسته · يُوجَّه أمر الشراء بحسب السياسة التي يتجاوز حدها",
   "policies.empty.eyebrow": "لا يوجد مسجَّل",
   "policies.empty.headline": "لا توجد سياسة اعتماد مهيّأة لهذه الشركة.",
-  "policies.empty.body": "ما دام لا حد قائم، فكل أمر شراء تصدره هذه الشركة يمكن وضعه دون مراجعة ثانية.",
+  "policies.empty.body":
+    "ما دام لا حد قائم، فكل أمر شراء تصدره هذه الشركة يمكن وضعه دون مراجعة ثانية.",
   "policies.empty.action": "معرفة من يملك الاعتماد",
   "policies.role.admin": "مدير",
   "policies.role.approver": "معتمِد",
@@ -1621,7 +1833,8 @@ const ar: Record<B2BKey, string> = {
   /* ── Requisition lists ──────────────────────────────────────────────────── */
   "lists.eyebrow": "قيد العمل",
   "lists.title": "قوائم الطلب المتكرر",
-  "lists.description": "السلال التي تشتريها هذه الشركة دوريًا، ويُعاد تسعيرها من الكتالوج في كل مرة.",
+  "lists.description":
+    "السلال التي تشتريها هذه الشركة دوريًا، ويُعاد تسعيرها من الكتالوج في كل مرة.",
   "lists.new": "قائمة جديدة",
 
   "lists.banner.basis": "مكتوب على قائمة الطلب هذه · ويُعاد تسعيره من الكتالوج عند إعادة الطلب",
@@ -1639,12 +1852,14 @@ const ar: Record<B2BKey, string> = {
   "lists.basis": "يُعاد التسعير من الكتالوج الحالي عند إعادة الطلب",
   "lists.reorder": "إعادة الطلب",
   "lists.reorder.enabled": "إضافة كل بنود الكتالوج في هذه القائمة إلى السلة",
-  "lists.reorder.disabled": "لا شيء لإعادة طلبه — لا يوجد بند في هذه القائمة مرتبط بمنتج في الكتالوج",
+  "lists.reorder.disabled":
+    "لا شيء لإعادة طلبه — لا يوجد بند في هذه القائمة مرتبط بمنتج في الكتالوج",
   "lists.reorder.failed": "تعذّر إعادة تسعير هذه القائمة.",
   "lists.reorder.incomplete": "كانت استجابة التسعير ناقصة، فلم يُضَف شيء إلى السلة.",
   "lists.empty.eyebrow": "لا يوجد مسجَّل",
   "lists.empty.headline": "لم تُحفظ أي قائمة طلب متكرر بعد.",
-  "lists.empty.body": "تحمل القائمة رموز المنتجات والكميات التي تشتريها هذه الشركة دوريًا. إعادة طلبها تعيد تسعير كل بند من الكتالوج الحالي بدل تكرار سعر قديم.",
+  "lists.empty.body":
+    "تحمل القائمة رموز المنتجات والكميات التي تشتريها هذه الشركة دوريًا. إعادة طلبها تعيد تسعير كل بند من الكتالوج الحالي بدل تكرار سعر قديم.",
   "lists.empty.action": "تصفّح كتالوج الأعمال",
 
   /* ── RFQ status labels ──────────────────────────────────────────────────── */
@@ -1657,7 +1872,6 @@ const ar: Record<B2BKey, string> = {
   "status.rfq.REJECTED": "مرفوض",
   "status.rfq.EXPIRED": "منتهي الصلاحية",
   "status.rfq.CANCELLED": "ملغى",
-
 
   /* ── Server-action outcomes ────────────────────────────────────────────── */
   "act.list.noCompany": "سجّل الدخول بحساب شركة لإنشاء قوائم الطلب المتكرر.",
@@ -1672,10 +1886,12 @@ const ar: Record<B2BKey, string> = {
   "act.team.roleInvalid": "اختر أحد أدوار الشركة الثلاثة.",
   "act.team.spendPositive": "حد الإنفاق يجب أن يكون رقمًا موجبًا، أو فارغًا لبلا حد.",
   "act.team.emailTaken": "هذا البريد الإلكتروني مسجَّل بالفعل.",
-  "act.team.alreadyInvited": "سبق أن دُعي هذا الزميل ولم يعيّن كلمة مرور بعد. استخدم «إعادة إرسال الدعوة» في صفّه بدلاً من ذلك.",
+  "act.team.alreadyInvited":
+    "سبق أن دُعي هذا الزميل ولم يعيّن كلمة مرور بعد. استخدم «إعادة إرسال الدعوة» في صفّه بدلاً من ذلك.",
   "act.team.failed": "تعذّرت دعوة العضو. حاول مرة أخرى.",
   "act.team.inviteSent": "أُرسلت رسالة دعوة إلى {email}.",
-  "act.team.inviteNotSent": "أُضيف {email} ويظهر بحالة «مدعو» حتى يعيّن كلمة مرور. لم تُرسَل رسالة دعوة لأن إرسال البريد غير مهيّأ في هذا النشر.",
+  "act.team.inviteNotSent":
+    "أُضيف {email} ويظهر بحالة «مدعو» حتى يعيّن كلمة مرور. لم تُرسَل رسالة دعوة لأن إرسال البريد غير مهيّأ في هذا النشر.",
   "act.sites.adminOnly": "لا يستطيع إدارة مواقع التسليم إلا مدير الشركة.",
   "act.sites.required": "اسم الموقع وسطر العنوان والمدينة مطلوبة جميعًا.",
   "act.sites.added": "أُضيف «{label}» موقعَ تسليم.",
@@ -1691,15 +1907,18 @@ const ar: Record<B2BKey, string> = {
   "register.eyebrow": "سوق الأعمال",
   "register.title": "اجمع مشتريات شركتك في مكان واحد.",
   "register.titleAlt": "Buy for your company on {platform}.",
-  "register.lead": "سجّل شركتك لطلب عروض الأسعار من الموردين وإصدار أوامر الشراء وإدارة المشترين وربط كل اعتماد بحساب شركة واحد.",
+  "register.lead":
+    "سجّل شركتك لطلب عروض الأسعار من الموردين وإصدار أوامر الشراء وإدارة المشترين وربط كل اعتماد بحساب شركة واحد.",
   "register.process.title": "من تسجيل الشركة إلى مساحة عمل جاهزة للشراء",
   "register.process.company": "سجّل الشركة",
   "register.process.company.desc": "أضف بيانات الشركة القانونية ورقم السجل التجاري.",
   "register.process.review": "تراجع Avenick السجل",
   "register.process.review.desc": "يبقى حساب الشركة قيد الانتظار حتى يُتحقق من تسجيله.",
   "register.process.open": "تُفتح مساحة عمل المشتري",
-  "register.process.open.desc": "تستخدم الحسابات المعتمدة أسعار الأعمال وأوامر الشراء وسياسات الاعتماد وحسابات الفريق.",
-  "register.process.basis": "لا يُوعَد بمدة محددة للمراجعة. سجّل الدخول في أي وقت لمعرفة الحالة الحالية.",
+  "register.process.open.desc":
+    "تستخدم الحسابات المعتمدة أسعار الأعمال وأوامر الشراء وسياسات الاعتماد وحسابات الفريق.",
+  "register.process.basis":
+    "لا يُوعَد بمدة محددة للمراجعة. سجّل الدخول في أي وقت لمعرفة الحالة الحالية.",
   "register.requirements.title": "جهّز هذه البيانات",
   "register.requirements.cr": "السجل التجاري",
   "register.requirements.cr.desc": "رقم التسجيل كما يظهر تمامًا في سجل الشركة.",
@@ -1717,11 +1936,31 @@ const ar: Record<B2BKey, string> = {
   "register.feature.team.desc": "أضف مشترين بحدود إنفاق مرتبطة بالدور.",
   "register.feature.terms": "شروط السداد",
   "register.feature.terms.desc": "تُطبَّق الشروط المعتمدة لشركتك عند الدفع.",
-  "register.signedIn.title": "أنت مسجَّل الدخول بحساب شخصي",
-  "register.signedIn.body": "تسجيل شركة يُنشئ شركة جديدة وحساب مدير جديدًا، فيلزمه بريد إلكتروني غير مستخدَم. سجّل الخروج أولًا للمتابعة.",
+  "register.signedIn.title": "يبقى حسابك الشخصي منفصلًا",
+  "register.signedIn.body":
+    "أنشئ مساحة عمل للأعمال أو انضم إليها باستخدام تسجيل الدخول نفسه. تبقى الطلبات الشخصية ومشتريات الشركة في أقسام منفصلة.",
+  "register.existing.title": "إنشاء مساحة عمل أعمال منفصلة",
+  "register.existing.body":
+    "يبقى {email} تسجيل دخولك الشخصي ويصبح أول مسؤول عن مساحة العمل. لا حاجة إلى بريد إلكتروني أو كلمة مرور ثانية.",
+  "register.existing.join": "الانضمام إلى شركة مسجلة بدلًا من ذلك",
+  "register.existing.form.title": "أضف مساحة عمل شركتك",
+  "register.existing.form.body":
+    "أدخل بيانات الشركة فقط. تُستخدم هويتك الحالية كمالك لمساحة العمل دون تغيير الحساب الشخصي.",
+  "register.existing.submit": "إنشاء مساحة عمل الأعمال",
+  "register.existing.error.session": "تعذر التحقق من جلستك. سجّل الدخول مرة أخرى ثم أعد المحاولة.",
+  "register.existing.error.inactive":
+    "هذا الحساب الشخصي غير نشط، لذلك لا يمكن إضافة مساحة عمل أعمال.",
+  "register.existing.error.joinPending":
+    "لهذا الحساب طلب انضمام إلى شركة بالفعل. افتح صفحة الانضمام لمراجعة حالته.",
+  "register.existing.error.validation": "تحقق من بيانات الشركة المميزة ثم أعد المحاولة.",
+  "register.existing.error.companyExists":
+    "هذه الشركة مسجلة بالفعل. استخدم خيار الانضمام إلى شركة قائمة.",
+  "register.existing.error.eligibility": "هذا الحساب مرتبط بالفعل بمساحة عمل أعمال أو طلب انضمام.",
+  "register.existing.error.duplicate": "بيانات الشركة هذه مسجلة بالفعل.",
   "register.signOut": "تسجيل الخروج",
   "register.form.title": "إنشاء حساب أعمال",
-  "register.form.body": "أضف سجل الشركة أولًا، ثم أنشئ حساب المدير. ويمكن استكمال الحقول الاختيارية لاحقًا.",
+  "register.form.body":
+    "أضف سجل الشركة أولًا، ثم أنشئ حساب المدير. ويمكن استكمال الحقول الاختيارية لاحقًا.",
   "register.section.company": "الشركة",
   "register.section.admin": "مدير الشركة",
   "register.field.nameEn": "اسم الشركة (بالإنجليزية)",
@@ -1751,16 +1990,22 @@ const ar: Record<B2BKey, string> = {
   "register.signIn": "تسجيل الدخول",
   "register.signInInstead": "تسجيل الدخول بدلاً من ذلك",
   "register.pending.title": "{company} بانتظار التوثيق",
-  "register.pending.body": "أُنشئ حساب الشركة في {date} وهو قيد المراجعة. تتحقق {platform} من السجل التجاري قبل تفعيل أسعار الأعمال وأوامر الشراء والشروط الائتمانية وحسابات الفريق، فتبقى مساحة عمل المشتري مغلقة حتى ذلك الحين.",
-  "register.pending.body2": "لا شيء آخر لتقديمه ولا حاجة للتسجيل مرة أخرى — تفتح هذه الصفحة مساحة العمل فور اعتماد الشركة.",
+  "register.pending.body":
+    "أُنشئ حساب الشركة في {date} وهو قيد المراجعة. تتحقق {platform} من السجل التجاري قبل تفعيل أسعار الأعمال وأوامر الشراء والشروط الائتمانية وحسابات الفريق، فتبقى مساحة عمل المشتري مغلقة حتى ذلك الحين.",
+  "register.pending.body2":
+    "لا شيء آخر لتقديمه ولا حاجة للتسجيل مرة أخرى — تفتح هذه الصفحة مساحة العمل فور اعتماد الشركة.",
   "register.suspended.title": "{company} غير نشطة",
-  "register.suspended.closed": "حساب هذه الشركة مغلق، فمساحة عمل المشتري غير متاحة. التسوّق الشخصي غير متأثر.",
-  "register.suspended.body": "حساب هذه الشركة موقوف، فمساحة عمل المشتري غير متاحة. التسوّق الشخصي غير متأثر.",
+  "register.suspended.closed":
+    "حساب هذه الشركة مغلق، فمساحة عمل المشتري غير متاحة. التسوّق الشخصي غير متأثر.",
+  "register.suspended.body":
+    "حساب هذه الشركة موقوف، فمساحة عمل المشتري غير متاحة. التسوّق الشخصي غير متأثر.",
   "register.inactive.title": "وصولك إلى {company} غير مفعَّل",
-  "register.inactive.body": "الشركة نشطة لكن عضويتك ليست كذلك. يستطيع مدير الشركة إعادة تفعيلها أو استعادة دورك كمشترٍ إن جرى تغييره.",
+  "register.inactive.body":
+    "الشركة نشطة لكن عضويتك ليست كذلك. يستطيع مدير الشركة إعادة تفعيلها أو استعادة دورك كمشترٍ إن جرى تغييره.",
   "register.support": "اسأل الدعم عن هذا الحساب",
   "register.submitted.title": "تم إرسال طلب التسجيل",
-  "register.submitted.body": "أُنشئت الشركة وحساب مديرها. يُراجَع حساب الشركة الجديد قبل تفعيل أسعار الأعمال وأوامر الشراء والشروط الائتمانية.",
+  "register.submitted.body":
+    "أُنشئت الشركة وحساب مديرها. يُراجَع حساب الشركة الجديد قبل تفعيل أسعار الأعمال وأوامر الشراء والشروط الائتمانية.",
   "register.submitted.body2": "سجّل الدخول لقراءة حالة توثيق الشركة الحالية.",
   "register.error.origin": "التسجيل غير متاح مؤقتًا: تعذّر تحديد أصل التطبيق.",
   "register.error.unreachable": "تعذّر الوصول إلى خدمة التسجيل. حاول مرة أخرى بعد قليل.",
@@ -1789,28 +2034,37 @@ const ar: Record<B2BKey, string> = {
   /* ── شاشة حالة الطلب ─────────────────────────────────────────────────── */
   "status.eyebrow": "حالة الطلب",
   "status.pill.review": "قيد المراجعة",
-  "status.lead": "أُنشئ حساب الشركة وهو لدى {platform} للتحقق. تُفتح مساحة عمل المشتري عند الموافقة — ولا شيء ينتظر منك.",
+  "status.lead":
+    "أُنشئ حساب الشركة وهو لدى {platform} للتحقق. تُفتح مساحة عمل المشتري عند الموافقة — ولا شيء ينتظر منك.",
   "status.filed.submitted": "تاريخ استلام الطلب",
   "status.filed.cr": "السجل التجاري",
   "status.filed.country": "بلد التسجيل",
-  "status.filed.basis": "هذه هي القيم المقدَّمة مع الطلب. اذكر رقم السجل التجاري إذا راسلت الدعم بشأن هذا الحساب.",
+  "status.filed.basis":
+    "هذه هي القيم المقدَّمة مع الطلب. اذكر رقم السجل التجاري إذا راسلت الدعم بشأن هذا الحساب.",
   "status.stages": "أين وصل الطلب",
   "status.current": "الحالية",
   "status.step.received": "استُلم الطلب",
-  "status.step.received.desc": "أُنشئ حساب الشركة وحساب مديرها. يمكنك تسجيل الدخول اليوم — المغلق هو مساحة عمل المشتري وحدها.",
+  "status.step.received.desc":
+    "أُنشئ حساب الشركة وحساب مديرها. يمكنك تسجيل الدخول اليوم — المغلق هو مساحة عمل المشتري وحدها.",
   "status.step.review": "التحقق قيد المراجعة",
-  "status.step.review.desc": "تتحقق {platform} من السجل التجاري لدى السوق التي أصدرته. لا يوجد ما يلزم تقديمه بعد ذلك.",
+  "status.step.review.desc":
+    "تتحقق {platform} من السجل التجاري لدى السوق التي أصدرته. لا يوجد ما يلزم تقديمه بعد ذلك.",
   "status.step.open": "فتح مساحة عمل المشتري",
-  "status.step.open.desc": "تُفعَّل أسعار الأعمال وأوامر الشراء وسياسات الاعتماد وحدود الإنفاق وحسابات الفريق. سجّل الدخول كالمعتاد وتتحول هذه الصفحة إلى مساحة العمل.",
+  "status.step.open.desc":
+    "تُفعَّل أسعار الأعمال وأوامر الشراء وسياسات الاعتماد وحدود الإنفاق وحسابات الفريق. سجّل الدخول كالمعتاد وتتحول هذه الصفحة إلى مساحة العمل.",
   "status.next": "ما الذي يحدث بعد ذلك",
-  "status.next.nothingToDo": "لا شيء ينتظر منك. لا مستند ولا دفعة ولا تسجيل ثانٍ: أي طلب ثانٍ سيُرفض لأن رقم السجل التجاري هذا مُقدَّم بالفعل.",
-  "status.next.noEta": "لا وعد بمدة مراجعة. تُعتمَد الشركة بعد التحقق من سجلها التجاري، لا وفق جدول زمني.",
-  "status.next.returning": "يمكنك إغلاق هذه الصفحة. تسجيل الدخول مرة أخرى يعيدك إلى هنا حتى تُعتمَد الشركة، ثم إلى مساحة العمل مباشرة بعدها.",
+  "status.next.nothingToDo":
+    "لا شيء ينتظر منك. لا مستند ولا دفعة ولا تسجيل ثانٍ: أي طلب ثانٍ سيُرفض لأن رقم السجل التجاري هذا مُقدَّم بالفعل.",
+  "status.next.noEta":
+    "لا وعد بمدة مراجعة. تُعتمَد الشركة بعد التحقق من سجلها التجاري، لا وفق جدول زمني.",
+  "status.next.returning":
+    "يمكنك إغلاق هذه الصفحة. تسجيل الدخول مرة أخرى يعيدك إلى هنا حتى تُعتمَد الشركة، ثم إلى مساحة العمل مباشرة بعدها.",
   /* ── /b2b/join: الانضمام إلى شركة مسجَّلة بالفعل ───────────────────────── */
   "meta.join": "الانضمام إلى شركتك",
   "join.eyebrow": "مستخدم إضافي",
   "join.title": "انضم إلى شركة مسجَّلة على المنصّة",
-  "join.lead": "شركتك مسجَّلة على {platform}. قدّم طلبك ببريدك المهني، ويقرّر المدير الذي سجّل الشركة قبولك من عدمه.",
+  "join.lead":
+    "شركتك مسجَّلة على {platform}. قدّم طلبك ببريدك المهني، ويقرّر المدير الذي سجّل الشركة قبولك من عدمه.",
   "join.gates.title": "ما الذي يجب أن يتحقّق",
   "join.gates.cr": "أن يطابق رقم السجل التجاري شركة مسجَّلة هنا بالفعل.",
   "join.gates.domain": "أن يكون بريدك على نطاق معترف به لتلك الشركة.",
@@ -1834,7 +2088,8 @@ const ar: Record<B2BKey, string> = {
   "join.password.hint": "8 أحرف على الأقل، مع حرف لاتيني كبير ورقم.",
   "join.basis": "لا يمنح هذا النموذج أي صلاحية. يبقى الحساب غير مفعَّل حتى يوافق أحد مديري الشركة.",
   "join.submit": "تقديم طلب الانضمام",
-  "join.submitted.body": "إن كان بإمكان تلك الشركة قبول طلب من هذا العنوان، فرسالة التأكيد في طريقها إليه.",
+  "join.submitted.body":
+    "إن كان بإمكان تلك الشركة قبول طلب من هذا العنوان، فرسالة التأكيد في طريقها إليه.",
   "join.instead": "شركتك غير مسجَّلة بعد؟",
   "join.instead.link": "سجّل الشركة بدلاً من ذلك",
   "join.error.origin": "تعذّر على هذا النشر تحديد عنوانه الخاص، فلم يُرسَل الطلب.",
@@ -1850,14 +2105,17 @@ const ar: Record<B2BKey, string> = {
   "act.join.alreadyDecided": "سبق البتّ في هذا الطلب.",
   "act.join.failed": "تعذّر إتمام الطلب. حاول مرة أخرى.",
   "act.join.approved": "تمت الموافقة. يستطيع الآن تسجيل الدخول والشراء نيابة عن الشركة.",
-  "act.join.approvedNotNotified": "تمت الموافقة، ويستطيع الآن تسجيل الدخول — لكن تعذّر إرسال أي بريد، فأبلغ {email} مباشرة، وإلا فلا سبيل له لمعرفة ذلك.",
+  "act.join.approvedNotNotified":
+    "تمت الموافقة، ويستطيع الآن تسجيل الدخول — لكن تعذّر إرسال أي بريد، فأبلغ {email} مباشرة، وإلا فلا سبيل له لمعرفة ذلك.",
   "act.join.rejected": "رُفض الطلب. لم تُمنح له أي صلاحية، ولا يمكن إضافته من الآن إلا بدعوة.",
   "team.join.title": "طلبات الانضمام",
-  "team.join.basis": "أشخاص وصلوا إلى هذه الشركة عبر رقم سجلها التجاري. لا يملك أحد منهم أي صلاحية حتى توافق عليه.",
+  "team.join.basis":
+    "أشخاص وصلوا إلى هذه الشركة عبر رقم سجلها التجاري. لا يملك أحد منهم أي صلاحية حتى توافق عليه.",
   "team.join.askedFor": "طلب الانضمام بصفة {role}",
   "team.join.awaitingYou": "بانتظارك",
   "team.join.awaitingEmail": "بانتظاره",
-  "team.join.awaitingEmail.detail": "لم يؤكّد بريده الإلكتروني بعد. ولا يُطلب منك شيء حتى يفعل ذلك.",
+  "team.join.awaitingEmail.detail":
+    "لم يؤكّد بريده الإلكتروني بعد. ولا يُطلب منك شيء حتى يفعل ذلك.",
   "team.join.role": "القبول بصفة",
   "team.join.approve": "موافقة",
   "team.join.reject": "رفض",

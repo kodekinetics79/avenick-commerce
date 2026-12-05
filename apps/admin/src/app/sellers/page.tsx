@@ -6,17 +6,20 @@ import { format } from "date-fns";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   Button,
+  CellGrid,
   EmptyState,
   FieldWell,
   LedgerTable,
   NavItem,
   PageHeader,
+  Stat,
   StatusPill,
   TierMark,
   type PillTone,
 } from "@avenick/ui";
 import { sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
 import { Pager, queryHref } from "@/components/console/chrome";
+import { ArrowUpRight, BadgeCheck, CircleSlash2, Clock3, UsersRound } from "lucide-react";
 
 export async function generateMetadata() {
   const t = await getTranslations("adminReview");
@@ -115,10 +118,19 @@ export default async function SellersPage(props: {
   const numberLocale = locale === "ar" ? "ar-u-nu-latn" : "en-AE";
   const status = isSellerStatus(searchParams.status) ? searchParams.status : undefined;
   const where = { ...(status ? { status } : {}), deletedAt: null } as const;
-  const [pendingCount, total] = await Promise.all([
-    db.sellerProfile.count({ where: { status: "PENDING_REVIEW" } }),
+  const [statusGroups, total] = await Promise.all([
+    db.sellerProfile.groupBy({
+      by: ["status"],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    }),
     db.sellerProfile.count({ where }),
   ]);
+  const statusCounts = Object.fromEntries(
+    statusGroups.map((group) => [group.status, group._count._all]),
+  ) as Record<string, number>;
+  const allCount = statusGroups.reduce((sum, group) => sum + group._count._all, 0);
+  const pendingCount = statusCounts.PENDING_REVIEW ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const requestedPage = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const page = Math.min(requestedPage, totalPages);
@@ -152,10 +164,10 @@ export default async function SellersPage(props: {
 
   return (
     <AdminLayout pendingCount={pendingCount}>
-      <div className="space-y-block">
+      <div className="space-y-4">
         <PageHeader
-          eyebrow={t("sellers.eyebrow")}
           title={t("sellers.title")}
+          density="compact"
           // LAW E. The query takes 100, so this counts what was LOADED, never how
           // many accounts match. "N accounts match this filter" said of a
           // truncated page is a claim about the size of the supply base that the
@@ -164,36 +176,84 @@ export default async function SellersPage(props: {
             count: total,
             total: total.toLocaleString(numberLocale),
           })}
-          dateline={t("sellers.dateline", {
-            filter: activeFilterLabel,
-            page: page.toLocaleString(numberLocale),
-            pages: totalPages.toLocaleString(numberLocale),
-          })}
+          actions={
+            pendingCount > 0 ? (
+              <Button size="sm" asChild>
+                <Link href="/sellers/pending">
+                  {t("sellers.filters.PENDING_REVIEW")}
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            ) : undefined
+          }
         />
 
-        {/* Recessed strip, raised current item: the same gesture as the sidebar,
-            so a filter reads as "where you are" rather than as a coloured chip. */}
-        <FieldWell
-          as="nav"
-          aria-label={t("sellers.filterLabel")}
-          className="flex flex-wrap gap-1 p-1"
-        >
-          {STATUS_FILTERS.map((filter) => (
-            <NavItem
-              key={filter.value ?? "all"}
-              href={href({ status: filter.value })}
-              label={t(`sellers.filters.${filter.key}`)}
-              orientation="horizontal"
-              active={filter.value === activeFilter.value}
-              linkComponent={Link}
-            />
-          ))}
-        </FieldWell>
+        <CellGrid cols={{ base: 2, lg: 4 }} density="compact">
+          <Stat
+            label={t("sellers.filters.all")}
+            value={allCount}
+            rank="section"
+            icon={UsersRound}
+            href={href({ status: undefined })}
+            linkComponent={Link}
+          />
+          <Stat
+            label={t("sellers.filters.PENDING_REVIEW")}
+            value={pendingCount}
+            icon={Clock3}
+            chip={pendingCount > 0 ? "warning" : "neutral"}
+            href={href({ status: "PENDING_REVIEW" })}
+            linkComponent={Link}
+          />
+          <Stat
+            label={t("sellers.filters.ACTIVE")}
+            value={statusCounts.ACTIVE ?? 0}
+            icon={BadgeCheck}
+            chip="success"
+            href={href({ status: "ACTIVE" })}
+            linkComponent={Link}
+          />
+          <Stat
+            label={t("sellers.filters.SUSPENDED")}
+            value={statusCounts.SUSPENDED ?? 0}
+            icon={CircleSlash2}
+            chip={(statusCounts.SUSPENDED ?? 0) > 0 ? "danger" : "neutral"}
+            href={href({ status: "SUSPENDED" })}
+            linkComponent={Link}
+          />
+        </CellGrid>
 
         <LedgerTable<SellerRow>
           rows={sellers}
           getRowKey={(seller) => seller.id}
           stickyHead
+          density="compact"
+          title={activeFilterLabel}
+          dateline={t("sellers.dateline", {
+            filter: activeFilterLabel,
+            page: page.toLocaleString(numberLocale),
+            pages: totalPages.toLocaleString(numberLocale),
+          })}
+          toolbar={
+            <FieldWell
+              as="nav"
+              aria-label={t("sellers.filterLabel")}
+              className="flex max-w-[calc(100vw-4rem)] flex-wrap gap-1 p-1 sm:max-w-none"
+            >
+              {STATUS_FILTERS.map((filter) => (
+                <NavItem
+                  key={filter.value ?? "all"}
+                  href={href({ status: filter.value })}
+                  label={t(`sellers.filters.${filter.key}`)}
+                  badge={filter.value ? (statusCounts[filter.value] ?? 0) : allCount}
+                  orientation="horizontal"
+                  active={filter.value === activeFilter.value}
+                  linkComponent={Link}
+                />
+              ))}
+            </FieldWell>
+          }
+          rowProps={() => ({ className: "u-state-wash" })}
           columns={[
             {
               key: "seller",

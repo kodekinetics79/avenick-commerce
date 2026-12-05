@@ -21,11 +21,17 @@ vi.mock("@avenick/database", () => ({
     SUPER_ADMIN: "SUPER_ADMIN",
   },
   UserStatus: { PENDING: "PENDING", ACTIVE: "ACTIVE", SUSPENDED: "SUSPENDED", BANNED: "BANNED" },
-  CompanyStatus: { PENDING_VERIFICATION: "PENDING_VERIFICATION", ACTIVE: "ACTIVE", SUSPENDED: "SUSPENDED" },
+  CompanyStatus: {
+    PENDING_VERIFICATION: "PENDING_VERIFICATION",
+    ACTIVE: "ACTIVE",
+    SUSPENDED: "SUSPENDED",
+  },
   AuditAction: { CREATE: "CREATE", UPDATE: "UPDATE", DELETE: "DELETE" },
 }));
 vi.mock("bcryptjs", () => ({ default: { hash: mocks.hash }, hash: mocks.hash }));
-vi.mock("@avenick/observability", () => ({ log: { info: () => {}, warn: () => {}, error: () => {} } }));
+vi.mock("@avenick/observability", () => ({
+  log: { info: () => {}, warn: () => {}, error: () => {} },
+}));
 
 import { acceptInvite, inviteAcceptUrl } from "../invite-acceptance";
 import { mintInviteToken } from "../invite-token";
@@ -38,12 +44,15 @@ const NEW_HASH = "$2a$12$freshly-written-hash-for-the-invitee-000000000000000000
 const PASSWORD = "Password1";
 
 /** The row `inviteMember` leaves behind: PENDING, no password, live membership. */
-function invitee(overrides: Record<string, unknown> = {}, memberOverrides: Record<string, unknown> = {}) {
+function invitee(
+  overrides: Record<string, unknown> = {},
+  memberOverrides: Record<string, unknown> = {},
+) {
   return {
     id: UID,
     email: "colleague@example.test",
     passwordHash: null,
-    role: "COMPANY_BUYER",
+    role: "CONSUMER",
     status: "PENDING",
     deletedAt: null,
     emailVerified: null,
@@ -64,7 +73,10 @@ const accept = (token: string, nowMs = NOW) =>
   acceptInvite({ token, password: PASSWORD, ipAddress: "127.0.0.1", nowMs });
 
 /** What the transaction wrote, if it ran. */
-const written = () => mocks.updateMany.mock.calls[0]?.[0] as { where: Record<string, unknown>; data: Record<string, unknown> } | undefined;
+const written = () =>
+  mocks.updateMany.mock.calls[0]?.[0] as
+    | { where: Record<string, unknown>; data: Record<string, unknown> }
+    | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -83,7 +95,12 @@ afterEach(() => vi.unstubAllEnvs());
 describe("accepting an invitation", () => {
   it("sets the first password and moves the invitee from PENDING to ACTIVE", async () => {
     const result = await accept(goodToken());
-    expect(result).toEqual({ ok: true, userId: UID, role: "COMPANY_BUYER", companyId: "ccompany0000001" });
+    expect(result).toEqual({
+      ok: true,
+      userId: UID,
+      role: "COMPANY_BUYER",
+      companyId: "ccompany0000001",
+    });
 
     const update = written();
     expect(update?.data.passwordHash).toBe(NEW_HASH);
@@ -97,25 +114,26 @@ describe("accepting an invitation", () => {
   /**
    * The role is the administrator's decision, carried on the CompanyMember row
    * `inviteMember` wrote. Nothing in the request can influence it, and
-   * CompanyMember itself is never written here — only User.role is re-asserted
-   * from it, so `isDurableB2BMember`'s `user.role === member.role` holds at the
-   * instant this person first becomes able to sign in.
+   * CompanyMember itself is never written here and the personal identity keeps
+   * its global CONSUMER role.
    */
   it("inherits the invited role and never writes the membership row", async () => {
-    mocks.findUnique.mockResolvedValue(invitee({ role: "COMPANY_APPROVER" }, { role: "COMPANY_APPROVER" }));
+    mocks.findUnique.mockResolvedValue(invitee({}, { role: "COMPANY_APPROVER" }));
     const result = await accept(goodToken());
-    expect(result).toEqual({ ok: true, userId: UID, role: "COMPANY_APPROVER", companyId: "ccompany0000001" });
-    expect(written()?.data.role).toBe("COMPANY_APPROVER");
+    expect(result).toEqual({
+      ok: true,
+      userId: UID,
+      role: "COMPANY_APPROVER",
+      companyId: "ccompany0000001",
+    });
+    expect(written()?.data.role).toBeUndefined();
   });
 
-  it("re-asserts User.role from the invite when the two have drifted apart", async () => {
-    // A member whose governance row says APPROVER but whose User row says BUYER
-    // would pass login and then fail every B2B surface. Activation must not be
-    // the moment that becomes true.
-    mocks.findUnique.mockResolvedValue(invitee({ role: "COMPANY_BUYER" }, { role: "COMPANY_APPROVER" }));
+  it("does not copy scoped workspace authority onto User.role", async () => {
+    mocks.findUnique.mockResolvedValue(invitee({}, { role: "COMPANY_APPROVER" }));
     const result = await accept(goodToken());
     expect(result.ok).toBe(true);
-    expect(written()?.data.role).toBe("COMPANY_APPROVER");
+    expect(written()?.data.role).toBeUndefined();
   });
 
   it("is single-use: the same link fails once a password has been written", async () => {
@@ -138,7 +156,12 @@ describe("accepting an invitation", () => {
 
   it("expires", async () => {
     const token = goodToken();
-    expect(await accept(token, NOW + 6 * 86_400_000)).toEqual({ ok: true, userId: UID, role: "COMPANY_BUYER", companyId: "ccompany0000001" });
+    expect(await accept(token, NOW + 6 * 86_400_000)).toEqual({
+      ok: true,
+      userId: UID,
+      role: "COMPANY_BUYER",
+      companyId: "ccompany0000001",
+    });
     expect(await accept(token, NOW + 8 * 86_400_000)).toEqual({ ok: false, reason: "invalid" });
   });
 
@@ -163,8 +186,14 @@ describe("accepting an invitation", () => {
  */
 describe("acceptance refuses anything that is not an open invitation", () => {
   const cases: Array<[string, ReturnType<typeof invitee>]> = [
-    ["an ACTIVE colleague with a real password", invitee({ status: "ACTIVE", passwordHash: "$2a$12$existing" })],
-    ["a PENDING row that somehow already has a password", invitee({ passwordHash: "$2a$12$existing" })],
+    [
+      "an ACTIVE colleague with a real password",
+      invitee({ status: "ACTIVE", passwordHash: "$2a$12$existing" }),
+    ],
+    [
+      "a PENDING row that somehow already has a password",
+      invitee({ passwordHash: "$2a$12$existing" }),
+    ],
     ["a suspended account", invitee({ status: "SUSPENDED" })],
     ["a banned account", invitee({ status: "BANNED" })],
     ["an erased account", invitee({ deletedAt: new Date() })],
@@ -172,8 +201,14 @@ describe("acceptance refuses anything that is not an open invitation", () => {
     ["a seller account left pending", invitee({ role: "SELLER_OWNER" }, { role: "SELLER_OWNER" })],
     ["a user with no membership at all", invitee({ companyMember: null })],
     ["a membership the administrator has since deactivated", invitee({}, { isActive: false })],
-    ["a suspended company", invitee({}, { company: { id: "c", status: "SUSPENDED", deletedAt: null } })],
-    ["a deleted company", invitee({}, { company: { id: "c", status: "ACTIVE", deletedAt: new Date() } })],
+    [
+      "a suspended company",
+      invitee({}, { company: { id: "c", status: "SUSPENDED", deletedAt: null } }),
+    ],
+    [
+      "a deleted company",
+      invitee({}, { company: { id: "c", status: "ACTIVE", deletedAt: new Date() } }),
+    ],
   ];
 
   for (const [label, row] of cases) {
@@ -196,15 +231,22 @@ describe("acceptance refuses anything that is not an open invitation", () => {
    * isDurableB2BMember keeps the B2B surfaces shut either way.
    */
   it("still lets in an invitee whose company is awaiting verification", async () => {
-    mocks.findUnique.mockResolvedValue(invitee({}, { company: { id: "c", status: "PENDING_VERIFICATION", deletedAt: null } }));
+    mocks.findUnique.mockResolvedValue(
+      invitee({}, { company: { id: "c", status: "PENDING_VERIFICATION", deletedAt: null } }),
+    );
     expect((await accept(goodToken())).ok).toBe(true);
   });
 });
 
 describe("minting the link that goes in the invitation mail", () => {
   it("mints for an open invitation, against the null hash the token is bound to", async () => {
-    const url = await inviteAcceptUrl({ email: "Colleague@Example.test ", origin: "https://shop.example" });
-    expect(mocks.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: "colleague@example.test" } }));
+    const url = await inviteAcceptUrl({
+      email: "Colleague@Example.test ",
+      origin: "https://shop.example",
+    });
+    expect(mocks.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: "colleague@example.test" } }),
+    );
     expect(url).toMatch(/^https:\/\/shop\.example\/auth\/accept-invite\?token=/);
     const token = decodeURIComponent(new URL(url as string).searchParams.get("token") as string);
     // The link the mail carries is exactly the one the redeem side accepts.
@@ -214,16 +256,24 @@ describe("minting the link that goes in the invitation mail", () => {
   });
 
   it("mints nothing for an account that is not an open invitation", async () => {
-    mocks.findUnique.mockResolvedValue(invitee({ status: "ACTIVE", passwordHash: "$2a$12$existing" }));
-    expect(await inviteAcceptUrl({ email: "boss@example.test", origin: "https://shop.example" })).toBeNull();
+    mocks.findUnique.mockResolvedValue(
+      invitee({ status: "ACTIVE", passwordHash: "$2a$12$existing" }),
+    );
+    expect(
+      await inviteAcceptUrl({ email: "boss@example.test", origin: "https://shop.example" }),
+    ).toBeNull();
 
     mocks.findUnique.mockResolvedValue(null);
-    expect(await inviteAcceptUrl({ email: "nobody@example.test", origin: "https://shop.example" })).toBeNull();
+    expect(
+      await inviteAcceptUrl({ email: "nobody@example.test", origin: "https://shop.example" }),
+    ).toBeNull();
   });
 
   it("mints nothing rather than signing with an empty key", async () => {
     vi.stubEnv("AUTH_SECRET", "");
     vi.stubEnv("NEXTAUTH_SECRET", "");
-    expect(await inviteAcceptUrl({ email: "colleague@example.test", origin: "https://shop.example" })).toBeNull();
+    expect(
+      await inviteAcceptUrl({ email: "colleague@example.test", origin: "https://shop.example" }),
+    ).toBeNull();
   });
 });

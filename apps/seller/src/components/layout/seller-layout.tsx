@@ -4,20 +4,47 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, TrendingUp,
-  Package, Boxes, AlertTriangle,
-  ShoppingCart, Truck, RotateCcw,
-  Inbox, Send, Clock,
-  DollarSign, FileText, CreditCard,
-  FolderOpen, CheckSquare,
-  LifeBuoy, MessageSquare,
-  Settings, Menu, PanelLeftClose, PanelLeftOpen, ChevronDown, LogOut, Search, BarChart3, Info
+  LayoutDashboard,
+  TrendingUp,
+  Package,
+  Boxes,
+  AlertTriangle,
+  ShoppingCart,
+  Truck,
+  RotateCcw,
+  Inbox,
+  Send,
+  Clock,
+  DollarSign,
+  FileText,
+  CreditCard,
+  FolderOpen,
+  CheckSquare,
+  LifeBuoy,
+  MessageSquare,
+  Settings,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronDown,
+  LogOut,
+  Search,
+  BarChart3,
+  Info,
 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { useTranslations } from "next-intl";
 import { cn } from "@avenick/utils";
 import {
-  Divider, Eyebrow, Layer, Meter, NavItem, Num, Surface, ThemeToggle, TierMark,
+  Divider,
+  Eyebrow,
+  Layer,
+  Meter,
+  NavItem,
+  Num,
+  Surface,
+  ThemeToggle,
+  TierMark,
   type MeterTone,
 } from "@avenick/ui";
 import { CommandPalette } from "@/components/command-palette";
@@ -61,35 +88,92 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
   {
     labelKey: "overview",
     items: [
-      { href: "/dashboard", icon: LayoutDashboard, labelKey: "dashboard", permissions: ["dashboard.view"] },
-      { href: "/analytics", icon: BarChart3, labelKey: "analytics", permissions: ["analytics.view"] },
-      { href: "/performance", icon: TrendingUp, labelKey: "performance", permissions: ["analytics.view"] },
+      {
+        href: "/dashboard",
+        icon: LayoutDashboard,
+        labelKey: "dashboard",
+        permissions: ["dashboard.view"],
+      },
+      {
+        href: "/analytics",
+        icon: BarChart3,
+        labelKey: "analytics",
+        permissions: ["analytics.view"],
+      },
+      {
+        href: "/performance",
+        icon: TrendingUp,
+        labelKey: "performance",
+        permissions: ["analytics.view"],
+      },
     ],
   },
   {
     labelKey: "catalog",
     items: [
-      { href: "/products", icon: Package, labelKey: "products", permissions: ["catalog.view", "catalog.manage"] },
-      { href: "/inventory", icon: Boxes, labelKey: "inventory", permissions: ["inventory.view", "inventory.manage"] },
+      {
+        href: "/products",
+        icon: Package,
+        labelKey: "products",
+        permissions: ["catalog.view", "catalog.manage"],
+      },
+      {
+        href: "/inventory",
+        icon: Boxes,
+        labelKey: "inventory",
+        permissions: ["inventory.view", "inventory.manage"],
+      },
       // /issues renders the listing-issue queue (nav.items.listingIssues) — it
       // was never a bulk uploader.
-      { href: "/issues", icon: AlertTriangle, labelKey: "listingIssues", badge: "issues", permissions: ["catalog.view", "catalog.manage"] },
+      {
+        href: "/issues",
+        icon: AlertTriangle,
+        labelKey: "listingIssues",
+        badge: "issues",
+        permissions: ["catalog.view", "catalog.manage"],
+      },
     ],
   },
   {
     labelKey: "orders",
     items: [
-      { href: "/orders", icon: ShoppingCart, labelKey: "orders", permissions: ["orders.view", "orders.fulfill"] },
-      { href: "/shipments", icon: Truck, labelKey: "shipments", permissions: ["shipments.view", "shipments.manage"] },
-      { href: "/returns", icon: RotateCcw, labelKey: "returns", permissions: ["returns.view", "returns.manage"] },
+      {
+        href: "/orders",
+        icon: ShoppingCart,
+        labelKey: "orders",
+        permissions: ["orders.view", "orders.fulfill"],
+      },
+      {
+        href: "/shipments",
+        icon: Truck,
+        labelKey: "shipments",
+        permissions: ["shipments.view", "shipments.manage"],
+      },
+      {
+        href: "/returns",
+        icon: RotateCcw,
+        labelKey: "returns",
+        permissions: ["returns.view", "returns.manage"],
+      },
     ],
   },
   {
     labelKey: "rfq",
     items: [
       // /messages is the shared inbox: buyer threads and RFQs live in one place.
-      { href: "/messages", icon: Inbox, labelKey: "inbox", badge: "messages", permissions: ["rfqs.view"] },
-      { href: "/quotes/submit", icon: SendRtl, labelKey: "submitQuote", permissions: ["quotes.submit"] },
+      {
+        href: "/messages",
+        icon: Inbox,
+        labelKey: "inbox",
+        badge: "messages",
+        permissions: ["rfqs.view"],
+      },
+      {
+        href: "/quotes/submit",
+        icon: SendRtl,
+        labelKey: "submitQuote",
+        permissions: ["quotes.submit"],
+      },
       { href: "/quotes", icon: Clock, labelKey: "quoteHistory", permissions: ["rfqs.view"] },
     ],
   },
@@ -98,24 +182,54 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
     items: [
       { href: "/payouts", icon: DollarSign, labelKey: "payouts", permissions: ["finance.view"] },
       { href: "/invoices", icon: FileText, labelKey: "invoices", permissions: ["finance.view"] },
-      { href: "/commission", icon: CreditCard, labelKey: "commission", permissions: ["finance.view"] },
+      {
+        href: "/commission",
+        icon: CreditCard,
+        labelKey: "commission",
+        permissions: ["finance.view"],
+      },
     ],
   },
   {
     labelKey: "documents",
     items: [
-      { href: "/documents", icon: FolderOpen, labelKey: "documentCenter", permissions: ["documents.view", "documents.manage"] },
+      {
+        href: "/documents",
+        icon: FolderOpen,
+        labelKey: "documentCenter",
+        permissions: ["documents.view", "documents.manage"],
+      },
       // The onboarding page is the seller's own readiness checklist; nothing
       // else links to it, so removing this entry orphaned the route.
-      { href: "/onboarding", icon: CheckSquare, labelKey: "onboarding", permissions: ["documents.view", "documents.manage"] },
-      { href: "/compliance", icon: CheckSquare, labelKey: "compliance", permissions: ["documents.view", "documents.manage"] },
+      {
+        href: "/onboarding",
+        icon: CheckSquare,
+        labelKey: "onboarding",
+        permissions: ["documents.view", "documents.manage"],
+      },
+      {
+        href: "/compliance",
+        icon: CheckSquare,
+        labelKey: "compliance",
+        permissions: ["documents.view", "documents.manage"],
+      },
     ],
   },
   {
     labelKey: "support",
     items: [
-      { href: "/support/tickets", icon: LifeBuoy, labelKey: "tickets", permissions: ["support.view"] },
-      { href: "/support/contact", icon: MessageSquare, labelKey: "contactAdmin", permissions: ["support.view"] },
+      {
+        href: "/support/tickets",
+        icon: LifeBuoy,
+        labelKey: "tickets",
+        permissions: ["support.view"],
+      },
+      {
+        href: "/support/contact",
+        icon: MessageSquare,
+        labelKey: "contactAdmin",
+        permissions: ["support.view"],
+      },
     ],
   },
 ];
@@ -226,7 +340,9 @@ function PerformancePill({ performance }: { performance: PerformanceView | null 
         >
           <Eyebrow>{t("score.title")}</Eyebrow>
           {/* score.notEnoughData — the honest absence, not a zero. */}
-          <span className="u-ui mt-0.5 block font-medium text-ink-1">{t("score.notEnoughData")}</span>
+          <span className="u-ui mt-0.5 block font-medium text-ink-1">
+            {t("score.notEnoughData")}
+          </span>
         </Link>
       </div>
     );
@@ -294,7 +410,10 @@ function PerformancePill({ performance }: { performance: PerformanceView | null 
                 <span className="u-meta u-mono shrink-0 text-ink-2">
                   {component.share === null
                     ? t("score.noData")
-                    : t("score.goodOfTotal", { good: String(component.good), total: String(component.total) })}
+                    : t("score.goodOfTotal", {
+                        good: String(component.good),
+                        total: String(component.total),
+                      })}
                 </span>
               </li>
             ))}
@@ -333,7 +452,10 @@ function SellerMark({ name, className }: { name: string; className?: string }) {
     <Surface
       rung={1}
       aria-hidden="true"
-      className={cn("grid shrink-0 place-items-center rounded-nested font-medium text-ink-1", className)}
+      className={cn(
+        "grid shrink-0 place-items-center rounded-nested font-medium text-ink-1",
+        className,
+      )}
     >
       {name.charAt(0).toUpperCase()}
     </Surface>
@@ -395,16 +517,21 @@ function SellerNav({
           {/* Collapsed, the group label cannot be shown — but the GROUPING still
               has to survive, or the rail is an undifferentiated stack of
               nineteen icons. A hairline stands in for the heading. */}
-          {collapsed
-            ? groupIndex > 0 && <Divider className="mx-2 mb-3" />
-            : <Eyebrow className="mb-1 px-3">{group.label}</Eyebrow>}
+          {collapsed ? (
+            groupIndex > 0 && <Divider className="mx-2 mb-3" />
+          ) : (
+            <Eyebrow className="mb-1 px-3">{group.label}</Eyebrow>
+          )}
 
           <div className="space-y-0.5">
             {group.items.map((item) => {
               const isActive = item.href === activeHref;
               const badgeCount =
-                item.badge === "issues" ? issueCount :
-                item.badge === "messages" ? unreadMessages : 0;
+                item.badge === "issues"
+                  ? issueCount
+                  : item.badge === "messages"
+                    ? unreadMessages
+                    : 0;
               const shown = badgeCount > 9 ? "9+" : String(badgeCount);
 
               const navItem = (
@@ -412,23 +539,25 @@ function SellerNav({
                   href={item.href}
                   // Collapsed there is no visible text, so the count has to live
                   // in the accessible name or a screen-reader user loses it.
-                  label={collapsed && badgeCount > 0 ? t("shell.navItemWithCount", { label: item.label, count: shown }) : item.label}
+                  label={
+                    collapsed && badgeCount > 0
+                      ? t("shell.navItemWithCount", { label: item.label, count: shown })
+                      : item.label
+                  }
                   icon={item.icon}
                   active={isActive}
                   iconOnly={collapsed}
                   linkComponent={Link}
                   badge={
-                    !collapsed && badgeCount > 0
-                      ? (
-                        // The chip stays neutral; only the figure inside it takes
-                        // a tone. Four semantic states exist in this system and a
-                        // count of unfixed listings is a warning, not an alarm —
-                        // nothing in this sidebar pulses.
-                        <span className={item.badge === "issues" ? "text-warning-ink" : "text-ink-1"}>
-                          {shown}
-                        </span>
-                      )
-                      : undefined
+                    !collapsed && badgeCount > 0 ? (
+                      // The chip stays neutral; only the figure inside it takes
+                      // a tone. Four semantic states exist in this system and a
+                      // count of unfixed listings is a warning, not an alarm —
+                      // nothing in this sidebar pulses.
+                      <span className={item.badge === "issues" ? "text-warning-ink" : "text-ink-1"}>
+                        {shown}
+                      </span>
+                    ) : undefined
                   }
                 />
               );
@@ -443,7 +572,11 @@ function SellerNav({
                 <span
                   key={item.href}
                   className="relative block"
-                  title={badgeCount > 0 ? t("shell.navItemWithCount", { label: item.label, count: shown }) : item.label}
+                  title={
+                    badgeCount > 0
+                      ? t("shell.navItemWithCount", { label: item.label, count: shown })
+                      : item.label
+                  }
                 >
                   {navItem}
                   {badgeCount > 0 && (
@@ -504,7 +637,12 @@ function SidebarBody({
       {/* Seller identity — only what the page actually knows about the seller.
           The band is always 64px so the rail's first rule lines up with the top
           bar's, even for a page that passed neither a name nor a tier. */}
-      <div className={cn("flex h-16 shrink-0 items-center gap-3 border-b border-hairline px-3", collapsed && "justify-center px-2")}>
+      <div
+        className={cn(
+          "flex h-16 shrink-0 items-center gap-3 border-b border-hairline px-3",
+          collapsed && "justify-center px-2",
+        )}
+      >
         {sellerName && <SellerMark name={sellerName} className="h-9 w-9 text-ui" />}
         {!collapsed && (sellerName || tier) && (
           <div className="min-w-0">
@@ -524,7 +662,7 @@ function SidebarBody({
           "px-2 py-3",
           // scrollbar-thin, not scrollbar-hide: a nineteen-item nav that scrolls
           // with no visible scrollbar hides the fact that there is more below it.
-          isRail && "flex-1 overflow-y-auto scrollbar-thin",
+          isRail && "scrollbar-thin flex-1 overflow-y-auto",
         )}
       >
         <SellerNav
@@ -595,6 +733,7 @@ export function SellerLayout({
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
   const [accountOpen, setAccountOpen] = React.useState(false);
+  const sidebarTriggerRef = React.useRef<HTMLButtonElement>(null);
   const accountRef = React.useRef<HTMLDivElement>(null);
   const accountTriggerRef = React.useRef<HTMLButtonElement>(null);
   const accountMenuId = React.useId();
@@ -626,7 +765,9 @@ export function SellerLayout({
    */
   React.useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
-    const sync = () => { if (query.matches) setSidebarOpen(false); };
+    const sync = () => {
+      if (query.matches) setSidebarOpen(false);
+    };
     sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
@@ -639,7 +780,8 @@ export function SellerLayout({
   React.useEffect(() => {
     if (!accountOpen) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (accountRef.current && !accountRef.current.contains(event.target as Node)) setAccountOpen(false);
+      if (accountRef.current && !accountRef.current.contains(event.target as Node))
+        setAccountOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -657,7 +799,9 @@ export function SellerLayout({
   function toggleCollapsed() {
     setCollapsed((v) => {
       const next = !v;
-      try { localStorage.setItem("seller-sidebar-collapsed", String(next)); } catch {}
+      try {
+        localStorage.setItem("seller-sidebar-collapsed", String(next));
+      } catch {}
       return next;
     });
   }
@@ -670,14 +814,12 @@ export function SellerLayout({
   // becomes a label — the first point in the tree where a translator exists.
   const groups: NavGroupView[] = React.useMemo(
     () =>
-      NAV_GROUPS
-        .map((group) => ({
-          label: t(`nav.groups.${group.labelKey}`),
-          items: group.items
-            .filter((item) => sellerNavigationAllows(permissions, item.permissions))
-            .map(({ labelKey, ...item }) => ({ ...item, label: t(`nav.items.${labelKey}`) })),
-        }))
-        .filter((group) => group.items.length > 0),
+      NAV_GROUPS.map((group) => ({
+        label: t(`nav.groups.${group.labelKey}`),
+        items: group.items
+          .filter((item) => sellerNavigationAllows(permissions, item.permissions))
+          .map(({ labelKey, ...item }) => ({ ...item, label: t(`nav.items.${labelKey}`) })),
+      })).filter((group) => group.items.length > 0),
     [permissions, t],
   );
 
@@ -738,9 +880,14 @@ export function SellerLayout({
           onOpenChange={setSidebarOpen}
           side="start"
           size="sm"
-          title={sellerName ? t("shell.drawerTitle", { name: sellerName }) : t("shell.drawerTitleFallback")}
+          title={
+            sellerName
+              ? t("shell.drawerTitle", { name: sellerName })
+              : t("shell.drawerTitleFallback")
+          }
           hideTitle
           closeLabel={t("shell.closeMenu")}
+          restoreFocusRef={sidebarTriggerRef}
           // Belt to the effect above's braces. This class hides the PANEL at lg,
           // but the scrim, the focus trap and the scroll lock are portalled
           // siblings that no media query reaches — the effect is what actually
@@ -758,7 +905,8 @@ export function SellerLayout({
               const link = (event.target as HTMLElement).closest("a");
               if (!link) return;
               const href = link.getAttribute("href");
-              if (href && new URL(href, window.location.origin).pathname === pathname) setSidebarOpen(false);
+              if (href && new URL(href, window.location.origin).pathname === pathname)
+                setSidebarOpen(false);
             }}
           >
             <SidebarBody
@@ -785,6 +933,7 @@ export function SellerLayout({
           <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
             <div className="flex min-w-0 items-center gap-1">
               <button
+                ref={sidebarTriggerRef}
                 type="button"
                 onClick={() => setSidebarOpen(true)}
                 aria-label={t("shell.openMenu")}
@@ -800,9 +949,11 @@ export function SellerLayout({
               >
                 {/* A panel icon implies a side, so it mirrors in Arabic where the
                     rail itself is on the other edge. */}
-                {collapsed
-                  ? <PanelLeftOpen className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />
-                  : <PanelLeftClose className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />}
+                {collapsed ? (
+                  <PanelLeftOpen className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />
+                )}
               </button>
 
               {location && (
@@ -829,19 +980,25 @@ export function SellerLayout({
               >
                 <Search className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t("shell.search")}</span>
-                <kbd className="u-mono ms-3 rounded-sm border border-border px-1 text-micro">⌘K</kbd>
+                <kbd className="u-mono ms-3 rounded-sm border border-border px-1 text-micro">
+                  ⌘K
+                </kbd>
               </button>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              <ThemeToggle labels={{ toDark: t("shell.themeToDark"), toLight: t("shell.themeToLight") }} />
+              <ThemeToggle
+                labels={{ toDark: t("shell.themeToDark"), toLight: t("shell.themeToLight") }}
+              />
               <NotificationBell />
               <Link
                 href="/messages"
                 className="u-focus relative grid h-9 w-9 place-items-center rounded-nested text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
                 aria-label={
                   unreadMessages > 0
-                    ? t("shell.messagesUnread", { count: unreadMessages > 9 ? "9+" : String(unreadMessages) })
+                    ? t("shell.messagesUnread", {
+                        count: unreadMessages > 9 ? "9+" : String(unreadMessages),
+                      })
                     : t("shell.messages")
                 }
               >
@@ -866,28 +1023,43 @@ export function SellerLayout({
                   aria-haspopup="true"
                   aria-expanded={accountOpen}
                   aria-controls={accountMenuId}
-                  aria-label={sellerName ? t("shell.accountMenuFor", { name: sellerName }) : t("shell.accountMenu")}
+                  aria-label={
+                    sellerName
+                      ? t("shell.accountMenuFor", { name: sellerName })
+                      : t("shell.accountMenu")
+                  }
                   className="u-focus flex items-center gap-2 rounded-nested p-1.5 text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
                 >
                   {sellerName ? (
                     <>
                       <SellerMark name={sellerName} className="h-7 w-7 rounded-pill text-meta" />
-                      <span className="u-ui hidden max-w-[110px] truncate font-medium text-ink-1 sm:block">{sellerName}</span>
+                      <span className="u-ui hidden max-w-[110px] truncate font-medium text-ink-1 sm:block">
+                        {sellerName}
+                      </span>
                     </>
                   ) : (
                     <Settings className="h-4 w-4" aria-hidden="true" />
                   )}
                   <ChevronDown
-                    className={cn("h-3 w-3 transition-transform duration-press ease-standard", accountOpen && "rotate-180")}
+                    className={cn(
+                      "h-3 w-3 transition-transform duration-press ease-standard",
+                      accountOpen && "rotate-180",
+                    )}
                     aria-hidden="true"
                   />
                 </button>
 
                 {accountOpen && (
-                  <Surface rung={4} id={accountMenuId} className="absolute end-0 top-full z-layer mt-1.5 w-52 p-1">
+                  <Surface
+                    rung={4}
+                    id={accountMenuId}
+                    className="absolute end-0 top-full z-layer mt-1.5 w-52 p-1"
+                  >
                     {(sellerName || tier) && (
                       <div className="border-b border-hairline px-3 pb-2.5 pt-2">
-                        {sellerName && <p className="u-ui truncate font-medium text-ink-1">{sellerName}</p>}
+                        {sellerName && (
+                          <p className="u-ui truncate font-medium text-ink-1">{sellerName}</p>
+                        )}
                         {tier && <SellerTierMark tier={tier} className="mt-1 block" />}
                       </div>
                     )}
@@ -909,7 +1081,8 @@ export function SellerLayout({
                         onClick={() => signOut({ callbackUrl: "/login" })}
                         className="u-ui u-focus flex w-full items-center gap-2 rounded-nested px-3 py-2 text-start text-danger-ink transition-colors duration-press ease-standard hover:bg-danger-soft"
                       >
-                        <LogOutRtl className="h-3.5 w-3.5" aria-hidden="true" /> {t("shell.signOut")}
+                        <LogOutRtl className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+                        {t("shell.signOut")}
                       </button>
                     </div>
                   </Surface>
@@ -922,7 +1095,11 @@ export function SellerLayout({
               shell. <body> never does — the shell is h-screen overflow-hidden — so
               anything that wants to lock scrolling behind a layer has to lock this
               box, not the document. */}
-          <main data-scroll-container className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-6">
+          <main
+            data-scroll-container
+            tabIndex={0}
+            className="u-focus min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-6"
+          >
             {children}
           </main>
         </div>

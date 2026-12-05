@@ -124,7 +124,9 @@ type GuardedRouteHandler = {
 export function guarded(options: GuardOptions, handler: RouteHandler): GuardedRouteHandler {
   const run = async (
     req: NextRequest,
-    routeArgs: NextRouteArgs | { params: Record<string, string> } = { params: Promise.resolve({}) },
+    routeArgs: NextRouteArgs | { params: Record<string, string> } | { params?: undefined } = {
+      params: undefined,
+    },
   ): Promise<NextResponse> => {
     // Web Crypto: available in both the Node and Edge runtimes. Reuse an
     // upstream x-request-id (e.g. from the Vercel→Render hop) so the id is
@@ -133,7 +135,7 @@ export function guarded(options: GuardOptions, handler: RouteHandler): GuardedRo
 
     // Resolve dynamic-segment params up front so the metrics route template is
     // available for the entire request's telemetry, including early auth exits.
-    const params = await routeArgs.params;
+    const params = (await routeArgs.params) ?? {};
 
     const pathname = req.nextUrl.pathname;
     const { ctx: obs, finish } = instrumentRequest({

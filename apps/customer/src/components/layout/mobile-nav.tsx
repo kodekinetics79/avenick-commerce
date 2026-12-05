@@ -40,8 +40,10 @@ export interface MobileNavProps {
   closeLabel: string;
   navLabel: string;
   accountLabel: string;
+  businessLabel: string;
   items: MobileNavItem[];
   accountItems: MobileNavItem[];
+  businessItems: MobileNavItem[];
   /*
    * The session control. Without it the sheet was the only chrome a phone has
    * and it offered no way to sign in and NO WAY TO SIGN OUT AT ALL — that
@@ -79,8 +81,10 @@ export function MobileNav({
   closeLabel,
   navLabel,
   accountLabel,
+  businessLabel,
   items,
   accountItems,
+  businessItems,
   signIn,
   signOut,
   discovery,
@@ -210,8 +214,26 @@ export function MobileNav({
           />
         ))}
       </nav>
-
       {signedInAs && <p className="u-meta mt-2 truncate px-4 text-ink-3">{signedInAs}</p>}
+
+      {businessItems.length > 0 && (
+        <>
+          <Divider className="my-4" />
+          <Eyebrow as="h3" className="mb-2 px-3">
+            {businessLabel}
+          </Eyebrow>
+          <nav aria-label={businessLabel} className="space-y-0.5">
+            {businessItems.map((item) => (
+              <MobileRow
+                key={item.href}
+                item={item}
+                active={isActive(item.href)}
+                onClick={dismissOnNavigation}
+              />
+            ))}
+          </nav>
+        </>
+      )}
       <div className="mt-0.5">
         {signOut ? (
           <button

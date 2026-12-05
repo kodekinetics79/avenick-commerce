@@ -1024,12 +1024,12 @@ export default function ProductPage({
                       desc: t("shipping.businessBody"),
                     },
                   ].map(({ icon: Icon, title, desc }) => (
-                    <div key={title} className="flex gap-3">
-                      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <dt className="u-ui font-medium text-ink-1">{title}</dt>
-                        <dd className="u-body max-w-prose text-ink-2">{desc}</dd>
-                      </div>
+                    <div key={title}>
+                      <dt className="u-ui flex items-start gap-3 font-medium text-ink-1">
+                        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
+                        <span className="min-w-0">{title}</span>
+                      </dt>
+                      <dd className="u-body ms-7 max-w-prose text-ink-2">{desc}</dd>
                     </div>
                   ))}
                 </dl>

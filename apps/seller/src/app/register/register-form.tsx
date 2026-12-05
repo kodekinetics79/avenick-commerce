@@ -20,7 +20,10 @@ const SELLER_TYPE_VALUES = ["MANUFACTURER", "DISTRIBUTOR", "IMPORTER", "RETAILER
  * Language names are endonyms — each is written in its own language whatever
  * the interface language is — so they are not translated.
  */
-const LANGUAGE_LABELS: Record<(typeof LANGUAGE_VALUES)[number], string> = { AR: "العربية", EN: "English" };
+const LANGUAGE_LABELS: Record<(typeof LANGUAGE_VALUES)[number], string> = {
+  AR: "العربية",
+  EN: "English",
+};
 
 /** The field names the form labels; the keys are the schema's, never translated. */
 const FIELD_KEYS = [
@@ -189,7 +192,8 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
       for (const issue of parsed.error.issues) {
         const field = issue.path.map(String).join(".") || "form";
         // First issue per field wins: later ones are usually consequences of it.
-        if (!(field in next)) next[field] = messageFor(field, issue, candidate[field], FIELD_LABELS, t);
+        if (!(field in next))
+          next[field] = messageFor(field, issue, candidate[field], FIELD_LABELS, t);
       }
       setFieldErrors(next);
       setError(t("register.errors.correctFields"));
@@ -228,7 +232,12 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" aria-label={t("register.formLabel")} noValidate>
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-6"
+      aria-label={t("register.formLabel")}
+      noValidate
+    >
       {/* Two numbered movements, each headed by the brass rule the whole product
           uses to say "you are here". A long application form read as one
           undifferentiated scroll; the rule and the step number make it a
@@ -242,7 +251,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
           </span>
           <span className="u-h3 mt-0.5 block text-ink-1">{t("register.yourBusiness")}</span>
         </legend>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             id="reg-business-en"
             name="businessNameEn"
@@ -263,7 +272,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
             error={fieldErrors.businessNameAr}
           />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             id="reg-cr"
             name="crNumber"
@@ -282,7 +291,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
             error={fieldErrors.vatNumber}
           />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label={FIELD_LABELS.type} htmlFor="reg-type" error={fieldErrors.type} required>
             <select
               id="reg-type"
@@ -294,13 +303,22 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
               style={SELECT_STYLE}
               required
             >
-              <option value="" disabled>{t("register.selectType")}</option>
+              <option value="" disabled>
+                {t("register.selectType")}
+              </option>
               {SELLER_TYPE_VALUES.map((value) => (
-                <option key={value} value={value}>{t(`sellerType.${value}`)}</option>
+                <option key={value} value={value}>
+                  {t(`sellerType.${value}`)}
+                </option>
               ))}
             </select>
           </Field>
-          <Field label={FIELD_LABELS.country} htmlFor="reg-country" error={fieldErrors.country} required>
+          <Field
+            label={FIELD_LABELS.country}
+            htmlFor="reg-country"
+            error={fieldErrors.country}
+            required
+          >
             <select
               id="reg-country"
               name="country"
@@ -311,9 +329,13 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
               style={SELECT_STYLE}
               required
             >
-              <option value="" disabled>{t("register.selectCountry")}</option>
+              <option value="" disabled>
+                {t("register.selectCountry")}
+              </option>
               {COUNTRY_VALUES.map((code) => (
-                <option key={code} value={code}>{getCountryName(code, locale)}</option>
+                <option key={code} value={code}>
+                  {getCountryName(code, locale)}
+                </option>
               ))}
             </select>
           </Field>
@@ -352,9 +374,11 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
             <Eyebrow as="span">{t("register.step", { current: "2", total: "2" })}</Eyebrow>
           </span>
           <span className="u-h3 mt-0.5 block text-ink-1">{t("register.accountOwner")}</span>
-          <span className="u-meta mt-0.5 block max-w-desc text-ink-2">{t("register.accountOwnerNote")}</span>
+          <span className="u-meta mt-0.5 block max-w-desc text-ink-2">
+            {t("register.accountOwnerNote")}
+          </span>
         </legend>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             id="reg-first-name"
             name="firstName"
@@ -376,7 +400,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
             required
           />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             id="reg-email"
             name="email"
@@ -401,7 +425,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
             error={fieldErrors.phone}
           />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             id="reg-password"
             name="password"
@@ -425,7 +449,9 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
               style={SELECT_STYLE}
             >
               {LANGUAGE_VALUES.map((code) => (
-                <option key={code} value={code}>{LANGUAGE_LABELS[code]}</option>
+                <option key={code} value={code}>
+                  {LANGUAGE_LABELS[code]}
+                </option>
               ))}
             </select>
           </Field>
@@ -433,7 +459,10 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
       </fieldset>
 
       <div>
-        <label htmlFor="reg-accept-terms" className="u-ui flex items-start gap-2.5 text-ink-1">
+        <label
+          htmlFor="reg-accept-terms"
+          className="u-ui flex min-h-6 items-start gap-2.5 text-ink-1"
+        >
           <input
             id="reg-accept-terms"
             name="acceptTerms"
@@ -443,7 +472,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
               setAcceptTerms(e.target.checked);
               clearFieldError("acceptTerms");
             }}
-            className="u-focus mt-0.5 h-4 w-4 shrink-0 rounded-sm border-border accent-primary"
+            className="u-focus mt-0.5 h-5 w-5 shrink-0 rounded-sm border-border accent-primary"
           />
           {/* One sentence in both cases: when the terms URL is unknown the same
               words render without a link rather than guessing a host. */}

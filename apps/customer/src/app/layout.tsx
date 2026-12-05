@@ -105,9 +105,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // [dir="rtl"] block and shrink Arabic.
     <html lang={locale} dir={dir} data-portal="customer" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&display=swap" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&display=swap"
+        />
         {/*
           THE ARABIC DISPLAY FACES, loaded only for the Arabic build.
           globals.css cannot be conditional and the English build must not pay
@@ -127,8 +129,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400..700&family=Noto+Naskh+Arabic:wght@400..700&display=swap"
           />
         )}
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem('avenick-theme');var m=window.matchMedia('(prefers-color-scheme: dark)').matches;if(t==='dark'||(!t&&m)){document.documentElement.classList.add('dark');}}catch(e){}})();` }} />
-        {origin && <JsonLd data={{ "@graph": siteIdentity(origin, platformName(), appIconPath(512)) }} />}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('avenick-theme');var m=window.matchMedia('(prefers-color-scheme: dark)').matches;if(t==='dark'||(!t&&m)){document.documentElement.classList.add('dark');}}catch(e){}})();`,
+          }}
+        />
+        {origin && (
+          <JsonLd data={{ "@graph": siteIdentity(origin, platformName(), appIconPath(512)) }} />
+        )}
       </head>
       <body>
         {/*
@@ -152,9 +160,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <NavigationProgress />
         </Suspense>
         <NextIntlClientProvider messages={messages} locale={locale}>
-          <AuthProvider>
-            {children}
-          </AuthProvider>
+          <AuthProvider>{children}</AuthProvider>
         </NextIntlClientProvider>
       </body>
     </html>

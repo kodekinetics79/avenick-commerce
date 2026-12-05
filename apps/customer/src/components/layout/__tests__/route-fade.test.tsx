@@ -3,6 +3,7 @@
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { RouteFade, __resetRouteFadeForTests } from "../route-fade";
 
 let pathname = "/";
@@ -54,6 +55,22 @@ describe("RouteFade", () => {
     pathname = "/";
     const back = render(<RouteFade>back</RouteFade>);
     expect(wrapper(back.container).className).toContain("u-route");
+  });
+
+  it("does not leak one browser document's animation history into a server render", () => {
+    const first = render(<RouteFade>first</RouteFade>);
+    first.unmount();
+    pathname = "/products";
+    const second = render(<RouteFade>second</RouteFade>);
+    expect(wrapper(second.container).className).toContain("u-route");
+    second.unmount();
+
+    vi.stubGlobal("window", undefined);
+    try {
+      expect(renderToString(<RouteFade>fresh server request</RouteFade>)).not.toContain("u-route");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("animates on a rerender in place too, for the day MainLayout moves into a route layout", () => {

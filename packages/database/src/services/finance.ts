@@ -119,7 +119,14 @@ export async function getFinanceOverview() {
       _sum: { amount: true },
       _count: { _all: true },
     }),
-    db.$queryRaw<Array<{ currency: Currency; month: Prisma.Decimal; year: Prisma.Decimal; vatYear: Prisma.Decimal }>>`
+    db.$queryRaw<
+      Array<{
+        currency: Currency;
+        month: Prisma.Decimal;
+        year: Prisma.Decimal;
+        vatYear: Prisma.Decimal;
+      }>
+    >`
       SELECT o.currency::text AS currency,
              COALESCE(SUM(r.amount) FILTER (
                WHERE COALESCE(r."processedAt", r."createdAt") >= ${monthStart}), 0) AS month,
@@ -137,7 +144,9 @@ export async function getFinanceOverview() {
     // Monthly GMV/VAT series for the chart. The refund leg joins Order for the
     // same reason, and the outer join matches on (currency, month): joining on
     // month alone would have netted a SAR refund off AED sales.
-    db.$queryRaw<Array<{ currency: Currency; month: Date; gmv: Prisma.Decimal; vat: Prisma.Decimal }>>`
+    db.$queryRaw<
+      Array<{ currency: Currency; month: Date; gmv: Prisma.Decimal; vat: Prisma.Decimal }>
+    >`
       WITH sales AS (
         SELECT o.currency::text AS currency, date_trunc('month', o."createdAt") AS month,
                SUM(o.total) AS gmv, SUM(o."vatAmount") AS vat
@@ -162,20 +171,35 @@ export async function getFinanceOverview() {
 
   const refundsMonth = refundsCompletedRows.map((r) => ({ currency: r.currency, amount: r.month }));
   const refundsYear = refundsCompletedRows.map((r) => ({ currency: r.currency, amount: r.year }));
-  const refundVatYear = refundsCompletedRows.map((r) => ({ currency: r.currency, amount: r.vatYear }));
+  const refundVatYear = refundsCompletedRows.map((r) => ({
+    currency: r.currency,
+    amount: r.vatYear,
+  }));
 
   // GMV and output VAT are net of completed refunds. `count` stays the paid
   // order count: a refund is not an order, so it contributes value, not a row.
   const gmvMonth = foldByCurrency([
-    ...ordersMonth.map((o) => ({ currency: o.currency, amount: o._sum.total, count: o._count._all })),
+    ...ordersMonth.map((o) => ({
+      currency: o.currency,
+      amount: o._sum.total,
+      count: o._count._all,
+    })),
     ...negated(refundsMonth),
   ]);
   const gmvYear = foldByCurrency([
-    ...ordersYear.map((o) => ({ currency: o.currency, amount: o._sum.total, count: o._count._all })),
+    ...ordersYear.map((o) => ({
+      currency: o.currency,
+      amount: o._sum.total,
+      count: o._count._all,
+    })),
     ...negated(refundsYear),
   ]);
   const vatCollectedYear = foldByCurrency([
-    ...ordersYear.map((o) => ({ currency: o.currency, amount: o._sum.vatAmount, count: o._count._all })),
+    ...ordersYear.map((o) => ({
+      currency: o.currency,
+      amount: o._sum.vatAmount,
+      count: o._count._all,
+    })),
     ...negated(refundVatYear),
   ]);
 
@@ -206,20 +230,36 @@ export async function getFinanceOverview() {
     /** Paid GMV net of completed refunds, year to date, per currency. */
     gmvYear,
     commissionMonth: foldByCurrency(
-      commissionsMonth.map((c) => ({ currency: c.currency, amount: c._sum.amount, count: c._count._all })),
+      commissionsMonth.map((c) => ({
+        currency: c.currency,
+        amount: c._sum.amount,
+        count: c._count._all,
+      })),
     ),
     commissionYear: foldByCurrency(
-      commissionsYear.map((c) => ({ currency: c.currency, amount: c._sum.amount, count: c._count._all })),
+      commissionsYear.map((c) => ({
+        currency: c.currency,
+        amount: c._sum.amount,
+        count: c._count._all,
+      })),
     ),
     pendingPayouts,
     paidPayouts,
     refundsPending: foldByCurrency(
-      refundsPendingRows.map((r) => ({ currency: r.currency, amount: r.amount, count: Number(r.refunds) })),
+      refundsPendingRows.map((r) => ({
+        currency: r.currency,
+        amount: r.amount,
+        count: Number(r.refunds),
+      })),
     ),
     /** Output VAT on paid orders less VAT on completed refunds, YTD, per currency. */
     vatCollectedYear,
     unsettledCommissions: foldByCurrency(
-      unsettledCommissionRows.map((c) => ({ currency: c.currency, amount: c._sum.amount, count: c._count._all })),
+      unsettledCommissionRows.map((c) => ({
+        currency: c.currency,
+        amount: c._sum.amount,
+        count: c._count._all,
+      })),
     ),
     sellerReceivables,
     /**
@@ -232,7 +272,12 @@ export async function getFinanceOverview() {
       ...negated(sellerReceivables.map((r) => ({ currency: r.currency, amount: r.amount }))),
     ]),
     /** One row per (currency, month); the chart draws a series per currency. */
-    monthly: monthlyRows.map((m) => ({ currency: m.currency, month: m.month, gmv: m.gmv, vat: m.vat })),
+    monthly: monthlyRows.map((m) => ({
+      currency: m.currency,
+      month: m.month,
+      gmv: m.gmv,
+      vat: m.vat,
+    })),
   };
 }
 
@@ -304,10 +349,14 @@ export interface PayoutFilters {
 export async function getSellerFinancialPosition(sellerId: string) {
   const [payable, receivable] = await Promise.all([
     db.sellerPayout.aggregate({
-      where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } }, _sum: { amount: true }, _count: { _all: true },
+      where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } },
+      _sum: { amount: true },
+      _count: { _all: true },
     }),
     db.sellerFinancialAdjustment.aggregate({
-      where: { sellerId, status: "OPEN" }, _sum: { amount: true }, _count: { _all: true },
+      where: { sellerId, status: "OPEN" },
+      _sum: { amount: true },
+      _count: { _all: true },
     }),
   ]);
   const payableAmount = Number(payable._sum.amount ?? 0);
@@ -353,9 +402,13 @@ export async function setPayoutStatus(opts: {
 }) {
   if (!opts.actorId.trim()) throw new Error("Payout transition requires an actor");
   const reference = opts.reference?.trim();
-  if (opts.status === "PAID" && !reference) throw new Error("Paid payouts require a settlement reference");
+  if (opts.status === "PAID" && !reference)
+    throw new Error("Paid payouts require a settlement reference");
   const allowed: Record<PayoutStatus, PayoutStatus[]> = {
-    PENDING: ["PROCESSING", "PAID", "FAILED"],
+    // A bank transfer must be started before it can be recorded as settled.
+    // This keeps the audit trail from jumping directly from an internal draft
+    // to an irreversible paid state.
+    PENDING: ["PROCESSING", "FAILED"],
     PROCESSING: ["PAID", "FAILED"],
     FAILED: ["PROCESSING"],
     PAID: [],
@@ -363,35 +416,63 @@ export async function setPayoutStatus(opts: {
   return db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, opts.actorId);
     const target = await tx.sellerPayout.findUnique({
-      where: { id: opts.payoutId }, select: { id: true, status: true, sellerId: true },
+      where: { id: opts.payoutId },
+      select: { id: true, status: true, sellerId: true },
     });
     if (!target) throw new Error("Payout not found");
     // Refund completion takes this same seller-wide lock. Whichever operation
     // wins decides whether value is removed from an unpaid payout or becomes a
     // durable post-settlement receivable.
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-finance:${target.sellerId}`}))`);
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-payout:${opts.payoutId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-finance:${target.sellerId}`}))`,
+    );
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-payout:${opts.payoutId}`}))`,
+    );
     const current = await tx.sellerPayout.findUniqueOrThrow({
-      where: { id: target.id }, select: { id: true, status: true, sellerId: true },
+      where: { id: target.id },
+      select: { id: true, status: true, sellerId: true },
     });
-    if (current.status === opts.status) return tx.sellerPayout.findUniqueOrThrow({ where: { id: current.id } });
+    if (current.status === opts.status)
+      return tx.sellerPayout.findUniqueOrThrow({ where: { id: current.id } });
     if (!allowed[current.status].includes(opts.status)) {
-      throw new Error(`Cannot move a ${current.status.toLowerCase()} payout to ${opts.status.toLowerCase()}`);
+      throw new Error(
+        `Cannot move a ${current.status.toLowerCase()} payout to ${opts.status.toLowerCase()}`,
+      );
     }
     const processedAt = opts.status === "PAID" ? new Date() : undefined;
     const payout = await tx.sellerPayout.update({
       where: { id: target.id },
-      data: { status: opts.status, ...(reference ? { reference } : {}), ...(processedAt ? { processedAt } : {}) },
+      data: {
+        status: opts.status,
+        ...(reference ? { reference } : {}),
+        ...(processedAt ? { processedAt } : {}),
+      },
     });
-    await tx.auditLog.create({ data: {
-      actorId: opts.actorId, sellerId: target.sellerId, entityType: "SellerPayout", entityId: target.id,
-      action: AuditAction.STATUS_CHANGE, before: { status: current.status },
-      after: { status: opts.status, ...(reference ? { reference } : {}), ...(processedAt ? { processedAt } : {}) },
-    } });
-    if (opts.status === "PAID") await tx.commission.updateMany({
-      where: { sellerId: target.sellerId, settledAt: null, order: { payoutItems: { some: { payoutId: target.id } } } },
-      data: { settledAt: processedAt },
+    await tx.auditLog.create({
+      data: {
+        actorId: opts.actorId,
+        sellerId: target.sellerId,
+        entityType: "SellerPayout",
+        entityId: target.id,
+        action: AuditAction.STATUS_CHANGE,
+        before: { status: current.status },
+        after: {
+          status: opts.status,
+          ...(reference ? { reference } : {}),
+          ...(processedAt ? { processedAt } : {}),
+        },
+      },
     });
+    if (opts.status === "PAID")
+      await tx.commission.updateMany({
+        where: {
+          sellerId: target.sellerId,
+          settledAt: null,
+          order: { payoutItems: { some: { payoutId: target.id } } },
+        },
+        data: { settledAt: processedAt },
+      });
     return payout;
   });
 }
@@ -459,7 +540,9 @@ export async function getVatSummary() {
   const yearStart = new Date(now.getFullYear(), 0, 1);
 
   const [byCurrency, monthly, invoiceCount] = await Promise.all([
-    db.$queryRaw<Array<{ currency: Currency; vat: Prisma.Decimal; gross: Prisma.Decimal; orders: bigint }>>`
+    db.$queryRaw<
+      Array<{ currency: Currency; vat: Prisma.Decimal; gross: Prisma.Decimal; orders: bigint }>
+    >`
       WITH sales AS (
         SELECT o.currency, SUM(o."vatAmount") AS vat, SUM(o.total) AS gross, COUNT(*) AS orders
         FROM "Order" o

@@ -2,7 +2,7 @@
  * The one definition of "this session was issued before the account's cutoff".
  *
  * WHY THIS EXISTS. Web sessions are NextAuth JWTs (`strategy: "jwt"`,
- * `maxAge: 30 days` in config.ts). They carry no server-side row, so there has
+ * a portal-specific `maxAge` in config.ts). They carry no server-side row, so there has
  * never been anything to delete when a credential is invalidated: a cookie
  * stolen the day before a password reset kept working for the rest of that
  * month. `User.sessionsValidAfter` is the fix — one write revokes every session
@@ -71,7 +71,9 @@ export function isSessionRevoked(
 ): boolean {
   if (sessionsValidAfter === null || sessionsValidAfter === undefined) return false;
   const cutoffMs =
-    sessionsValidAfter instanceof Date ? sessionsValidAfter.getTime() : new Date(sessionsValidAfter).getTime();
+    sessionsValidAfter instanceof Date
+      ? sessionsValidAfter.getTime()
+      : new Date(sessionsValidAfter).getTime();
   // An unparseable cutoff is a bug, not a revocation: refusing every request on
   // the account would be a self-inflicted outage. Log-free by design — this
   // module has no logger — the callers' live user read is the place that would

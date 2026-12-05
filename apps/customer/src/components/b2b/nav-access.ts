@@ -59,15 +59,15 @@ const APPROVER_ONLY = ["/b2b/approvals"];
 /**
  * How `role` may use `href`.
  *
- * An unknown or absent role answers "full" for everything, and that is
- * deliberate: this is called from a client component where the session may not
- * have resolved yet, and a sidebar that quietly demotes itself for a
- * legitimate admin during the first paint is a worse failure than one that
- * briefly over-promises. Refusing a legitimate user is the expensive mistake.
+ * An unknown or absent role uses the buyer posture. The server-resolved B2B
+ * layout normally supplies a CompanyMember role before this client component
+ * renders; the fallback is deliberately least-privileged so missing context
+ * never presents administrative authority.
  */
 export function navAccessForRole(href: string, role: string | undefined): B2BNavAccess {
-  if (!role || role === "COMPANY_ADMIN") return "full";
+  const scopedRole = role || "COMPANY_BUYER";
+  if (scopedRole === "COMPANY_ADMIN") return "full";
   if (ADMIN_ONLY.includes(href)) return "read";
-  if (role !== "COMPANY_APPROVER" && APPROVER_ONLY.includes(href)) return "read";
+  if (scopedRole !== "COMPANY_APPROVER" && APPROVER_ONLY.includes(href)) return "read";
   return "full";
 }

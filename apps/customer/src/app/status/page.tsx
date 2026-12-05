@@ -91,11 +91,13 @@ export default function StatusPage() {
   // Never default to "operational". Before the first successful poll, and for
   // any response that omits a field, the honest answer is that we do not know.
   const processStatus: ComponentStatus = error ? "down" : (data?.processStatus ?? "unverified");
-  const journeyStatus: ComponentStatus = error ? "unverified" : (data?.journeyStatus ?? "unverified");
+  const journeyStatus: ComponentStatus = error
+    ? "unverified"
+    : (data?.journeyStatus ?? "unverified");
   const label = (s: ComponentStatus) => t.labels[s] ?? s;
 
   return (
-    <div className="mx-auto max-w-2xl px-5 py-block">
+    <main className="mx-auto max-w-2xl px-5 py-block">
       {/* The masthead. Two levers separate it from everything below — size and
           family — plus the brass rule that separates it in space, which is the
           same .u-drawn gesture as active nav and the certificate's top edge. */}
@@ -155,7 +157,9 @@ export default function StatusPage() {
                         statusComponentLabel. The detail is shown only when it is
                         a measured latency, re-set in the reader's language;
                         everything else it can say is already on the pill. */}
-                    <span className="u-body text-ink-1">{statusComponentLabel(t.componentLabels, c.name)}</span>
+                    <span className="u-body text-ink-1">
+                      {statusComponentLabel(t.componentLabels, c.name)}
+                    </span>
                     <span className="flex items-center gap-2">
                       {detail && <span className="u-meta text-ink-3">{detail}</span>}
                       <StatusPill tone={TONE[c.status]} dot>
@@ -186,6 +190,6 @@ export default function StatusPage() {
         // to "operational" above.
         !error && <Dateline className="mt-block">{t.waiting}</Dateline>
       )}
-    </div>
+    </main>
   );
 }

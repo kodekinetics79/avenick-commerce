@@ -20,11 +20,11 @@ export function hasLiveSpatialCommerceRole(
   member: SpatialMemberAccess,
 ): boolean {
   return Boolean(
-    user
-    && user.status === UserStatus.ACTIVE
-    && !user.deletedAt
-    && member.isActive
-    && SPATIAL_COMPANY_ROLES.has(user.role)
-    && SPATIAL_COMPANY_ROLES.has(member.role),
+    user &&
+    user.status === UserStatus.ACTIVE &&
+    !user.deletedAt &&
+    member.isActive &&
+    (user.role === UserRole.CONSUMER || SPATIAL_COMPANY_ROLES.has(user.role)) &&
+    SPATIAL_COMPANY_ROLES.has(member.role),
   );
 }

@@ -23,6 +23,7 @@ import { loadHomeRails } from "@/lib/home-rails";
 import { categoryRailRows } from "@/components/hero/category-rail-rows";
 import { ProcurementHero } from "@/components/home/procurement-hero";
 import { MarketPulse, type MarketPulseItem } from "@/components/home/market-pulse";
+import { ThreeBrandMark } from "@/components/home/three-brand-mark";
 import type { Metadata } from "next";
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
@@ -299,6 +300,16 @@ export default async function HomePage() {
 
           Each rail renders only when it has rows. A heading and a "View all"
           link over an empty grid reads as a section that failed to paint. */}
+      <ProductRail
+        rows={railFor.verifiedMedia}
+        eyebrow={t("catalogEyebrow")}
+        title={t("catalogHighlights")}
+        subtitle={t("catalogHighlightsSub")}
+        viewAll={t("viewAll")}
+        locale={locale}
+        href="/products?brand=mennekes"
+      />
+
       <ProductRail
         rows={railFor.newArrivals}
         eyebrow={t("catalogEyebrow")}
@@ -637,12 +648,18 @@ async function ProcurementFlow() {
     <section className="marketplace-flow-section">
       <div className="mx-auto grid max-w-shell gap-7 px-gutter lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="marketplace-flow-intro">
+          <ThreeBrandMark />
           <p>{t("flowEyebrow")}</p>
           <h2>{t("flowTitle")}</h2>
         </div>
         <ol className="marketplace-flow-steps">
           {steps.map(({ icon: Icon, title, body }, index) => (
-            <Reveal as="li" index={index} key={title}>
+            <Reveal
+              as="li"
+              index={index}
+              key={title}
+              className="max-md:[&[data-reveal][data-reveal-state=hidden]]:opacity-100 max-md:[&[data-reveal][data-reveal-state=hidden]]:[transform:none]"
+            >
               <span className="marketplace-step-number">{index + 1}</span>
               <Icon aria-hidden="true" className="marketplace-step-icon" />
               <div>

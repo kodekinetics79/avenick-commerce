@@ -54,7 +54,7 @@ export interface EmptyStateProps {
    * `certificate` is the composed plate. `default` is round one's centred blank,
    * kept as the default so no existing call site changes shape.
    */
-  variant?: "default" | "certificate";
+  variant?: "default" | "compact" | "certificate";
   /** `hero` is the taller plate used by the hero specimen slot. */
   scale?: "default" | "hero";
   /**
@@ -121,7 +121,12 @@ export function EmptyState({
             active band. One gesture in different postures. */}
         <div className="u-drawn w-16" data-on="true" aria-hidden="true" />
 
-        {eyebrow && <Eyebrow className="flex items-center gap-1.5">{icon}{eyebrow}</Eyebrow>}
+        {eyebrow && (
+          <Eyebrow className="flex items-center gap-1.5">
+            {icon}
+            {eyebrow}
+          </Eyebrow>
+        )}
 
         {/* The provenance voice at h2 size: this sentence is a statement of fact
             about the data, which is exactly what the serif is reserved for. In
@@ -135,11 +140,25 @@ export function EmptyState({
     );
   }
 
+  if (variant === "compact") {
+    return (
+      <div className={cn("flex flex-col items-start p-5 sm:p-6", className)}>
+        <span className="rounded-nested bg-neutral-soft text-ink-2 ring-neutral-rule mb-3 grid h-9 w-9 place-items-center ring-1">
+          {icon ?? <FileText className="h-4 w-4" aria-hidden="true" />}
+        </span>
+        {eyebrow && <Eyebrow className="mb-1">{eyebrow}</Eyebrow>}
+        <Lead className="u-h3 max-w-desc text-ink-1">{lead}</Lead>
+        {explain && <p className="u-ui max-w-desc text-ink-2 mt-1">{explain}</p>}
+        {action && <div className="mt-4 flex">{action}</div>}
+      </div>
+    );
+  }
+
   return (
     <div className={cn("px-6 py-14 text-center", className)}>
       {/* A 2px rule rather than an icon tile: it is the same underrule the section
           heads and table heads use, so an empty surface still belongs to the page. */}
-      <div className="mx-auto mb-5 h-0.5 w-10 bg-border-strong" aria-hidden="true" />
+      <div className="bg-border-strong mx-auto mb-5 h-0.5 w-10" aria-hidden="true" />
 
       <Eyebrow className="mb-2 flex items-center justify-center gap-1.5">
         {icon}
@@ -150,7 +169,7 @@ export function EmptyState({
           about the data, which is exactly what the serif is reserved for. */}
       <Lead className="u-provenance mx-auto max-w-desc text-h2 text-ink-1">{lead}</Lead>
 
-      {explain && <p className="u-ui mx-auto mt-2 max-w-desc text-ink-2">{explain}</p>}
+      {explain && <p className="u-ui max-w-desc text-ink-2 mx-auto mt-2">{explain}</p>}
 
       {action && <div className="mt-6 flex justify-center">{action}</div>}
     </div>

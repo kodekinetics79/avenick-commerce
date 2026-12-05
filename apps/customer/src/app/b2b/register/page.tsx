@@ -15,7 +15,14 @@ import {
 } from "lucide-react";
 import { db } from "@avenick/database";
 import type { CompanySize, Country, Industry, Language } from "@avenick/database";
-import { COMPANY_SIZE_VALUES, INDUSTRY_VALUES, LANGUAGE_VALUES } from "@avenick/types";
+import {
+  COMPANY_SIZE_VALUES,
+  INDUSTRY_VALUES,
+  LANGUAGE_VALUES,
+  RegisterBusinessSchema,
+} from "@avenick/types";
+import { checkIdentifier, describeIdentifier } from "@avenick/utils/gcc-identifiers";
+import { claimableDomainOf } from "@avenick/utils";
 import {
   Button,
   Dateline,
@@ -36,7 +43,7 @@ import {
 } from "@/components/b2b/validated-form";
 import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import { b2bT, type B2BKey, type B2BT } from "@/components/b2b/messages";
-import { auth, signOut } from "@/lib/auth-instance";
+import { auth } from "@/lib/auth-instance";
 import { isDurableB2BMember } from "@/lib/b2b-access";
 import { backendUrl, requestBaseUrl } from "@/lib/backend";
 import { SUPPORTED_COUNTRIES } from "@/lib/market-context";
@@ -104,6 +111,17 @@ const COUNTRY_LABELS: Record<string, B2BKey> = {
 // `Country` — a typo, or a market added without the matching enum value — a
 // typecheck error rather than a 500 on INSERT.
 const COUNTRY_OPTIONS: readonly (readonly [Country, string])[] = SUPPORTED_COUNTRIES;
+
+const CompanyRegistrationSchema = RegisterBusinessSchema.pick({
+  companyNameEn: true,
+  companyNameAr: true,
+  crNumber: true,
+  vatNumber: true,
+  industry: true,
+  companySize: true,
+  country: true,
+  city: true,
+});
 
 type RegisterResponse = {
   success?: boolean;
@@ -246,6 +264,180 @@ async function registerBusinessAction(
   };
 }
 
+/**
+ * Attach a new business workspace to the identity that is already signed in.
+ *
+ * Identity and workspace are deliberately separate here: the existing user,
+ * password, personal orders and personal account are retained; only a Company
+ * and its scoped COMPANY_ADMIN membership are created. No actor id, email or
+ * role is accepted from the browser.
+ */
+async function registerBusinessForCurrentUserAction(
+  _prev: ValidatedFormState,
+  formData: FormData,
+): Promise<ValidatedFormState> {
+  "use server";
+
+  const t: B2BT = b2bT((await cookies()).get("AVENICK_LOCALE")?.value);
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) return { error: t("register.existing.error.session") };
+
+  const owner = await db.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      status: true,
+      deletedAt: true,
+      companyMember: { select: { id: true } },
+      companyJoinRequest: { select: { id: true } },
+    },
+  });
+
+  if (!owner || owner.role !== "CONSUMER" || owner.status !== "ACTIVE" || owner.deletedAt) {
+    return { error: t("register.existing.error.inactive") };
+  }
+  if (owner.companyMember) redirect("/b2b/register");
+  if (owner.companyJoinRequest) return { error: t("register.existing.error.joinPending") };
+
+  const value = (key: string) => String(formData.get(key) ?? "").trim();
+  const parsed = CompanyRegistrationSchema.safeParse({
+    companyNameEn: value("companyNameEn"),
+    companyNameAr: value("companyNameAr"),
+    crNumber: value("crNumber"),
+    vatNumber: value("vatNumber"),
+    industry: value("industry"),
+    companySize: value("companySize"),
+    country: value("country"),
+    city: value("city"),
+  });
+
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const field = issue.path.map(String).join(".") || "form";
+      if (!(field in fieldErrors)) fieldErrors[field] = issue.message;
+    }
+    return { error: t("register.existing.error.validation"), fieldErrors };
+  }
+
+  const {
+    companyNameEn,
+    companyNameAr,
+    crNumber,
+    vatNumber,
+    industry,
+    companySize,
+    country,
+    city,
+  } = parsed.data;
+
+  for (const [field, kind] of [
+    ["crNumber", "commercialRegistration"],
+    ["vatNumber", "vatNumber"],
+  ] as const) {
+    const identifier = field === "crNumber" ? crNumber : vatNumber;
+    if (!identifier) continue;
+    const outcome = checkIdentifier(country, kind, identifier);
+    if (outcome.level !== "refuse") continue;
+    return {
+      error: outcome.message ?? t("register.existing.error.validation"),
+      fieldErrors: {
+        [field]:
+          outcome.message ??
+          describeIdentifier(country, kind)?.helper ??
+          t("register.existing.error.validation"),
+      },
+    };
+  }
+
+  try {
+    await db.$transaction(async (tx) => {
+      // Re-read every authority and uniqueness condition inside the write
+      // transaction. A double submit must not create two companies or attach a
+      // company to an identity whose state changed after the page rendered.
+      const current = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          status: true,
+          role: true,
+          deletedAt: true,
+          companyMember: { select: { id: true } },
+          companyJoinRequest: { select: { id: true } },
+        },
+      });
+      if (
+        !current ||
+        current.status !== "ACTIVE" ||
+        current.role !== "CONSUMER" ||
+        current.deletedAt ||
+        current.companyMember ||
+        current.companyJoinRequest
+      ) {
+        throw new Error("IDENTITY_NOT_ELIGIBLE");
+      }
+
+      const duplicate = await tx.company.findUnique({
+        where: { country_crNumber: { country, crNumber } },
+        select: { id: true },
+      });
+      if (duplicate) throw new Error("COMPANY_ALREADY_REGISTERED");
+
+      const company = await tx.company.create({
+        data: {
+          nameEn: companyNameEn,
+          nameAr: companyNameAr || null,
+          crNumber,
+          vatNumber: vatNumber || null,
+          industry,
+          size: companySize,
+          country,
+          city,
+          status: "PENDING_VERIFICATION",
+          emailDomains: claimableDomainOf(owner.email) ? [claimableDomainOf(owner.email)!] : [],
+          members: { create: { userId, role: "COMPANY_ADMIN" } },
+        },
+        include: { members: { select: { id: true }, take: 1 } },
+      });
+      await tx.auditLog.createMany({
+        data: [
+          {
+            actorId: userId,
+            companyId: company.id,
+            entityType: "Company",
+            entityId: company.id,
+            action: "CREATE",
+            after: { status: company.status, source: "existing-personal-identity" },
+          },
+          {
+            actorId: userId,
+            companyId: company.id,
+            entityType: "CompanyMember",
+            entityId: company.members[0]!.id,
+            action: "CREATE",
+            after: { role: "COMPANY_ADMIN", userId },
+          },
+        ],
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "COMPANY_ALREADY_REGISTERED") {
+      return { error: t("register.existing.error.companyExists") };
+    }
+    if (error instanceof Error && error.message === "IDENTITY_NOT_ELIGIBLE") {
+      return { error: t("register.existing.error.eligibility") };
+    }
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      return { error: t("register.existing.error.duplicate") };
+    }
+    return { error: t("register.error.unreachable") };
+  }
+
+  redirect("/b2b/register?submitted=1");
+}
+
 /*
  * The local <Field> that used to live here is gone.
  *
@@ -369,14 +561,24 @@ export default async function B2BRegisterPage(props: {
               <Eyebrow>{t("status.eyebrow")}</Eyebrow>
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <h1 className="u-h2 text-ink-1">{companyName}</h1>
-                <StatusPill tone="warning" dot>Information needed</StatusPill>
+                <StatusPill tone="warning" dot>
+                  Information needed
+                </StatusPill>
               </div>
-              <p className="u-lead mt-3 text-ink-2">The platform administrator created this company record. Complete the missing legal details to send it for verification.</p>
+              <p className="u-lead mt-3 text-ink-2">
+                The platform administrator created this company record. Complete the missing legal
+                details to send it for verification.
+              </p>
             </header>
             <Surface rung={2} tone="warning" className="p-5 sm:p-6">
               <h2 className="u-h3 text-ink-1">Your action is required</h2>
-              <p className="u-body mt-2 text-ink-2">Check the company name, registration, VAT, industry and size. The buyer workspace stays closed until an administrator verifies the completed profile.</p>
-              <Button asChild className="mt-4"><Link href="/b2b/company/complete">Complete company profile</Link></Button>
+              <p className="u-body mt-2 text-ink-2">
+                Check the company name, registration, VAT, industry and size. The buyer workspace
+                stays closed until an administrator verifies the completed profile.
+              </p>
+              <Button asChild className="mt-4">
+                <Link href="/b2b/company/complete">Complete company profile</Link>
+              </Button>
             </Surface>
           </div>
         </MainLayout>
@@ -539,46 +741,6 @@ export default async function B2BRegisterPage(props: {
     );
   }
 
-  /*
-   * Signed in, but on no company at all — a personal account holder who followed
-   * a "for business" link.
-   *
-   * The form used to be rendered to them anyway, under a notice explaining that
-   * they would have to sign out. It could not do what they were about to ask of
-   * it: the endpoint creates a NEW user as the company administrator, so the
-   * only submission that succeeds is one made with an email address that is not
-   * the one they are signed in with, and it leaves them signed in as themselves
-   * with no visible connection to the company they just created. Fourteen boxes
-   * that end somewhere nobody wanted is worse than no boxes, so the page states
-   * the position and offers the one action that unblocks it.
-   */
-  if (userId) {
-    return (
-      <MainLayout>
-        <div className="mx-auto max-w-2xl space-y-4 px-4 py-16">
-          <Notice icon={AlertCircle} tone="accent" title={t("register.signedIn.title")}>
-            <p>{t("register.signedIn.body")}</p>
-          </Notice>
-          <div className="flex flex-wrap items-center gap-2">
-            <form
-              action={async () => {
-                "use server";
-                await signOut({ redirectTo: "/b2b/register" });
-              }}
-            >
-              <Button type="submit" variant="primary">
-                {t("register.signOut")}
-              </Button>
-            </form>
-            <Button asChild variant="secondary">
-              <Link href="/products">{t("common.browseCatalogue")}</Link>
-            </Button>
-          </div>
-        </div>
-      </MainLayout>
-    );
-  }
-
   return (
     <MainLayout>
       <div className="mx-auto max-w-shell px-gutter py-4 lg:py-5">
@@ -601,35 +763,67 @@ export default async function B2BRegisterPage(props: {
                   {t("register.title", { platform: platformName() })}
                 </h1>
                 <p className="u-body mt-2 max-w-[68ch] text-ink-2">{t("register.lead")}</p>
-                <div className="u-ui mt-3 flex flex-wrap gap-x-5 gap-y-2 text-ink-2">
-                  <span>
-                    {t("register.haveAccount")}{" "}
-                    <Link
-                      href={SIGN_IN_HREF}
-                      className="u-focus rounded-nested font-medium text-primary-ink underline decoration-transparent underline-offset-4 hover:decoration-current"
-                    >
-                      {t("register.signIn")}
-                    </Link>
-                  </span>
-                  <span>
-                    {t("register.joinInstead")}{" "}
-                    <Link
-                      href="/b2b/join"
-                      className="u-focus rounded-nested font-medium text-primary-ink underline decoration-transparent underline-offset-4 hover:decoration-current"
-                    >
-                      {t("register.joinInstead.link")}
-                    </Link>
-                  </span>
-                </div>
+                {userId ? (
+                  <div className="mt-4 flex items-start gap-3 rounded-nested border border-primary/20 bg-primary-soft p-3">
+                    <Building2
+                      className="mt-0.5 h-4 w-4 shrink-0 text-primary-ink"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="u-ui font-semibold text-ink-1">
+                        {t("register.existing.title")}
+                      </p>
+                      <p className="u-meta mt-0.5 text-ink-2">
+                        {t("register.existing.body", {
+                          email: session?.user?.email ?? t("common.notRecorded"),
+                        })}
+                      </p>
+                      <Link
+                        href="/b2b/join"
+                        className="u-focus u-ui mt-2 inline-flex rounded-nested font-medium text-primary-ink underline decoration-transparent underline-offset-4 hover:decoration-current"
+                      >
+                        {t("register.existing.join")}
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="u-ui mt-3 flex flex-wrap gap-x-5 gap-y-2 text-ink-2">
+                    <span>
+                      {t("register.haveAccount")}{" "}
+                      <Link
+                        href={SIGN_IN_HREF}
+                        className="u-focus rounded-nested font-medium text-primary-ink underline decoration-transparent underline-offset-4 hover:decoration-current"
+                      >
+                        {t("register.signIn")}
+                      </Link>
+                    </span>
+                    <span>
+                      {t("register.joinInstead")}{" "}
+                      <Link
+                        href="/b2b/join"
+                        className="u-focus rounded-nested font-medium text-primary-ink underline decoration-transparent underline-offset-4 hover:decoration-current"
+                      >
+                        {t("register.joinInstead.link")}
+                      </Link>
+                    </span>
+                  </div>
+                )}
               </header>
 
               <div className="mb-4">
-                <h2 className="u-h2 text-ink-1">{t("register.form.title")}</h2>
-                <p className="u-meta mt-1 max-w-prose text-ink-2">{t("register.form.body")}</p>
+                <h2 className="u-h2 text-ink-1">
+                  {t(userId ? "register.existing.form.title" : "register.form.title")}
+                </h2>
+                <p className="u-meta mt-1 max-w-prose text-ink-2">
+                  {t(userId ? "register.existing.form.body" : "register.form.body")}
+                </p>
               </div>
 
-              <ValidatedForm action={registerBusinessAction} className="space-y-5">
-                <div className="grid gap-6 xl:grid-cols-2">
+              <ValidatedForm
+                action={userId ? registerBusinessForCurrentUserAction : registerBusinessAction}
+                className="space-y-5"
+              >
+                <div className={`grid gap-6 ${userId ? "" : "xl:grid-cols-2"}`}>
                   <section>
                     <div className="mb-4 flex items-center gap-3">
                       <span
@@ -727,94 +921,98 @@ export default async function B2BRegisterPage(props: {
                     </div>
                   </section>
 
-                  <section>
-                    <div className="mb-4 flex items-center gap-3">
-                      <span
-                        className="u-mono u-ui grid h-9 w-9 place-items-center rounded-full bg-primary-soft text-primary-ink"
-                        aria-hidden="true"
-                      >
-                        02
-                      </span>
-                      <h3 className="u-h3 text-ink-1">{t("register.section.admin")}</h3>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <ValidatedTextField
-                        name="firstName"
-                        label={t("register.field.firstName")}
-                        required
-                        minLength={2}
-                        maxLength={50}
-                        autoComplete="given-name"
-                      />
-                      <ValidatedTextField
-                        name="lastName"
-                        label={t("register.field.lastName")}
-                        required
-                        minLength={2}
-                        maxLength={50}
-                        autoComplete="family-name"
-                      />
-                      <ValidatedTextField
-                        type="email"
-                        name="email"
-                        label={t("register.field.email")}
-                        required
-                        autoComplete="email"
-                      />
-                      <ValidatedTextField
-                        type="tel"
-                        name="phone"
-                        label={t("register.field.phone")}
-                        hint={t("register.field.phone.hint")}
-                        pattern="\+[1-9][0-9]{7,14}"
-                        autoComplete="tel"
-                      />
-                      {/* The show-password toggle's name comes from the identity copy,
+                  {!userId && (
+                    <section>
+                      <div className="mb-4 flex items-center gap-3">
+                        <span
+                          className="u-mono u-ui grid h-9 w-9 place-items-center rounded-full bg-primary-soft text-primary-ink"
+                          aria-hidden="true"
+                        >
+                          02
+                        </span>
+                        <h3 className="u-h3 text-ink-1">{t("register.section.admin")}</h3>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <ValidatedTextField
+                          name="firstName"
+                          label={t("register.field.firstName")}
+                          required
+                          minLength={2}
+                          maxLength={50}
+                          autoComplete="given-name"
+                        />
+                        <ValidatedTextField
+                          name="lastName"
+                          label={t("register.field.lastName")}
+                          required
+                          minLength={2}
+                          maxLength={50}
+                          autoComplete="family-name"
+                        />
+                        <ValidatedTextField
+                          type="email"
+                          name="email"
+                          label={t("register.field.email")}
+                          required
+                          autoComplete="email"
+                        />
+                        <ValidatedTextField
+                          type="tel"
+                          name="phone"
+                          label={t("register.field.phone")}
+                          hint={t("register.field.phone.hint")}
+                          pattern="\+[1-9][0-9]{7,14}"
+                          autoComplete="tel"
+                        />
+                        {/* The show-password toggle's name comes from the identity copy,
                       the one place the storefront's sign-in and registration forms
                       share it, so all three forms say it the same way. */}
-                      <ValidatedPasswordField
-                        name="password"
-                        label={t("register.field.password")}
-                        hint={t("register.field.password.hint")}
-                        required
-                        minLength={8}
-                        autoComplete="new-password"
-                        revealLabel={identityCopy(toIdentityLocale(locale)).passwordReveal.label}
-                      />
-                      <ValidatedSelectField
-                        name="language"
-                        label={t("register.field.language")}
-                        defaultValue={locale === "ar" ? "AR" : "EN"}
-                      >
-                        {LANGUAGE_VALUES.map((v) => (
-                          <option key={v} value={v}>
-                            {t(LANGUAGE_LABELS[v])}
-                          </option>
-                        ))}
-                      </ValidatedSelectField>
-                    </div>
-                  </section>
+                        <ValidatedPasswordField
+                          name="password"
+                          label={t("register.field.password")}
+                          hint={t("register.field.password.hint")}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          revealLabel={identityCopy(toIdentityLocale(locale)).passwordReveal.label}
+                        />
+                        <ValidatedSelectField
+                          name="language"
+                          label={t("register.field.language")}
+                          defaultValue={locale === "ar" ? "AR" : "EN"}
+                        >
+                          {LANGUAGE_VALUES.map((v) => (
+                            <option key={v} value={v}>
+                              {t(LANGUAGE_LABELS[v])}
+                            </option>
+                          ))}
+                        </ValidatedSelectField>
+                      </div>
+                    </section>
+                  )}
                 </div>
 
                 <div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <Button type="submit" variant="primary">
-                      {t("register.submit")}
+                      {t(userId ? "register.existing.submit" : "register.submit")}
                     </Button>
                     {/* The alternative to pressing the button, beside the button.
                       This line used to sit outside the form entirely, below it;
                       the moment a reader realises they already have an account
                       is the moment they are looking at the submit, so that is
                       where the other route has to be. */}
-                    <p className="u-ui text-ink-2">
-                      {t("register.haveAccount")}{" "}
-                      <Link
-                        href={SIGN_IN_HREF}
-                        className="u-focus rounded-nested font-medium text-primary-ink hover:underline"
-                      >
-                        {t("register.signInInstead")}
-                      </Link>
-                    </p>
+                    {!userId && (
+                      <p className="u-ui text-ink-2">
+                        {t("register.haveAccount")}{" "}
+                        <Link
+                          href={SIGN_IN_HREF}
+                          className="u-focus rounded-nested font-medium text-primary-ink hover:underline"
+                        >
+                          {t("register.signInInstead")}
+                        </Link>
+                      </p>
+                    )}
                   </div>
                   <Dateline className="mt-3 flex items-center gap-1.5">
                     <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />

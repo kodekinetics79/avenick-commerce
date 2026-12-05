@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { platformName } from "@avenick/utils/portal-config";
+import { platformName, portalUrl } from "@avenick/utils/portal-config";
 import {
   AlertCircle,
   AlertTriangle,
@@ -36,7 +36,12 @@ import {
   Textarea,
 } from "@avenick/ui";
 import { useToast } from "@/components/toast";
-import { createProduct, updateProduct, type ProductFormState, type StatutoryVatRow } from "@/app/products/actions";
+import {
+  createProduct,
+  updateProduct,
+  type ProductFormState,
+  type StatutoryVatRow,
+} from "@/app/products/actions";
 // One status vocabulary for the whole catalog surface; it hands back a message
 // key rather than a word, because this module is shared with the list.
 import { statusMeta } from "@/components/products/status-meta";
@@ -161,9 +166,17 @@ const CONTROL = [
  * refusal from the server can put the seller in front of the field it names.
  */
 const STEPS = [
-  { id: "details", labelKey: "form.steps.details", errorKey: /^(sku|nameEn|nameAr|moq|categoryId|brandId|origin|tags)/ },
+  {
+    id: "details",
+    labelKey: "form.steps.details",
+    errorKey: /^(sku|nameEn|nameAr|moq|categoryId|brandId|origin|tags)/,
+  },
   { id: "description", labelKey: "form.steps.description", errorKey: /^description(En|Ar)/ },
-  { id: "commerce", labelKey: "form.steps.commerce", errorKey: /^(isB2CEnabled|isB2BEnabled|prices)/ },
+  {
+    id: "commerce",
+    labelKey: "form.steps.commerce",
+    errorKey: /^(isB2CEnabled|isB2BEnabled|prices)/,
+  },
   { id: "stock", labelKey: "form.steps.stock", errorKey: /^stockQty/ },
   { id: "images", labelKey: "form.steps.images", errorKey: /^images/ },
 ] as const;
@@ -219,22 +232,31 @@ export function ProductForm({
 
   const [values, setValues] = React.useState<ProductFormValues>(initial);
   const [state, setState] = React.useState<ProductFormState>({});
-  const [pending, setPending] = React.useState<null | "SAVE" | "SAVE_DRAFT" | "SUBMIT_FOR_REVIEW">(null);
+  const [pending, setPending] = React.useState<null | "SAVE" | "SAVE_DRAFT" | "SUBMIT_FOR_REVIEW">(
+    null,
+  );
   const [step, setStep] = React.useState<StepId>("details");
   const categoryLabelId = React.useId();
   const brandLabelId = React.useId();
   const errorRef = React.useRef<HTMLDivElement>(null);
 
-  const set = React.useCallback(<K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) => {
-    setValues((previous) => ({ ...previous, [key]: value }));
-  }, []);
+  const set = React.useCallback(
+    <K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) => {
+      setValues((previous) => ({ ...previous, [key]: value }));
+    },
+    [],
+  );
 
   const fieldError = (path: string) => state.fieldErrors?.[path];
 
   /** Which steps are currently carrying a refusal, for the rail's markers. */
   const stepsWithErrors = React.useMemo(() => {
     const keys = Object.keys(state.fieldErrors ?? {});
-    return new Set(STEPS.filter((entry) => keys.some((key) => entry.errorKey.test(key))).map((entry) => entry.id));
+    return new Set(
+      STEPS.filter((entry) => keys.some((key) => entry.errorKey.test(key))).map(
+        (entry) => entry.id,
+      ),
+    );
   }, [state.fieldErrors]);
 
   /**
@@ -259,8 +281,9 @@ export function ProductForm({
 
   // ── VAT ────────────────────────────────────────────────────────────────────
   const currencyOptions = vatTable.map((row) => row.currency);
-  const statutoryFor = (currency: string) => vatTable.find((row) => row.currency === currency) ?? null;
-  const defaultCurrency = currencyOptions.includes("AED") ? "AED" : currencyOptions[0] ?? "";
+  const statutoryFor = (currency: string) =>
+    vatTable.find((row) => row.currency === currency) ?? null;
+  const defaultCurrency = currencyOptions.includes("AED") ? "AED" : (currencyOptions[0] ?? "");
 
   // ── Images ─────────────────────────────────────────────────────────────────
   const [uploadNotice, setUploadNotice] = React.useState<string | null>(null);
@@ -301,12 +324,16 @@ export function ProductForm({
           return;
         }
 
-        const body = (await grant.json().catch(() => null)) as
-          | { success?: boolean; error?: string; data?: { url?: string; headers?: Record<string, string>; publicUrl?: string | null } }
-          | null;
+        const body = (await grant.json().catch(() => null)) as {
+          success?: boolean;
+          error?: string;
+          data?: { url?: string; headers?: Record<string, string>; publicUrl?: string | null };
+        } | null;
 
         if (!grant.ok || body?.success === false || !body?.data) {
-          setUploadNotice(body?.error ?? t("form.images.unavailable", { status: String(grant.status) }));
+          setUploadNotice(
+            body?.error ?? t("form.images.unavailable", { status: String(grant.status) }),
+          );
           return;
         }
 
@@ -318,14 +345,21 @@ export function ProductForm({
           return;
         }
 
-        const put = await fetch(url, { method: "PUT", body: file, headers: headers ?? undefined }).catch(() => null);
+        const put = await fetch(url, {
+          method: "PUT",
+          body: file,
+          headers: headers ?? undefined,
+        }).catch(() => null);
         if (!put || !put.ok) {
           // The HTTP status is reported when there is one and silently absent
           // when the request never reached a response at all — two different
           // facts, so they get two messages rather than one with a hole in it.
           setUploadNotice(
             put
-              ? t("form.images.putFailedWithStatus", { name: file.name, status: String(put.status) })
+              ? t("form.images.putFailedWithStatus", {
+                  name: file.name,
+                  status: String(put.status),
+                })
               : t("form.images.putFailed", { name: file.name }),
           );
           return;
@@ -350,9 +384,12 @@ export function ProductForm({
   const [aiLoading, setAiLoading] = React.useState(false);
 
   function openAi() {
-    const categoryLabel = categories.find((option) => option.value === values.categoryId)?.label ?? "";
+    const categoryLabel =
+      categories.find((option) => option.value === values.categoryId)?.label ?? "";
     const brandLabel = brands.find((option) => option.value === values.brandId)?.label ?? "";
-    setAiContext([values.nameEn, brandLabel, categoryLabel, values.tags].filter(Boolean).join(", "));
+    setAiContext(
+      [values.nameEn, brandLabel, categoryLabel, values.tags].filter(Boolean).join(", "),
+    );
     setAiOpen(true);
   }
 
@@ -392,7 +429,9 @@ export function ProductForm({
   }
 
   // ── Submit ─────────────────────────────────────────────────────────────────
-  function buildPayload(): { payload: Record<string, unknown> } | { localErrors: Record<string, string> } {
+  function buildPayload():
+    | { payload: Record<string, unknown> }
+    | { localErrors: Record<string, string> } {
     const localErrors: Record<string, string> = {};
 
     const moq = toInt(values.moq);
@@ -401,9 +440,18 @@ export function ProductForm({
     const prices = values.prices.map((row, index) => {
       const minQty = toInt(row.minQty);
       const maxQty = row.maxQty.trim() === "" ? null : toInt(row.maxQty);
-      if (minQty === null || minQty < 1) localErrors[`prices.${index}.minQty`] = t("form.errors.wholeNumberMin1");
-      if (row.maxQty.trim() !== "" && maxQty === null) localErrors[`prices.${index}.maxQty`] = t("form.errors.wholeNumberOrBlank");
-      return { ...(row.id ? { id: row.id } : {}), type: row.type, currency: row.currency, price: row.price.trim(), minQty: minQty ?? 0, maxQty };
+      if (minQty === null || minQty < 1)
+        localErrors[`prices.${index}.minQty`] = t("form.errors.wholeNumberMin1");
+      if (row.maxQty.trim() !== "" && maxQty === null)
+        localErrors[`prices.${index}.maxQty`] = t("form.errors.wholeNumberOrBlank");
+      return {
+        ...(row.id ? { id: row.id } : {}),
+        type: row.type,
+        currency: row.currency,
+        price: row.price.trim(),
+        minQty: minQty ?? 0,
+        maxQty,
+      };
     });
 
     // Stock is sent only when the seller actually changed the field. A
@@ -445,8 +493,16 @@ export function ProductForm({
         isB2CEnabled: values.isB2CEnabled,
         isB2BEnabled: values.isB2BEnabled,
         moq,
-        tags: values.tags.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, 20),
-        images: values.images.map((image) => ({ ...(image.id ? { id: image.id } : {}), url: image.url, altEn: image.altEn })),
+        tags: values.tags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter(Boolean)
+          .slice(0, 20),
+        images: values.images.map((image) => ({
+          ...(image.id ? { id: image.id } : {}),
+          url: image.url,
+          altEn: image.altEn,
+        })),
         // Omitted entirely — not sent empty — when the actor has no capability
         // for it, so the server never demands a grant this save doesn't use.
         ...(canManagePricing ? { prices } : {}),
@@ -469,7 +525,10 @@ export function ProductForm({
     try {
       const result =
         mode === "create"
-          ? await createProduct(built.payload, intent === "SUBMIT_FOR_REVIEW" ? "SUBMIT_FOR_REVIEW" : "SAVE_DRAFT")
+          ? await createProduct(
+              built.payload,
+              intent === "SUBMIT_FOR_REVIEW" ? "SUBMIT_FOR_REVIEW" : "SAVE_DRAFT",
+            )
           : await updateProduct(productId, built.payload, intent);
 
       if (!result.ok) {
@@ -500,7 +559,8 @@ export function ProductForm({
 
   // Editing a listing the seller cannot move back into review: the status
   // controls are hidden rather than shown as no-ops.
-  const canChangeStatus = mode === "create" || ["DRAFT", "PENDING_REVIEW", "REJECTED"].includes(currentStatus ?? "");
+  const canChangeStatus =
+    mode === "create" || ["DRAFT", "PENDING_REVIEW", "REJECTED"].includes(currentStatus ?? "");
   const busy = pending !== null;
 
   // The state named inside the banner's sentence, which is not the same string
@@ -514,8 +574,11 @@ export function ProductForm({
   // Server-side field errors that no input below renders (e.g. images.2.url or
   // tags.4). They are listed under the top-level error so "correct the
   // highlighted fields" never points at nothing.
-  const renderedErrorKeys = /^(sku|nameEn|nameAr|moq|categoryId|brandId|origin|descriptionEn|descriptionAr|isB2BEnabled|prices|stockQty|images|prices\.\d+\.(type|currency|price|minQty|maxQty))$/;
-  const unrenderedErrors = Object.entries(state.fieldErrors ?? {}).filter(([key]) => !renderedErrorKeys.test(key));
+  const renderedErrorKeys =
+    /^(sku|nameEn|nameAr|moq|categoryId|brandId|origin|descriptionEn|descriptionAr|isB2BEnabled|prices|stockQty|images|prices\.\d+\.(type|currency|price|minQty|maxQty))$/;
+  const unrenderedErrors = Object.entries(state.fieldErrors ?? {}).filter(
+    ([key]) => !renderedErrorKeys.test(key),
+  );
 
   return (
     <div className="max-w-4xl space-y-4 pb-4">
@@ -524,7 +587,8 @@ export function ProductForm({
         className="u-focus inline-flex items-center gap-1.5 rounded-nested text-ui text-ink-2 transition-colors duration-press ease-standard hover:text-ink-1"
       >
         {/* A direction-implying icon has to flip in Arabic. */}
-        <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" /> {t("form.backToProducts")}
+        <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />{" "}
+        {t("form.backToProducts")}
       </Link>
 
       {/* Governance banner — states exactly what saving does and does not do.
@@ -535,11 +599,15 @@ export function ProductForm({
           {mode === "create" ? (
             <>
               <p className="u-body font-medium text-ink-1">{t("form.banner.create.headline")}</p>
-              <p className="u-ui max-w-prose text-ink-2">{t("form.banner.create.body", { platform: platformName() })}</p>
+              <p className="u-ui max-w-prose text-ink-2">
+                {t("form.banner.create.body", { platform: platformName() })}
+              </p>
             </>
           ) : canChangeStatus ? (
             <>
-              <p className="u-body font-medium text-ink-1">{t("form.banner.is", { state: currentStatusWord })}</p>
+              <p className="u-body font-medium text-ink-1">
+                {t("form.banner.is", { state: currentStatusWord })}
+              </p>
               <p className="u-ui max-w-prose text-ink-2">
                 {currentStatus === "PENDING_REVIEW"
                   ? t("form.banner.inReviewBody")
@@ -548,7 +616,9 @@ export function ProductForm({
             </>
           ) : (
             <>
-              <p className="u-body font-medium text-ink-1">{t("form.banner.isImmediate", { state: currentStatusWord })}</p>
+              <p className="u-body font-medium text-ink-1">
+                {t("form.banner.isImmediate", { state: currentStatusWord })}
+              </p>
               <p className="u-ui max-w-prose text-ink-2">{t("form.banner.immediateBody")}</p>
             </>
           )}
@@ -560,7 +630,12 @@ export function ProductForm({
         // pinned to the bottom of the viewport, so without this a refusal can
         // land entirely off screen — and when it names a field on another step,
         // the seller is moved to a panel they never saw change.
-        <div ref={errorRef} tabIndex={-1} className="u-focus space-y-1.5 rounded-nested" role="alert">
+        <div
+          ref={errorRef}
+          tabIndex={-1}
+          className="u-focus space-y-1.5 rounded-nested"
+          role="alert"
+        >
           <p className="flex items-start gap-1.5 text-ui text-danger-ink">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> {state.error}
           </p>
@@ -708,7 +783,9 @@ export function ProductForm({
             {fieldError("brandId") && <p className={FIELD_ERROR}>{fieldError("brandId")}</p>}
           </div>
           <div>
-            <label className={LABEL} htmlFor="product-origin">{t("form.details.origin")}</label>
+            <label className={LABEL} htmlFor="product-origin">
+              {t("form.details.origin")}
+            </label>
             <select
               id="product-origin"
               value={values.origin}
@@ -718,7 +795,9 @@ export function ProductForm({
             >
               <option value="">{t("form.details.originNotStated")}</option>
               {originOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
               ))}
             </select>
             {fieldError("origin") && <p className={FIELD_ERROR}>{fieldError("origin")}</p>}
@@ -742,8 +821,15 @@ export function ProductForm({
           <h2 className="u-h3 text-ink-1">{t("form.description.title")}</h2>
           {/* Secondary, not a gradient fill: drafting copy is an assist, and the
               page's single primary action is the one that saves the listing. */}
-          <Button variant="secondary" size="sm" onClick={openAi} aria-expanded={aiOpen} aria-controls="ai-draft-panel">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {t("form.description.draftWithAi")}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={openAi}
+            aria-expanded={aiOpen}
+            aria-controls="ai-draft-panel"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+            {t("form.description.draftWithAi")}
           </Button>
         </div>
 
@@ -760,7 +846,12 @@ export function ProductForm({
               placeholder={t("form.description.aiContextPlaceholder")}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" size="sm" onClick={generateDescription} loading={aiLoading}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={generateDescription}
+                loading={aiLoading}
+              >
                 {!aiLoading && <Sparkles className="h-4 w-4" aria-hidden="true" />}
                 {aiResult ? t("form.description.regenerate") : t("form.description.generate")}
               </Button>
@@ -771,7 +862,8 @@ export function ProductForm({
 
             {aiNotice && (
               <p role="status" className="flex items-start gap-1.5 text-meta text-danger-ink">
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {aiNotice}
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{" "}
+                {aiNotice}
               </p>
             )}
 
@@ -785,14 +877,20 @@ export function ProductForm({
                   <Button
                     variant="link"
                     size="sm"
-                    onClick={() => { set("descriptionEn", aiResult); setAiOpen(false); }}
+                    onClick={() => {
+                      set("descriptionEn", aiResult);
+                      setAiOpen(false);
+                    }}
                   >
                     {t("form.description.replaceEnglish")}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { set("descriptionEn", `${values.descriptionEn}\n\n${aiResult}`.trim()); setAiOpen(false); }}
+                    onClick={() => {
+                      set("descriptionEn", `${values.descriptionEn}\n\n${aiResult}`.trim());
+                      setAiOpen(false);
+                    }}
                   >
                     {t("form.description.appendToIt")}
                   </Button>
@@ -807,7 +905,9 @@ export function ProductForm({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className={LABEL} htmlFor="description-en">{t("form.description.english")}</label>
+            <label className={LABEL} htmlFor="description-en">
+              {t("form.description.english")}
+            </label>
             <Textarea
               id="description-en"
               rows={6}
@@ -815,10 +915,14 @@ export function ProductForm({
               onChange={(event) => set("descriptionEn", event.target.value)}
               placeholder={t("form.description.englishPlaceholder")}
             />
-            {fieldError("descriptionEn") && <p className={FIELD_ERROR}>{fieldError("descriptionEn")}</p>}
+            {fieldError("descriptionEn") && (
+              <p className={FIELD_ERROR}>{fieldError("descriptionEn")}</p>
+            )}
           </div>
           <div>
-            <label className={LABEL} htmlFor="description-ar">{t("form.description.arabic")}</label>
+            <label className={LABEL} htmlFor="description-ar">
+              {t("form.description.arabic")}
+            </label>
             <Textarea
               id="description-ar"
               dir="rtl"
@@ -827,7 +931,9 @@ export function ProductForm({
               onChange={(event) => set("descriptionAr", event.target.value)}
               placeholder={t("form.details.arabicPlaceholder")}
             />
-            {fieldError("descriptionAr") && <p className={FIELD_ERROR}>{fieldError("descriptionAr")}</p>}
+            {fieldError("descriptionAr") && (
+              <p className={FIELD_ERROR}>{fieldError("descriptionAr")}</p>
+            )}
           </div>
         </div>
       </Surface>
@@ -890,7 +996,9 @@ export function ProductForm({
                   provenance voice rather than buried in the paragraph above. */}
               <Dateline className="pt-1">
                 {t("form.pricing.statutoryTable")}{" "}
-                {vatTable.map((row) => `${row.currency} → ${row.rate}% (${row.country})`).join(" · ")}
+                {vatTable
+                  .map((row) => `${row.currency} → ${row.rate}% (${row.country})`)
+                  .join(" · ")}
               </Dateline>
             </FieldWell>
 
@@ -901,12 +1009,16 @@ export function ProductForm({
             <div className="space-y-3">
               {values.prices.map((row, index) => {
                 const statutory = statutoryFor(row.currency);
-                const mismatch = statutory ? ratesDisagree(row.storedVatRate, statutory.rate) : false;
+                const mismatch = statutory
+                  ? ratesDisagree(row.storedVatRate, statutory.rate)
+                  : false;
                 return (
                   <FieldWell key={row.id ?? `new-${index}`} padded className="space-y-3">
                     <div className="grid gap-3 sm:grid-cols-5">
                       <div>
-                        <label className={LABEL} htmlFor={`price-type-${index}`}>{t("form.pricing.channel")}</label>
+                        <label className={LABEL} htmlFor={`price-type-${index}`}>
+                          {t("form.pricing.channel")}
+                        </label>
                         <select
                           id={`price-type-${index}`}
                           value={row.type}
@@ -914,7 +1026,9 @@ export function ProductForm({
                             const type = event.target.value as "B2C" | "B2B";
                             setValues((previous) => ({
                               ...previous,
-                              prices: previous.prices.map((item, i) => (i === index ? { ...item, type } : item)),
+                              prices: previous.prices.map((item, i) =>
+                                i === index ? { ...item, type } : item,
+                              ),
                             }));
                           }}
                           data-rung={1}
@@ -923,10 +1037,14 @@ export function ProductForm({
                           <option value="B2C">B2C</option>
                           <option value="B2B">B2B</option>
                         </select>
-                        {fieldError(`prices.${index}.type`) && <p className={FIELD_ERROR}>{fieldError(`prices.${index}.type`)}</p>}
+                        {fieldError(`prices.${index}.type`) && (
+                          <p className={FIELD_ERROR}>{fieldError(`prices.${index}.type`)}</p>
+                        )}
                       </div>
                       <div>
-                        <label className={LABEL} htmlFor={`price-currency-${index}`}>{t("form.pricing.currency")}</label>
+                        <label className={LABEL} htmlFor={`price-currency-${index}`}>
+                          {t("form.pricing.currency")}
+                        </label>
                         <select
                           id={`price-currency-${index}`}
                           value={row.currency}
@@ -934,17 +1052,23 @@ export function ProductForm({
                             const currency = event.target.value;
                             setValues((previous) => ({
                               ...previous,
-                              prices: previous.prices.map((item, i) => (i === index ? { ...item, currency } : item)),
+                              prices: previous.prices.map((item, i) =>
+                                i === index ? { ...item, currency } : item,
+                              ),
                             }));
                           }}
                           data-rung={1}
                           className={CONTROL}
                         >
                           {currencyOptions.map((currency) => (
-                            <option key={currency} value={currency}>{currency}</option>
+                            <option key={currency} value={currency}>
+                              {currency}
+                            </option>
                           ))}
                         </select>
-                        {fieldError(`prices.${index}.currency`) && <p className={FIELD_ERROR}>{fieldError(`prices.${index}.currency`)}</p>}
+                        {fieldError(`prices.${index}.currency`) && (
+                          <p className={FIELD_ERROR}>{fieldError(`prices.${index}.currency`)}</p>
+                        )}
                       </div>
                       <div>
                         <Input
@@ -955,7 +1079,9 @@ export function ProductForm({
                             const price = event.target.value;
                             setValues((previous) => ({
                               ...previous,
-                              prices: previous.prices.map((item, i) => (i === index ? { ...item, price } : item)),
+                              prices: previous.prices.map((item, i) =>
+                                i === index ? { ...item, price } : item,
+                              ),
                             }));
                           }}
                           placeholder="199.00"
@@ -973,7 +1099,9 @@ export function ProductForm({
                             const minQty = event.target.value;
                             setValues((previous) => ({
                               ...previous,
-                              prices: previous.prices.map((item, i) => (i === index ? { ...item, minQty } : item)),
+                              prices: previous.prices.map((item, i) =>
+                                i === index ? { ...item, minQty } : item,
+                              ),
                             }));
                           }}
                           error={fieldError(`prices.${index}.minQty`)}
@@ -990,7 +1118,9 @@ export function ProductForm({
                             const maxQty = event.target.value;
                             setValues((previous) => ({
                               ...previous,
-                              prices: previous.prices.map((item, i) => (i === index ? { ...item, maxQty } : item)),
+                              prices: previous.prices.map((item, i) =>
+                                i === index ? { ...item, maxQty } : item,
+                              ),
                             }));
                           }}
                           error={fieldError(`prices.${index}.maxQty`)}
@@ -1012,13 +1142,20 @@ export function ProductForm({
                         size="xs"
                         className="text-danger-ink"
                         onClick={() =>
-                          setValues((previous) => ({ ...previous, prices: previous.prices.filter((_, i) => i !== index) }))
+                          setValues((previous) => ({
+                            ...previous,
+                            prices: previous.prices.filter((_, i) => i !== index),
+                          }))
                         }
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> {t("form.pricing.remove")}
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+                        {t("form.pricing.remove")}
                         <span className="sr-only">
                           {" "}
-                          {t("form.pricing.removeRow", { channel: row.type, currency: row.currency })}
+                          {t("form.pricing.removeRow", {
+                            channel: row.type,
+                            currency: row.currency,
+                          })}
                         </span>
                       </Button>
                     </div>
@@ -1046,7 +1183,12 @@ export function ProductForm({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setValues((previous) => ({ ...previous, prices: [...previous.prices, emptyPriceRow("B2C", defaultCurrency)] }))}
+                    onClick={() =>
+                      setValues((previous) => ({
+                        ...previous,
+                        prices: [...previous.prices, emptyPriceRow("B2C", defaultCurrency)],
+                      }))
+                    }
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {t("form.pricing.addB2C")}
                   </Button>
@@ -1055,7 +1197,12 @@ export function ProductForm({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setValues((previous) => ({ ...previous, prices: [...previous.prices, emptyPriceRow("B2B", defaultCurrency)] }))}
+                    onClick={() =>
+                      setValues((previous) => ({
+                        ...previous,
+                        prices: [...previous.prices, emptyPriceRow("B2B", defaultCurrency)],
+                      }))
+                    }
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {t("form.pricing.addB2B")}
                   </Button>
@@ -1087,7 +1234,10 @@ export function ProductForm({
             <span>
               {t.rich("form.stock.split", {
                 link: (chunks) => (
-                  <Link href="/inventory" className="u-focus rounded-nested text-primary-ink hover:underline">
+                  <Link
+                    href="/inventory"
+                    className="u-focus rounded-nested text-primary-ink hover:underline"
+                  >
                     {chunks}
                   </Link>
                 ),
@@ -1137,7 +1287,7 @@ export function ProductForm({
                     the storage host, which is not in next.config's image
                     remotePatterns allowlist. */}
                 <ImageFrame
-                  src={image.url}
+                  src={image.url.startsWith("/") ? portalUrl("customer", image.url) : image.url}
                   alt={image.altEn ?? values.nameEn}
                   className="h-24 w-24 rounded-nested border border-border"
                 />
@@ -1150,7 +1300,12 @@ export function ProductForm({
                 )}
                 <button
                   type="button"
-                  onClick={() => setValues((previous) => ({ ...previous, images: previous.images.filter((_, i) => i !== index) }))}
+                  onClick={() =>
+                    setValues((previous) => ({
+                      ...previous,
+                      images: previous.images.filter((_, i) => i !== index),
+                    }))
+                  }
                   className="u-focus absolute -end-2 -top-2 grid h-6 w-6 place-items-center rounded-pill bg-danger text-danger-foreground shadow-elev-2"
                   aria-label={t("form.images.removeImage", { position: String(index + 1) })}
                 >
@@ -1178,13 +1333,20 @@ export function ProductForm({
               type="button"
               disabled={uploading || values.images.length >= IMAGE_MAX_COUNT}
               onClick={() => fileRef.current?.click()}
-              onDragEnter={(event) => { event.preventDefault(); setImageDragging(true); }}
-              onDragOver={(event) => { event.preventDefault(); setImageDragging(true); }}
+              onDragEnter={(event) => {
+                event.preventDefault();
+                setImageDragging(true);
+              }}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setImageDragging(true);
+              }}
               onDragLeave={() => setImageDragging(false)}
               onDrop={(event) => {
                 event.preventDefault();
                 setImageDragging(false);
-                if (!uploading && event.dataTransfer.files?.length) void uploadFiles(event.dataTransfer.files);
+                if (!uploading && event.dataTransfer.files?.length)
+                  void uploadFiles(event.dataTransfer.files);
               }}
               data-dragging={imageDragging ? "true" : "false"}
               data-rung={1}
@@ -1230,7 +1392,10 @@ export function ProductForm({
             <span>
               {t.rich("form.images.uploadsDisabled", {
                 link: (chunks) => (
-                  <Link href="/issues" className="u-focus rounded-nested text-primary-ink hover:underline">
+                  <Link
+                    href="/issues"
+                    className="u-focus rounded-nested text-primary-ink hover:underline"
+                  >
                     {chunks}
                   </Link>
                 ),
@@ -1272,7 +1437,8 @@ export function ProductForm({
             onClick={() => setStep(STEPS[Math.max(0, stepIndex - 1)].id)}
           >
             {/* Direction-implying icons flip in Arabic. */}
-            <ChevronLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" /> {t("form.bar.back")}
+            <ChevronLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />{" "}
+            {t("form.bar.back")}
           </Button>
           <Button
             variant="ghost"
@@ -1280,7 +1446,8 @@ export function ProductForm({
             disabled={stepIndex === STEPS.length - 1}
             onClick={() => setStep(STEPS[Math.min(STEPS.length - 1, stepIndex + 1)].id)}
           >
-            {t("form.bar.next")} <ChevronRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+            {t("form.bar.next")}{" "}
+            <ChevronRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
           </Button>
         </div>
 
@@ -1331,8 +1498,12 @@ export function ProductForm({
                     loading={pending === "SUBMIT_FOR_REVIEW"}
                     onClick={() => submit("SUBMIT_FOR_REVIEW")}
                   >
-                    {pending !== "SUBMIT_FOR_REVIEW" && <Send className="h-4 w-4" aria-hidden="true" />}
-                    {currentStatus === "REJECTED" ? t("form.bar.resubmitForReview") : t("form.bar.submitForReview")}
+                    {pending !== "SUBMIT_FOR_REVIEW" && (
+                      <Send className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {currentStatus === "REJECTED"
+                      ? t("form.bar.resubmitForReview")
+                      : t("form.bar.submitForReview")}
                   </Button>
                 </>
               )}

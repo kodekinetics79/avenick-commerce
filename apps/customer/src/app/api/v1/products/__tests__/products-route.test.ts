@@ -92,7 +92,7 @@ function card(id: string, createdAt: string, overrides: Record<string, unknown> 
     createdAt: new Date(createdAt),
     images: [
       {
-        url: "https://placehold.co/600x600/FFD700/000?text=Helmet",
+        url: "https://cdn.avenick.com/600x600/helmet.jpg",
         altEn: "Helmet",
         altAr: null,
         isPrimary: true,
@@ -170,7 +170,7 @@ describe("the page a phone scrolls", () => {
       nameEn: "Product a",
       nameAr: "منتج a",
       image: {
-        url: "https://placehold.co/600x600/FFD700/000?text=Helmet",
+        url: "https://cdn.avenick.com/600x600/helmet.jpg",
         width: 600,
         height: 600,
         alt: "Helmet",
@@ -217,7 +217,7 @@ describe("the page a phone scrolls", () => {
 
     const page = await pageOf(await GET_LIST(get("/api/v1/products")));
     expect(page.data[0]!.image?.url).toBe(
-      "https://www.mennekes.org/fileadmin/products_media/produktbilder/13516.png",
+      "https://customer.test/catalog/mennekes/13516.webp",
     );
   });
 
@@ -584,7 +584,7 @@ describe("one product, in full", () => {
     tags: ["ppe", "head"],
     images: [
       {
-        url: "https://placehold.co/600x600/FFD700/000?text=Front",
+        url: "https://cdn.avenick.com/600x600/front.jpg",
         altEn: "Front",
         altAr: null,
         isPrimary: true,
