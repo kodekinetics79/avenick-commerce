@@ -115,10 +115,10 @@ export default async function AcceptInvitePage(props: {
  *
  * Rung 1 — recessed, the surface for context rather than for action — so it
  * cannot be mistaken for the thing to press. Both values come from the row the
- * administrator wrote; the role in particular is INHERITED and is not a control,
- * because User.role and CompanyMember.role must stay equal or `isDurableB2BMember`
- * locks this person out of the workspace the moment they get in. The sentence
- * under it says so, so nobody reads a missing dropdown as a missing feature.
+ * administrator wrote; the workspace role in particular is INHERITED and is
+ * not a control. It remains scoped to CompanyMember and never changes the
+ * person's global identity role. The sentence under it says so, so nobody
+ * reads a missing dropdown as a missing feature.
  */
 function Joining({
   locale,

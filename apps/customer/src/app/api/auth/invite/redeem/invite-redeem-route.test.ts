@@ -28,11 +28,17 @@ vi.mock("@avenick/database", () => ({
     SUPER_ADMIN: "SUPER_ADMIN",
   },
   UserStatus: { PENDING: "PENDING", ACTIVE: "ACTIVE", SUSPENDED: "SUSPENDED", BANNED: "BANNED" },
-  CompanyStatus: { PENDING_VERIFICATION: "PENDING_VERIFICATION", ACTIVE: "ACTIVE", SUSPENDED: "SUSPENDED" },
+  CompanyStatus: {
+    PENDING_VERIFICATION: "PENDING_VERIFICATION",
+    ACTIVE: "ACTIVE",
+    SUSPENDED: "SUSPENDED",
+  },
   AuditAction: { CREATE: "CREATE", UPDATE: "UPDATE", DELETE: "DELETE" },
 }));
 vi.mock("bcryptjs", () => ({ default: { hash: mocks.hash }, hash: mocks.hash }));
-vi.mock("@avenick/observability", () => ({ log: { info: () => {}, warn: () => {}, error: () => {} } }));
+vi.mock("@avenick/observability", () => ({
+  log: { info: () => {}, warn: () => {}, error: () => {} },
+}));
 
 import { POST } from "./route";
 import { mintInviteToken } from "@/lib/invite-token";
@@ -59,7 +65,12 @@ const invitee = () => ({
 });
 
 const post = (body: Record<string, unknown>) =>
-  POST(new NextRequest("http://localhost/api/auth/invite/redeem", { method: "POST", body: JSON.stringify(body) }));
+  POST(
+    new NextRequest("http://localhost/api/auth/invite/redeem", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -78,7 +89,10 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/auth/invite/redeem", () => {
   it("accepts a live invitation", async () => {
-    const res = await post({ token: mintInviteToken({ uid: UID, passwordHash: null }), password: PASSWORD });
+    const res = await post({
+      token: mintInviteToken({ uid: UID, passwordHash: null }),
+      password: PASSWORD,
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, portal: "customer" });
   });
@@ -93,7 +107,10 @@ describe("POST /api/auth/invite/redeem", () => {
     const unknown = mintInviteToken({ uid: "cnobody00000001", passwordHash: null });
     mocks.findUnique.mockResolvedValue(null);
 
-    const [a, b] = [await post({ token: expired, password: PASSWORD }), await post({ token: unknown, password: PASSWORD })];
+    const [a, b] = [
+      await post({ token: expired, password: PASSWORD }),
+      await post({ token: unknown, password: PASSWORD }),
+    ];
     expect(a.status).toBe(b.status);
     expect(a.status).toBe(400);
     expect(await a.text()).toBe(await b.text());
@@ -130,10 +147,13 @@ describe("POST /api/auth/invite/redeem", () => {
       status: "ACTIVE",
     });
     expect(res.status).toBe(200);
-    const written = mocks.updateMany.mock.calls[0]?.[0] as { where: Record<string, unknown>; data: Record<string, unknown> };
-    // The role written is the invited one, and the row touched is the one the
-    // signed token named — not the one the body asked for.
-    expect(written.data.role).toBe("COMPANY_BUYER");
+    const written = mocks.updateMany.mock.calls[0]?.[0] as {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    };
+    // Workspace authority stays on CompanyMember; the request cannot promote
+    // the personal identity. The row touched is the one the signed token named.
+    expect(written.data.role).toBeUndefined();
     expect(written.where).toEqual({ id: UID, passwordHash: null, status: "PENDING" });
   });
 
@@ -162,14 +182,20 @@ describe("POST /api/auth/invite/redeem", () => {
   it("accepts the passwords that rule allows", async () => {
     for (const password of ["Ab3cdefg", `A1${"b".repeat(126)}`]) {
       mocks.updateMany.mockClear();
-      const res = await post({ token: mintInviteToken({ uid: UID, passwordHash: null }), password });
+      const res = await post({
+        token: mintInviteToken({ uid: UID, passwordHash: null }),
+        password,
+      });
       expect(res.status).toBe(200);
     }
   });
 
   it("throttles by IP and says when to come back", async () => {
     mocks.checkRateLimit.mockResolvedValue({ ok: false, resetAt: Date.now() + 60_000 });
-    const res = await post({ token: mintInviteToken({ uid: UID, passwordHash: null }), password: PASSWORD });
+    const res = await post({
+      token: mintInviteToken({ uid: UID, passwordHash: null }),
+      password: PASSWORD,
+    });
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBeTruthy();
     expect(mocks.findUnique).not.toHaveBeenCalled();

@@ -25,17 +25,10 @@
  *    safely (with its own proof and its own token). The `passwordHash: null`
  *    clause is checked before the transaction AND carried inside the CAS.
  *
- * 2. THE ROLE COMES FROM THE INVITE, NEVER FROM THE REQUEST. There is no role
- *    input anywhere in this module. `isDurableB2BMember` requires
- *    `member.user.role === member.role` — the session's authority for role is
- *    User.role while the company's governance record is CompanyMember.role, and
- *    when they disagree the predicate refuses rather than pick a winner. So
- *    activation re-asserts User.role FROM the membership row the admin issued
- *    and leaves CompanyMember untouched. In practice that is a no-op
- *    (`inviteMember` writes both from one variable, and
- *    `updateGovernedCompanyMember` keeps them in lockstep), but writing it
- *    unconditionally means acceptance cannot possibly produce the worst outcome
- *    available here: someone who passes login and then fails every B2B surface.
+ * 2. THE WORKSPACE ROLE COMES FROM THE INVITE, NEVER FROM THE REQUEST. There is
+ *    no role input anywhere in this module. User.role describes the global
+ *    identity class; CompanyMember.role is the company's scoped authority. An
+ *    invitation activates the identity but never promotes that global role.
  *
  * Node-runtime only — bcrypt and, through lib/invite-token, node:crypto.
  */
@@ -56,7 +49,7 @@ import {
  * this flow's business — an ADMIN or SELLER_OWNER account must never be
  * openable by a company invitation link.
  */
-const INVITABLE_ROLES: ReadonlySet<UserRole> = new Set([
+const INVITABLE_MEMBER_ROLES: ReadonlySet<UserRole> = new Set([
   UserRole.COMPANY_ADMIN,
   UserRole.COMPANY_BUYER,
   UserRole.COMPANY_APPROVER,
@@ -118,10 +111,20 @@ function openInvitation(user: Invitee | null): NonNullable<Invitee["companyMembe
   // The credential test, not just the status test: an account that already has
   // a password is somebody's working account, whatever its status says.
   if (user.passwordHash !== null) return null;
-  if (!INVITABLE_ROLES.has(user.role)) return null;
+  // New invitations keep the identity a CONSUMER. Legacy invitations may still
+  // carry a company role on User until those rows are migrated.
+  if (
+    user.role !== UserRole.CONSUMER &&
+    user.role !== UserRole.COMPANY_ADMIN &&
+    user.role !== UserRole.COMPANY_BUYER &&
+    user.role !== UserRole.COMPANY_APPROVER
+  ) {
+    return null;
+  }
 
   const member = user.companyMember;
   if (!member || !member.isActive) return null;
+  if (!INVITABLE_MEMBER_ROLES.has(member.role)) return null;
   const company = member.company;
   if (!company || company.deletedAt || company.status === CompanyStatus.SUSPENDED) return null;
 
@@ -137,9 +140,15 @@ function openInvitation(user: Invitee | null): NonNullable<Invitee["companyMembe
  * mail can never carry a working link to an ACTIVE colleague's account, no
  * matter who calls this or with what address.
  */
-export async function inviteAcceptUrl(input: { email: string; origin: string }): Promise<string | null> {
+export async function inviteAcceptUrl(input: {
+  email: string;
+  origin: string;
+}): Promise<string | null> {
   const email = input.email.trim().toLowerCase();
-  const user = (await db.user.findUnique({ where: { email }, select: INVITEE_SELECT })) as Invitee | null;
+  const user = (await db.user.findUnique({
+    where: { email },
+    select: INVITEE_SELECT,
+  })) as Invitee | null;
   if (!openInvitation(user) || !user) return null;
 
   try {
@@ -149,9 +158,13 @@ export async function inviteAcceptUrl(input: { email: string; origin: string }):
     if (e instanceof InviteTokenSecretMissingError) {
       // Loud: a deployment with no AUTH_SECRET cannot invite anyone, and a
       // silently link-less invitation mail would be worse than none at all.
-      log.error("invite link not minted: no signing secret (AUTH_SECRET or NEXTAUTH_SECRET)", undefined, {
-        path: "lib/invite-acceptance",
-      });
+      log.error(
+        "invite link not minted: no signing secret (AUTH_SECRET or NEXTAUTH_SECRET)",
+        undefined,
+        {
+          path: "lib/invite-acceptance",
+        },
+      );
       return null;
     }
     throw e;
@@ -195,7 +208,10 @@ export async function acceptInvite(input: {
   // nothing extra — it needed the hash anyway.
   const passwordHash = await bcrypt.hash(input.password, 12);
 
-  const user = (await db.user.findUnique({ where: { id: uid }, select: INVITEE_SELECT })) as Invitee | null;
+  const user = (await db.user.findUnique({
+    where: { id: uid },
+    select: INVITEE_SELECT,
+  })) as Invitee | null;
   // Re-read and re-decide: the token states what was true when it was minted,
   // and status, membership and company can all change during its seven days.
   const member = openInvitation(user);
@@ -217,11 +233,6 @@ export async function acceptInvite(input: {
       data: {
         passwordHash,
         status: UserStatus.ACTIVE,
-        // Inherited from the invitation the admin issued, never from the
-        // request — and re-asserted so User.role and CompanyMember.role cannot
-        // be unequal at the moment this person first becomes able to sign in.
-        // See rule 2 in the file header.
-        role: member.role,
         // Following the link proves the mailbox, which is what verification asks
         // for; an invitee has never had the chance to prove it before now.
         emailVerified: user.emailVerified ?? now,

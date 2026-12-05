@@ -3,10 +3,20 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSession } from "next-auth/react";
 import {
-  LayoutDashboard, FileCheck2, ClipboardList, CheckSquare,
-  ListChecks, Receipt, BarChart3, Users, Building2, Plus, ShieldCheck, MapPin, Eye,
+  LayoutDashboard,
+  FileCheck2,
+  ClipboardList,
+  CheckSquare,
+  ListChecks,
+  Receipt,
+  BarChart3,
+  Users,
+  Building2,
+  Plus,
+  ShieldCheck,
+  MapPin,
+  Eye,
 } from "lucide-react";
 import { Button, Eyebrow, NavItem, PageHeader, Surface } from "@avenick/ui";
 import { platformName } from "@avenick/utils/portal-config";
@@ -40,7 +50,10 @@ import type { B2BKey } from "./messages";
  * rows, so a buyer read Team, Approval Policies and Delivery Sites as places
  * they could work and found out otherwise on arrival.
  */
-const NAV_GROUPS: Array<{ label: B2BKey; items: Array<{ href: string; label: B2BKey; icon: typeof Building2 }> }> = [
+const NAV_GROUPS: Array<{
+  label: B2BKey;
+  items: Array<{ href: string; label: B2BKey; icon: typeof Building2 }>;
+}> = [
   {
     label: "nav.group.working",
     items: [
@@ -98,24 +111,15 @@ export function B2BShell({
    * The reader's CompanyMember role, when the page already holds it.
    *
    * A page that has resolved a B2B context knows the company's own record of
-   * this person's authority and should pass it; every other page falls back to
-   * the role on the session below. The two cannot disagree for anyone who can
-   * see this shell at all — isDurableB2BMember (lib/b2b-access.ts:19) refuses a
-   * membership whose User.role and CompanyMember.role have diverged — but the
-   * company record is the governance record, so where it is in hand it wins.
+   * this person's authority and should pass it. User.role is deliberately not
+   * used as a fallback: it describes the personal identity, while this value
+   * describes authority inside one business workspace.
    */
   role?: string;
 }) {
   const t = useB2BT();
   const pathname = usePathname();
-  // The sidebar has to be able to describe authority on ELEVEN pages, only one
-  // of which passes a role, so the fallback is the session — the same role the
-  // JWT callback copies off the User row (packages/auth/src/config.ts:88-89).
-  // It is cast because this repo carries no next-auth module augmentation, so
-  // `session.user` is typed as the library's bare default; an absent or
-  // unexpected value is handled by navAccessForRole rather than asserted away.
-  const { data: session } = useSession();
-  const viewerRole = role ?? (session?.user as { role?: string } | undefined)?.role;
+  const viewerRole = role;
   // An RFQ lives under /b2b/rfq/… but the buyer arrives at it from Quotes, and
   // the detail page's own back link points there, so Quotes is the section that
   // stays lit rather than nothing at all.
@@ -125,7 +129,7 @@ export function B2BShell({
 
   return (
     <MainLayout>
-      <div className="max-w-7xl mx-auto px-4 py-6 lg:py-8">
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:py-8">
         {/* ── The masthead ────────────────────────────────────────────────────
             Recessed, because it is CONTEXT — it says whose register you have
             open — while the one action raised on top of it is the workspace's
@@ -153,12 +157,12 @@ export function B2BShell({
           </div>
         </Surface>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
           {/* Sidebar nav. The active item is RAISED with a brass rule at its
               inline start rather than filled with indigo, which is the same
               mark the seller and admin sidebars carry — one platform, three
               postures. */}
-          <aside className="lg:sticky lg:top-24 h-max">
+          <aside className="h-max lg:sticky lg:top-24">
             <nav
               aria-label={t("shell.nav")}
               // Below lg this is a horizontal scroller, so it gets the SYMMETRIC
@@ -171,7 +175,7 @@ export function B2BShell({
               // everywhere, it needs no vendor-prefixed second override, and it
               // keeps the whole behaviour in one token. A 220px column with
               // feathered inline edges would fade the nav labels themselves.
-              className="u-edge-fade-inline flex gap-5 overflow-x-auto pb-1 [--edge:18px] lg:[--edge:0px] lg:flex-col lg:gap-5 lg:overflow-visible"
+              className="u-edge-fade-inline flex gap-5 overflow-x-auto pb-1 [--edge:18px] lg:flex-col lg:gap-5 lg:overflow-visible lg:[--edge:0px]"
             >
               {NAV_GROUPS.map((group) => {
                 // A group whose every destination is hidden for this role must
@@ -181,34 +185,36 @@ export function B2BShell({
                 );
                 if (items.length === 0) return null;
                 return (
-                <div key={group.label} className="flex shrink-0 gap-1 lg:flex-col lg:gap-0.5">
-                  <Eyebrow className="hidden lg:block lg:mb-1.5 lg:ps-3">{t(group.label)}</Eyebrow>
-                  {items.map(({ href, label, icon }) => (
-                    <NavItem
-                      key={href}
-                      href={href}
-                      label={t(label)}
-                      icon={icon}
-                      active={isActive(href)}
-                      linkComponent={Link}
-                      className="shrink-0 whitespace-nowrap"
-                      // A destination this role may read but not change says so
-                      // BEFORE the click. The eye is aria-hidden and the words
-                      // are the accessible text, so the link is announced as
-                      // "Team & Roles, view only" rather than as an unexplained
-                      // icon — the badge sits inside the anchor, so it becomes
-                      // part of the link's name.
-                      badge={
-                        navAccessForRole(href, viewerRole) === "read" ? (
-                          <span className="inline-flex items-center" title={t("nav.viewOnly")}>
-                            <Eye className="h-3 w-3" aria-hidden="true" />
-                            <span className="sr-only">{t("nav.viewOnly")}</span>
-                          </span>
-                        ) : undefined
-                      }
-                    />
-                  ))}
-                </div>
+                  <div key={group.label} className="flex shrink-0 gap-1 lg:flex-col lg:gap-0.5">
+                    <Eyebrow className="hidden lg:mb-1.5 lg:block lg:ps-3">
+                      {t(group.label)}
+                    </Eyebrow>
+                    {items.map(({ href, label, icon }) => (
+                      <NavItem
+                        key={href}
+                        href={href}
+                        label={t(label)}
+                        icon={icon}
+                        active={isActive(href)}
+                        linkComponent={Link}
+                        className="shrink-0 whitespace-nowrap"
+                        // A destination this role may read but not change says so
+                        // BEFORE the click. The eye is aria-hidden and the words
+                        // are the accessible text, so the link is announced as
+                        // "Team & Roles, view only" rather than as an unexplained
+                        // icon — the badge sits inside the anchor, so it becomes
+                        // part of the link's name.
+                        badge={
+                          navAccessForRole(href, viewerRole) === "read" ? (
+                            <span className="inline-flex items-center" title={t("nav.viewOnly")}>
+                              <Eye className="h-3 w-3" aria-hidden="true" />
+                              <span className="sr-only">{t("nav.viewOnly")}</span>
+                            </span>
+                          ) : undefined
+                        }
+                      />
+                    ))}
+                  </div>
                 );
               })}
             </nav>

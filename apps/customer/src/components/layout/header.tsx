@@ -344,39 +344,49 @@ export function Header() {
    * sheet or footer link reached registration at all. It was only reachable
    * from small links at the bottom of /login.
    *
-   * So a visitor with no session gets the door they can use: "Register a
-   * company", which is /b2b and lands on the business registration form. It
-   * replaces "For business" in the account menu rather than joining it, because
-   * for this visitor both are the same page. There is deliberately no personal
-   * "Create an account" (/register): no product in this catalogue is sold to
-   * consumers, and a personal account would promise a purchase path the
-   * catalogue cannot keep.
+   * Personal identity and business authority are different contexts. They are
+   * therefore different groups in both account surfaces: personal details,
+   * orders and saved commerce stay together; company creation, joining, status
+   * and the approved workspace stay behind one business door. The destination
+   * resolves the member's real state instead of the header guessing it from a
+   * session role.
    *
-   * The sheet gets the same door in its account section for parity with the
-   * desktop menu, because that is where a phone visitor looks for it. Wishlist
-   * and cart stay, since both work without a session. "Sign in" is the session
-   * row below either way.
+   * Anonymous visitors still get wishlist and cart under Account, plus a
+   * separate Register a company door. Signed-in visitors get the same two
+   * labelled groups as desktop. "Sign in" or "Sign out" remains a session
+   * action below those destinations rather than pretending to be either kind
+   * of account.
    */
   const mobileAccountItems: MobileNavItem[] = anonymous
     ? [
-        { href: "/b2b", label: t("registerCompany"), icon: Briefcase },
         { href: "/wishlist", label: t("wishlist"), icon: Heart },
         { href: "/cart", label: t("cart"), icon: ShoppingCart },
       ]
     : [
-        { href: "/account", label: t("myAccount"), icon: User },
-        { href: "/account/orders", label: t("orders"), icon: FileText },
+        { href: "/account", label: t("accountDetails"), icon: User },
+        { href: "/account/orders", label: t("personalOrders"), icon: FileText },
         { href: "/wishlist", label: t("wishlist"), icon: Heart },
         { href: "/cart", label: t("cart"), icon: ShoppingCart },
       ];
 
-  const accountLinks = anonymous
-    ? [{ href: "/b2b", label: t("registerCompany") }]
-    : [
-        { href: "/account", label: t("myAccount") },
-        { href: "/account/orders", label: t("orders") },
-        { href: "/b2b", label: t("forBusiness") },
-      ];
+  const mobileBusinessItems: MobileNavItem[] = [
+    {
+      href: "/b2b",
+      label: anonymous ? t("registerCompany") : t("businessAccess"),
+      icon: Briefcase,
+    },
+  ];
+
+  const personalAccountLinks = [
+    { href: "/account", label: t("accountDetails") },
+    { href: "/account/orders", label: t("personalOrders") },
+  ];
+  const businessAccountLinks = [
+    {
+      href: "/b2b",
+      label: t("businessAccess"),
+    },
+  ];
 
   // Live-suggest state. `searchValue` is the input's own text; the hook
   // debounces, aborts superseded requests, and reports "too short" as its own
@@ -785,26 +795,49 @@ export function Header() {
                 <Surface
                   rung={4}
                   id="header-account-menu"
-                  className="u-pop absolute end-0 top-full z-layer mt-3 w-56 p-1.5"
+                  className="u-pop absolute end-0 top-full z-layer mt-3 w-64 p-1.5"
                 >
                   {session?.user && (
                     <>
-                      <Eyebrow className="px-2.5 pb-1 pt-1.5">{t("myAccount")}</Eyebrow>
+                      <Eyebrow className="px-2.5 pb-1 pt-1.5">{t("signedInAs")}</Eyebrow>
                       <p className="u-ui truncate px-2.5 pb-2 font-medium text-ink-1">
                         {session.user.name || session.user.email}
                       </p>
                       <Divider className="mb-1.5" />
                     </>
                   )}
-                  {accountLinks.map((item) => (
+                  {session?.user ? (
+                    <>
+                      <Eyebrow className="px-2.5 pb-1 pt-1.5">{t("personalAccount")}</Eyebrow>
+                      {personalAccountLinks.map((item) => (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          className="u-focus u-ui block rounded-nested px-2.5 py-2 text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
+                        >
+                          {item.label}
+                        </Link>
+                      ))}
+                      <Divider className="my-1.5" />
+                      <Eyebrow className="px-2.5 pb-1 pt-1.5">{t("businessWorkspace")}</Eyebrow>
+                      {businessAccountLinks.map((item) => (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          className="u-focus u-ui block rounded-nested px-2.5 py-2 text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
+                        >
+                          {item.label}
+                        </Link>
+                      ))}
+                    </>
+                  ) : (
                     <Link
-                      key={item.href}
-                      href={item.href}
+                      href="/b2b"
                       className="u-focus u-ui block rounded-nested px-2.5 py-2 text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
                     >
-                      {item.label}
+                      {t("registerCompany")}
                     </Link>
-                  ))}
+                  )}
                   <Divider className="my-1.5" />
                   {session?.user ? (
                     <button
@@ -874,9 +907,11 @@ export function Header() {
         // "Account", not "My account": the first row of a signed-in sheet is
         // "My account", and a heading that repeats the row under it reads as a
         // stutter. For a visitor with no session there is no "my" yet.
-        accountLabel={t("account")}
+        accountLabel={anonymous ? t("account") : t("personalAccount")}
+        businessLabel={t("businessWorkspace")}
         items={mobileItems}
         accountItems={mobileAccountItems}
+        businessItems={mobileBusinessItems}
         // The desktop account menu is hidden below lg, so without these the
         // phone had no sign-in link and no way at all to sign out.
         signIn={{ href: "/login", label: t("signIn"), icon: LogIn }}

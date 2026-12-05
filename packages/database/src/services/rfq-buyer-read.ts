@@ -97,7 +97,9 @@ export async function getBuyerRFQDealLedger(input: {
       member.user.deletedAt ||
       member.company.status !== "ACTIVE" ||
       member.company.deletedAt ||
-      member.role !== member.user.role ||
+      !["CONSUMER", "COMPANY_ADMIN", "COMPANY_BUYER", "COMPANY_APPROVER"].includes(
+        member.user.role,
+      ) ||
       !BUYER_WORKSPACE_ROLES.has(member.role)
     ) {
       return null;
@@ -256,22 +258,25 @@ export async function getBuyerRFQDealLedger(input: {
       awardByAt: iso(rfq.awardByAt),
       expiresAt: iso(rfq.expiresAt),
       acceptedQuoteId: rfq.acceptedQuoteId,
-      canAward: member.role === "COMPANY_ADMIN" || (member.role === "COMPANY_BUYER" && rfq.buyerId === input.actorId),
+      canAward:
+        member.role === "COMPANY_ADMIN" ||
+        (member.role === "COMPANY_BUYER" && rfq.buyerId === input.actorId),
       items: rfq.items.map(({ unitQuoted: _legacyPrice, ...item }) => item),
       quotes,
-      legacyQuote: quotes.length === 0 && rfq.seller
-        ? {
-            sellerName: rfq.seller.businessNameEn,
-            sellerTier: rfq.seller.tier,
-            total: rfq.totalQuoted ? decimal(rfq.totalQuoted) : null,
-            items: rfq.items.map((item) => ({
-              id: item.id,
-              nameEn: item.nameEn,
-              quantity: item.quantity,
-              unitQuoted: item.unitQuoted ? decimal(item.unitQuoted) : null,
-            })),
-          }
-        : null,
+      legacyQuote:
+        quotes.length === 0 && rfq.seller
+          ? {
+              sellerName: rfq.seller.businessNameEn,
+              sellerTier: rfq.seller.tier,
+              total: rfq.totalQuoted ? decimal(rfq.totalQuoted) : null,
+              items: rfq.items.map((item) => ({
+                id: item.id,
+                nameEn: item.nameEn,
+                quantity: item.quantity,
+                unitQuoted: item.unitQuoted ? decimal(item.unitQuoted) : null,
+              })),
+            }
+          : null,
     };
   });
 }

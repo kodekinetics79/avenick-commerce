@@ -24,19 +24,31 @@ export interface PurchaseOrderLineInput {
 const money = (value: number) => Number(value.toFixed(2));
 
 function selectPrice(
-  prices: { id: string; type: string; currency: string; minQty: number; maxQty: number | null; price: Prisma.Decimal; vatRate: Prisma.Decimal; isActive: boolean }[],
+  prices: {
+    id: string;
+    type: string;
+    currency: string;
+    minQty: number;
+    maxQty: number | null;
+    price: Prisma.Decimal;
+    vatRate: Prisma.Decimal;
+    isActive: boolean;
+  }[],
   currency: Currency,
   quantity: number,
 ) {
-  return prices
-    .filter((price) =>
-      price.isActive &&
-      price.type === "B2B" &&
-      price.currency === currency &&
-      price.minQty <= quantity &&
-      (price.maxQty == null || quantity <= price.maxQty),
-    )
-    .sort((a, b) => b.minQty - a.minQty)[0] ?? null;
+  return (
+    prices
+      .filter(
+        (price) =>
+          price.isActive &&
+          price.type === "B2B" &&
+          price.currency === currency &&
+          price.minQty <= quantity &&
+          (price.maxQty == null || quantity <= price.maxQty),
+      )
+      .sort((a, b) => b.minQty - a.minQty)[0] ?? null
+  );
 }
 
 async function pricePOLines(
@@ -44,17 +56,21 @@ async function pricePOLines(
   requested: PurchaseOrderLineInput[],
   client: Pick<Prisma.TransactionClient, "product"> = db,
 ) {
-  if (requested.length === 0) throw new Error("Purchase order must contain at least one product line");
+  if (requested.length === 0)
+    throw new Error("Purchase order must contain at least one product line");
 
   const normalized = new Map<string, PurchaseOrderLineInput>();
   for (const input of requested) {
     if (!Number.isInteger(input.quantity) || input.quantity <= 0 || input.quantity > 100000) {
-      throw new Error("Purchase-order quantity must be a positive whole number within the checkout limit");
+      throw new Error(
+        "Purchase-order quantity must be a positive whole number within the checkout limit",
+      );
     }
     const key = `${input.productId}::${input.variantId ?? ""}`;
     const current = normalized.get(key);
     const quantity = (current?.quantity ?? 0) + input.quantity;
-    if (quantity > 100000) throw new Error("Combined purchase-order quantity exceeds the checkout limit");
+    if (quantity > 100000)
+      throw new Error("Combined purchase-order quantity exceeds the checkout limit");
     normalized.set(key, { productId: input.productId, variantId: input.variantId, quantity });
   }
 
@@ -66,7 +82,10 @@ async function pricePOLines(
       seller: { select: { id: true, status: true, deletedAt: true } },
       variants: {
         select: {
-          id: true, isActive: true, sku: true, nameEn: true,
+          id: true,
+          isActive: true,
+          sku: true,
+          nameEn: true,
           prices: true,
         },
       },
@@ -90,7 +109,8 @@ async function pricePOLines(
       ? product.variants.find((row) => row.id === input.variantId)
       : undefined;
     if (input.variantId) {
-      if (!variant?.isActive) throw new Error(`Selected variant is unavailable for "${product.nameEn}"`);
+      if (!variant?.isActive)
+        throw new Error(`Selected variant is unavailable for "${product.nameEn}"`);
     }
 
     // A selected variant's commercial truth overrides the base SKU. Base prices
@@ -101,7 +121,7 @@ async function pricePOLines(
     const unitPrice = Number(price.price);
     const lineSubtotal = money(unitPrice * input.quantity);
     const vatRate = Number(price.vatRate);
-    const lineVat = money(lineSubtotal * vatRate / 100);
+    const lineVat = money((lineSubtotal * vatRate) / 100);
     net += lineSubtotal;
     vat += lineVat;
 
@@ -134,7 +154,12 @@ async function pricePOLines(
 
 type PolicyClient = Pick<Prisma.TransactionClient, "approvalPolicy">;
 
-async function governingPolicy(client: PolicyClient, companyId: string, currency: Currency, total: number) {
+async function governingPolicy(
+  client: PolicyClient,
+  companyId: string,
+  currency: Currency,
+  total: number,
+) {
   return client.approvalPolicy.findFirst({
     where: { companyId, isActive: true, currency, thresholdAmount: { lte: total } },
     orderBy: { thresholdAmount: "desc" },
@@ -144,22 +169,35 @@ async function governingPolicy(client: PolicyClient, companyId: string, currency
 function approvalEvidence(
   currency: Currency,
   total: number,
-  lines: Array<{ productId: string; variantId?: string | null; quantity: number; unitPrice: Prisma.Decimal | number; vatRate: Prisma.Decimal | number; priceSourceId?: string | null }>,
+  lines: Array<{
+    productId: string;
+    variantId?: string | null;
+    quantity: number;
+    unitPrice: Prisma.Decimal | number;
+    vatRate: Prisma.Decimal | number;
+    priceSourceId?: string | null;
+  }>,
   policy: Awaited<ReturnType<typeof governingPolicy>>,
   requesterSpendLimit?: number | null,
 ) {
-  const commercialFingerprint = commercialSnapshotFingerprint(currency, total, lines.map((line) => ({
-    ...line,
-    unitPrice: Number(line.unitPrice),
-    vatRate: Number(line.vatRate),
-  })));
+  const commercialFingerprint = commercialSnapshotFingerprint(
+    currency,
+    total,
+    lines.map((line) => ({
+      ...line,
+      unitPrice: Number(line.unitPrice),
+      vatRate: Number(line.vatRate),
+    })),
+  );
   const snapshot = buildApprovalDecisionSnapshot({
     commercialFingerprint,
     requesterSpendLimit,
-    policy: policy ? {
-      ...policy,
-      thresholdAmount: Number(policy.thresholdAmount),
-    } : null,
+    policy: policy
+      ? {
+          ...policy,
+          thresholdAmount: Number(policy.thresholdAmount),
+        }
+      : null,
   });
   return { commercialFingerprint, snapshot };
 }
@@ -216,7 +254,9 @@ export async function updateGovernedCompanyMember(input: {
     throw new Error("Spend limit must be a non-negative number");
   }
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`,
+    );
     await input.afterGovernanceLock?.();
     const candidate = await tx.companyMember.findFirst({
       where: { id: input.memberId, companyId: input.companyId },
@@ -224,14 +264,18 @@ export async function updateGovernedCompanyMember(input: {
     if (!candidate) throw new Error("Company member not found");
     await lockUserCommerceRows(tx, [input.actorId, candidate.userId]);
     const actor = await requireCurrentCompanyActor(tx, input);
-    if (actor.role !== "COMPANY_ADMIN") throw new Error("Current company admin authority is required");
-    const current = await tx.companyMember.findFirst({ where: { id: input.memberId, companyId: input.companyId } });
+    if (actor.role !== "COMPANY_ADMIN")
+      throw new Error("Current company admin authority is required");
+    const current = await tx.companyMember.findFirst({
+      where: { id: input.memberId, companyId: input.companyId },
+    });
     if (!current) throw new Error("Company member not found");
 
     const roleChanged = current.role !== input.role;
-    const spendChanged = current.spendLimit == null
-      ? input.spendLimit != null
-      : input.spendLimit == null || Number(current.spendLimit) !== input.spendLimit;
+    const spendChanged =
+      current.spendLimit == null
+        ? input.spendLimit != null
+        : input.spendLimit == null || Number(current.spendLimit) !== input.spendLimit;
     const activeChanged = input.isActive != null && current.isActive !== input.isActive;
     const governanceChanged = roleChanged || spendChanged || activeChanged;
     const affected = governanceChanged
@@ -262,39 +306,69 @@ export async function updateGovernedCompanyMember(input: {
       : [];
 
     const member = await tx.companyMember.update({
-      where: { id: current.id }, data: {
-        role: input.role, spendLimit: input.spendLimit,
+      where: { id: current.id },
+      data: {
+        role: input.role,
+        spendLimit: input.spendLimit,
         ...(input.isActive == null ? {} : { isActive: input.isActive }),
       },
     });
-    await tx.user.update({ where: { id: current.userId }, data: { role: input.role } });
     const reason = "Company member approval authority or spend limit changed; reapproval required";
     if (affected.length) {
       await tx.purchaseOrder.updateMany({
         where: { id: { in: affected.map((po) => po.id) }, status: "APPROVED" },
         data: {
-          status: "PENDING_APPROVAL", approverId: null, approvedAt: null,
-          approvalSnapshot: Prisma.DbNull, approvedCommercialFingerprint: null,
-          rejectionReason: reason, approvalVersion: { increment: 1 },
+          status: "PENDING_APPROVAL",
+          approverId: null,
+          approvedAt: null,
+          approvalSnapshot: Prisma.DbNull,
+          approvedCommercialFingerprint: null,
+          rejectionReason: reason,
+          approvalVersion: { increment: 1 },
         },
       });
-      await tx.auditLog.createMany({ data: affected.map((po) => ({
-        actorId: input.actorId, entityType: "PurchaseOrder", entityId: po.id,
-        action: AuditAction.STATUS_CHANGE,
-        before: { status: "APPROVED", approvalVersion: po.approvalVersion },
-        after: { status: "PENDING_APPROVAL", reason: "MEMBER_GOVERNANCE_CHANGED", detail: reason },
-      })) });
+      await tx.auditLog.createMany({
+        data: affected.map((po) => ({
+          actorId: input.actorId,
+          entityType: "PurchaseOrder",
+          entityId: po.id,
+          action: AuditAction.STATUS_CHANGE,
+          before: { status: "APPROVED", approvalVersion: po.approvalVersion },
+          after: {
+            status: "PENDING_APPROVAL",
+            reason: "MEMBER_GOVERNANCE_CHANGED",
+            detail: reason,
+          },
+        })),
+      });
     }
-    await tx.auditLog.create({ data: {
-      actorId: input.actorId, entityType: "CompanyMember", entityId: current.id, action: AuditAction.UPDATE,
-      before: { companyId: input.companyId, role: current.role, spendLimit: current.spendLimit, isActive: current.isActive },
-      after: {
-        companyId: input.companyId, role: input.role, spendLimit: input.spendLimit, isActive: member.isActive,
-        invalidatedPurchaseOrderIds: affected.map((po) => po.id),
-        preservedPlacementClaims: inFlight,
+    await tx.auditLog.create({
+      data: {
+        actorId: input.actorId,
+        entityType: "CompanyMember",
+        entityId: current.id,
+        action: AuditAction.UPDATE,
+        before: {
+          companyId: input.companyId,
+          role: current.role,
+          spendLimit: current.spendLimit,
+          isActive: current.isActive,
+        },
+        after: {
+          companyId: input.companyId,
+          role: input.role,
+          spendLimit: input.spendLimit,
+          isActive: member.isActive,
+          invalidatedPurchaseOrderIds: affected.map((po) => po.id),
+          preservedPlacementClaims: inFlight,
+        },
       },
-    } });
-    return { member, invalidatedPurchaseOrderIds: affected.map((po) => po.id), preservedPlacementClaims: inFlight };
+    });
+    return {
+      member,
+      invalidatedPurchaseOrderIds: affected.map((po) => po.id),
+      preservedPlacementClaims: inFlight,
+    };
   });
 }
 
@@ -309,18 +383,23 @@ export async function createGovernedApprovalPolicy(input: {
   afterGovernanceLocks?: () => Promise<void>;
 }) {
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`,
+    );
     await lockUserCommerceRows(tx, [input.actorId]);
     await input.afterGovernanceLocks?.();
     const actor = await requireCurrentCompanyActor(tx, input);
-    if (actor.role !== "COMPANY_ADMIN") throw new Error("Current company admin authority is required");
-    const policy = await tx.approvalPolicy.create({ data: {
-      companyId: input.companyId,
-      name: input.name,
-      thresholdAmount: input.thresholdAmount,
-      currency: input.currency,
-      approverRole: input.approverRole,
-    } });
+    if (actor.role !== "COMPANY_ADMIN")
+      throw new Error("Current company admin authority is required");
+    const policy = await tx.approvalPolicy.create({
+      data: {
+        companyId: input.companyId,
+        name: input.name,
+        thresholdAmount: input.thresholdAmount,
+        currency: input.currency,
+        approverRole: input.approverRole,
+      },
+    });
     await invalidateApprovedPOs(tx, {
       companyId: input.companyId,
       currency: input.currency,
@@ -340,14 +419,22 @@ export async function setGovernedApprovalPolicyActive(input: {
   afterGovernanceLocks?: () => Promise<void>;
 }) {
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`,
+    );
     await lockUserCommerceRows(tx, [input.actorId]);
     await input.afterGovernanceLocks?.();
     const actor = await requireCurrentCompanyActor(tx, input);
-    if (actor.role !== "COMPANY_ADMIN") throw new Error("Current company admin authority is required");
-    const policy = await tx.approvalPolicy.findFirst({ where: { id: input.policyId, companyId: input.companyId } });
+    if (actor.role !== "COMPANY_ADMIN")
+      throw new Error("Current company admin authority is required");
+    const policy = await tx.approvalPolicy.findFirst({
+      where: { id: input.policyId, companyId: input.companyId },
+    });
     if (!policy) throw new Error("Approval policy not found");
-    const updated = await tx.approvalPolicy.update({ where: { id: policy.id }, data: { isActive: input.isActive } });
+    const updated = await tx.approvalPolicy.update({
+      where: { id: policy.id },
+      data: { isActive: input.isActive },
+    });
     await invalidateApprovedPOs(tx, {
       companyId: input.companyId,
       currency: policy.currency,
@@ -376,17 +463,29 @@ export async function createGovernedPurchaseOrder(input: {
   const poNumber = `PO-${new Date().getFullYear()}-${stamp}${random}`;
 
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`,
+    );
     await lockUserCommerceRows(tx, [input.requesterId]);
     await input.afterGovernanceLocks?.();
-    const requester = await requireCurrentCompanyActor(tx, { companyId: input.companyId, actorId: input.requesterId });
+    const requester = await requireCurrentCompanyActor(tx, {
+      companyId: input.companyId,
+      actorId: input.requesterId,
+    });
     const requesterSpendLimit = requester.spendLimit == null ? null : Number(requester.spendLimit);
     // Resolve again under the company policy lock so creation cannot race a
     // policy mutation and accidentally auto-approve under stale rules.
     const lockedPolicy = await governingPolicy(tx, input.companyId, input.currency, priced.gross);
-    const lockedOverRequesterLimit = requesterSpendLimit != null && priced.gross > requesterSpendLimit;
+    const lockedOverRequesterLimit =
+      requesterSpendLimit != null && priced.gross > requesterSpendLimit;
     const lockedNeedsApproval = Boolean(lockedPolicy || lockedOverRequesterLimit);
-    const evidence = approvalEvidence(input.currency, priced.gross, priced.lines, lockedPolicy, requesterSpendLimit);
+    const evidence = approvalEvidence(
+      input.currency,
+      priced.gross,
+      priced.lines,
+      lockedPolicy,
+      requesterSpendLimit,
+    );
     const purchaseOrder = await tx.purchaseOrder.create({
       data: {
         poNumber,
@@ -397,12 +496,14 @@ export async function createGovernedPurchaseOrder(input: {
         total: priced.gross,
         requiredDate: input.requiredDate,
         notes: input.notes,
-        ...(!lockedNeedsApproval ? {
-          approvalSnapshot: evidence.snapshot,
-          approvedCommercialFingerprint: evidence.commercialFingerprint,
-          approvalVersion: 1,
-          approvedAt: new Date(),
-        } : {}),
+        ...(!lockedNeedsApproval
+          ? {
+              approvalSnapshot: evidence.snapshot,
+              approvedCommercialFingerprint: evidence.commercialFingerprint,
+              approvalVersion: 1,
+              approvedAt: new Date(),
+            }
+          : {}),
         items: {
           create: priced.lines.map((line) => ({
             productId: line.productId,
@@ -459,9 +560,13 @@ export async function transitionGovernedPurchaseOrder(input: {
   afterApprovalLocks?: () => Promise<void>;
 }) {
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`,
+    );
     await lockUserCommerceRows(tx, [input.actorId]);
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${input.purchaseOrderId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${input.purchaseOrderId}`}))`,
+    );
     await input.afterApprovalLocks?.();
     const po = await tx.purchaseOrder.findFirst({
       where: { id: input.purchaseOrderId, companyId: input.companyId },
@@ -469,9 +574,8 @@ export async function transitionGovernedPurchaseOrder(input: {
     });
     if (!po) throw new Error("Purchase order not found");
 
-    const allowed = input.action === "cancel"
-      ? ["DRAFT", "PENDING_APPROVAL", "APPROVED"]
-      : ["PENDING_APPROVAL"];
+    const allowed =
+      input.action === "cancel" ? ["DRAFT", "PENDING_APPROVAL", "APPROVED"] : ["PENDING_APPROVAL"];
     if (!allowed.includes(po.status)) throw new Error("Transition is not allowed");
 
     const policy = await governingPolicy(tx, po.companyId, po.currency, Number(po.total));
@@ -479,24 +583,35 @@ export async function transitionGovernedPurchaseOrder(input: {
       where: { userId: po.requesterId },
       select: { companyId: true, isActive: true, spendLimit: true },
     });
-    const requesterSpendLimit = requesterMembership?.isActive && requesterMembership.companyId === po.companyId
-      ? requesterMembership.spendLimit == null ? null : Number(requesterMembership.spendLimit)
-      : null;
+    const requesterSpendLimit =
+      requesterMembership?.isActive && requesterMembership.companyId === po.companyId
+        ? requesterMembership.spendLimit == null
+          ? null
+          : Number(requesterMembership.spendLimit)
+        : null;
     const actorMembership = await requireCurrentCompanyActor(tx, input);
     if (input.action === "cancel") {
-      const canCancel = po.requesterId === input.actorId || ["COMPANY_ADMIN", "COMPANY_APPROVER"].includes(actorMembership.role);
-      if (!canCancel) throw new Error("Only the requester or a current approver can cancel this purchase order");
+      const canCancel =
+        po.requesterId === input.actorId ||
+        ["COMPANY_ADMIN", "COMPANY_APPROVER"].includes(actorMembership.role);
+      if (!canCancel)
+        throw new Error("Only the requester or a current approver can cancel this purchase order");
     }
     if (["approve", "reject"].includes(input.action)) {
       const actorRole = actorMembership.role;
-      const permitted = actorRole === "COMPANY_ADMIN" || (!policy
-        ? actorRole === "COMPANY_APPROVER"
-        : actorRole === policy.approverRole);
-      if (!permitted) throw new Error(policy ? `Approval requires ${policy.approverRole}` : "Approver role required");
+      const permitted =
+        actorRole === "COMPANY_ADMIN" ||
+        (!policy ? actorRole === "COMPANY_APPROVER" : actorRole === policy.approverRole);
+      if (!permitted)
+        throw new Error(
+          policy ? `Approval requires ${policy.approverRole}` : "Approver role required",
+        );
       if (input.action === "approve" && po.requesterId === input.actorId) {
         const alternativeApprovers = await tx.companyMember.count({
           where: {
-            companyId: input.companyId, isActive: true, userId: { not: input.actorId },
+            companyId: input.companyId,
+            isActive: true,
+            userId: { not: input.actorId },
             user: { status: "ACTIVE", deletedAt: null },
             role: policy
               ? { in: ["COMPANY_ADMIN", policy.approverRole] }
@@ -509,45 +624,61 @@ export async function transitionGovernedPurchaseOrder(input: {
       }
     }
 
-    const status = input.action === "approve" ? "APPROVED" : input.action === "reject" ? "REJECTED" : "CANCELLED";
-    const evidence = approvalEvidence(po.currency, Number(po.total), po.items, policy, requesterSpendLimit);
+    const status =
+      input.action === "approve"
+        ? "APPROVED"
+        : input.action === "reject"
+          ? "REJECTED"
+          : "CANCELLED";
+    const evidence = approvalEvidence(
+      po.currency,
+      Number(po.total),
+      po.items,
+      policy,
+      requesterSpendLimit,
+    );
     const claimed = await tx.purchaseOrder.updateMany({
       where: { id: po.id, status: po.status },
       data: {
         status,
-        ...(input.action === "approve" ? {
-          approverId: input.actorId,
-          rejectionReason: null,
-          approvalSnapshot: evidence.snapshot,
-          approvedCommercialFingerprint: evidence.commercialFingerprint,
-          approvedAt: new Date(),
-          approvalVersion: { increment: 1 },
-        } : {
-          ...(input.action === "reject" ? { rejectionReason: "Rejected by approver" } : {}),
-          approvalSnapshot: Prisma.DbNull,
-          approvedCommercialFingerprint: null,
-          approvedAt: null,
-          approvalVersion: { increment: 1 },
-        }),
+        ...(input.action === "approve"
+          ? {
+              approverId: input.actorId,
+              rejectionReason: null,
+              approvalSnapshot: evidence.snapshot,
+              approvedCommercialFingerprint: evidence.commercialFingerprint,
+              approvedAt: new Date(),
+              approvalVersion: { increment: 1 },
+            }
+          : {
+              ...(input.action === "reject" ? { rejectionReason: "Rejected by approver" } : {}),
+              approvalSnapshot: Prisma.DbNull,
+              approvedCommercialFingerprint: null,
+              approvedAt: null,
+              approvalVersion: { increment: 1 },
+            }),
       },
     });
-    if (claimed.count !== 1) throw new Error("Purchase order changed concurrently; reload and retry");
+    if (claimed.count !== 1)
+      throw new Error("Purchase order changed concurrently; reload and retry");
 
     const updated = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } });
-    await tx.auditLog.create({ data: {
-      actorId: input.actorId,
-      entityType: "PurchaseOrder",
-      entityId: po.id,
-      action: AuditAction.STATUS_CHANGE,
-      before: { status: po.status, approvalVersion: po.approvalVersion },
-      after: {
-        status,
-        approvalVersion: updated.approvalVersion,
-        lineCount: po.items.length,
-        approverId: input.action === "approve" ? input.actorId : undefined,
-        approvalSnapshot: input.action === "approve" ? evidence.snapshot : undefined,
+    await tx.auditLog.create({
+      data: {
+        actorId: input.actorId,
+        entityType: "PurchaseOrder",
+        entityId: po.id,
+        action: AuditAction.STATUS_CHANGE,
+        before: { status: po.status, approvalVersion: po.approvalVersion },
+        after: {
+          status,
+          approvalVersion: updated.approvalVersion,
+          lineCount: po.items.length,
+          approverId: input.action === "approve" ? input.actorId : undefined,
+          approvalSnapshot: input.action === "approve" ? evidence.snapshot : undefined,
+        },
       },
-    } });
+    });
     return updated;
   });
 }
@@ -568,9 +699,13 @@ export async function placeGovernedPurchaseOrder(input: {
   faultAfterOrderedTransition?: () => void;
 }) {
   const claim = await db.$transaction(async (tx) => {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`,
+    );
     await lockUserCommerceRows(tx, [input.actorId]);
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${input.purchaseOrderId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${input.purchaseOrderId}`}))`,
+    );
     await input.afterPlacementLocks?.();
     const po = await tx.purchaseOrder.findFirst({
       where: { id: input.purchaseOrderId, companyId: input.companyId },
@@ -578,9 +713,15 @@ export async function placeGovernedPurchaseOrder(input: {
     });
     if (!po) throw new Error("Purchase order not found");
     const actor = await requireCurrentCompanyActor(tx, input);
-    const canPlace = po.requesterId === input.actorId || ["COMPANY_ADMIN", "COMPANY_APPROVER"].includes(actor.role);
-    if (!canPlace) throw new Error("Only the requester or a current approver can place this purchase order");
-    const existing = await tx.order.findFirst({ where: { purchaseOrderId: po.id }, orderBy: { createdAt: "asc" } });
+    const canPlace =
+      po.requesterId === input.actorId ||
+      ["COMPANY_ADMIN", "COMPANY_APPROVER"].includes(actor.role);
+    if (!canPlace)
+      throw new Error("Only the requester or a current approver can place this purchase order");
+    const existing = await tx.order.findFirst({
+      where: { purchaseOrderId: po.id },
+      orderBy: { createdAt: "asc" },
+    });
     if (existing) {
       return { kind: "existing" as const, order: existing };
     }
@@ -588,45 +729,97 @@ export async function placeGovernedPurchaseOrder(input: {
       throw new Error("Only an approved purchase order can be placed");
     }
     if (po.items.length === 0) {
-      throw new Error("Legacy header-only purchase orders cannot be placed; recreate the PO with product lines");
+      throw new Error(
+        "Legacy header-only purchase orders cannot be placed; recreate the PO with product lines",
+      );
     }
 
     const current = await pricePOLines(
       po.currency,
-      po.items.map((line) => ({ productId: line.productId, variantId: line.variantId ?? undefined, quantity: line.quantity })),
+      po.items.map((line) => ({
+        productId: line.productId,
+        variantId: line.variantId ?? undefined,
+        quantity: line.quantity,
+      })),
       tx,
     );
-    const currentByKey = new Map(current.lines.map((line) => [`${line.productId}::${line.variantId ?? ""}`, line]));
+    const currentByKey = new Map(
+      current.lines.map((line) => [`${line.productId}::${line.variantId ?? ""}`, line]),
+    );
     const changed = po.items.find((approved) => {
       const now = currentByKey.get(`${approved.productId}::${approved.variantId ?? ""}`);
-      return !now || now.priceSourceId !== approved.priceSourceId ||
+      return (
+        !now ||
+        now.priceSourceId !== approved.priceSourceId ||
         Math.abs(now.unitPrice - Number(approved.unitPrice)) > 0.0001 ||
-        Math.abs(now.vatRate - Number(approved.vatRate)) > 0.0001;
+        Math.abs(now.vatRate - Number(approved.vatRate)) > 0.0001
+      );
     });
     const currentPolicy = await tx.approvalPolicy.findFirst({
-      where: { companyId: po.companyId, isActive: true, currency: po.currency, thresholdAmount: { lte: current.gross } },
+      where: {
+        companyId: po.companyId,
+        isActive: true,
+        currency: po.currency,
+        thresholdAmount: { lte: current.gross },
+      },
       orderBy: { thresholdAmount: "desc" },
     });
     const membership = await tx.companyMember.findUnique({
-      where: { userId: po.requesterId }, select: { companyId: true, isActive: true, spendLimit: true },
+      where: { userId: po.requesterId },
+      select: { companyId: true, isActive: true, spendLimit: true },
     });
-    const spendLimit = membership?.isActive && membership.companyId === po.companyId
-      ? membership.spendLimit == null ? null : Number(membership.spendLimit) : null;
-    const evidence = approvalEvidence(po.currency, current.gross, current.lines, currentPolicy, spendLimit);
-    const evidenceChanged = Boolean(changed) || po.approvedCommercialFingerprint !== evidence.commercialFingerprint ||
+    const spendLimit =
+      membership?.isActive && membership.companyId === po.companyId
+        ? membership.spendLimit == null
+          ? null
+          : Number(membership.spendLimit)
+        : null;
+    const evidence = approvalEvidence(
+      po.currency,
+      current.gross,
+      current.lines,
+      currentPolicy,
+      spendLimit,
+    );
+    const evidenceChanged =
+      Boolean(changed) ||
+      po.approvedCommercialFingerprint !== evidence.commercialFingerprint ||
       !approvalSnapshotsMatch(po.approvalSnapshot, evidence.snapshot);
     if (evidenceChanged) {
-      const detail = changed ? `Commercial terms changed for ${changed.sku}` : "Approval policy or approved total changed";
-      await tx.purchaseOrder.update({ where: { id: po.id }, data: {
-        status: "PENDING_APPROVAL", approverId: null, approvedAt: null,
-        approvalSnapshot: Prisma.DbNull, approvedCommercialFingerprint: null,
-        rejectionReason: `${detail}; reapproval required before placement`, approvalVersion: { increment: 1 },
-      } });
-      await tx.auditLog.create({ data: {
-        actorId: input.actorId, entityType: "PurchaseOrder", entityId: po.id, action: AuditAction.STATUS_CHANGE,
-        before: { status: po.status, total: Number(po.total), approvalVersion: po.approvalVersion },
-        after: { status: "PENDING_APPROVAL", reason: "APPROVAL_EVIDENCE_CHANGED", detail, currentTotal: current.gross },
-      } });
+      const detail = changed
+        ? `Commercial terms changed for ${changed.sku}`
+        : "Approval policy or approved total changed";
+      await tx.purchaseOrder.update({
+        where: { id: po.id },
+        data: {
+          status: "PENDING_APPROVAL",
+          approverId: null,
+          approvedAt: null,
+          approvalSnapshot: Prisma.DbNull,
+          approvedCommercialFingerprint: null,
+          rejectionReason: `${detail}; reapproval required before placement`,
+          approvalVersion: { increment: 1 },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: input.actorId,
+          entityType: "PurchaseOrder",
+          entityId: po.id,
+          action: AuditAction.STATUS_CHANGE,
+          before: {
+            status: po.status,
+            total: Number(po.total),
+            approvalVersion: po.approvalVersion,
+          },
+          after: {
+            status: "PENDING_APPROVAL",
+            reason: "APPROVAL_EVIDENCE_CHANGED",
+            detail,
+            currentTotal: current.gross,
+          },
+        },
+      });
       return { kind: "invalidated" as const, detail };
     }
     if (po.status === "APPROVED") {
@@ -639,7 +832,11 @@ export async function placeGovernedPurchaseOrder(input: {
   });
 
   if (claim.kind === "existing") {
-    await finalizeInternalOrderPayment({ orderId: claim.order.id, method: "BANK_TRANSFER", actorId: input.actorId });
+    await finalizeInternalOrderPayment({
+      orderId: claim.order.id,
+      method: "BANK_TRANSFER",
+      actorId: input.actorId,
+    });
     await finalizePlacedPurchaseOrder({ ...input, order: claim.order, recovered: true });
     return claim.order;
   }
@@ -685,46 +882,82 @@ export async function placeGovernedPurchaseOrder(input: {
   };
   let order;
   try {
-    order = await secureCreateOrder({ ...orderRequest, requestFingerprint: canonicalOrderRequest(orderRequest) });
-  } catch (error) {
-    if (claim.newlyClaimed) await db.$transaction(async (tx) => {
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${po.companyId}`}))`);
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${po.id}`}))`);
-      const linked = await tx.order.count({ where: { purchaseOrderId: po.id } });
-      if (!linked) {
-        let stillApproved = false;
-        try {
-          const fresh = await pricePOLines(po.currency, po.items.map((line) => ({
-            productId: line.productId, variantId: line.variantId ?? undefined, quantity: line.quantity,
-          })), tx);
-          const policy = await governingPolicy(tx, po.companyId, po.currency, fresh.gross);
-          const membership = await tx.companyMember.findUnique({
-            where: { userId: po.requesterId }, select: { companyId: true, isActive: true, spendLimit: true },
-          });
-          const spendLimit = membership?.isActive && membership.companyId === po.companyId
-            ? membership.spendLimit == null ? null : Number(membership.spendLimit) : null;
-          const evidence = approvalEvidence(po.currency, fresh.gross, fresh.lines, policy, spendLimit);
-          stillApproved = po.approvedCommercialFingerprint === evidence.commercialFingerprint &&
-            approvalSnapshotsMatch(po.approvalSnapshot, evidence.snapshot);
-        } catch {
-          // Missing/disabled commercial facts are approval invalidation, not a
-          // reason to leave an unrecoverable ORDERED claim behind.
-        }
-        await tx.purchaseOrder.updateMany({ where: { id: po.id, status: "PLACING" }, data: stillApproved
-          ? { status: "APPROVED" }
-          : {
-              status: "PENDING_APPROVAL", approverId: null, approvedAt: null,
-              approvalSnapshot: Prisma.DbNull, approvedCommercialFingerprint: null,
-              rejectionReason: "Approval evidence changed during failed placement; reapproval required",
-              approvalVersion: { increment: 1 },
-            },
-        });
-      }
+    order = await secureCreateOrder({
+      ...orderRequest,
+      requestFingerprint: canonicalOrderRequest(orderRequest),
     });
+  } catch (error) {
+    if (claim.newlyClaimed)
+      await db.$transaction(async (tx) => {
+        await tx.$executeRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${po.companyId}`}))`,
+        );
+        await tx.$executeRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${po.id}`}))`,
+        );
+        const linked = await tx.order.count({ where: { purchaseOrderId: po.id } });
+        if (!linked) {
+          let stillApproved = false;
+          try {
+            const fresh = await pricePOLines(
+              po.currency,
+              po.items.map((line) => ({
+                productId: line.productId,
+                variantId: line.variantId ?? undefined,
+                quantity: line.quantity,
+              })),
+              tx,
+            );
+            const policy = await governingPolicy(tx, po.companyId, po.currency, fresh.gross);
+            const membership = await tx.companyMember.findUnique({
+              where: { userId: po.requesterId },
+              select: { companyId: true, isActive: true, spendLimit: true },
+            });
+            const spendLimit =
+              membership?.isActive && membership.companyId === po.companyId
+                ? membership.spendLimit == null
+                  ? null
+                  : Number(membership.spendLimit)
+                : null;
+            const evidence = approvalEvidence(
+              po.currency,
+              fresh.gross,
+              fresh.lines,
+              policy,
+              spendLimit,
+            );
+            stillApproved =
+              po.approvedCommercialFingerprint === evidence.commercialFingerprint &&
+              approvalSnapshotsMatch(po.approvalSnapshot, evidence.snapshot);
+          } catch {
+            // Missing/disabled commercial facts are approval invalidation, not a
+            // reason to leave an unrecoverable ORDERED claim behind.
+          }
+          await tx.purchaseOrder.updateMany({
+            where: { id: po.id, status: "PLACING" },
+            data: stillApproved
+              ? { status: "APPROVED" }
+              : {
+                  status: "PENDING_APPROVAL",
+                  approverId: null,
+                  approvedAt: null,
+                  approvalSnapshot: Prisma.DbNull,
+                  approvedCommercialFingerprint: null,
+                  rejectionReason:
+                    "Approval evidence changed during failed placement; reapproval required",
+                  approvalVersion: { increment: 1 },
+                },
+          });
+        }
+      });
     throw error;
   }
 
-  await finalizeInternalOrderPayment({ orderId: order.id, method: "BANK_TRANSFER", actorId: input.actorId });
+  await finalizeInternalOrderPayment({
+    orderId: order.id,
+    method: "BANK_TRANSFER",
+    actorId: input.actorId,
+  });
 
   await finalizePlacedPurchaseOrder({ ...input, order, recovered: false });
 
@@ -740,8 +973,12 @@ async function finalizePlacedPurchaseOrder(input: {
   faultAfterOrderedTransition?: () => void;
 }) {
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`);
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${input.purchaseOrderId}`}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`company-approval:${input.companyId}`}))`,
+    );
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${input.purchaseOrderId}`}))`,
+    );
     const po = await tx.purchaseOrder.findFirst({
       where: { id: input.purchaseOrderId, companyId: input.companyId },
       select: { id: true, status: true, total: true },
@@ -767,21 +1004,23 @@ async function finalizePlacedPurchaseOrder(input: {
       input.faultAfterOrderedTransition?.();
     }
     if (!existingAudit) {
-      await tx.auditLog.create({ data: {
-        actorId: input.actorId,
-        entityType: "PurchaseOrder",
-        entityId: po.id,
-        action: AuditAction.STATUS_CHANGE,
-        before: { status: po.status },
-        after: {
-          status: "ORDERED",
-          orderId: input.order.id,
-          orderNumber: input.order.orderNumber,
-          approvedTotal: Number(po.total),
-          placedTotal: Number(input.order.total),
-          recovered: input.recovered,
+      await tx.auditLog.create({
+        data: {
+          actorId: input.actorId,
+          entityType: "PurchaseOrder",
+          entityId: po.id,
+          action: AuditAction.STATUS_CHANGE,
+          before: { status: po.status },
+          after: {
+            status: "ORDERED",
+            orderId: input.order.id,
+            orderNumber: input.order.orderNumber,
+            approvedTotal: Number(po.total),
+            placedTotal: Number(input.order.total),
+            recovered: input.recovered,
+          },
         },
-      } });
+      });
     }
   });
 }

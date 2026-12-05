@@ -1,13 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MobileNav } from "../mobile-nav";
 
@@ -21,21 +15,22 @@ vi.mock("../locale-toggle", () => ({
 }));
 // Model Next's navigation after its caller's handler, without leaving jsdom.
 vi.mock("next/link", () => ({
-  default: React.forwardRef<HTMLAnchorElement, React.ComponentProps<"a">>(
-    function Link({ onClick, ...props }, ref) {
-      return (
-        <a
-          {...props}
-          ref={ref}
-          onClick={(event) => {
-            onClick?.(event);
-            navigation.prevented = event.defaultPrevented;
-            event.preventDefault();
-          }}
-        />
-      );
-    },
-  ),
+  default: React.forwardRef<HTMLAnchorElement, React.ComponentProps<"a">>(function Link(
+    { onClick, ...props },
+    ref,
+  ) {
+    return (
+      <a
+        {...props}
+        ref={ref}
+        onClick={(event) => {
+          onClick?.(event);
+          navigation.prevented = event.defaultPrevented;
+          event.preventDefault();
+        }}
+      />
+    );
+  }),
 }));
 vi.stubGlobal("React", React);
 afterEach(cleanup);
@@ -55,12 +50,14 @@ function Harness({ arabic = false }: { arabic?: boolean }) {
         title="Navigation"
         closeLabel="Close"
         navLabel="Shop navigation"
-        accountLabel="Account navigation"
+        accountLabel="Personal account navigation"
+        businessLabel="Business workspace navigation"
         items={[
           { href: "/products", label: arabic ? "المنتجات" : "Shop" },
           { href: "/products?category=tools", label: "Tools" },
         ]}
-        accountItems={[{ href: "/products?b2b=true", label: "Business" }]}
+        accountItems={[{ href: "/products?saved=true", label: "Personal" }]}
+        businessItems={[{ href: "/products?b2b=true", label: "Business" }]}
         signIn={{ href: "/products?signIn=1", label: "Sign in" }}
         action={{ href: "/products?currency=SAR", label: "Footer action" }}
         themeLabels={{ toDark: "Dark", toLight: "Light" }}
@@ -71,6 +68,13 @@ function Harness({ arabic = false }: { arabic?: boolean }) {
 }
 
 describe("mobile navigation recovery", () => {
+  it("exposes personal and business destinations as separate navigation landmarks", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(screen.getByRole("navigation", { name: "Personal account navigation" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Business workspace navigation" })).toBeTruthy();
+  });
+
   it.each(["Shop", "Tools", "Business", "Sign in", "Footer action"])(
     "dismisses on ordinary %s activation without cancelling navigation",
     async (name) => {

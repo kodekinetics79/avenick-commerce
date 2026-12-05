@@ -70,11 +70,21 @@ export async function requireCurrentAdminActor(
 ) {
   await lockUserCommerceRows(tx, [actorId, ...additionalUserIds]);
   const actor = await tx.user.findUnique({
-    where: { id: actorId }, select: { id: true, role: true, status: true, deletedAt: true },
+    where: { id: actorId },
+    select: { id: true, role: true, status: true, deletedAt: true },
   });
-  if (!actor || actor.status !== "ACTIVE" || actor.deletedAt || !["ADMIN", "SUPER_ADMIN"].includes(actor.role)
-    || (requiredRole && actor.role !== requiredRole)) {
-    throw new Error(requiredRole === "SUPER_ADMIN" ? "Current super admin authority is required" : "Current admin authority is required");
+  if (
+    !actor ||
+    actor.status !== "ACTIVE" ||
+    actor.deletedAt ||
+    !["ADMIN", "SUPER_ADMIN"].includes(actor.role) ||
+    (requiredRole && actor.role !== requiredRole)
+  ) {
+    throw new Error(
+      requiredRole === "SUPER_ADMIN"
+        ? "Current super admin authority is required"
+        : "Current admin authority is required",
+    );
   }
   return actor;
 }
@@ -83,7 +93,10 @@ export async function requireCurrentAdminActor(
 export async function requireCurrentCompanyActor(
   tx: Pick<Prisma.TransactionClient, "$executeRaw" | "companyMember">,
   input: { companyId: string; actorId: string },
-  allowedRoles?: readonly Extract<UserRole, "COMPANY_ADMIN" | "COMPANY_BUYER" | "COMPANY_APPROVER">[],
+  allowedRoles?: readonly Extract<
+    UserRole,
+    "COMPANY_ADMIN" | "COMPANY_BUYER" | "COMPANY_APPROVER"
+  >[],
 ) {
   await lockUserCommerceRows(tx, [input.actorId]);
   const actor = await tx.companyMember.findFirst({
@@ -93,11 +106,20 @@ export async function requireCurrentCompanyActor(
       company: { select: { status: true, deletedAt: true } },
     },
   });
-  if (!actor?.isActive || actor.user.status !== "ACTIVE" || actor.user.deletedAt
-    || actor.company.status !== "ACTIVE" || actor.company.deletedAt || actor.role !== actor.user.role) {
+  const companyRoles = ["COMPANY_ADMIN", "COMPANY_BUYER", "COMPANY_APPROVER"] as const;
+  const buyerIdentityRoles = ["CONSUMER", ...companyRoles] as const;
+  if (
+    !actor?.isActive ||
+    !companyRoles.includes(actor.role as (typeof companyRoles)[number]) ||
+    !buyerIdentityRoles.includes(actor.user.role as (typeof buyerIdentityRoles)[number]) ||
+    actor.user.status !== "ACTIVE" ||
+    actor.user.deletedAt ||
+    actor.company.status !== "ACTIVE" ||
+    actor.company.deletedAt
+  ) {
     throw new Error("An active current company membership is required");
   }
-  if (allowedRoles && !allowedRoles.includes(actor.role as typeof allowedRoles[number])) {
+  if (allowedRoles && !allowedRoles.includes(actor.role as (typeof allowedRoles)[number])) {
     throw new Error(`Current company role required: ${allowedRoles.join(" or ")}`);
   }
   return actor;
@@ -119,15 +141,27 @@ export async function requireCurrentSellerActor(
       sellerMemberships: { include: { seller: { select: { status: true, deletedAt: true } } } },
     },
   });
-  if (!actor || actor.status !== "ACTIVE" || actor.deletedAt) throw new Error("Current seller authority is required");
-  if (actor.role === "SELLER_OWNER" && actor.sellerProfile?.id === sellerId
-    && actor.sellerProfile.status === "ACTIVE" && !actor.sellerProfile.deletedAt) return actor;
+  if (!actor || actor.status !== "ACTIVE" || actor.deletedAt)
+    throw new Error("Current seller authority is required");
+  if (
+    actor.role === "SELLER_OWNER" &&
+    actor.sellerProfile?.id === sellerId &&
+    actor.sellerProfile.status === "ACTIVE" &&
+    !actor.sellerProfile.deletedAt
+  )
+    return actor;
   const membership = actor.sellerMemberships.find((row) => row.sellerId === sellerId);
   const permissions = typeof required === "string" ? [required] : [...new Set(required)];
-  const hasRequired = membership?.permissions.includes("*")
-    || permissions.every((permission) => membership?.permissions.includes(permission));
-  if (actor.role !== "SELLER_STAFF" || !membership?.isActive || membership.seller.status !== "ACTIVE"
-    || membership.seller.deletedAt || !hasRequired) {
+  const hasRequired =
+    membership?.permissions.includes("*") ||
+    permissions.every((permission) => membership?.permissions.includes(permission));
+  if (
+    actor.role !== "SELLER_STAFF" ||
+    !membership?.isActive ||
+    membership.seller.status !== "ACTIVE" ||
+    membership.seller.deletedAt ||
+    !hasRequired
+  ) {
     throw new Error(`Current seller permission required: ${permissions.join(" and ")}`);
   }
   return actor;
@@ -242,7 +276,11 @@ export function assertRequiredVariantSelection(
   }
 }
 
-export function assertMinimumOrderQuantity(productName: string, quantity: number, moq: number): void {
+export function assertMinimumOrderQuantity(
+  productName: string,
+  quantity: number,
+  moq: number,
+): void {
   if (!Number.isInteger(quantity) || quantity < Math.max(1, moq)) {
     throw new Error(`Minimum order quantity for "${productName}" is ${Math.max(1, moq)}`);
   }
@@ -287,7 +325,14 @@ export function resolveUnitPrice(
   quantity: number,
 ): PriceTierRow | null {
   const applicable = prices
-    .filter((p) => p.isActive && p.type === channel && p.currency === currency && p.minQty <= quantity && (p.maxQty == null || quantity <= p.maxQty))
+    .filter(
+      (p) =>
+        p.isActive &&
+        p.type === channel &&
+        p.currency === currency &&
+        p.minQty <= quantity &&
+        (p.maxQty == null || quantity <= p.maxQty),
+    )
     .sort((a, b) => b.minQty - a.minQty);
   return applicable[0] ?? null;
 }

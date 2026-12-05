@@ -13,12 +13,17 @@ type Role = (typeof ROLES)[number];
 
 const TEAM = "/b2b/team";
 
-export async function inviteMember(_prev: B2BActionState, formData: FormData): Promise<B2BActionState> {
+export async function inviteMember(
+  _prev: B2BActionState,
+  formData: FormData,
+): Promise<B2BActionState> {
   const t = actionT();
   const ctx = await getB2BContext();
   if (!ctx || ctx.member.role !== "COMPANY_ADMIN") return { error: t("act.team.adminOnly") };
 
-  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const email = String(formData.get("email") ?? "")
+    .trim()
+    .toLowerCase();
   const name = String(formData.get("name") ?? "").trim();
   const role = String(formData.get("role") ?? "COMPANY_BUYER") as Role;
   const department = String(formData.get("department") ?? "").trim() || null;
@@ -28,7 +33,8 @@ export async function inviteMember(_prev: B2BActionState, formData: FormData): P
   if (!name || !email) return { error: t("act.team.needNameEmail") };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: t("act.team.emailInvalid") };
   if (!ROLES.includes(role)) return { error: t("act.team.roleInvalid") };
-  if (spendRaw && (Number.isNaN(spendLimit) || (spendLimit ?? 0) < 0)) return { error: t("act.team.spendPositive") };
+  if (spendRaw && (Number.isNaN(spendLimit) || (spendLimit ?? 0) < 0))
+    return { error: t("act.team.spendPositive") };
 
   // A taken address used to be one dead end regardless of who held it, and the
   // commonest case by far is the colleague THIS admin invited last week and is
@@ -50,7 +56,13 @@ export async function inviteMember(_prev: B2BActionState, formData: FormData): P
   try {
     await db.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { email, firstName: firstName || name, lastName: rest.join(" ") || "—", role, status: "PENDING" },
+        data: {
+          email,
+          firstName: firstName || name,
+          lastName: rest.join(" ") || "—",
+          role: "CONSUMER",
+          status: "PENDING",
+        },
       });
       const membership = await tx.companyMember.create({
         data: { userId: user.id, companyId: ctx.companyId, role, department, spendLimit },
@@ -69,7 +81,10 @@ export async function inviteMember(_prev: B2BActionState, formData: FormData): P
     return { error: t("act.team.failed") };
   }
 
-  const inviter = await db.user.findUnique({ where: { id: ctx.userId }, select: { firstName: true, lastName: true } });
+  const inviter = await db.user.findUnique({
+    where: { id: ctx.userId },
+    select: { firstName: true, lastName: true },
+  });
   const { sent } = await sendInviteEmail({
     to: email,
     companyName: ctx.company.nameEn,
@@ -155,7 +170,11 @@ export async function resendInvite(memberId: string) {
   // different facts about different problems, and telling an administrator the
   // first when the second is true sends them to check an environment variable
   // over a colleague who has already accepted.
-  const code = delivery.sent ? "sent" : delivery.reason === "invite-not-open" ? "notOpen" : "notSent";
+  const code = delivery.sent
+    ? "sent"
+    : delivery.reason === "invite-not-open"
+      ? "notOpen"
+      : "notSent";
 
   // No row changes, so this AuditLog entry is the ONLY record that a second
   // invitation was posted, by whom, and whether the provider took it. The enum
@@ -183,7 +202,6 @@ export async function resendInvite(memberId: string) {
   // redirect() throws by design and must not sit inside a try block above it.
   redirect(`${TEAM}?invite=${code}`);
 }
-
 
 /**
  * Admit an applicant who has confirmed their address.
@@ -238,12 +256,22 @@ export async function approveJoinRequest(
       // administrators clicking approve at once must produce one membership.
       const decided = await tx.companyJoinRequest.updateMany({
         where: { id: request.id, status: { in: ["PENDING_ADMIN_APPROVAL", "REJECTED"] } },
-        data: { status: "APPROVED", decidedById: ctx.userId, decidedAt: new Date(), rejectionReason: null },
+        data: {
+          status: "APPROVED",
+          decidedById: ctx.userId,
+          decidedAt: new Date(),
+          rejectionReason: null,
+        },
       });
       if (decided.count !== 1) return false;
 
       const membership = await tx.companyMember.create({
-        data: { userId: request.userId, companyId: ctx.companyId, role, department: request.department },
+        data: {
+          userId: request.userId,
+          companyId: ctx.companyId,
+          role,
+          department: request.department,
+        },
       });
 
       // The account has been PENDING since the application was filed, which is
@@ -251,7 +279,7 @@ export async function approveJoinRequest(
       // is what the approval actually grants.
       await tx.user.update({
         where: { id: request.userId },
-        data: { status: "ACTIVE", role },
+        data: { status: "ACTIVE" },
       });
 
       await tx.auditLog.create({
@@ -326,7 +354,10 @@ export async function rejectJoinRequest(
   const ctx = await getB2BContext();
   if (!ctx || ctx.member.role !== "COMPANY_ADMIN") return { error: t("act.join.adminOnly") };
 
-  const reason = String(formData.get("reason") ?? "").trim().slice(0, 500) || null;
+  const reason =
+    String(formData.get("reason") ?? "")
+      .trim()
+      .slice(0, 500) || null;
 
   const request = await db.companyJoinRequest.findUnique({
     where: { id: requestId },
@@ -335,8 +366,16 @@ export async function rejectJoinRequest(
   if (!request || request.companyId !== ctx.companyId) return { error: t("act.join.notFound") };
 
   const decided = await db.companyJoinRequest.updateMany({
-    where: { id: request.id, status: { in: ["PENDING_EMAIL_VERIFICATION", "PENDING_ADMIN_APPROVAL"] } },
-    data: { status: "REJECTED", decidedById: ctx.userId, decidedAt: new Date(), rejectionReason: reason },
+    where: {
+      id: request.id,
+      status: { in: ["PENDING_EMAIL_VERIFICATION", "PENDING_ADMIN_APPROVAL"] },
+    },
+    data: {
+      status: "REJECTED",
+      decidedById: ctx.userId,
+      decidedAt: new Date(),
+      rejectionReason: reason,
+    },
   });
   if (decided.count !== 1) return { error: t("act.join.alreadyDecided") };
 
@@ -346,7 +385,12 @@ export async function rejectJoinRequest(
       entityType: "CompanyJoinRequest",
       entityId: request.id,
       action: "UPDATE",
-      after: { status: "REJECTED", companyId: ctx.companyId, userId: request.userId, rejectionReason: reason },
+      after: {
+        status: "REJECTED",
+        companyId: ctx.companyId,
+        userId: request.userId,
+        rejectionReason: reason,
+      },
     },
   });
 
@@ -376,7 +420,6 @@ export async function updateMember(memberId: string, formData: FormData) {
     spendLimit,
   });
   revalidatePath("/b2b/team");
-  
 }
 
 export async function setMemberActive(memberId: string, isActive: boolean) {
@@ -396,5 +439,4 @@ export async function setMemberActive(memberId: string, isActive: boolean) {
     isActive,
   });
   revalidatePath("/b2b/team");
-  
 }

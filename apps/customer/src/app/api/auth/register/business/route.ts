@@ -47,7 +47,9 @@ function labelFor(field: string) {
  * Turn Zod issues into one sentence per failed field, keeping Zod's own text
  * (which names the accepted enum values) rather than inventing a summary.
  */
-function describeValidationFailure(issues: readonly { path: (string | number)[]; message: string }[]) {
+function describeValidationFailure(
+  issues: readonly { path: (string | number)[]; message: string }[],
+) {
   const fieldErrors: Record<string, string> = {};
   for (const issue of issues) {
     const field = issue.path.map(String).join(".") || "form";
@@ -76,7 +78,10 @@ export async function POST(req: NextRequest) {
     if (!rl.ok) {
       return NextResponse.json(
         { success: false, error: "Too many registration attempts. Please try again later." },
-        { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } },
+        {
+          status: 429,
+          headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) },
+        },
       );
     }
 
@@ -89,7 +94,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error, fieldErrors }, { status: 400 });
     }
 
-    const { email, password, firstName, lastName, phone, language, companyNameEn, companyNameAr, crNumber, vatNumber, industry, companySize, country, city } = parsed.data;
+    const {
+      email,
+      password,
+      firstName,
+      lastName,
+      phone,
+      language,
+      companyNameEn,
+      companyNameAr,
+      crNumber,
+      vatNumber,
+      industry,
+      companySize,
+      country,
+      city,
+    } = parsed.data;
 
     /*
       The registry identifiers, checked against the country that issued them.
@@ -110,7 +130,10 @@ export async function POST(req: NextRequest) {
       convention is the worse failure by far. Warnings are for the form to show,
       never for this route to act on.
     */
-    for (const [field, kind] of [["crNumber", "commercialRegistration"], ["vatNumber", "vatNumber"]] as const) {
+    for (const [field, kind] of [
+      ["crNumber", "commercialRegistration"],
+      ["vatNumber", "vatNumber"],
+    ] as const) {
       const value = field === "crNumber" ? crNumber : vatNumber;
       if (!value) continue;
       const outcome = checkIdentifier(country, kind, value);
@@ -120,7 +143,12 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: outcome.message ?? `${labelFor(field)} is not valid for the selected country.`,
-          fieldErrors: { [field]: outcome.message ?? described?.helper ?? `${labelFor(field)} is not valid for the selected country.` },
+          fieldErrors: {
+            [field]:
+              outcome.message ??
+              described?.helper ??
+              `${labelFor(field)} is not valid for the selected country.`,
+          },
         },
         { status: 400 },
       );
@@ -176,9 +204,14 @@ export async function POST(req: NextRequest) {
     // would, and the address's real owner is told out of band. The shape
     // matches the success branch below: companyStatus is the default a new
     // company row gets, which is what the applicant would have been told.
-    const existingUser = await db.user.findUnique({ where: { email: normalisedEmail }, select: { id: true } });
+    const existingUser = await db.user.findUnique({
+      where: { email: normalisedEmail },
+      select: { id: true },
+    });
     if (existingUser) {
-      log.info("register.business: address already registered", { path: "/api/auth/register/business" });
+      log.info("register.business: address already registered", {
+        path: "/api/auth/register/business",
+      });
       await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
       return NextResponse.json({
         success: true,
@@ -198,7 +231,9 @@ export async function POST(req: NextRequest) {
           firstName,
           lastName,
           phone: phone ?? null,
-          role: "COMPANY_ADMIN",
+          // The login is a customer identity. Company authority lives on the
+          // scoped CompanyMember created below, not on this global role.
+          role: "CONSUMER",
           status: "ACTIVE",
           language,
         },
@@ -254,8 +289,13 @@ export async function POST(req: NextRequest) {
           data: { companyStatus: "PENDING_VERIFICATION" },
         });
       }
-      const fields = target.length ? target.map(labelFor).join(", ") : "one of the details you entered";
-      return NextResponse.json({ success: false, error: `Already registered: ${fields}.` }, { status: 409 });
+      const fields = target.length
+        ? target.map(labelFor).join(", ")
+        : "one of the details you entered";
+      return NextResponse.json(
+        { success: false, error: `Already registered: ${fields}.` },
+        { status: 409 },
+      );
     }
     log.error("register.business failed", e, { path: "/api/auth/register/business" });
     return NextResponse.json({ success: false, error: "Registration failed" }, { status: 500 });
