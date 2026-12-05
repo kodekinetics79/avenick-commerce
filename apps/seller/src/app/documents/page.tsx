@@ -238,9 +238,9 @@ export default async function DocumentsPage(props: {
       >
         <div className="space-y-block">
           <PageHeader
-            eyebrow={t("documents.eyebrow")}
             title={t("documents.title")}
             description={t("documents.description")}
+            density="compact"
             // Expiry is derived on read rather than swept into a column, so the
             // page says which clock it is reading.
             dateline={t("documents.headerDateline", { days: String(EXPIRY_WARNING_DAYS) })}
@@ -275,94 +275,101 @@ export default async function DocumentsPage(props: {
           {/* Uploader — the form, or the honest disabled state when storage is not configured. */}
           <UploadDocumentPanel />
 
-          {/* ══ COMPLIANCE STANDING ══
-              The one place in the seller portal that holds the fact the seal must
-              cite, so it is the one place the seal belongs — and there is exactly
-              one of it, which is the per-viewport budget. On hover or keyboard
-              focus a single arc of brass light travels once around the mark's 1px
-              border and stops. It is the most beautiful gesture in the product,
-              and it is welded to a SellerDocument row that is APPROVED right now
-              and carries a real reviewedAt.
-
-              When no row qualifies there is no mark, no greyed-out mark and no
-              "pending verification" placeholder — the plate states what the
-              records actually say. A trust signal that appears before the fact it
-              claims is the one unsurvivable failure in this product.
-
-              The ruling sits on an inner element rather than on the plate: the
-              shoulder and the ruling are both drawn by a ::before, and an element
-              has only one, so `rim` and [data-rule-ground] on the same node lose
-              the shoulder silently. */}
-          <Surface rung={2} rim className="overflow-hidden">
-            <div data-rule-ground="" className="p-5 [&>*]:relative">
-              <Eyebrow>{t("documents.standing.eyebrow")}</Eyebrow>
-              {sealBasis ? (
-                <>
-                  <div className="mt-2">
-                    <TierMark
-                      verified
-                      basis={sealBasis}
-                      verifiedLabel={t("documents.standing.reviewed")}
-                      showBasis
-                    />
+          <section
+            aria-labelledby="document-readiness-heading"
+            className="grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(36rem,1.35fr)]"
+          >
+            <Surface rung={3} rim className="overflow-hidden">
+              <div
+                data-rule-ground=""
+                className="flex h-full flex-col justify-between gap-5 p-5 [&>*]:relative"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="u-meta font-medium text-ink-3">
+                        {t("documents.standing.eyebrow")}
+                      </p>
+                      <h2
+                        id="document-readiness-heading"
+                        className="u-h3 mt-1 max-w-desc text-ink-1"
+                      >
+                        {documents.length === 0
+                          ? t("documents.standing.nothingFiled")
+                          : underReview.length > 0 && validDocs.length === 0
+                            ? t("documents.standing.nothingApprovedYet")
+                            : validDocs.length > 0
+                              ? t("documents.standing.approvedAndInDate", {
+                                  count: validDocs.length,
+                                  n: String(validDocs.length),
+                                })
+                              : t("documents.standing.noneInDate")}
+                      </h2>
+                    </div>
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-nested bg-neutral-soft text-ink-2 ring-1 ring-neutral-rule">
+                      {validDocs.length > 0 ? (
+                        <CheckCircle className="h-5 w-5 text-success-ink" aria-hidden="true" />
+                      ) : underReview.length > 0 ? (
+                        <Clock className="h-5 w-5 text-warning-ink" aria-hidden="true" />
+                      ) : (
+                        <FileText className="h-5 w-5" aria-hidden="true" />
+                      )}
+                    </span>
                   </div>
-                  <p className="u-body mt-2 max-w-desc text-ink-2">
-                    {t("documents.standing.approvedAndInDate", {
-                      count: validDocs.length,
-                      n: String(validDocs.length),
-                    })}
-                    {underReview.length > 0 &&
-                      ` ${t("documents.standing.moreWithReviewTeam", { count: underReview.length, n: String(underReview.length) })}`}
-                  </p>
-                  <Dateline className="mt-1">{t("documents.standing.markProvenance")}</Dateline>
-                </>
-              ) : (
-                <>
-                  {/* The provenance voice, because this is a statement of fact about
-                      the records rather than a status. */}
-                  <p className="u-provenance mt-2 max-w-desc text-h2 text-ink-1">
-                    {documents.length === 0
-                      ? t("documents.standing.nothingFiled")
-                      : underReview.length > 0
-                        ? t("documents.standing.nothingApprovedYet")
-                        : t("documents.standing.noneInDate")}
-                  </p>
-                  <Dateline className="mt-2">{t("documents.standing.noMarkExplanation")}</Dateline>
-                </>
-              )}
-            </div>
-          </Surface>
+                  {sealBasis && (
+                    <div className="mt-3">
+                      <TierMark
+                        verified
+                        basis={sealBasis}
+                        verifiedLabel={t("documents.standing.reviewed")}
+                        showBasis
+                      />
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <Dateline>
+                    {sealBasis
+                      ? t("documents.standing.markProvenance")
+                      : t("documents.standing.noMarkExplanation")}
+                  </Dateline>
+                  <UploadDocumentButton variant="primary" size="sm" className="mt-3">
+                    <Upload className="h-4 w-4" aria-hidden="true" />{" "}
+                    {t("documents.uploadDocument")}
+                  </UploadDocumentButton>
+                </div>
+              </div>
+            </Surface>
 
-          {/* One panel divided by hairlines. Four separately tinted boxes in
-              four hues said nothing the four labels did not already say. */}
-          <CellGrid cols={{ base: 2, lg: 4 }}>
-            <Stat
-              label={t("documents.stats.valid")}
-              value={validDocs.length}
-              rank="section"
-              icon={CheckCircle}
-              chip={validDocs.length > 0 ? "success" : "neutral"}
-            />
-            <Stat
-              label={t("documents.stats.expiringSoon")}
-              value={expiringDocs.length}
-              icon={AlertTriangle}
-              chip={expiringDocs.length > 0 ? "warning" : "neutral"}
-              note={t("documents.stats.withinDays", { days: String(EXPIRY_WARNING_DAYS) })}
-            />
-            <Stat
-              label={t("documents.stats.expired")}
-              value={expiredDocs.length}
-              icon={XCircle}
-              chip={expiredDocs.length > 0 ? "danger" : "neutral"}
-            />
-            <Stat
-              label={t("documents.stats.underReview")}
-              value={underReview.length}
-              icon={Clock}
-              chip="neutral"
-            />
-          </CellGrid>
+            <CellGrid cols={{ base: 2, lg: 4 }} density="compact" className="h-full">
+              <Stat
+                label={t("documents.stats.valid")}
+                value={validDocs.length}
+                rank="section"
+                icon={CheckCircle}
+                chip={validDocs.length > 0 ? "success" : "neutral"}
+              />
+              <Stat
+                label={t("documents.stats.expiringSoon")}
+                value={expiringDocs.length}
+                icon={AlertTriangle}
+                chip={expiringDocs.length > 0 ? "warning" : "neutral"}
+                note={t("documents.stats.withinDays", { days: String(EXPIRY_WARNING_DAYS) })}
+              />
+              <Stat
+                label={t("documents.stats.expired")}
+                value={expiredDocs.length}
+                icon={XCircle}
+                chip={expiredDocs.length > 0 ? "danger" : "neutral"}
+              />
+              <Stat
+                label={t("documents.stats.underReview")}
+                value={underReview.length}
+                icon={Clock}
+                chip="neutral"
+              />
+            </CellGrid>
+          </section>
 
           {/* One "action required" well instead of two banners stacked above the
               list. Each row keeps its own sentence and its own deep link, so the
@@ -440,6 +447,7 @@ export default async function DocumentsPage(props: {
           {documents.length === 0 ? (
             <Surface rung={1}>
               <EmptyState
+                variant="compact"
                 eyebrow={t("common.nothingRecorded")}
                 headline={t("documents.empty.headline", { seller: seller.businessNameEn })}
                 body={
@@ -448,6 +456,14 @@ export default async function DocumentsPage(props: {
                     : t("documents.empty.bodyReadOnly")
                 }
                 icon={<FileText className="h-3.5 w-3.5" aria-hidden="true" />}
+                action={
+                  canManage && uploadsEnabled ? (
+                    <UploadDocumentButton variant="primary" size="sm">
+                      <Upload className="h-4 w-4" aria-hidden="true" />{" "}
+                      {t("documents.uploadDocument")}
+                    </UploadDocumentButton>
+                  ) : undefined
+                }
               />
             </Surface>
           ) : (

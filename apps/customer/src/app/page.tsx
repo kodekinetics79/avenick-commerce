@@ -300,6 +300,16 @@ export default async function HomePage() {
           Each rail renders only when it has rows. A heading and a "View all"
           link over an empty grid reads as a section that failed to paint. */}
       <ProductRail
+        rows={railFor.verifiedMedia}
+        eyebrow={t("catalogEyebrow")}
+        title={t("catalogHighlights")}
+        subtitle={t("catalogHighlightsSub")}
+        viewAll={t("viewAll")}
+        locale={locale}
+        href="/products?brand=mennekes"
+      />
+
+      <ProductRail
         rows={railFor.newArrivals}
         eyebrow={t("catalogEyebrow")}
         title={t("newArrivals")}
@@ -642,7 +652,12 @@ async function ProcurementFlow() {
         </div>
         <ol className="marketplace-flow-steps">
           {steps.map(({ icon: Icon, title, body }, index) => (
-            <Reveal as="li" index={index} key={title}>
+            <Reveal
+              as="li"
+              index={index}
+              key={title}
+              className="max-md:[&[data-reveal][data-reveal-state=hidden]]:opacity-100 max-md:[&[data-reveal][data-reveal-state=hidden]]:[transform:none]"
+            >
               <span className="marketplace-step-number">{index + 1}</span>
               <Icon aria-hidden="true" className="marketplace-step-icon" />
               <div>

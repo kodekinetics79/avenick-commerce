@@ -66,7 +66,8 @@ const UploaderContext = React.createContext<UploaderContextValue | null>(null);
 
 function useUploader(): UploaderContextValue {
   const value = React.useContext(UploaderContext);
-  if (!value) throw new Error("UploadDocument components must be rendered inside <DocumentUploader>");
+  if (!value)
+    throw new Error("UploadDocument components must be rendered inside <DocumentUploader>");
   return value;
 }
 
@@ -136,7 +137,9 @@ export function UploadDocumentButton({
       onClick={() => {
         uploader.openWith(type);
         // Bring the form into view when the trigger sits far down a long list.
-        requestAnimationFrame(() => document.getElementById("upload-document-panel")?.scrollIntoView({ block: "nearest" }));
+        requestAnimationFrame(() =>
+          document.getElementById("upload-document-panel")?.scrollIntoView({ block: "nearest" }),
+        );
       }}
     >
       {children}
@@ -194,9 +197,9 @@ export function UploadDocumentPanel() {
 
   if (!uploader.enabled) {
     return (
-      <Surface rung={1} className="flex items-start gap-3 p-4">
+      <Surface role="status" rung={1} className="inline-flex max-w-4xl items-start gap-3 px-4 py-3">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
-        <p className="u-ui text-ink-2">{t("upload.storageUnavailable")}</p>
+        <p className="u-meta text-ink-2">{t("upload.storageUnavailable")}</p>
       </Surface>
     );
   }
@@ -249,9 +252,11 @@ export function UploadDocumentPanel() {
       setNotice(t("upload.serviceUnreachable"));
       return;
     }
-    const body = (await grant.json().catch(() => null)) as
-      | { success?: boolean; error?: string; data?: { key?: string; url?: string; headers?: Record<string, string> } }
-      | null;
+    const body = (await grant.json().catch(() => null)) as {
+      success?: boolean;
+      error?: string;
+      data?: { key?: string; url?: string; headers?: Record<string, string> };
+    } | null;
     if (!grant.ok || body?.success === false || !body?.data) {
       setPhase("idle");
       setNotice(body?.error ?? t("upload.unavailableHttp", { status: String(grant.status) }));
@@ -267,7 +272,11 @@ export function UploadDocumentPanel() {
     // 2. PUT the bytes with exactly the headers the grant names; any other
     //    value breaks the signature and storage rejects the write.
     setPhase("put");
-    const put = await fetch(url, { method: "PUT", body: file, headers: headers ?? undefined }).catch(() => null);
+    const put = await fetch(url, {
+      method: "PUT",
+      body: file,
+      headers: headers ?? undefined,
+    }).catch(() => null);
     if (!put || !put.ok) {
       setPhase("idle");
       setNotice(
@@ -306,7 +315,10 @@ export function UploadDocumentPanel() {
       description:
         result.supersededCount > 0
           ? t("upload.toast.replaced", { type: selected.label })
-          : t("upload.toast.queued", { type: selected.label, status: t("documents.status.PENDING_REVIEW") }),
+          : t("upload.toast.queued", {
+              type: selected.label,
+              status: t("documents.status.PENDING_REVIEW"),
+            }),
       variant: "success",
     });
     reset();

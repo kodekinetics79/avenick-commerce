@@ -23,7 +23,16 @@ import {
   Tag,
   User,
 } from "lucide-react";
-import { BrandLockup, Button, Divider, Eyebrow, NavItem, StickyGlassBar, Surface, ThemeToggle } from "@avenick/ui";
+import {
+  BrandLockup,
+  Button,
+  Divider,
+  Eyebrow,
+  NavItem,
+  StickyGlassBar,
+  Surface,
+  ThemeToggle,
+} from "@avenick/ui";
 import { useCartStore } from "@/stores/cart";
 import { useSearchSuggest } from "@/lib/search-suggest-client";
 import { useBrandMenu } from "@/lib/brand-menu-client";
@@ -149,7 +158,8 @@ export function Header() {
   // Active is computed from the real route, never guessed. "/" would otherwise
   // prefix-match every page in the app.
   const isActive = React.useCallback(
-    (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)),
+    (href: string) =>
+      href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`),
     [pathname],
   );
 
@@ -376,7 +386,8 @@ export function Header() {
   const [activeSuggestion, setActiveSuggestion] = React.useState(-1);
   const suggestListId = React.useId();
   const suggest = useSearchSuggest(searchValue, { limit: 8 });
-  const suggestVisible = suggestOpen && suggest.status === "ready" && suggest.suggestions.length > 0;
+  const suggestVisible =
+    suggestOpen && suggest.status === "ready" && suggest.suggestions.length > 0;
 
   const searchField = (
     <form role="search" action="/search" method="get" className="relative flex w-full items-center">
@@ -397,23 +408,38 @@ export function Header() {
         // Recessed: an input is the textbook case for rung 1, and it also gives
         // the field an opaque plate of its own inside the blurred bar.
         data-rung={1}
-        className="u-focus u-body h-row w-full rounded-lg border border-border ps-10 pe-11 text-ink-1 placeholder:text-ink-3"
+        className="u-focus u-body h-row w-full rounded-lg border border-border pe-11 ps-10 text-ink-1 placeholder:text-ink-3"
         value={searchValue}
-        onChange={(e) => { setSearchValue(e.target.value); setSuggestOpen(true); setActiveSuggestion(-1); }}
+        onChange={(e) => {
+          setSearchValue(e.target.value);
+          setSuggestOpen(true);
+          setActiveSuggestion(-1);
+        }}
         onFocus={() => setSuggestOpen(true)}
         onBlur={() => setTimeout(() => setSuggestOpen(false), 120)}
         onKeyDown={(e) => {
           if (!suggestVisible) return;
-          if (e.key === "ArrowDown") { e.preventDefault(); setActiveSuggestion((i) => Math.min(i + 1, suggest.suggestions.length - 1)); }
-          else if (e.key === "ArrowUp") { e.preventDefault(); setActiveSuggestion((i) => Math.max(i - 1, -1)); }
-          else if (e.key === "Escape") { setSuggestOpen(false); }
-          else if (e.key === "Enter" && activeSuggestion >= 0) { e.preventDefault(); const s = suggest.suggestions[activeSuggestion]; if (s) router.push(s.href); }
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActiveSuggestion((i) => Math.min(i + 1, suggest.suggestions.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActiveSuggestion((i) => Math.max(i - 1, -1));
+          } else if (e.key === "Escape") {
+            setSuggestOpen(false);
+          } else if (e.key === "Enter" && activeSuggestion >= 0) {
+            e.preventDefault();
+            const s = suggest.suggestions[activeSuggestion];
+            if (s) router.push(s.href);
+          }
         }}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={suggestVisible}
         aria-controls={suggestVisible ? suggestListId : undefined}
-        aria-activedescendant={activeSuggestion >= 0 ? `${suggestListId}-${activeSuggestion}` : undefined}
+        aria-activedescendant={
+          activeSuggestion >= 0 ? `${suggestListId}-${activeSuggestion}` : undefined
+        }
         autoComplete="off"
       />
       {/*
@@ -449,12 +475,16 @@ export function Header() {
                 )}
                 onMouseDown={(e) => e.preventDefault()}
               >
-                <span className="u-meta w-16 shrink-0 uppercase tracking-wide text-ink-3">{sug.kind}</span>
+                <span className="u-meta w-16 shrink-0 uppercase tracking-wide text-ink-3">
+                  {sug.kind}
+                </span>
                 <span className="u-ui min-w-0 flex-1 truncate text-ink-1">
                   {sug.parent ? <span className="text-ink-3">{sug.parent.label} › </span> : null}
                   {sug.label}
                 </span>
-                {sug.sku ? <span className="u-mono u-meta shrink-0 text-ink-3">{sug.sku}</span> : null}
+                {sug.sku ? (
+                  <span className="u-mono u-meta shrink-0 text-ink-3">{sug.sku}</span>
+                ) : null}
               </Link>
             </li>
           ))}
@@ -498,7 +528,10 @@ export function Header() {
       height, which the motion contract forbids because it relayouts every frame.
     */
     <>
-      <div className="marketplace-utility-bar border-b border-hairline print:hidden">
+      <aside
+        aria-label={tc("freeDelivery")}
+        className="marketplace-utility-bar border-b border-hairline print:hidden"
+      >
         <div className="mx-auto flex max-w-shell items-center justify-between gap-4 px-gutter py-1.5">
           {/*
             LAW E. This sentence is the residue of a hardening pass that removed
@@ -522,7 +555,7 @@ export function Header() {
             <LocaleToggle />
           </div>
         </div>
-      </div>
+      </aside>
 
       {/*
         THE CHROME THAT SETTLES. The bar no longer snaps between two states at a
@@ -577,7 +610,7 @@ export function Header() {
           <Link
             href="/"
             aria-label={brand}
-            className="group u-focus flex shrink-0 items-center gap-2.5 rounded-nested px-1 py-1"
+            className="u-focus group flex shrink-0 items-center gap-2.5 rounded-nested px-1 py-1"
           >
             {/*
               THE MARK. This was the configured name's first letter in an ink
@@ -720,7 +753,7 @@ export function Header() {
                   // which lands as trailing space after the last digit and pushes
                   // a two-digit count visibly off-centre inside a round chip.
                   // Tabular figures keep "11" and "99+" the same width.
-                  className="tnum u-micro absolute -top-0.5 -end-0.5 grid h-[1.1rem] min-w-[1.1rem] place-items-center rounded-pill bg-ink-1 px-1 tracking-normal text-ink-inv"
+                  className="tnum u-micro absolute -end-0.5 -top-0.5 grid h-[1.1rem] min-w-[1.1rem] place-items-center rounded-pill bg-ink-1 px-1 tracking-normal text-ink-inv"
                 >
                   {itemCount > 99 ? "99+" : itemCount}
                 </span>
@@ -749,47 +782,47 @@ export function Header() {
                   panel also scales from the trigger's own origin rather than
                   from nowhere, which is the cheapest fix in the product. */}
               {account.open && (
-              <Surface
-                rung={4}
-                id="header-account-menu"
-                className="u-pop absolute end-0 top-full z-layer mt-3 w-56 p-1.5"
-              >
-                {session?.user && (
-                  <>
-                    <Eyebrow className="px-2.5 pb-1 pt-1.5">{t("myAccount")}</Eyebrow>
-                    <p className="truncate px-2.5 pb-2 u-ui font-medium text-ink-1">
-                      {session.user.name || session.user.email}
-                    </p>
-                    <Divider className="mb-1.5" />
-                  </>
-                )}
-                {accountLinks.map((item) => (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className="u-focus u-ui block rounded-nested px-2.5 py-2 text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-                <Divider className="my-1.5" />
-                {session?.user ? (
-                  <button
-                    type="button"
-                    onClick={() => signOut({ callbackUrl: "/" })}
-                    className="u-focus u-ui flex w-full items-center gap-2 rounded-nested px-2.5 py-2 text-start text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
-                  >
-                    <LogOut aria-hidden="true" className="h-3.5 w-3.5" /> {t("signOut")}
-                  </button>
-                ) : (
-                  <Link
-                    href="/login"
-                    className="u-focus u-ui block rounded-nested px-2.5 py-2 text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
-                  >
-                    {t("signIn")}
-                  </Link>
-                )}
-              </Surface>
+                <Surface
+                  rung={4}
+                  id="header-account-menu"
+                  className="u-pop absolute end-0 top-full z-layer mt-3 w-56 p-1.5"
+                >
+                  {session?.user && (
+                    <>
+                      <Eyebrow className="px-2.5 pb-1 pt-1.5">{t("myAccount")}</Eyebrow>
+                      <p className="u-ui truncate px-2.5 pb-2 font-medium text-ink-1">
+                        {session.user.name || session.user.email}
+                      </p>
+                      <Divider className="mb-1.5" />
+                    </>
+                  )}
+                  {accountLinks.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className="u-focus u-ui block rounded-nested px-2.5 py-2 text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                  <Divider className="my-1.5" />
+                  {session?.user ? (
+                    <button
+                      type="button"
+                      onClick={() => signOut({ callbackUrl: "/" })}
+                      className="u-focus u-ui flex w-full items-center gap-2 rounded-nested px-2.5 py-2 text-start text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
+                    >
+                      <LogOut aria-hidden="true" className="h-3.5 w-3.5" /> {t("signOut")}
+                    </button>
+                  ) : (
+                    <Link
+                      href="/login"
+                      className="u-focus u-ui block rounded-nested px-2.5 py-2 text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.05] hover:text-ink-1"
+                    >
+                      {t("signIn")}
+                    </Link>
+                  )}
+                </Surface>
               )}
             </div>
 
@@ -797,7 +830,12 @@ export function Header() {
             {/* size="md" (--control-h-md) so the bar's one commit action matches
                 the icon controls beside it instead of sitting 8px shorter than
                 everything else in the row. */}
-            <Button asChild variant="primary" size="md" className="marketplace-rfq-cta ms-1 hidden lg:inline-flex">
+            <Button
+              asChild
+              variant="primary"
+              size="md"
+              className="marketplace-rfq-cta ms-1 hidden lg:inline-flex"
+            >
               <Link href="/b2b/rfq/new">
                 <FileText aria-hidden="true" className="h-3.5 w-3.5" />
                 {t("getQuote")}
@@ -822,7 +860,6 @@ export function Header() {
             </button>
           </div>
         </div>
-
       </StickyGlassBar>
 
       <MobileNav
@@ -843,7 +880,11 @@ export function Header() {
         // The desktop account menu is hidden below lg, so without these the
         // phone had no sign-in link and no way at all to sign out.
         signIn={{ href: "/login", label: t("signIn"), icon: LogIn }}
-        signOut={session?.user ? { label: t("signOut"), onSelect: () => signOut({ callbackUrl: "/" }) } : null}
+        signOut={
+          session?.user
+            ? { label: t("signOut"), onSelect: () => signOut({ callbackUrl: "/" }) }
+            : null
+        }
         signedInAs={session?.user ? session.user.name || session.user.email : null}
         // Close the sheet first, then open the panel: the panel is a passive
         // disclosure one rung below the sheet, and it must not open underneath a

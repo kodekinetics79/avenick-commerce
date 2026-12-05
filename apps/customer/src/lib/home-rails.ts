@@ -94,7 +94,7 @@ export async function loadHomeRails(readers: Partial<HomeRailReaders> = {}): Pro
     // — nothing here invents a trend from an empty table.
     optional("trending", () => trending({ limit: 6 })),
     optional("verified manufacturer media", () =>
-      verifiedMedia(REVIEWED_MANUFACTURER_IMAGE_SKUS, { limit: 8 }),
+      verifiedMedia(REVIEWED_MANUFACTURER_IMAGE_SKUS, { limit: 24 }),
     ),
   ]);
 

@@ -35,6 +35,8 @@ export interface PageHeaderProps {
   dateline?: string;
   /** Render breadcrumb links with this component (e.g. next/link). Defaults to <a>. */
   linkComponent?: React.ElementType;
+  /** Compact is for high-frequency operational screens, where the task begins in the first viewport. */
+  density?: "default" | "compact";
   className?: string;
 }
 
@@ -46,11 +48,19 @@ export function PageHeader({
   eyebrow,
   dateline,
   linkComponent,
+  density = "default",
   className,
 }: PageHeaderProps) {
   const LinkComp = (linkComponent ?? "a") as any;
   return (
-    <div className={cn("mb-block border-border-strong border-b pb-4", className)}>
+    <div
+      className={cn(
+        "border-border-strong border-b",
+        density === "compact" ? "mb-4 pb-3" : "mb-block pb-4",
+        className,
+      )}
+      data-density={density}
+    >
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav className="u-meta text-ink-3 mb-2 flex items-center gap-1.5">
           {breadcrumbs.map((bc, i) => {
@@ -76,11 +86,25 @@ export function PageHeader({
           })}
         </nav>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div
+        className={cn(
+          "flex flex-wrap justify-between",
+          density === "compact" ? "items-center gap-3" : "items-start gap-4",
+        )}
+      >
         <div className="min-w-0">
           {eyebrow && <Eyebrow className="mb-1">{eyebrow}</Eyebrow>}
-          <h1 className="u-h1 text-ink-1">{title}</h1>
-          {description && <p className="u-body text-ink-2 mt-1 max-w-prose">{description}</p>}
+          <h1 className={cn(density === "compact" ? "u-h2" : "u-h1", "text-ink-1")}>{title}</h1>
+          {description && (
+            <p
+              className={cn(
+                density === "compact" ? "u-ui" : "u-body",
+                "text-ink-2 mt-1 max-w-prose",
+              )}
+            >
+              {description}
+            </p>
+          )}
           {dateline && <Dateline className="mt-1.5">{dateline}</Dateline>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
