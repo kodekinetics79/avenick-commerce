@@ -600,8 +600,13 @@ export async function listProducts(params: ProductListParams) {
   ];
 
   // Catalog listing is a "must stay up" read: run it through the resilience
-  // layer with a short-lived, stale-on-failure cache so a DB blip degrades to
-  // last-known-good results instead of a 500 on the browse/search path.
+  // layer with a stale-on-failure cache so a DB blip degrades to last-known-good
+  // results instead of a 500 on the browse/search path. The freshness window is
+  // deliberately zero: product approval happens in a separate admin process,
+  // so a positive TTL here can keep a just-approved product invisible to buyers
+  // even though the database is healthy. A zero TTL still retains the last
+  // successful result for outage fallback while reloading live data on every
+  // healthy request.
   //
   // The rating ranking is left OUT of the key by name and put back in by its
   // input: `id: { in: [...] }` can hold a thousand ids, and a cache key is also
@@ -700,7 +705,7 @@ export async function listProducts(params: ProductListParams) {
       const products = await attachProductRatings(collected);
       return { products, total, page, limit, totalPages: Math.ceil(total / limit), search: searchOutcome };
     },
-    { name: "products.list", cache: { key: cacheKey, ttlMs: 60_000 } },
+    { name: "products.list", cache: { key: cacheKey, ttlMs: 0 } },
   );
 
   return data;

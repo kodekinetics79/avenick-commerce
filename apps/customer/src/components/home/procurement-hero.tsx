@@ -42,7 +42,7 @@ export async function ProcurementHero({
         <div className="marketplace-hero-copy">
           <p className="marketplace-kicker">{t("heroTagline")}</p>
           <h1 id="marketplace-hero-title" className="marketplace-hero-title">
-            <span>{t("heroTitle1")}</span>
+            <span>{t("heroTitle1")} </span>
             <span>{t("heroTitle2")}</span>
           </h1>
           <p className="marketplace-hero-description">{t("heroDesc")}</p>

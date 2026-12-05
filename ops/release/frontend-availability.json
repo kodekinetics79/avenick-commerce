@@ -60,6 +60,14 @@
           "availability": "operational",
           "evidence": "Governed company purchase-order register."
         },
+        "/b2b/orders": {
+          "availability": "operational",
+          "evidence": "Authenticated company-scoped order register for active members."
+        },
+        "/b2b/returns": {
+          "availability": "operational",
+          "evidence": "Active company members can list and request returns for delivered company orders."
+        },
         "/b2b/rfq/new": {
           "availability": "limited",
           "limitation": "RFQ submission works; file attachments are unavailable."

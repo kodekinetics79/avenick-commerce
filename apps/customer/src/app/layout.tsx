@@ -10,6 +10,7 @@ import { platformName, selfOrigin } from "@avenick/utils/portal-config";
 import { appIconPath } from "@/components/seo/app-icons";
 import { JsonLd } from "@/components/seo/json-ld";
 import { siteIdentity } from "@/components/seo/structured-data";
+import { CookieConsent } from "@/components/legal/cookie-consent";
 import "./globals.css";
 
 // "The leading platform" (المنصة الرائدة) was a market-position claim nothing
@@ -57,6 +58,14 @@ export async function generateMetadata(): Promise<Metadata> {
     // canonical through lib/page-metadata.ts instead.
     openGraph: { type: "website", siteName: name },
     twitter: { card: "summary_large_image" },
+    verification: {
+      ...(process.env.GOOGLE_SITE_VERIFICATION
+        ? { google: process.env.GOOGLE_SITE_VERIFICATION }
+        : {}),
+      ...(process.env.BING_SITE_VERIFICATION
+        ? { other: { "msvalidate.01": process.env.BING_SITE_VERIFICATION } }
+        : {}),
+    },
   };
 }
 
@@ -161,6 +170,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </Suspense>
         <NextIntlClientProvider messages={messages} locale={locale}>
           <AuthProvider>{children}</AuthProvider>
+          <CookieConsent />
         </NextIntlClientProvider>
       </body>
     </html>

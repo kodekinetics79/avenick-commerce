@@ -356,6 +356,45 @@ export function accountCopy(locale: IdentityLocale): AccountDictionary {
 }
 
 /**
+ * Company orders are a company ledger, not a second presentation of "My
+ * orders". Reuse the status and item language from the personal ledger while
+ * naming the commercial owner and its purchase-order workflow explicitly.
+ */
+export function companyOrderCopy(locale: IdentityLocale): AccountDictionary["orders"] {
+  const base = accountCopy(locale).orders;
+  if (locale === "ar") {
+    return {
+      ...base,
+      eyebrow: "مساحة الشركة",
+      title: "طلبات الشركة",
+      returnsAction: "المرتجعات",
+      dateline: (shown) => `طلبات هذه الشركة، الأحدث أولاً · ${shown} معروضة`,
+      datelineFiltered: (status, shown) =>
+        `طلبات هذه الشركة بحالة «${status}»، الأحدث أولاً · ${shown} معروضة`,
+      bandBasis: "محسوبة على كل طلبات هذه الشركة",
+      emptyHeadline: "لا توجد طلبات لهذه الشركة بعد.",
+      emptyHeadlineFiltered: (status) => `لا توجد طلبات للشركة بحالة «${status}».`,
+      emptyBody: "يظهر هنا أي طلب يقدّمه عضو مخوّل في الشركة فور تسجيله.",
+      emptyBodyFiltered: "أزل التصفية لعرض كل طلبات الشركة.",
+    };
+  }
+  return {
+    ...base,
+    eyebrow: "Company workspace",
+    title: "Company orders",
+    returnsAction: "Returns",
+    dateline: (shown) => `Orders owned by this company, newest first · ${shown} shown`,
+    datelineFiltered: (status, shown) =>
+      `Company orders with status “${status}”, newest first · ${shown} shown`,
+    bandBasis: "Counted across every order owned by this company",
+    emptyHeadline: "No company orders yet.",
+    emptyHeadlineFiltered: (status) => `No ${status} company orders.`,
+    emptyBody: "An order appears here as soon as an authorised company member places it.",
+    emptyBodyFiltered: "Clear the filter to see every order owned by this company.",
+  };
+}
+
+/**
  * A status component's name as the page prints it.
  *
  * The page used to print `c.name.replace(/-/g, " ")` under a CSS `capitalize`,

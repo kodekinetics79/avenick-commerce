@@ -1,4 +1,7 @@
-import { createMiddleware } from "@avenick/auth/middleware";
+import {
+  createMiddleware,
+  httpsRedirect as sharedHttpsRedirect,
+} from "@avenick/auth/middleware";
 import { NextResponse, type NextRequest } from "next/server";
 import { shouldBlockSpatialCommerceRequest } from "@/lib/spatial-commerce-flag";
 import { KNOWN_TOP_LEVEL_SEGMENTS } from "@/lib/route-segments";
@@ -19,7 +22,11 @@ const authenticatedMiddleware = createMiddleware("customer", undefined, {
   knownTopLevelSegments: KNOWN_TOP_LEVEL_SEGMENTS,
 });
 
+export const httpsRedirect = sharedHttpsRedirect;
+
 export default function middleware(request: NextRequest) {
+  const secure = httpsRedirect(request);
+  if (secure) return secure;
   // A disabled feature is absent, not forbidden: 404 rather than 403, so the
   // route reveals nothing about what exists behind the flag.
   if (shouldBlockSpatialCommerceRequest(request.nextUrl.pathname)) {

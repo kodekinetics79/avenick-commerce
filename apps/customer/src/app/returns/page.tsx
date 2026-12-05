@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { Clock, CheckCircle, XCircle, Truck, Package, Banknote, LogIn, PackageOpen, RotateCcw } from "lucide-react";
 import { MainLayout } from "@/components/layout/main-layout";
+import { B2BShell } from "@/components/b2b/b2b-shell";
 import { auth } from "@/lib/auth-instance";
+import { getServerB2BContext } from "@/lib/b2b-server";
 import { formatCurrency } from "@avenick/utils";
 import { ReturnForm } from "./return-form";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { cookieHeaderFromStore, fetchBackendJsonWithCookies } from "@/lib/backend";
 import {
   Button,
@@ -61,13 +64,24 @@ function dateFormatter(locale: IdentityLocale) {
   });
 }
 
-export default async function ReturnsPage() {
+export default async function ReturnsPage({
+  searchParams = Promise.resolve({}),
+}: {
+  searchParams?: Promise<{ scope?: string }>;
+}) {
+  const requested = await searchParams;
+  return ReturnsWorkspacePage({ scope: requested.scope === "company" ? "company" : "personal" });
+}
+
+async function ReturnsWorkspacePage({ scope }: { scope: "personal" | "company" }) {
   const session = await auth();
   const userId = session?.user?.id;
   const cookieStore = await cookies();
   const locale = toIdentityLocale(cookieStore.get(LOCALE_COOKIE)?.value);
   const t = accountCopy(locale).returns;
   const fmt = dateFormatter(locale);
+  const company = scope === "company" ? await getServerB2BContext() : null;
+  if (scope === "company" && !company) redirect("/b2b/register");
 
   if (!userId) {
     return (
@@ -102,20 +116,19 @@ export default async function ReturnsPage() {
 
   const cookieHeader = cookieHeaderFromStore(cookieStore);
   const { eligibleOrders, myReturns } = await fetchBackendJsonWithCookies<{ eligibleOrders: any[]; myReturns: any[] }>(
-    "/api/returns",
+    scope === "company" ? "/api/returns?scope=company" : "/api/returns",
     undefined,
     cookieHeader,
   );
 
-  return (
-    <MainLayout>
-      <div className="mx-auto max-w-3xl px-4 py-block">
-        <PageHeader
+  const content = (
+      <div className={scope === "company" ? "max-w-3xl" : "mx-auto max-w-3xl px-4 py-block"}>
+        {scope === "personal" && <PageHeader
           eyebrow={t.eyebrow}
           title={t.title}
           description={t.description}
           linkComponent={Link}
-        />
+        />}
 
         <div className="space-y-block">
           {/* Existing returns, as one panel divided by hairlines rather than a
@@ -219,7 +232,7 @@ export default async function ReturnsPage() {
                 body={t.noneBody}
                 action={
                   <Button variant="secondary" asChild>
-                    <Link href="/account/orders">{t.noneAction}</Link>
+                    <Link href={scope === "company" ? "/b2b/orders" : "/account/orders"}>{t.noneAction}</Link>
                   </Button>
                 }
               />
@@ -227,6 +240,21 @@ export default async function ReturnsPage() {
           </section>
         </div>
       </div>
-    </MainLayout>
   );
+
+  if (scope === "company") {
+    return (
+      <B2BShell
+        eyebrow={locale === "ar" ? "مساحة الشركة" : "Company workspace"}
+        title={t.title}
+        description={t.description}
+        workspace={company!.company.nameEn}
+        role={company!.member.role}
+      >
+        {content}
+      </B2BShell>
+    );
+  }
+
+  return <MainLayout>{content}</MainLayout>;
 }

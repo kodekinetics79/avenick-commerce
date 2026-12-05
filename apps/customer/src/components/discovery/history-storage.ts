@@ -29,6 +29,7 @@ import {
   type NamePair,
   type ViewedProduct,
 } from "./interest-signals";
+import { allowsFunctionalStorage } from "@/components/legal/consent-preferences";
 
 /** The slice of the Storage interface this module uses, so tests need no DOM. */
 export interface StorageLike {
@@ -57,6 +58,7 @@ export function browserStorage(): StorageLike | null {
   try {
     if (typeof window === "undefined") return null;
     const storage = window.localStorage;
+    if (!allowsFunctionalStorage(storage)) return null;
     // Presence is not permission: some policies expose the object and throw on
     // use, so the probe has to actually write.
     const probe = "avenick.discovery.probe";

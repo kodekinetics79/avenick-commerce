@@ -8,6 +8,7 @@ import { RATE_LIMITS } from "@avenick/auth/rate-limit";
 import { db } from "@avenick/database";
 
 import { publicOrigin } from "../_lib/dto";
+import { forbidden } from "../_lib/errors";
 import { route } from "../_lib/handler";
 import { keysetCursorKey, parseCursor } from "../_lib/keyset";
 import { paginate } from "../_lib/pagination";
@@ -15,22 +16,24 @@ import { BUYER_ROLES } from "../_lib/principal";
 import { V1_RATE_LIMITS } from "../_lib/rate-limit";
 import { THUMBNAIL_ITEM_SCAN, toOrderCard } from "./order-projection";
 import { placeOrder } from "./place-order";
+import { companyOrderScope, personalOrderScope } from "@/lib/order-access";
 
 /**
  * GET /api/v1/orders — the signed-in account's orders, newest first.
  *
- * OWNER SCOPING IS THE PREDICATE, NOT A CHECK. `userId` is part of the `where`,
- * so there is no branch that could be reordered, short-circuited or forgotten:
- * a row belonging to another account is not filtered out after being read, it
- * is never read. `Order` is indexed on `[userId, status]`, so the scoping is
- * also what makes the query cheap.
+ * OWNER SCOPING IS THE PREDICATE, NOT A CHECK. The default personal ledger
+ * requires this `userId`, B2C type and no company. `scope=company` is a
+ * separate ledger and requires the durable company id resolved by the current
+ * principal. A row outside the selected scope is never read, and revoking
+ * membership removes company access on the next call.
  *
  * No role restriction. This is an account reading its own records; a seller or
  * an admin who has also bought something has orders here, and refusing them
  * would hide a buyer's own history behind the hat they happen to be wearing.
  *
- * Cursor-paginated on (createdAt, id) — `/api/orders` returns EVERY order the
- * account has ever placed, with all of its items, unpaginated.
+ * Cursor-paginated on (createdAt, id) — the legacy `/api/orders` personal list
+ * remains unpaginated, while an explicit scope can serve the active company
+ * ledger without mixing it into the consumer's order history.
  */
 export const GET = route({
   route: "/api/v1/orders",
@@ -46,10 +49,21 @@ export const GET = route({
   handle: async (ctx) => {
     const cursor = parseCursor(ctx.query.cursor, "keyset");
     const placedBefore = cursor?.mode === "keyset" ? new Date(cursor.key) : null;
+    const wantsCompany = ctx.query.scope === "company";
+    const companyId =
+      BUYER_ROLES.includes(ctx.principal!.role) ? ctx.principal!.companyId : null;
+
+    if (wantsCompany && !companyId) {
+      throw forbidden("An active company membership is required to read company orders.");
+    }
+
+    const ownerScope = wantsCompany
+      ? companyOrderScope(companyId!)
+      : personalOrderScope(ctx.principal!.userId);
 
     const rows = await db.order.findMany({
       where: {
-        userId: ctx.principal!.userId,
+        ...ownerScope,
         ...(ctx.query.status && { status: ctx.query.status }),
         // Two orders placed in the same millisecond — a retry, an import — are
         // separated by id, so neither is shown twice nor skipped.

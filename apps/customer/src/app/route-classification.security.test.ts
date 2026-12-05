@@ -91,6 +91,8 @@ describe("route classification", () => {
     "/orders/some-order",
     "/checkout",
     "/b2b/team",
+    "/b2b/orders",
+    "/b2b/returns",
     "/b2b/purchase-orders/new",
     "/b2b/spatial-commerce",
   ])("still sends anonymous %s to sign in", async (path) => {
@@ -99,7 +101,7 @@ describe("route classification", () => {
     expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
   });
 
-  it.each(["/", "/products", "/categories/some-slug", "/about", "/auth/accept-invite?token=signed-token", "/b2b", "/b2b/register", "/b2b/join", "/robots.txt", "/sitemap.xml"])(
+  it.each(["/", "/products", "/categories/some-slug", "/about", "/auth/accept-invite?token=signed-token", "/b2b", "/b2b/register", "/b2b/join", "/.well-known/security.txt", "/llms.txt", "/robots.txt", "/sitemap.xml"])(
     "leaves %s to the page",
     async (path) => {
       const res = await visit(path);

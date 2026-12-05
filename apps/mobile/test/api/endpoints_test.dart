@@ -116,6 +116,28 @@ void main() {
       );
     });
 
+    test('company order history sends an explicit company scope', () async {
+      final (api, adapter) = build((_) => FakeResponse.page(<Object?>[]));
+      addTearDown(api.dispose);
+
+      await api.orders.orders(scope: OrderScope.company);
+      expect(
+        adapter.requests.single.uri.queryParameters['scope'],
+        'company',
+      );
+    });
+
+    test('personal order history keeps the server default scope', () async {
+      final (api, adapter) = build((_) => FakeResponse.page(<Object?>[]));
+      addTearDown(api.dispose);
+
+      await api.orders.orders();
+      expect(
+        adapter.requests.single.uri.queryParameters.containsKey('scope'),
+        isFalse,
+      );
+    });
+
     test('a device is unregistered by query parameter, not by path or body',
         () async {
       final (api, adapter) = build((_) => FakeResponse.data(f.deviceDeleted()));

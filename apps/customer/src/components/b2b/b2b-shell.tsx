@@ -17,6 +17,8 @@ import {
   ShieldCheck,
   MapPin,
   Eye,
+  ShoppingBag,
+  RotateCcw,
 } from "lucide-react";
 import { Button, Eyebrow, NavItem, PageHeader, Surface } from "@avenick/ui";
 import { platformName } from "@avenick/utils/portal-config";
@@ -31,7 +33,7 @@ import type { B2BKey } from "./messages";
  *
  * A procurement manager does three different jobs in here, and they have
  * different tempos: clearing today's queue, reading the money, and changing the
- * rules. Twelve equally-weighted rows made all three look like the same job.
+ * rules. Equally-weighted rows made all three look like the same job.
  *
  * "New RFQ" has left the list on purpose: it is an ACTION, not a place, and it
  * now sits as the portal's single persistent call to action in the masthead.
@@ -47,7 +49,7 @@ import type { B2BKey } from "./messages";
  * pass that check by having nothing left to check.
  *
  * WHAT EACH ROW MEANS FOR THE READER is decided by ./nav-access.ts, which
- * describes the server's own gates. Until then every role saw the same eleven
+ * describes the server's own gates. Until then every role saw the same set of
  * rows, so a buyer read Team, Approval Policies and Delivery Sites as places
  * they could work and found out otherwise on arrival.
  */
@@ -62,6 +64,8 @@ const NAV_GROUPS: Array<{
       { href: "/b2b/approvals", label: "nav.approvals", icon: CheckSquare },
       { href: "/b2b/quotes", label: "nav.quotes", icon: ClipboardList },
       { href: "/b2b/purchase-orders", label: "nav.purchaseOrders", icon: FileCheck2 },
+      { href: "/b2b/orders", label: "nav.orders", icon: ShoppingBag },
+      { href: "/b2b/returns", label: "nav.returns", icon: RotateCcw },
       { href: "/b2b/lists", label: "nav.lists", icon: ListChecks },
     ],
   },

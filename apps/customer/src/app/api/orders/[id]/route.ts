@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
 import { log } from "@avenick/observability";
+import { getServerB2BContext } from "@/lib/b2b-server";
+import { readableOrderScope } from "@/lib/order-access";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -10,8 +12,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     const { id } = await params;
+    // The company id comes only from a durable, active membership. A request
+    // cannot nominate a company in the URL and gain access to its ledger.
+    const company = await getServerB2BContext();
     const order = await db.order.findFirst({
-      where: { id, userId: session.user.id },
+      where: { id, ...readableOrderScope(session.user.id, company?.companyId) },
       include: {
         items: true,
         statusHistory: { orderBy: { createdAt: "asc" } },

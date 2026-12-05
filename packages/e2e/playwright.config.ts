@@ -88,7 +88,7 @@ export default defineConfig({
     {
       name: "authenticated",
       testMatch: /authenticated\/.*\.spec\.ts/,
-      testIgnore: /authenticated\/rfq-to-po\.spec\.ts$/,
+      testIgnore: /authenticated\/(?:rfq-to-po|catalog-to-orders)\.spec\.ts$/,
       dependencies: ["auth-setup"],
       // Same reasoning as auth-setup: every request in this project sends the
       // persona's session cookie, and a trace records it.
@@ -104,6 +104,17 @@ export default defineConfig({
       dependencies: ["auth-setup"],
       fullyParallel: false,
       timeout: 180_000,
+      use: { ...devices["Desktop Chrome"], trace: "off", navigationTimeout: 30_000 },
+    },
+    {
+      // One live listing is submitted by a seller, approved by an admin, then
+      // purchased independently by a consumer and a governed company account.
+      // Keep the mutating journey isolated from the read-only boundary suite.
+      name: "catalog-to-orders-certification",
+      testMatch: /authenticated\/catalog-to-orders\.spec\.ts$/,
+      dependencies: ["auth-setup"],
+      fullyParallel: false,
+      timeout: 240_000,
       use: { ...devices["Desktop Chrome"], trace: "off", navigationTimeout: 30_000 },
     },
 

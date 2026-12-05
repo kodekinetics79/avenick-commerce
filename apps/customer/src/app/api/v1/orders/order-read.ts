@@ -4,6 +4,7 @@ import type { OrderDetailSchema } from "@avenick/contracts";
 import { db } from "@avenick/database";
 
 import { toOrderDetail } from "./order-projection";
+import { readableOrderScope } from "@/lib/order-access";
 
 /**
  * ONE read of a placed order, used by `GET /v1/orders/{id}` and by the
@@ -11,9 +12,8 @@ import { toOrderDetail } from "./order-projection";
  *
  * Shared rather than written twice on purpose: the two would otherwise drift,
  * and the screen a buyer lands on after paying would show a different order
- * from the one they open a day later. It also means the owner scoping —
- * `userId` inside the `where`, never a comparison afterwards — has exactly one
- * implementation to get right.
+ * from the one they open a day later. It also gives personal ownership and
+ * current company membership exactly one predicate to get right.
  */
 
 /** The status history is capped by the contract; the newest are the useful ones. */
@@ -81,12 +81,15 @@ export const ORDER_DETAIL_SELECT = {
 export async function readOrderDetail(input: {
   orderId: string;
   userId: string;
+  /** Current durable company membership resolved by the v1 principal, if any. */
+  companyId?: string | null;
   origin: string;
 }): Promise<z.infer<typeof OrderDetailSchema> | null> {
   const order = await db.order.findFirst({
-    // Owner scoping is the PREDICATE. An order that is not this caller's is
-    // never read, so there is no ownership branch that could be reordered away.
-    where: { id: input.orderId, userId: input.userId },
+    // Owner scoping is the PREDICATE. The personal branch cannot match B2B,
+    // and the company branch exists only while the principal has a durable
+    // active membership, so revoked access disappears before this read.
+    where: { id: input.orderId, ...readableOrderScope(input.userId, input.companyId) },
     select: ORDER_DETAIL_SELECT,
   });
   if (!order) return null;

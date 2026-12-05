@@ -16,6 +16,8 @@ let sellerId = "";
 let categoryId = "";
 let warehouseId = "";
 let locationId = "";
+let otherOwnerId = "";
+let otherSellerId = "";
 const productIds: string[] = [];
 
 async function makeProduct(label: string) {
@@ -98,8 +100,11 @@ run("archiving a seller's own listing", () => {
     await db.inventoryLocation.deleteMany({ where: { id: locationId } });
     await db.warehouse.deleteMany({ where: { id: warehouseId } });
     await db.product.deleteMany({ where: { id: { in: productIds } } });
+    if (otherSellerId) await db.sellerProfile.deleteMany({ where: { id: otherSellerId } });
+    if (otherOwnerId) await db.user.deleteMany({ where: { id: otherOwnerId } });
     await db.sellerProfile.deleteMany({ where: { id: sellerId } });
     await db.user.deleteMany({ where: { id: ownerId } });
+    await db.category.deleteMany({ where: { id: categoryId } });
   });
 
   it("sets deletedAt, writes one DELETE audit row, and hides the listing from catalogue reads", async () => {
@@ -183,6 +188,7 @@ run("archiving a seller's own listing", () => {
       },
       select: { id: true },
     });
+    otherOwnerId = otherOwner.id;
     const otherSeller = await db.sellerProfile.create({
       data: {
         userId: otherOwner.id,
@@ -195,6 +201,7 @@ run("archiving a seller's own listing", () => {
       },
       select: { id: true },
     });
+    otherSellerId = otherSeller.id;
     await expect(
       archiveSellerListing({ productId, sellerId: otherSeller.id, actorId: ownerId }),
     ).rejects.toThrow();

@@ -361,6 +361,8 @@
   },
   "orders": {
     "title": "Your orders",
+    "backToOrders": "Back to my orders",
+    "backToCompanyOrders": "Back to company orders",
     "orderNumber": "Order #",
     "status": "Status",
     "date": "Date",

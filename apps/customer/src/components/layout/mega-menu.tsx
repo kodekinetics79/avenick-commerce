@@ -72,7 +72,7 @@ export function MegaMenu({ id, href, label, menuLabel, active = false, columns }
         <button
           {...triggerProps}
           aria-label={menuLabel}
-          className="u-focus grid h-8 w-8 place-items-center rounded-nested text-ink-3 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
+          className="u-focus grid h-11 w-11 place-items-center rounded-nested text-ink-3 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
         >
           <ChevronDown
             aria-hidden="true"

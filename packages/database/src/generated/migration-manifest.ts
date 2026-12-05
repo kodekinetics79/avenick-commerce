@@ -46,4 +46,5 @@ export const EXPECTED_MIGRATIONS: readonly string[] = [
   "20260930011000_commerce_write_guards",
   "20260930012000_multi_supplier_rfq_foundation",
   "20261205190000_zatca_seller_scoped_invoices",
+  "20261205210000_payout_beneficiary_hardening",
 ];

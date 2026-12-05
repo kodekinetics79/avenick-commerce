@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",
-    "@next/swc-win32-x64-msvc": "15.5.27",
+    "@next/swc-win32-x64-msvc": "15.5.29",
     "@playwright/test": "1.62.1",
     "prettier": "^3.3.3",
     "prettier-plugin-tailwindcss": "^0.8.1",

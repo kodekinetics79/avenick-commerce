@@ -1,10 +1,17 @@
 import type { Metadata } from "next";
-import { cache } from "react";
+import React, { cache } from "react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { platformName } from "@avenick/utils/portal-config";
-import { isUnservable, productMetadata, readProductMeta } from "./product-meta";
+import { platformName, selfOrigin } from "@avenick/utils/portal-config";
+import { JsonLd } from "@/components/seo/json-ld";
+import {
+  isUnservable,
+  productMetadata,
+  productStructuredData,
+  readProductMeta,
+  readProductSeoOffer,
+} from "./product-meta";
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -17,6 +24,7 @@ type Params = { params: Promise<{ slug: string }> };
  * it is a server-renderer API: the module stays importable by a plain unit test.
  */
 const read = cache(readProductMeta);
+const readOffer = cache(readProductSeoOffer);
 
 /**
  * NOT notFound() here, on purpose; the layout body below refuses the URL. When
@@ -69,6 +77,30 @@ export default async function ProductLayout(props: Params & { children: React.Re
 
   const { children } = props;
 
-  if (isUnservable(await read(params.slug))) notFound();
-  return children;
+  const result = await read(params.slug);
+  if (isUnservable(result)) notFound();
+  if (result.kind !== "found") return children;
+
+  const origin = selfOrigin("customer");
+  if (!origin) return children;
+  const locale = (await cookies()).get("AVENICK_LOCALE")?.value === "ar" ? "ar" : "en";
+  const t = await getTranslations("pdp");
+  const seoOffer = await readOffer(params.slug);
+  const schema = productStructuredData({ ...result.product, seoOffer }, {
+    locale,
+    origin,
+    describe: ({ name, brand, sku }) =>
+      brand
+        ? t("meta.descriptionBrand", { name, brand, sku })
+        : t("meta.description", { name, sku }),
+  });
+
+  if (!schema) return children;
+
+  return (
+    <>
+      <JsonLd data={schema} />
+      {children}
+    </>
+  );
 }

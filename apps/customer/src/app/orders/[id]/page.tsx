@@ -28,6 +28,8 @@ import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
 import { cn, formatCurrency, isRecordId } from "@avenick/utils";
 import { copyFrom, MoneyRow, Receipt } from "../../cart/_money-path";
+import { getServerB2BContext } from "@/lib/b2b-server";
+import { readableOrderScope } from "@/lib/order-access";
 
 const MACRO_STEPS = [
   // "Confirmed" is an order state, not a payment state: bank-transfer and
@@ -214,8 +216,11 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   if (!userId) notFound();
   if (!isRecordId(params.id)) notFound();
 
+  // Membership—not the user who happened to place the order—is the authority
+  // for a company order. Personal orders remain private to their owning user.
+  const company = await getServerB2BContext();
   const order = await db.order.findFirst({
-    where: { id: params.id, userId },
+    where: { id: params.id, ...readableOrderScope(userId, company?.companyId) },
     include: {
       items: true,
       statusHistory: { orderBy: { createdAt: "asc" } },
@@ -249,18 +254,23 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const money = (value: number) => formatCurrency(value, currency, locale);
   const payment = paymentLabel(order);
   const delivery = deliveryLabel(order.status, currentRank, isDelivered);
+  const isCompanyOrder = order.type === "B2B" && order.companyId !== null;
+  const historyHref = isCompanyOrder ? "/b2b/orders" : "/account/orders";
+  const returnHref = isCompanyOrder ? "/b2b/returns" : "/returns";
 
   return (
     <MainLayout>
       <div className="mx-auto max-w-6xl px-4 py-block">
         <Link
-          href="/account/orders"
+          href={historyHref}
           className="u-focus u-meta mb-6 inline-flex items-center gap-1.5 rounded-nested text-ink-3 transition-colors duration-press ease-standard hover:text-ink-1"
         >
           {/* A direction-implying icon has to flip, or the page reads backwards
               in Arabic. */}
           <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-          {c("orders.backToOrders", "Back to my orders")}
+          {isCompanyOrder
+            ? c("orders.backToCompanyOrders", "Back to company orders")
+            : c("orders.backToOrders", "Back to my orders")}
         </Link>
 
         <header className="mb-block border-b border-border-strong pb-5">
@@ -572,7 +582,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             <div className="flex flex-col gap-3">
               {isDelivered && (
                 <Button asChild variant="secondary">
-                  <Link href="/returns">
+                  <Link href={returnHref}>
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />{" "}
                     {c("orders.returnExchange", "Return / exchange")}
                   </Link>

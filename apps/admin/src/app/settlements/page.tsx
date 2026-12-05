@@ -551,6 +551,14 @@ export default async function SettlementsPage(props: PageProps) {
                 if (p.status === "PAID")
                   return <span className="u-meta text-ink-3">{t("record.settled")}</span>;
                 if (p.status === "FAILED") {
+                  if (!p.beneficiaryReady) {
+                    return (
+                      <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {t("record.beneficiaryMissing")}
+                      </span>
+                    );
+                  }
                   return (
                     // The only transition out of FAILED is back to PROCESSING
                     // (finance.setPayoutStatus); a Paid control here would always error.
@@ -563,7 +571,13 @@ export default async function SettlementsPage(props: PageProps) {
                 }
                 return (
                   <div className="flex flex-col gap-2 py-1">
-                    {p.status === "PENDING" && (
+                    {p.status === "PENDING" && !p.beneficiaryReady && (
+                      <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {t("record.beneficiaryMissing")}
+                      </span>
+                    )}
+                    {p.status === "PENDING" && p.beneficiaryReady && (
                       <form action={startPayoutProcessing.bind(null, p.id)}>
                         <Button type="submit" variant="secondary" size="xs">
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />{" "}
@@ -571,7 +585,13 @@ export default async function SettlementsPage(props: PageProps) {
                         </Button>
                       </form>
                     )}
-                    {p.status === "PROCESSING" && (
+                    {p.status === "PROCESSING" && !p.beneficiaryReady && (
+                      <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {t("record.beneficiarySnapshotMissing")}
+                      </span>
+                    )}
+                    {p.status === "PROCESSING" && p.beneficiaryReady && (
                       /* Recording a transfer settles the commission on this
                          payout's orders and cannot be undone, so it is marked as
                          irreversible in words rather than in a title attribute

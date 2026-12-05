@@ -14,6 +14,7 @@ import { checkRateLimit, RATE_LIMITS } from "@avenick/auth";
 import { log } from "@avenick/observability";
 import { z } from "zod";
 import type { PaymentMethod, Currency, OrderStatus } from "@avenick/database";
+import { personalOrderScope } from "@/lib/order-access";
 
 const CurrencySchema = z.enum(["AED", "SAR", "QAR", "KWD", "OMR", "BHD", "USD"]);
 const PaymentMethodSchema = z.enum(["MADA", "APPLE_PAY", "CREDIT_CARD", "BANK_TRANSFER", "STC_PAY", "MOCK"]);
@@ -229,7 +230,7 @@ export async function GET(req: NextRequest) {
 
     const orders = await db.order.findMany({
       where: {
-        userId: session.user.id,
+        ...personalOrderScope(session.user.id),
         ...(status ? { status } : {}),
       },
       orderBy: { createdAt: "desc" },

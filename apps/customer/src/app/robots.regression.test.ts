@@ -25,9 +25,11 @@ describe("robots.txt", () => {
     origin.value = "https://storefront.test";
   });
 
-  const rules = () => {
+  const rules = (userAgent = "*") => {
     const result = robots();
-    const rule = Array.isArray(result.rules) ? result.rules[0]! : result.rules;
+    const allRules = Array.isArray(result.rules) ? result.rules : [result.rules];
+    const rule = allRules.find((candidate) => candidate.userAgent === userAgent);
+    if (!rule) throw new Error(`${userAgent} has no robots group`);
     return { allow: asList(rule.allow), disallow: asList(rule.disallow), sitemap: result.sitemap };
   };
 
@@ -78,6 +80,16 @@ describe("robots.txt", () => {
   it("leaves /search crawlable, so the noindex on its results can be read", () => {
     const { allow, disallow } = rules();
     expect(crawlable("/search?q=gland", allow, disallow)).toBe(true);
+  });
+
+  it("explicitly allows OpenAI search to read public facts but not private account data", () => {
+    const { allow, disallow } = rules("OAI-SearchBot");
+    for (const path of ["/", "/products/safety-boot", "/categories/safety", "/llms.txt"]) {
+      expect(crawlable(path, allow, disallow), `${path} is disallowed`).toBe(true);
+    }
+    for (const path of ["/account", "/checkout", "/b2b/team", "/api/orders"]) {
+      expect(crawlable(path, allow, disallow), `${path} is crawlable`).toBe(false);
+    }
   });
 
   it("names the sitemap by absolute URL, and only when the deployment's address is known", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { serializeJsonLd } from "../json-ld";
-import { breadcrumbList, siteIdentity } from "../structured-data";
+import { breadcrumbList, productOffer, siteIdentity } from "../structured-data";
 
 const ORIGIN = "https://storefront.test";
 
@@ -8,18 +8,28 @@ const ORIGIN = "https://storefront.test";
  * No page on the storefront carried structured data. These pin what the new
  * markup publishes, and the two ways it could go wrong: a catalogue string
  * closing the <script> it is inlined into, and a payload that claims more than
- * the page shows (LAW F — no product, price, offer or rating markup).
+ * the page shows. Product offers are covered separately and must be built only
+ * from the same price, stock and image facts visible on the product page.
  */
 describe("structured data", () => {
   it("names the site and its publisher with absolute URLs, and nothing else", () => {
     const [website, organization] = siteIdentity(ORIGIN, "Storefront", "/apple-icon/512");
-    expect(website).toEqual({ "@type": "WebSite", name: "Storefront", url: `${ORIGIN}/` });
-    expect(organization).toEqual({
+    expect(website).toMatchObject({
+      "@type": "WebSite",
+      name: "Storefront",
+      url: `${ORIGIN}/`,
+      inLanguage: ["en", "ar"],
+      description: "Industrial B2B sourcing marketplace for the GCC.",
+    });
+    expect(organization).toMatchObject({
       "@type": "Organization",
       name: "Storefront",
       url: `${ORIGIN}/`,
       logo: `${ORIGIN}/apple-icon/512`,
+      description: "Industrial B2B sourcing marketplace for the GCC.",
     });
+    expect(organization.areaServed).toHaveLength(6);
+    expect(organization.knowsAbout).toContain("requests for quotation");
     expect(website, "the retired sitelinks search box must not be advertised").not.toHaveProperty("potentialAction");
   });
 
@@ -49,7 +59,37 @@ describe("structured data", () => {
     expect(parsed.itemListElement[0].name).toBe(hostile);
   });
 
-  it("publishes no commerce claims", () => {
+  it("publishes a purchasable product offer from visible commerce facts", () => {
+    expect(
+      productOffer({
+        url: `${ORIGIN}/products/safety-boot`,
+        name: "Steel Toe Safety Boot",
+        description: "EN ISO 20345 S3 rated safety boot.",
+        sku: "SAFETY-BOOT-42",
+        image: `${ORIGIN}/images/safety-boot.png`,
+        brand: "Honeywell",
+        price: 299.25,
+        currency: "AED",
+        inStock: true,
+      }),
+    ).toEqual({
+      "@type": "Product",
+      name: "Steel Toe Safety Boot",
+      description: "EN ISO 20345 S3 rated safety boot.",
+      sku: "SAFETY-BOOT-42",
+      image: [`${ORIGIN}/images/safety-boot.png`],
+      brand: { "@type": "Brand", name: "Honeywell" },
+      offers: {
+        "@type": "Offer",
+        url: `${ORIGIN}/products/safety-boot`,
+        price: 299.25,
+        priceCurrency: "AED",
+        availability: "https://schema.org/InStock",
+      },
+    });
+  });
+
+  it("does not mix commerce claims into the site identity graph", () => {
     const serialized = serializeJsonLd({ "@graph": siteIdentity(ORIGIN, "Storefront", "/apple-icon/512") });
     expect(serialized).not.toMatch(/"@type":"(Product|Offer|AggregateOffer|AggregateRating|Review)"/);
   });

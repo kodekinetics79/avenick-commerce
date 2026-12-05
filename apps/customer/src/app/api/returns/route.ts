@@ -2,17 +2,34 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
 import { createCustomerReturnRequests, db } from "@avenick/database";
 import { log } from "@avenick/observability";
+import { getServerB2BContext } from "@/lib/b2b-server";
+import { companyOrderScope, personalOrderScope } from "@/lib/order-access";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await auth();
     const userId = session?.user?.id;
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
+    const requestedScope = req.nextUrl.searchParams.get("scope") ?? "personal";
+    if (requestedScope !== "personal" && requestedScope !== "company") {
+      return NextResponse.json({ success: false, error: "Invalid return scope." }, { status: 400 });
+    }
+    const company = requestedScope === "company" ? await getServerB2BContext() : null;
+    if (requestedScope === "company" && !company) {
+      return NextResponse.json(
+        { success: false, error: "An active company membership is required." },
+        { status: 403 },
+      );
+    }
+    const ownerScope = company
+      ? companyOrderScope(company.companyId)
+      : personalOrderScope(userId);
+
     const [deliveredOrders, myReturns] = await Promise.all([
       db.order.findMany({
         where: {
-          userId,
+          ...ownerScope,
           status: "DELIVERED",
         },
         orderBy: { createdAt: "desc" },
@@ -23,7 +40,7 @@ export async function GET() {
         },
       }),
       db.returnRequest.findMany({
-        where: { order: { userId } },
+        where: { order: ownerScope },
         orderBy: { createdAt: "desc" },
         include: { order: { select: { orderNumber: true, total: true, currency: true } } },
       }),
@@ -80,6 +97,12 @@ export async function POST(req: NextRequest) {
     }
     if (code === "RETURN_ORDER_NOT_DELIVERED") {
       return NextResponse.json({ success: false, error: "Only delivered orders can be returned." }, { status: 400 });
+    }
+    if (code === "RETURN_COMPANY_MEMBERSHIP_REQUIRED") {
+      return NextResponse.json(
+        { success: false, error: "An active company membership is required for this return." },
+        { status: 403 },
+      );
     }
     if (code === "RETURN_ALREADY_OPEN") {
       return NextResponse.json({ success: false, error: "A return request is already open for one of the selected seller lines." }, { status: 409 });

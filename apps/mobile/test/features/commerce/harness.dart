@@ -5,6 +5,7 @@ import 'package:avenick/api/models/checkout.dart';
 import 'package:avenick/api/models/enums.dart';
 import 'package:avenick/api/models/order.dart';
 import 'package:avenick/api/models/requests.dart';
+import 'package:avenick/api/orders_api.dart';
 import 'package:avenick/api/models/common.dart' show PageMeta;
 import 'package:avenick/core/l10n/directional_text.dart';
 import 'package:avenick/core/network/page.dart' as net;
@@ -393,14 +394,17 @@ class FakeOrdersGateway implements OrdersGateway {
 
   int orderCalls = 0;
   int detailCalls = 0;
+  final List<OrderScope> scopes = <OrderScope>[];
 
   @override
   Future<net.Page<OrderCard>> orders({
     String? cursor,
     int? limit,
     OrderStatus? status,
+    OrderScope scope = OrderScope.personal,
   }) {
     orderCalls++;
+    scopes.add(scope);
     if (pending) return Completer<net.Page<OrderCard>>().future;
     if (failure != null) return Future<net.Page<OrderCard>>.error(failure!);
     return Future<net.Page<OrderCard>>.value(

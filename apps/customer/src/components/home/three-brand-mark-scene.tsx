@@ -11,6 +11,62 @@ import { markFrameLoop, markYaw } from "./three-brand-mark";
 
 type Tilt = { x: number; y: number };
 
+const NETWORK_NODES: Array<[number, number, number]> = [
+  [-2.55, 0.85, -0.35],
+  [-1.65, -1.75, 0.15],
+  [1.85, -1.5, -0.1],
+  [2.55, 1.05, 0.2],
+];
+
+function SourcingNetwork({ animate }: { animate: boolean }) {
+  const network = React.useRef<THREE.Group>(null);
+  const links = React.useMemo(() => {
+    const points: THREE.Vector3[] = [];
+    for (const [x, y, z] of NETWORK_NODES) {
+      points.push(new THREE.Vector3(0, 0, 0.1), new THREE.Vector3(x, y, z));
+    }
+    return new THREE.BufferGeometry().setFromPoints(points);
+  }, []);
+
+  React.useEffect(() => () => links.dispose(), [links]);
+
+  useFrame((_, delta) => {
+    if (!network.current || !animate) return;
+    network.current.rotation.z += delta * 0.08;
+  });
+
+  return (
+    <group ref={network} rotation={[0.12, -0.08, -0.08]}>
+      <lineSegments geometry={links}>
+        <lineBasicMaterial color="#d88724" transparent opacity={0.52} />
+      </lineSegments>
+      <mesh rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[2.4, 0.018, 10, 96]} />
+        <meshStandardMaterial color="#d88724" metalness={0.8} roughness={0.26} />
+      </mesh>
+      {NETWORK_NODES.map(([x, y, z], index) => (
+        <group key={`${x}:${y}`} position={[x, y, z]}>
+          <mesh>
+            <icosahedronGeometry args={[index === 3 ? 0.22 : 0.16, 1]} />
+            <meshStandardMaterial
+              color={index === 3 ? "#f2a13b" : "#f7ecdc"}
+              emissive={index === 3 ? "#6f3106" : "#24152d"}
+              emissiveIntensity={0.28}
+              metalness={0.62}
+              roughness={0.25}
+            />
+          </mesh>
+          <pointLight
+            color={index === 3 ? "#f2a13b" : "#fff1d8"}
+            intensity={index === 3 ? 1.3 : 0.35}
+            distance={2.2}
+          />
+        </group>
+      ))}
+    </group>
+  );
+}
+
 function Mark({ progress, tilt, animate }: { progress: number; tilt: Tilt; animate: boolean }) {
   const group = React.useRef<THREE.Group>(null);
   const shape = React.useMemo(() => {
@@ -32,7 +88,7 @@ function Mark({ progress, tilt, animate }: { progress: number; tilt: Tilt; anima
 
   return (
     <group ref={group} rotation={[0.08, -0.35, -0.04]}>
-      <group position={[-1.76, 1.76, -0.15]} scale={[0.055, -0.055, 0.055]}>
+      <group position={[-1.43, 1.43, -0.15]} scale={[0.045, -0.045, 0.045]}>
         <mesh>
           <extrudeGeometry
             args={[
@@ -86,6 +142,7 @@ export default function ThreeBrandMarkScene({
       <ambientLight intensity={1.4} />
       <directionalLight position={[-3, 5, 6]} intensity={5.4} color="#fff8ea" />
       <directionalLight position={[4, -2, 3]} intensity={2.2} color="#d88724" />
+      <SourcingNetwork animate={animate} />
       <Mark progress={progress} tilt={tilt} animate={animate} />
     </Canvas>
   );

@@ -12,7 +12,7 @@
 ///   })
 ///   CheckoutScreen({void Function(String orderId)? onOrderPlaced})
 ///   OrderConfirmedScreen({required String orderId, VoidCallback? onDone})
-///   OrdersListScreen({void Function(String orderId)? onOpenOrder})
+///   OrdersListScreen({void Function(String orderId)? onOpenOrder, OrderScope scope})
 ///   OrderDetailScreen({required String orderId})
 ///
 /// Every callback is optional and every one has a working default that uses
@@ -44,6 +44,7 @@
 ///   `lib/app/tab_scaffold.dart` wants: lines, not units.
 library;
 
+export '../../api/orders_api.dart' show OrderScope;
 export 'cart/cart_line_tile.dart';
 export 'cart/cart_screen.dart';
 export 'checkout/checkout_controller.dart';

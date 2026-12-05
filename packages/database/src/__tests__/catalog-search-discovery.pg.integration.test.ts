@@ -13,6 +13,7 @@ const ids = {
   product: "",
   sparse: "",
   bare: "",
+  approvalVisibility: "",
   brand: "",
 };
 const brandSlug = `search-brand-${stamp}`;
@@ -149,10 +150,26 @@ run("catalog discovery search", () => {
       },
     });
     ids.bare = bare.id;
+
+    const approvalVisibility = await db.product.create({
+      data: {
+        sellerId: seller.id,
+        categoryId: category.id,
+        sku: `CAT-APPROVAL-${stamp}`,
+        slug: `catalog-approval-${stamp}`,
+        nameEn: `Approval Visibility ${stamp}`,
+        nameAr: "ظهور الموافقة",
+        status: "PENDING_REVIEW",
+        isPubliclyDiscoverable: false,
+        isB2CEnabled: true,
+        isB2BEnabled: true,
+      },
+    });
+    ids.approvalVisibility = approvalVisibility.id;
   });
 
   afterAll(async () => {
-    const productIds = [ids.product, ids.sparse, ids.bare].filter(Boolean);
+    const productIds = [ids.product, ids.sparse, ids.bare, ids.approvalVisibility].filter(Boolean);
     if (productIds.length) await db.product.deleteMany({ where: { id: { in: productIds } } });
     if (ids.category) await db.category.deleteMany({ where: { id: ids.category } });
     if (ids.middleCategory) await db.category.deleteMany({ where: { id: ids.middleCategory } });
@@ -276,6 +293,30 @@ run("catalog discovery search", () => {
     });
     expect(result.total).toBe(0);
     expect(result.products).toEqual([]);
+  });
+
+  it("shows a newly approved product immediately after a prior empty search", async () => {
+    const search = `CAT-APPROVAL-${stamp}`;
+    const beforeApproval = await listProducts({
+      search,
+      status: "ACTIVE",
+      publiclyDiscoverable: true,
+      limit: 10,
+    });
+    expect(beforeApproval.products).toEqual([]);
+
+    await db.product.update({
+      where: { id: ids.approvalVisibility },
+      data: { status: "ACTIVE", isPubliclyDiscoverable: true, publishedAt: new Date() },
+    });
+
+    const afterApproval = await listProducts({
+      search,
+      status: "ACTIVE",
+      publiclyDiscoverable: true,
+      limit: 10,
+    });
+    expect(afterApproval.products.map((product) => product.id)).toContain(ids.approvalVisibility);
   });
 
   it("includes leaf products through every level of the parent hierarchy", async () => {

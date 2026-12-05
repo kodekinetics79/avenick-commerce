@@ -167,6 +167,13 @@ function isPublicApiPath(pathname: string, portal: PortalType): boolean {
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+export const MAX_MUTATION_BYTES = 1024 * 1024;
+
+function oversizedMutation(request: NextRequest): boolean {
+  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  return Number.isFinite(declared) && declared > MAX_MUTATION_BYTES;
+}
 
 /**
  * Reject browser cross-site mutations before a session cookie reaches a route.
@@ -219,6 +226,41 @@ export interface MiddlewareOptions {
   knownTopLevelSegments?: readonly string[];
 }
 
+/**
+ * Enforce the public scheme at the application boundary as well as at the
+ * hosting edge. The forwarded protocol is authoritative on Vercel/Render;
+ * cloning nextUrl preserves the complete path and query string.
+ */
+export function httpsRedirect(
+  request: NextRequest,
+  production = process.env.NODE_ENV === "production",
+) {
+  if (!production) return null;
+  // A production build is also how we run the local release candidate. A
+  // loopback listener has no public TLS edge and cannot obtain a meaningful
+  // certificate, so redirecting it would turn the QA link into an unreachable
+  // https://localhost URL. This exception can never match an internet host.
+  if (
+    request.nextUrl.hostname === "localhost" ||
+    request.nextUrl.hostname === "127.0.0.1" ||
+    request.nextUrl.hostname === "[::1]"
+  ) {
+    return null;
+  }
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",", 1)[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto === "https" || request.nextUrl.protocol === "https:") {
+    return null;
+  }
+  const secure = request.nextUrl.clone();
+  secure.protocol = "https:";
+  secure.port = "";
+  return NextResponse.redirect(secure, 308);
+}
+
 function namesNoRoute(pathname: string, knownTopLevelSegments: readonly string[]): boolean {
   if (pathname === "/") return false;
   const firstSegment = pathname.split("/")[1] ?? "";
@@ -258,6 +300,16 @@ export function createMiddleware(
 ) {
   return async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
+
+    // Reject ordinary oversized form/API mutations at the edge before JSON
+    // parsing or schema validation allocates an attacker-controlled collection.
+    // File uploads use presigned object-storage URLs and do not cross this seam.
+    if (oversizedMutation(request)) {
+      return NextResponse.json(
+        { success: false, error: "Payload too large" },
+        { status: 413 },
+      );
+    }
 
     // Skip Next.js internals, static files, auth endpoints, and health probes
     if (

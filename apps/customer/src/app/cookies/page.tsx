@@ -6,6 +6,7 @@ import { CATEGORY_VISIT_LIMIT, SEARCH_LIMIT, SIGNAL_TTL_MS, VIEW_LIMIT } from "@
 import { DISMISSAL_TTL_MS } from "@/components/discovery/history-storage";
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
+import { CookieSettingsButton } from "@/components/legal/cookie-consent";
 
 export const metadata = {
   ...canonicalFor("/cookies"),
@@ -88,7 +89,7 @@ const SECTIONS: PolicySection[] = [
           <li>Keep you securely signed in to your account.</li>
           <li>Remember your language preference (Arabic or English).</li>
           <li>Keep your shopping cart, your wishlist and your light/dark theme choice in your browser&apos;s local storage as you move between pages.</li>
-          <li>Remember, in your browser&apos;s local storage, the products you recently opened, the categories you browsed and your recent searches, so the Discovery panel can suggest where to look next. That trail stays in your browser.</li>
+          <li>With your permission, remember in your browser&apos;s local storage the products you recently opened, the categories you browsed and your recent searches, so the Discovery panel can suggest where to look next. That trail stays in your browser and is removed when you choose essential storage only.</li>
         </ul>
         <p>We do not set analytics or advertising cookies. One thing is counted: when a product page opens, it tells the platform that the product was viewed. What is stored is the number of views each product received on each day, which ranks the products shown as trending. That count holds no account, network address, device or browser detail, and nothing that identifies you.</p>
         <p>Two short-lived records make the count possible. Neither is stored with the count, and each expires on its own. Your network address is used for up to a minute to cap how many view reports one address can send. A one-way digest of your address, the product and the date, from which the address cannot be recovered, lets each visitor count once per product per day; it lapses within 24 hours.</p>
@@ -101,7 +102,7 @@ const SECTIONS: PolicySection[] = [
           <li>تبقيكم مسجلين الدخول بأمان إلى حساباتكم.</li>
           <li>تحفظ اختياركم اللغوي المفضل (العربية أو الإنجليزية).</li>
           <li>تحفظ سلة التسوق وقائمة الأمنيات واختيار المظهر (الفاتح أو الداكن) في التخزين المحلي لمتصفحكم أثناء التنقل بين الصفحات.</li>
-          <li>تحفظ في التخزين المحلي لمتصفحكم المنتجات التي فتحتموها مؤخراً والفئات التي تصفحتموها وعمليات بحثكم الأخيرة، لتقترح عليكم لوحة الاستكشاف أين تبحثون بعد ذلك. ويبقى هذا السجل في متصفحكم.</li>
+          <li>بموافقتكم، تحفظ في التخزين المحلي لمتصفحكم المنتجات التي فتحتموها مؤخراً والفئات التي تصفحتموها وعمليات بحثكم الأخيرة، لتقترح عليكم لوحة الاستكشاف أين تبحثون بعد ذلك. ويبقى هذا السجل في متصفحكم ويُحذف عند اختيار التخزين الأساسي فقط.</li>
         </ul>
         <p>لا نضع ملفات تعريف ارتباط للتحليلات أو الإعلانات. ونحتسب أمراً واحداً فقط: عند فتح صفحة منتج، تُبلغ الصفحة المنصة بأن المنتج قد شوهد. وما يُخزَّن هو عدد مشاهدات كل منتج في كل يوم، ويُستخدم لترتيب المنتجات المعروضة ضمن الأكثر رواجاً. ولا يتضمن هذا العدد أي حساب أو عنوان شبكة أو بيانات جهاز أو متصفح، ولا أي شيء يدل على هويتكم.</p>
         <p>ويعتمد هذا الاحتساب على سجلين قصيري الأجل، لا يُحفظ أيٌّ منهما مع عدد المشاهدات، وينتهي كلٌّ منهما من تلقاء نفسه: يُستخدم عنوان شبكتكم لمدة أقصاها دقيقة واحدة لتحديد عدد بلاغات المشاهدة التي يمكن أن تصدر من عنوان واحد، وتُستخدم بصمة أحادية الاتجاه لعنوانكم مع المنتج والتاريخ — لا يمكن استرجاع العنوان منها — لاحتساب كل زائر مرة واحدة لكل منتج في اليوم، وتسقط خلال 24 ساعة.</p>
@@ -118,7 +119,7 @@ const SECTIONS: PolicySection[] = [
         <ul className="list-disc ps-5 space-y-2 mt-2">
           <li><strong>Necessary cookies:</strong> the session, CSRF and sign-in return-address cookies set when you sign in, which account sign-in, company approval workflows and checkout depend on. The site cannot function properly without these.</li>
           <li><strong>Functional cookies:</strong> your active language (<code className="u-mono" dir="ltr">AVENICK_LOCALE</code>), set when you use the language switch and kept for a year.</li>
-          <li><strong>Local storage (not a cookie):</strong> your cart, your wishlist and your light/dark theme choice. Also the Discovery trail: up to {VIEW_LIMIT} products you opened, {CATEGORY_VISIT_LIMIT} category visits and {SEARCH_LIMIT} search terms, each dropped after {daysEn(TRAIL_SECONDS)}; and, if you hide the Discovery panel, the time you hid it, which is honoured for {daysEn(DISMISSAL_SECONDS)}. The panel itself can clear the trail.</li>
+          <li><strong>Local storage (not a cookie):</strong> your cart, your wishlist and your light/dark theme choice. If you allow preference storage, this also includes the Discovery trail: up to {VIEW_LIMIT} products you opened, {CATEGORY_VISIT_LIMIT} category visits and {SEARCH_LIMIT} search terms, each dropped after {daysEn(TRAIL_SECONDS)}; and, if you hide the Discovery panel, the time you hid it, which is honoured for {daysEn(DISMISSAL_SECONDS)}. The panel itself can clear the trail.</li>
           <li><strong>Session storage (not a cookie):</strong> while you check out, the delivery address you entered, the payment method you chose and any code you typed, so that stepping back to the cart does not lose them. It is kept for that browser tab only, and is removed when the order is placed or the tab is closed.</li>
         </ul>
         <p>There is no performance, analytics or advertising category. The product view count described above is not a cookie and stores nothing in your browser.</p>
@@ -130,7 +131,7 @@ const SECTIONS: PolicySection[] = [
         <ul className="list-disc ps-5 space-y-2 mt-2">
           <li><strong>ملفات أساسية ولازمة:</strong> ملفات الجلسة وحماية CSRF وعنوان العودة بعد تسجيل الدخول، وتُنشأ عند تسجيل الدخول، ويعتمد عليها تسجيل الدخول وتدفقات اعتماد أوامر الشراء للشركات وإجراءات الدفع. لا يمكن للموقع العمل بدونها.</li>
           <li><strong>ملفات وظيفية:</strong> تفضيل اللغة النشطة (<code className="u-mono" dir="ltr">AVENICK_LOCALE</code>)، ويُضبط عند استخدام زر تبديل اللغة ويُحتفظ به لمدة سنة.</li>
-          <li><strong>التخزين المحلي (ليس ملف تعريف ارتباط):</strong> سلة التسوق وقائمة الأمنيات واختيار المظهر (الفاتح أو الداكن). وكذلك سجل الاستكشاف: حتى {VIEW_LIMIT} من المنتجات التي فتحتموها، و{CATEGORY_VISIT_LIMIT} من زيارات الفئات، و{SEARCH_LIMIT} من عبارات البحث، ويُحذف كلٌّ منها بعد {daysAr(TRAIL_SECONDS)}؛ وإذا أخفيتم لوحة الاستكشاف، يُحفظ وقت إخفائها ويُعمل به لمدة {daysAr(DISMISSAL_SECONDS)}. ويمكن مسح السجل من اللوحة نفسها.</li>
+          <li><strong>التخزين المحلي (ليس ملف تعريف ارتباط):</strong> سلة التسوق وقائمة الأمنيات واختيار المظهر (الفاتح أو الداكن). وعند السماح بحفظ التفضيلات، يشمل ذلك سجل الاستكشاف: حتى {VIEW_LIMIT} من المنتجات التي فتحتموها، و{CATEGORY_VISIT_LIMIT} من زيارات الفئات، و{SEARCH_LIMIT} من عبارات البحث، ويُحذف كلٌّ منها بعد {daysAr(TRAIL_SECONDS)}؛ وإذا أخفيتم لوحة الاستكشاف، يُحفظ وقت إخفائها ويُعمل به لمدة {daysAr(DISMISSAL_SECONDS)}. ويمكن مسح السجل من اللوحة نفسها.</li>
           <li><strong>تخزين الجلسة (ليس ملف تعريف ارتباط):</strong> أثناء إتمام الطلب، عنوان التوصيل الذي أدخلتموه وطريقة الدفع التي اخترتموها وأي رمز كتبتموه، حتى لا تضيع إذا عدتم إلى السلة. ويبقى ذلك في علامة التبويب هذه فقط، ويُحذف عند تقديم الطلب أو إغلاق علامة التبويب.</li>
         </ul>
         <p>لا توجد فئة للأداء أو التحليلات أو الإعلانات. واحتساب مشاهدات المنتجات الموضّح أعلاه ليس ملف تعريف ارتباط ولا يخزّن شيئاً في متصفحكم.</p>
@@ -145,12 +146,16 @@ const SECTIONS: PolicySection[] = [
       <>
         <p>You can manage or disable cookies in your browser settings (for example Chrome, Safari or Edge). Blocking the necessary cookies stops you signing in, and with it checkout and the company workspace.</p>
         <p>The language cookie <code className="u-mono" dir="ltr">AVENICK_LOCALE</code> can be changed at any time with the language switch in the storefront header. Clearing this site&apos;s data in your browser removes the cart, the wishlist, the theme choice and the Discovery trail.</p>
+        <p>The privacy choices banner lets you keep essential storage only or allow local preference storage. Choosing essential only removes the Discovery trail. You can change that choice here at any time.</p>
+        <CookieSettingsButton />
       </>
     ),
     contentAr: (
       <>
         <p>يمكنكم إدارة ملفات تعريف الارتباط أو تعطيلها من إعدادات متصفحكم (مثل كروم أو سفاري أو إيدج). ويؤدي حظر الملفات الأساسية إلى تعذّر تسجيل الدخول، ومعه إتمام الطلب ومساحة عمل الشركة.</p>
         <p>يمكن تعديل ملف تعريف ارتباط اللغة <code className="u-mono" dir="ltr">AVENICK_LOCALE</code> في أي وقت باستخدام زر تبديل اللغة في ترويسة المتجر. ومسح بيانات هذا الموقع من متصفحكم يزيل السلة وقائمة الأمنيات واختيار المظهر وسجل الاستكشاف.</p>
+        <p>تتيح لكم لوحة خيارات الخصوصية الاكتفاء بالتخزين الأساسي أو السماح بحفظ التفضيلات محليًا. ويؤدي اختيار الأساسي فقط إلى حذف سجل الاستكشاف. ويمكنكم تغيير هذا الخيار هنا في أي وقت.</p>
+        <CookieSettingsButton isAr />
       </>
     ),
   },

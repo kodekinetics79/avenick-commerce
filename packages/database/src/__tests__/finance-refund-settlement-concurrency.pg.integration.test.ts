@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { integrationSuite } from "../testing/integration-db";
-import { db } from "../index";
-import { getSellerFinancialPosition, setPayoutStatus } from "../services/finance";
+import { db, Prisma } from "../index";
+import {
+  getSellerFinancialPosition,
+  payoutBeneficiarySnapshot,
+  setPayoutStatus,
+} from "../services/finance";
 import { setReturnStatus } from "../services/workflow";
 
 const run = integrationSuite("parallel");
@@ -15,9 +19,16 @@ async function fixture(label: string, payouts: Array<{ status: "PENDING" | "PROC
     db.user.create({ data: { email: `refund-admin-${stamp}@example.test`, firstName: "Refund", lastName: "Admin", role: "ADMIN", status: "ACTIVE" } }),
   ]);
   cleanupUsers.push(buyer.id, owner.id, actor.id);
+  const bankDetails = {
+    iban: "SA0380000000608010167519",
+    bankName: "Refund Test Bank",
+    accountName: `Refund ${stamp}`,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
   const seller = await db.sellerProfile.create({ data: {
     userId: owner.id, businessNameEn: `Refund ${stamp}`, crNumber: `REF-${stamp}`,
     type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE",
+    bankDetails,
   } });
   const category = await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: `refund-${stamp}` } });
   const product = await db.product.create({ data: {
@@ -36,6 +47,12 @@ async function fixture(label: string, payouts: Array<{ status: "PENDING" | "PROC
     createdPayouts.push(await db.sellerPayout.create({ data: {
       sellerId: seller.id, amount: input.gross - input.commission, currency: "AED", status: input.status,
       reference: input.status === "PAID" ? `BANK-${stamp}-${index}` : null,
+      ...(input.status !== "PENDING" ? {
+        beneficiarySnapshot: payoutBeneficiarySnapshot({
+          sellerId: seller.id,
+          bankDetails,
+        }) as unknown as Prisma.InputJsonValue,
+      } : {}),
       processedAt: input.status === "PAID" ? new Date() : null,
       periodFrom: new Date("2026-01-01"), periodTo: new Date("2026-01-31"),
       items: { create: { orderId: order.id, amount: input.gross, commission: input.commission, net: input.gross - input.commission } },

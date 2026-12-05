@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "../client";
+import { requireCurrentCompanyActor } from "./checkout-invariants";
 
 export type CustomerReturnSelection = { orderItemId: string; quantity: number };
 const money = (value: number) => Number(value.toFixed(2));
@@ -21,8 +22,39 @@ export async function createCustomerReturnRequests(input: {
 
   return db.$transaction(async (tx) => {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`buyer-return:${input.orderId}`}))`);
+    const ownership = await tx.order.findUnique({
+      where: { id: input.orderId },
+      select: { id: true, userId: true, type: true, companyId: true },
+    });
+    if (!ownership) throw new Error("RETURN_ORDER_NOT_FOUND");
+
+    // A B2C order belongs to the individual who placed it. A B2B order belongs
+    // to its company, so the placing user's id is never authority by itself:
+    // re-read durable membership under the same commerce lock as revocation.
+    if (ownership.type === "B2C") {
+      if (ownership.userId !== input.userId || ownership.companyId !== null) {
+        throw new Error("RETURN_ORDER_NOT_FOUND");
+      }
+    } else if (ownership.type === "B2B" && ownership.companyId) {
+      try {
+        await requireCurrentCompanyActor(tx, {
+          companyId: ownership.companyId,
+          actorId: input.userId,
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message === "An active current company membership is required") {
+          throw new Error("RETURN_COMPANY_MEMBERSHIP_REQUIRED");
+        }
+        throw error;
+      }
+    } else {
+      throw new Error("RETURN_ORDER_NOT_FOUND");
+    }
+
     const order = await tx.order.findFirst({
-      where: { id: input.orderId, userId: input.userId },
+      where: ownership.type === "B2B"
+        ? { id: input.orderId, type: "B2B", companyId: ownership.companyId }
+        : { id: input.orderId, type: "B2C", companyId: null, userId: input.userId },
       include: {
         items: {
           where: { id: { in: ids } },

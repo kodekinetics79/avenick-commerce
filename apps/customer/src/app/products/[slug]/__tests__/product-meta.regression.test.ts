@@ -14,7 +14,9 @@ vi.mock("@avenick/utils/portal-config", () => ({ selfOrigin: mocks.selfOrigin })
 import {
   isUnservable,
   productMetadata,
+  productStructuredData,
   readProductMeta,
+  readProductSeoOffer,
   SITE_SHARE_CARD,
   type ProductMeta,
 } from "../product-meta";
@@ -83,6 +85,39 @@ describe("readProductMeta", () => {
     mocks.findFirst.mockRejectedValue(new Error("connection reset"));
     expect(await readProductMeta("anything")).toEqual({ kind: "unknown" });
     consoleError.mockRestore();
+  });
+});
+
+describe("readProductSeoOffer", () => {
+  it("derives the public VAT-inclusive price and stock state without inventing a listing", async () => {
+    mocks.findFirst.mockResolvedValue({
+      moq: 2,
+      prices: [{ price: 285, vatRate: 5, minQty: 1 }],
+      inventory: [{ qty: 3, reservedQty: 1 }],
+    });
+    await expect(readProductSeoOffer(product.slug)).resolves.toEqual({
+      price: 299.25,
+      currency: "AED",
+      inStock: true,
+    });
+  });
+
+  it("fails closed for a quote-only product", async () => {
+    mocks.findFirst.mockResolvedValue({ moq: 1, prices: [], inventory: [{ qty: 10, reservedQty: 0 }] });
+    await expect(readProductSeoOffer(product.slug)).resolves.toBeNull();
+  });
+});
+
+describe("productStructuredData", () => {
+  it("requires a public product, trusted image and real offer", () => {
+    const options = { locale: "en" as const, origin: "https://shop.example", describe: describeFallback };
+    expect(productStructuredData(product, options)).toBeNull();
+    expect(productStructuredData({
+      ...product,
+      images: [{ url: "https://placehold.co/600x600", altEn: "Placeholder", altAr: null }],
+      seoOffer: { price: 10, currency: "AED", inStock: true },
+    }, options)).toBeNull();
+    expect(productStructuredData({ ...product, isPubliclyDiscoverable: false }, options)).toBeNull();
   });
 });
 
