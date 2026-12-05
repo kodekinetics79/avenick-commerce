@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { AuditAction, Country, db } from "@avenick/database";
+import { AuditAction, Country, db, lockCompanyApprovalRows } from "@avenick/database";
 import { claimableDomainOf } from "@avenick/utils";
 import { auth } from "@/lib/auth-instance";
 
@@ -35,6 +35,16 @@ export async function completeCompanyAction(formData: FormData): Promise<Complet
 
   try {
     await db.$transaction(async (tx) => {
+      // Resolve the company first, then acquire the same governance lock used by
+      // platform-admin status decisions. Re-read everything after the lock so a
+      // concurrent verify/suspend action cannot be overwritten back to review.
+      const subject = await tx.companyMember.findUnique({
+        where: { userId: actorId },
+        select: { companyId: true },
+      });
+      if (!subject) throw new Error("NOT_ALLOWED");
+      await lockCompanyApprovalRows(tx, [subject.companyId]);
+
       const member = await tx.companyMember.findUnique({
         where: { userId: actorId },
         include: { company: true, user: { select: { email: true, role: true, status: true, deletedAt: true } } },
@@ -45,8 +55,8 @@ export async function completeCompanyAction(formData: FormData): Promise<Complet
       if (member.company.deletedAt || member.company.status !== "INFO_REQUESTED") throw new Error("WRONG_STATE");
 
       const input = parsed.data;
-      await tx.company.update({
-        where: { id: member.companyId },
+      const updated = await tx.company.updateMany({
+        where: { id: member.companyId, status: "INFO_REQUESTED", deletedAt: null },
         data: {
           nameEn: input.nameEn,
           nameAr: input.nameAr || null,
@@ -62,6 +72,7 @@ export async function completeCompanyAction(formData: FormData): Promise<Complet
           reviewNotes: null,
         },
       });
+      if (updated.count !== 1) throw new Error("WRONG_STATE");
       await tx.auditLog.create({
         data: {
           actorId,
