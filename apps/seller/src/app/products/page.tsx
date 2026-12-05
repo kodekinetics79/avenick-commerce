@@ -7,6 +7,7 @@ import { Plus } from "lucide-react";
 import { Button, Dateline, Eyebrow, PageHeader, Surface } from "@avenick/ui";
 import { AiAssist } from "@/components/ai-assist";
 import { ProductsTable, type ProductRow } from "@/components/products-table";
+import { portalUrl } from "@avenick/utils/portal-config";
 
 export default async function ProductsPage(props: {
   searchParams?: Promise<{ submitted?: string }>;
@@ -50,7 +51,9 @@ export default async function ProductsPage(props: {
       price: price ? Number(price.price) : null,
       currency: price?.currency ?? null,
       issueCount: p.issues.length,
-      imageUrl: p.images[0]?.url ?? null,
+      imageUrl: p.images[0]?.url?.startsWith("/")
+        ? portalUrl("customer", p.images[0].url)
+        : (p.images[0]?.url ?? null),
     };
   });
 

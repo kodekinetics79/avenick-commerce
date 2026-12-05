@@ -103,6 +103,15 @@
 [data-console-scroller] {
   scroll-timeline: --console-pane block;
 }
+
+/* Wide ledgers scroll inside their own frame. Establishing that frame as the
+   containing block also keeps visually-hidden cell annotations from expanding
+   the page itself on narrow viewports. The table remains horizontally
+   scrollable; the console pane no longer acquires a second horizontal scroll. */
+[data-console-scroller] .overflow-x-auto {
+  position: relative;
+}
+
 @supports (animation-timeline: --console-pane) {
   @media (prefers-reduced-motion: no-preference) {
     [data-console-chrome],

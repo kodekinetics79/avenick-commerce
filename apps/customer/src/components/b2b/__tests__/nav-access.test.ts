@@ -8,8 +8,8 @@ import { navAccessForRole } from "../nav-access";
  *
  * These pin the two halves of the fix that are easy to get backwards later:
  * that the marking follows the SERVER's gates rather than a tidier-looking
- * list, and that an unknown role over-promises rather than demoting a
- * legitimate administrator's sidebar while the session resolves.
+ * list, and that an unknown role uses the least-privileged workspace posture
+ * instead of presenting administrative controls without scoped authority.
  */
 const EVERY_DESTINATION = [
   "/b2b",
@@ -57,7 +57,15 @@ describe("what the buyer sidebar promises each role", () => {
   it("leaves a buyer's own working destinations alone", () => {
     // Hiding a page a role may legitimately read is the same lie backwards: a
     // buyer raises these, reads their own spend against them, and needs them.
-    for (const href of ["/b2b", "/b2b/quotes", "/b2b/purchase-orders", "/b2b/lists", "/b2b/billing", "/b2b/analytics", "/b2b/company"]) {
+    for (const href of [
+      "/b2b",
+      "/b2b/quotes",
+      "/b2b/purchase-orders",
+      "/b2b/lists",
+      "/b2b/billing",
+      "/b2b/analytics",
+      "/b2b/company",
+    ]) {
       expect(navAccessForRole(href, "COMPANY_BUYER")).toBe("full");
     }
   });
@@ -74,13 +82,11 @@ describe("what the buyer sidebar promises each role", () => {
     }
   });
 
-  it("over-promises rather than demotes when the role is not known yet", () => {
-    // Called from a client component: the session may not have resolved on the
-    // first paint, and a sidebar that quietly strips an administrator's own
-    // destinations is a worse failure than one that briefly over-promises.
-    for (const href of EVERY_DESTINATION) {
-      expect(navAccessForRole(href, undefined)).toBe("full");
-      expect(navAccessForRole(href, "")).toBe("full");
+  it("defaults an absent role to the least-privileged buyer posture", () => {
+    for (const href of [...ADMIN_ONLY, "/b2b/approvals"]) {
+      expect(navAccessForRole(href, undefined)).toBe("read");
+      expect(navAccessForRole(href, "")).toBe("read");
     }
+    expect(navAccessForRole("/b2b/quotes", undefined)).toBe("full");
   });
 });

@@ -22,6 +22,7 @@ import { Button, Eyebrow, NavItem, PageHeader, Surface } from "@avenick/ui";
 import { platformName } from "@avenick/utils/portal-config";
 import { MainLayout } from "@/components/layout/main-layout";
 import { useB2BT } from "./use-b2b-t";
+import { useB2BRole } from "./b2b-role-context";
 import { navAccessForRole } from "./nav-access";
 import type { B2BKey } from "./messages";
 
@@ -119,7 +120,8 @@ export function B2BShell({
 }) {
   const t = useB2BT();
   const pathname = usePathname();
-  const viewerRole = role;
+  const contextRole = useB2BRole();
+  const viewerRole = role ?? contextRole;
   // An RFQ lives under /b2b/rfq/… but the buyer arrives at it from Quotes, and
   // the detail page's own back link points there, so Quotes is the section that
   // stays lit rather than nothing at all.

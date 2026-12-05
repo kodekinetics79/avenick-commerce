@@ -23,6 +23,7 @@ import { loadHomeRails } from "@/lib/home-rails";
 import { categoryRailRows } from "@/components/hero/category-rail-rows";
 import { ProcurementHero } from "@/components/home/procurement-hero";
 import { MarketPulse, type MarketPulseItem } from "@/components/home/market-pulse";
+import { ThreeBrandMark } from "@/components/home/three-brand-mark";
 import type { Metadata } from "next";
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
@@ -647,6 +648,7 @@ async function ProcurementFlow() {
     <section className="marketplace-flow-section">
       <div className="mx-auto grid max-w-shell gap-7 px-gutter lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="marketplace-flow-intro">
+          <ThreeBrandMark />
           <p>{t("flowEyebrow")}</p>
           <h2>{t("flowTitle")}</h2>
         </div>

@@ -36,6 +36,8 @@ export interface LayerProps {
   /** Pinned to the bottom of the panel, outside the scrolling body. */
   footer?: React.ReactNode;
   closeLabel?: string;
+  /** External trigger to receive focus after the controlled layer closes. */
+  restoreFocusRef?: React.RefObject<HTMLElement | null>;
   children: React.ReactNode;
   className?: string;
 }
@@ -64,6 +66,7 @@ export function Layer({
   size = "md",
   footer,
   closeLabel = "Close",
+  restoreFocusRef,
   children,
   className,
 }: LayerProps) {
@@ -72,11 +75,7 @@ export function Layer({
       ? cn("start-1/2 top-1/2 w-[calc(100vw-2rem)]", CENTER_SIZE[size])
       : side === "bottom"
         ? "inset-x-0 bottom-0 w-full max-h-[85vh]"
-        : cn(
-            "top-0 bottom-0 max-h-screen",
-            side === "end" ? "end-0" : "start-0",
-            EDGE_SIZE[size],
-          );
+        : cn("top-0 bottom-0 max-h-screen", side === "end" ? "end-0" : "start-0", EDGE_SIZE[size]);
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -88,29 +87,39 @@ export function Layer({
             data-rung={5}
             data-glass="true"
             data-layer=""
+            {...(description ? {} : { "aria-describedby": undefined })}
+            onCloseAutoFocus={(event) => {
+              if (!restoreFocusRef?.current) return;
+              event.preventDefault();
+              restoreFocusRef.current.focus();
+            }}
             className={cn(
               "u-layer-panel flex flex-col overflow-hidden",
               // An edge-docked panel keeps square corners against the edge it is
               // docked to, so its radius stays concentric with the viewport.
-              side === "center" ? "rounded-lg" : side === "bottom" ? "rounded-t-lg" : "rounded-none",
+              side === "center"
+                ? "rounded-lg"
+                : side === "bottom"
+                  ? "rounded-t-lg"
+                  : "rounded-none",
               position,
               className,
             )}
           >
-            <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
+            <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-5">
               <div className="min-w-0">
                 <DialogPrimitive.Title className={cn("u-h3 text-ink-1", hideTitle && "sr-only")}>
                   {title}
                 </DialogPrimitive.Title>
                 {description && (
-                  <DialogPrimitive.Description className="u-meta mt-1 text-ink-2">
+                  <DialogPrimitive.Description className="u-meta text-ink-2 mt-1">
                     {description}
                   </DialogPrimitive.Description>
                 )}
               </div>
               <DialogPrimitive.Close
                 aria-label={closeLabel}
-                className="u-focus u-hit relative -me-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-nested text-ink-3 transition-colors duration-press ease-standard hover:bg-ink-1/5 hover:text-ink-1"
+                className="u-focus u-hit rounded-nested text-ink-3 duration-press ease-standard hover:bg-ink-1/5 hover:text-ink-1 relative -me-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center transition-colors"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </DialogPrimitive.Close>
@@ -119,7 +128,7 @@ export function Layer({
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">{children}</div>
 
             {footer && (
-              <div className="flex items-center justify-end gap-2 border-t border-hairline px-5 py-3">
+              <div className="border-hairline flex items-center justify-end gap-2 border-t px-5 py-3">
                 {footer}
               </div>
             )}

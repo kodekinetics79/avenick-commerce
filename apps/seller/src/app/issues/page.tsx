@@ -3,6 +3,7 @@ import { requireSellerAnyPermission } from "@/lib/auth";
 import { db } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { cn } from "@avenick/utils";
+import { portalUrl } from "@avenick/utils/portal-config";
 import {
   Button,
   CellGrid,
@@ -31,14 +32,29 @@ export const metadata = { title: "Listing issues" };
  * this system defines have real values in both themes and are the only colours
  * any status in the product is allowed to take.
  */
-const SEVERITY: Record<string, { label: string; tone: PillTone; icon: typeof XCircle; rule: string; order: number }> = {
+const SEVERITY: Record<
+  string,
+  { label: string; tone: PillTone; icon: typeof XCircle; rule: string; order: number }
+> = {
   ERROR: { label: "Error", tone: "danger", icon: XCircle, rule: "border-danger", order: 0 },
-  WARNING: { label: "Warning", tone: "warning", icon: AlertTriangle, rule: "border-warning", order: 1 },
+  WARNING: {
+    label: "Warning",
+    tone: "warning",
+    icon: AlertTriangle,
+    rule: "border-warning",
+    order: 1,
+  },
   INFO: { label: "Note", tone: "neutral", icon: Info, rule: "border-border-strong", order: 2 },
 };
 
 const severityView = (severity: string) =>
-  SEVERITY[severity] ?? { label: severity.toLowerCase(), tone: "neutral" as PillTone, icon: Info, rule: "border-border-strong", order: 3 };
+  SEVERITY[severity] ?? {
+    label: severity.toLowerCase(),
+    tone: "neutral" as PillTone,
+    icon: Info,
+    rule: "border-border-strong",
+    order: 3,
+  };
 
 /**
  * Where each issue type is actually fixed. An issue with no mapping gets no
@@ -61,7 +77,10 @@ function humaniseIssueType(type: string): string {
 }
 
 export default async function IssuesPage() {
-  const { seller, membership } = await requireSellerAnyPermission(["catalog.view", "catalog.manage"]);
+  const { seller, membership } = await requireSellerAnyPermission([
+    "catalog.view",
+    "catalog.manage",
+  ]);
 
   const issues = await db.productIssue.findMany({
     where: { product: { sellerId: seller.id }, resolvedAt: null },
@@ -71,7 +90,9 @@ export default async function IssuesPage() {
 
   const errors = issues.filter((issue) => issue.severity === "ERROR");
   const warnings = issues.filter((issue) => issue.severity === "WARNING");
-  const other = issues.filter((issue) => issue.severity !== "ERROR" && issue.severity !== "WARNING");
+  const other = issues.filter(
+    (issue) => issue.severity !== "ERROR" && issue.severity !== "WARNING",
+  );
 
   // Distinct listings, not issue rows: one listing missing both its Arabic title
   // and its price is one product to open, not two. The old summary counted rows
@@ -85,9 +106,24 @@ export default async function IssuesPage() {
    * rendered at all; an empty heading over nothing is a hole in the page.
    */
   const groups = [
-    { key: "ERROR", title: "Blocking errors", rows: errors, note: "These stop a listing from being sold." },
-    { key: "WARNING", title: "Warnings", rows: warnings, note: "These reduce listing health but do not stop a sale." },
-    { key: "OTHER", title: "Notes", rows: other, note: "Recorded against the listing for information." },
+    {
+      key: "ERROR",
+      title: "Blocking errors",
+      rows: errors,
+      note: "These stop a listing from being sold.",
+    },
+    {
+      key: "WARNING",
+      title: "Warnings",
+      rows: warnings,
+      note: "These reduce listing health but do not stop a sale.",
+    },
+    {
+      key: "OTHER",
+      title: "Notes",
+      rows: other,
+      note: "Recorded against the listing for information.",
+    },
   ].filter((group) => group.rows.length > 0);
 
   return (
@@ -139,7 +175,12 @@ export default async function IssuesPage() {
             linkComponent={Link}
             className="focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           />
-          <Stat label="Open issues" value={issues.length} icon={Info} note="Every unresolved row across your catalog." />
+          <Stat
+            label="Open issues"
+            value={issues.length}
+            icon={Info}
+            note="Every unresolved row across your catalog."
+          />
         </CellGrid>
 
         {issues.length === 0 ? (
@@ -198,7 +239,10 @@ export default async function IssuesPage() {
                              gesture as the RFQ inbox and the commit rule — one
                              rule in different postures rather than a fifth
                              invention. border-s, never border-l. */
-                          className={cn("flex flex-wrap items-start gap-3 border-s-[3px] px-4 py-3", view.rule)}
+                          className={cn(
+                            "flex flex-wrap items-start gap-3 border-s-[3px] px-4 py-3",
+                            view.rule,
+                          )}
                         >
                           {/* The one product frame used everywhere in all three
                               portals: contained rather than cropped, inset off its
@@ -207,7 +251,11 @@ export default async function IssuesPage() {
                               of a grey box reading "No img". This row used
                               object-cover, which crops the valve off a fitting. */}
                           <ImageFrame
-                            src={product.images[0]?.url ?? null}
+                            src={
+                              product.images[0]?.url?.startsWith("/")
+                                ? portalUrl("customer", product.images[0].url)
+                                : (product.images[0]?.url ?? null)
+                            }
                             alt={product.images[0] ? product.nameEn : ""}
                             sku={product.sku}
                             className="h-12 w-12 shrink-0 rounded-nested"
@@ -219,7 +267,9 @@ export default async function IssuesPage() {
                                 <SeverityIcon className="h-3 w-3" aria-hidden="true" />
                                 {view.label}
                               </StatusPill>
-                              <span className="u-meta text-ink-3">{humaniseIssueType(issue.issueType)}</span>
+                              <span className="u-meta text-ink-3">
+                                {humaniseIssueType(issue.issueType)}
+                              </span>
                             </div>
 
                             <Link
@@ -245,7 +295,10 @@ export default async function IssuesPage() {
                                 direction, so it stays correct if the element ever
                                 carries a different one. */}
                             {issue.messageAr && (
-                              <p dir="rtl" className="u-body mt-0.5 max-w-prose text-start text-ink-2">
+                              <p
+                                dir="rtl"
+                                className="u-body mt-0.5 max-w-prose text-start text-ink-2"
+                              >
                                 {issue.messageAr}
                               </p>
                             )}
@@ -257,7 +310,10 @@ export default async function IssuesPage() {
                                 {action.label}
                                 <span className="sr-only"> for {product.nameEn}</span>
                                 {/* A direction-implying icon must flip. */}
-                                <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                                <ArrowRight
+                                  className="h-3.5 w-3.5 rtl:rotate-180"
+                                  aria-hidden="true"
+                                />
                               </Link>
                             </Button>
                           )}

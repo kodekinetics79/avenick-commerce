@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { requireSellerAnyPermission } from "@/lib/auth";
 import { getSellerInventory } from "@avenick/database";
 import { cn } from "@avenick/utils";
+import { portalUrl } from "@avenick/utils/portal-config";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import {
   AvailabilityDot,
@@ -25,7 +26,10 @@ type StockRow = Awaited<ReturnType<typeof getSellerInventory>>[number];
 
 export default async function InventoryPage() {
   const t = await getTranslations("sellerCatalog");
-  const { seller, membership } = await requireSellerAnyPermission(["inventory.view", "inventory.manage"]);
+  const { seller, membership } = await requireSellerAnyPermission([
+    "inventory.view",
+    "inventory.manage",
+  ]);
   const stocks = await getSellerInventory(seller.id, { limit: PAGE_LIMIT });
 
   const outCount = stocks.filter((s) => s.isOut).length;
@@ -52,14 +56,18 @@ export default async function InventoryPage() {
               identical box so a column mixing presence and absence stays
               straight. */}
           <ImageFrame
-            src={row.product?.images[0]?.url ?? null}
+            src={
+              row.product?.images[0]?.url?.startsWith("/")
+                ? portalUrl("customer", row.product.images[0].url)
+                : (row.product?.images[0]?.url ?? null)
+            }
             alt={row.product?.images[0] ? (row.product?.nameEn ?? "") : ""}
             state={row.isOut ? "out" : "available"}
             className="h-9 w-9 shrink-0 rounded-nested"
           />
           <div className="min-w-0">
             <p className="truncate font-medium text-ink-1">{row.product?.nameEn}</p>
-            <p className="truncate u-mono text-meta text-ink-3">{row.product?.sku}</p>
+            <p className="u-mono truncate text-meta text-ink-3">{row.product?.sku}</p>
           </div>
         </div>
       ),
@@ -122,14 +130,22 @@ export default async function InventoryPage() {
       align: "end",
       render: (row) => (
         <StatusPill tone={row.isOut ? "danger" : row.isLow ? "warning" : "neutral"}>
-          {row.isOut ? t("inventory.state.out") : row.isLow ? t("inventory.state.atReorder") : t("inventory.state.in")}
+          {row.isOut
+            ? t("inventory.state.out")
+            : row.isLow
+              ? t("inventory.state.atReorder")
+              : t("inventory.state.in")}
         </StatusPill>
       ),
     },
   ];
 
   return (
-    <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} permissions={membership.permissions}>
+    <SellerLayout
+      sellerName={seller.businessNameEn}
+      tier={seller.tier}
+      permissions={membership.permissions}
+    >
       <div className="space-y-4">
         <PageHeader
           eyebrow={t("inventory.eyebrow")}
@@ -177,8 +193,10 @@ export default async function InventoryPage() {
           <Surface rung={1} tone={outCount > 0 ? "danger" : "warning"} className="p-4">
             <Eyebrow className="mb-1">{t("inventory.replenish.eyebrow")}</Eyebrow>
             <p className="u-body text-ink-1">
-              {outCount > 0 && `${t("inventory.replenish.out", { count: outCount, n: String(outCount) })} `}
-              {lowCount > 0 && t("inventory.replenish.atReorder", { count: lowCount, n: String(lowCount) })}
+              {outCount > 0 &&
+                `${t("inventory.replenish.out", { count: outCount, n: String(outCount) })} `}
+              {lowCount > 0 &&
+                t("inventory.replenish.atReorder", { count: lowCount, n: String(lowCount) })}
             </p>
             <Dateline className="mt-1">{t("inventory.replenish.dateline")}</Dateline>
           </Surface>

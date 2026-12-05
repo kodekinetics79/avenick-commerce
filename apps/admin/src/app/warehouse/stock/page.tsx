@@ -232,14 +232,14 @@ export default async function StockPage(props: {
               {search && (
                 <Link
                   href={stockHref(activeFilter, "")}
-                  className="u-focus u-meta rounded-nested text-ink-3 hover:text-ink-1"
+                  className="u-focus u-meta inline-flex min-h-6 items-center rounded-nested px-1 text-ink-3 hover:text-ink-1"
                 >
                   {t("search.clear")}
                 </Link>
               )}
               <button
                 type="submit"
-                className="u-focus u-meta rounded-nested font-medium text-primary-ink hover:underline"
+                className="u-focus u-meta inline-flex min-h-6 items-center rounded-nested px-1 font-medium text-primary-ink hover:underline"
               >
                 {t("search.submit")}
               </button>

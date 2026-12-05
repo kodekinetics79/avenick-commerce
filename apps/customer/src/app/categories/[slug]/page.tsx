@@ -239,10 +239,10 @@ export default async function CategoryPage(props: Props) {
                   counts. `productsCount` carried the number as well, so this
                   head read "120 120 products". `count` still goes in, because
                   the noun's plural form depends on it. */}
-              <p className="u-ui flex flex-wrap items-baseline gap-x-1.5 text-ink-2">
+              <h2 className="u-ui flex flex-wrap items-baseline gap-x-1.5 text-ink-2">
                 <Num value={total} rank="inline" />
                 <span>{t("productsNoun", { count: total })}</span>
-              </p>
+              </h2>
               <Dateline>
                 {total > products.length
                   ? t("category.showingFirst", {

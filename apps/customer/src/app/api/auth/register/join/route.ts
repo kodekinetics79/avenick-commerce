@@ -6,7 +6,11 @@ import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-li
 import { log } from "@avenick/observability";
 import { domainMatchesCompany, emailDomainOf } from "@avenick/utils";
 import { selfOrigin } from "@avenick/utils/portal-config";
-import { mailDeliveryConfigured, sendAlreadyRegisteredNotice, sendJoinVerificationEmail } from "@/lib/email";
+import {
+  mailDeliveryConfigured,
+  sendAlreadyRegisteredNotice,
+  sendJoinVerificationEmail,
+} from "@/lib/email";
 import { mintEmailVerificationToken } from "@/lib/email-verification";
 import { resolvePasswordResetSecret } from "@/lib/password-reset";
 
@@ -47,7 +51,10 @@ async function spendAsIfSending(): Promise<void> {
 /** The one answer for every address-independent precondition that failed. */
 function unavailable() {
   return NextResponse.json(
-    { success: false, error: "Applications to join a company are not available from this environment." },
+    {
+      success: false,
+      error: "Applications to join a company are not available from this environment.",
+    },
     { status: 500 },
   );
 }
@@ -61,17 +68,26 @@ export async function POST(req: NextRequest) {
     // is an account stuck at PENDING_EMAIL_VERIFICATION forever with a cheerful
     // "check your email" on screen.
     if (!resolvePasswordResetSecret()) {
-      log.error("register.join refused: no signing secret (AUTH_SECRET or NEXTAUTH_SECRET)", undefined, { path: PATH });
+      log.error(
+        "register.join refused: no signing secret (AUTH_SECRET or NEXTAUTH_SECRET)",
+        undefined,
+        { path: PATH },
+      );
       return unavailable();
     }
     const origin = selfOrigin("customer");
     if (!origin) {
-      log.error("register.join refused: customer portal origin is not configured", undefined, { path: PATH });
+      log.error("register.join refused: customer portal origin is not configured", undefined, {
+        path: PATH,
+      });
       return unavailable();
     }
     const mail = mailDeliveryConfigured();
     if (!mail.ok) {
-      log.error("register.join refused: this deployment cannot send mail", undefined, { path: PATH, reason: mail.reason });
+      log.error("register.join refused: this deployment cannot send mail", undefined, {
+        path: PATH,
+        reason: mail.reason,
+      });
       return unavailable();
     }
 
@@ -83,16 +99,33 @@ export async function POST(req: NextRequest) {
     if (!rl.ok) {
       return NextResponse.json(
         { success: false, error: "Too many attempts. Please try again later." },
-        { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } },
+        {
+          status: 429,
+          headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) },
+        },
       );
     }
 
     const body: unknown = await req.json().catch(() => null);
     const parsed = RegisterJoinSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" },
+        { status: 400 },
+      );
     }
-    const { crNumber, country, firstName, lastName, email, phone, password, requestedRole, department, language } = parsed.data;
+    const {
+      crNumber,
+      country,
+      firstName,
+      lastName,
+      email,
+      phone,
+      password,
+      requestedRole,
+      department,
+      language,
+    } = parsed.data;
 
     const normalisedEmail = email.trim().toLowerCase();
     const crn = crNumber.trim();
@@ -132,7 +165,11 @@ export async function POST(req: NextRequest) {
 
     if (company.status === CompanyStatus.SUSPENDED) {
       return NextResponse.json(
-        { success: false, code: "company-suspended", error: "That company account is suspended and cannot take on new members." },
+        {
+          success: false,
+          code: "company-suspended",
+          error: "That company account is suspended and cannot take on new members.",
+        },
         { status: 403 },
       );
     }
@@ -175,7 +212,10 @@ export async function POST(req: NextRequest) {
     // knows a company's CR and can guess at its staff directory — which is
     // exactly the population this endpoint is reachable by. The address's real
     // owner is told out of band instead, which also tells them somebody tried.
-    const existingUser = await db.user.findUnique({ where: { email: normalisedEmail }, select: { id: true } });
+    const existingUser = await db.user.findUnique({
+      where: { email: normalisedEmail },
+      select: { id: true },
+    });
     if (existingUser) {
       log.info("register.join: address already registered", { path: PATH });
       await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
@@ -195,7 +235,10 @@ export async function POST(req: NextRequest) {
           firstName,
           lastName,
           phone: phone ?? null,
-          role: requestedRole,
+          // Personal identity stays consumer-grade. The requested business
+          // authority is only a proposal on CompanyJoinRequest; an admin's
+          // eventual CompanyMember decision is the scoped source of truth.
+          role: "CONSUMER",
           status: "PENDING",
           language,
         },
@@ -230,11 +273,15 @@ export async function POST(req: NextRequest) {
     // what must not happen is a different SHAPE of answer, which would reopen
     // the oracle the neutral branch above exists to close.
     if (!outcome.sent) {
-      log.error("register.join: application created but confirmation mail was not sent", undefined, {
-        path: PATH,
-        userId: created.id,
-        reason: outcome.reason,
-      });
+      log.error(
+        "register.join: application created but confirmation mail was not sent",
+        undefined,
+        {
+          path: PATH,
+          userId: created.id,
+          reason: outcome.reason,
+        },
+      );
     }
 
     return NextResponse.json(NEUTRAL_OUTCOME);
@@ -246,6 +293,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(NEUTRAL_OUTCOME);
     }
     log.error("register.join failed", e, { path: PATH });
-    return NextResponse.json({ success: false, error: "Could not submit the application" }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: "Could not submit the application" },
+      { status: 500 },
+    );
   }
 }

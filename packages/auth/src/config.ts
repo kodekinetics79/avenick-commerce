@@ -4,9 +4,12 @@ import { UserRole } from "@avenick/database";
 import { LoginSchema } from "@avenick/types";
 import { verifyCredentials } from "./credentials";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "./rate-limit";
-import { SESSION_ISSUED_AT_CLAIM } from "./session-revocation";
-
-type AppName = "customer" | "seller" | "admin";
+import { SESSION_ISSUED_AT_CLAIM, sessionIssuedAtSeconds } from "./session-revocation";
+import {
+  sessionBeyondAbsoluteLifetime,
+  sessionMaxAgeSeconds,
+  type AuthAppName,
+} from "./session-policy";
 
 /**
  * Distinguishes throttling from a wrong password.
@@ -23,7 +26,7 @@ export class RateLimitedSignin extends CredentialsSignin {
   override code = "rate_limited";
 }
 
-function buildAuthConfig(app: AppName): NextAuthConfig {
+function buildAuthConfig(app: AuthAppName): NextAuthConfig {
   const p = `avenick.${app}`;
   return {
     providers: [
@@ -89,11 +92,15 @@ function buildAuthConfig(app: AppName): NextAuthConfig {
            * This claim is written ONLY inside `if (user)`, which next-auth
            * enters just once, at sign-in. Every later invocation carries the
            * existing token through untouched, so the value stays pinned to the
-           * moment a password was actually checked, for the whole 30-day life
-           * of the session.
+           * moment a password was actually checked, for the whole portal-defined
+           * life of the session.
            */
           token[SESSION_ISSUED_AT_CLAIM] = Math.floor(Date.now() / 1000);
         }
+        // Auth.js refreshes JWT expiry during ordinary use. The privileged
+        // portal additionally enforces a hard lifetime from the pinned authAt
+        // claim, so an active admin cannot keep a session alive indefinitely.
+        if (sessionBeyondAbsoluteLifetime(app, sessionIssuedAtSeconds(token))) return null;
         return token;
       },
       session({ session, token }) {
@@ -120,12 +127,15 @@ function buildAuthConfig(app: AppName): NextAuthConfig {
       signIn: "/login",
       error: "/login",
     },
-    session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
+    // Privileged admin sessions are deliberately shorter than customer and
+    // seller sessions. The cookie name is already portal-specific, so this
+    // tightens the control plane without repeatedly signing buyers out.
+    session: { strategy: "jwt", maxAge: sessionMaxAgeSeconds(app) },
     trustHost: true,
   };
 }
 
-export function createAuth(app: AppName) {
+export function createAuth(app: AuthAppName) {
   return NextAuth(buildAuthConfig(app));
 }
 

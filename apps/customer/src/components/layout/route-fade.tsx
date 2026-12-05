@@ -28,9 +28,12 @@ import { usePathname } from "next/navigation";
  * navigation and any instance state resets with it — an earlier version kept
  * `hasNavigated` in a ref and therefore never once animated, while looking
  * entirely correct in a unit test that rerendered a single instance. The state
- * belongs to the DOCUMENT, so it lives at module scope, where it is created
- * fresh per server request and per browser tab, and is exactly what "since this
- * page was loaded" means.
+ * belongs to the DOCUMENT, so it lives at module scope in the browser, where it
+ * is created once per tab and is exactly what "since this page was loaded"
+ * means. Next keeps server modules alive across requests, though, so the server
+ * must never consult this document state: doing so makes one visitor's route
+ * decide whether another visitor's first paint gets `u-route`, which also
+ * produces a hydration mismatch.
  */
 let entryPath: string | null = null;
 let hasNavigated = false;
@@ -42,6 +45,9 @@ export function __resetRouteFadeForTests() {
 }
 
 function shouldAnimate(pathname: string): boolean {
+  // Animation history is browser-document state. A Next server module is shared
+  // by unrelated requests, so it cannot safely remember or render that history.
+  if (typeof window === "undefined") return false;
   if (entryPath === null) {
     entryPath = pathname;
     return false;

@@ -571,31 +571,35 @@ export default async function SettlementsPage(props: PageProps) {
                         </Button>
                       </form>
                     )}
-                    {/* Recording a transfer settles the commission on this
-                        payout's orders and cannot be undone, so it is marked as
-                        irreversible in words rather than in a title attribute
-                        nothing announces. */}
-                    <form
-                      action={markPayoutPaid.bind(null, p.id)}
-                      data-rung={1}
-                      className="flex flex-col gap-1.5 border border-border p-2"
-                    >
-                      <Eyebrow>{t("record.eyebrow")}</Eyebrow>
-                      <input
+                    {p.status === "PROCESSING" && (
+                      /* Recording a transfer settles the commission on this
+                         payout's orders and cannot be undone, so it is marked as
+                         irreversible in words rather than in a title attribute
+                         nothing announces. */
+                      <form
+                        action={markPayoutPaid.bind(null, p.id)}
                         data-rung={1}
-                        name="reference"
-                        required
-                        maxLength={120}
-                        placeholder={t("record.referencePlaceholder")}
-                        aria-label={t("record.referenceLabel", { seller: p.seller.businessNameEn })}
-                        className={CONTROL_SM}
-                      />
-                      <Button type="submit" variant="secondary" size="xs" className="self-start">
-                        <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />{" "}
-                        {t("record.markPaid")}
-                      </Button>
-                      <span className="u-meta text-ink-3">{t("record.finalNote")}</span>
-                    </form>
+                        className="flex flex-col gap-1.5 border border-border p-2"
+                      >
+                        <Eyebrow>{t("record.eyebrow")}</Eyebrow>
+                        <input
+                          data-rung={1}
+                          name="reference"
+                          required
+                          maxLength={120}
+                          placeholder={t("record.referencePlaceholder")}
+                          aria-label={t("record.referenceLabel", {
+                            seller: p.seller.businessNameEn,
+                          })}
+                          className={CONTROL_SM}
+                        />
+                        <Button type="submit" variant="secondary" size="xs" className="self-start">
+                          <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+                          {t("record.markPaid")}
+                        </Button>
+                        <span className="u-meta text-ink-3">{t("record.finalNote")}</span>
+                      </form>
+                    )}
                   </div>
                 );
               },

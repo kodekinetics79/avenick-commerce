@@ -5,7 +5,11 @@ import { z } from "zod";
 import { guarded, jsonOk, jsonErr, ApiError, parsePagination, paginationMeta } from "../api";
 import { UserRole } from "@avenick/database";
 
-const durableUser = vi.hoisted(() => ({ role: "ADMIN", status: "ACTIVE", deletedAt: null as Date | null }));
+const durableUser = vi.hoisted(() => ({
+  role: "ADMIN",
+  status: "ACTIVE",
+  deletedAt: null as Date | null,
+}));
 vi.mock("@avenick/database", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@avenick/database")>();
   return { ...actual, db: { user: { findUnique: vi.fn(async () => ({ ...durableUser })) } } };
@@ -35,7 +39,10 @@ describe("guarded()", () => {
 
   it("returns 403 when the role is not allowed", async () => {
     const handler = guarded(
-      { auth: async () => makeSession(UserRole.CONSUMER), roles: [UserRole.ADMIN, UserRole.SUPER_ADMIN] },
+      {
+        auth: async () => makeSession(UserRole.CONSUMER),
+        roles: [UserRole.ADMIN, UserRole.SUPER_ADMIN],
+      },
       async () => jsonOk({}),
     );
     const res = await handler(req());
@@ -46,7 +53,9 @@ describe("guarded()", () => {
   it("rejects a suspended durable user even when the JWT still has an allowed role", async () => {
     const session = makeSession(UserRole.ADMIN);
     durableUser.status = "SUSPENDED";
-    const handler = guarded({ auth: async () => session, roles: [UserRole.ADMIN] }, async () => jsonOk({}));
+    const handler = guarded({ auth: async () => session, roles: [UserRole.ADMIN] }, async () =>
+      jsonOk({}),
+    );
     expect((await handler(req())).status).toBe(403);
   });
 
@@ -114,6 +123,21 @@ describe("guarded()", () => {
     expect((await promised.json()).data).toEqual({ id: "abc" });
     const plain = await handler(req(), { params: { id: "def" } });
     expect((await plain.json()).data).toEqual({ id: "def" });
+  });
+
+  it("treats undefined params from a static Next route as an empty record", async () => {
+    const handler = guarded({ auth: async () => makeSession(UserRole.ADMIN) }, async ({ params }) =>
+      jsonOk(params),
+    );
+    // Next's generated type models params as a promise, while its static-route
+    // runtime currently invokes the handler with params undefined.
+    const staticRouteHandler = handler as unknown as (
+      request: NextRequest,
+      routeArgs: { params: undefined },
+    ) => Promise<NextResponse>;
+    const response = await staticRouteHandler(req(), { params: undefined });
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({});
   });
 });
 

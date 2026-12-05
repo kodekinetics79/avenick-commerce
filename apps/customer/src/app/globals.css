@@ -129,6 +129,54 @@
   padding-inline: max(var(--shell-gutter), calc((100vw - 96rem) / 2 + var(--shell-gutter))) 0;
 }
 
+.marketplace-three-mark {
+  position: relative;
+  width: 9rem;
+  height: 9rem;
+  margin-block-end: 1.25rem;
+  overflow: hidden;
+  border: 1px solid hsl(var(--hairline));
+  border-radius: 1.5rem;
+  background: hsl(var(--surface-2) / 0.76);
+  box-shadow: var(--elev-3);
+  touch-action: pan-y;
+}
+
+.marketplace-three-mark canvas {
+  position: relative;
+  z-index: 1;
+}
+
+.marketplace-three-mark-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: hsl(var(--ink-1));
+}
+
+.marketplace-three-mark[data-webgl-ready="true"] .marketplace-three-mark-fallback {
+  display: none;
+}
+
+.marketplace-three-mark-canvas-fallback {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: hsl(var(--ink-1));
+}
+
+@media (forced-colors: active) {
+  .marketplace-three-mark canvas {
+    display: none;
+  }
+
+  .marketplace-three-mark-fallback {
+    display: grid !important;
+  }
+}
+
 .marketplace-kicker {
   display: flex;
   align-items: center;

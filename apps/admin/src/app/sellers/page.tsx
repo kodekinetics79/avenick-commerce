@@ -238,7 +238,7 @@ export default async function SellersPage(props: {
             <FieldWell
               as="nav"
               aria-label={t("sellers.filterLabel")}
-              className="flex flex-wrap gap-1 p-1"
+              className="flex max-w-[calc(100vw-4rem)] flex-wrap gap-1 p-1 sm:max-w-none"
             >
               {STATUS_FILTERS.map((filter) => (
                 <NavItem
