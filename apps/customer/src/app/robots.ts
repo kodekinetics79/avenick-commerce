@@ -42,15 +42,30 @@ export const dynamic = "force-dynamic";
 
 /** The public catalogue reads a storefront page makes from the browser. See above. */
 const BROWSER_CATALOGUE_READS = ["/api/products", "/api/categories", "/api/brands"];
+const PUBLIC_READS = ["/", "/b2b/register", ...BROWSER_CATALOGUE_READS];
+const PRIVATE_SURFACES = [
+  "/account",
+  "/orders",
+  "/checkout",
+  "/cart",
+  "/wishlist",
+  "/login",
+  "/register",
+  "/auth/",
+  "/b2b/",
+  "/api/",
+];
 
 export default function robots(): MetadataRoute.Robots {
   const origin = selfOrigin("customer");
   return {
-    rules: {
-      userAgent: "*",
-      allow: ["/", "/b2b/register", ...BROWSER_CATALOGUE_READS],
-      disallow: ["/account", "/orders", "/checkout", "/cart", "/wishlist", "/login", "/register", "/auth/", "/b2b/", "/api/"],
-    },
+    rules: [
+      { userAgent: "*", allow: PUBLIC_READS, disallow: PRIVATE_SURFACES },
+      // OpenAI's search crawler is independent from GPTBot. Naming it here
+      // makes the storefront's search-discovery choice explicit without
+      // weakening the account, checkout or API exclusions above.
+      { userAgent: "OAI-SearchBot", allow: PUBLIC_READS, disallow: PRIVATE_SURFACES },
+    ],
     ...(origin ? { sitemap: `${origin}/sitemap.xml` } : {}),
   };
 }

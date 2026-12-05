@@ -4,6 +4,7 @@ import { db } from "../index";
 import { canonicalOrderRequest } from "../services/commerce-governance";
 import { getProductBySlug } from "../services/products";
 import { setPayoutStatus } from "../services/finance";
+import { getSettlementBoard } from "../services/settlements";
 import {
   createGovernedApprovalPolicy,
   createGovernedPurchaseOrder,
@@ -48,6 +49,12 @@ integrationSuite()("release-board commerce/finance PostgreSQL invariants", () =>
         country: "AE",
         city: "Dubai",
         status: "ACTIVE",
+        bankDetails: {
+          iban: "SA0380000000608010167519",
+          bankName: "Certification Bank",
+          accountName: `Payout ${stamp}`,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     });
     const category = await db.category.create({
@@ -158,6 +165,12 @@ integrationSuite()("release-board commerce/finance PostgreSQL invariants", () =>
         country: "AE",
         city: "Dubai",
         status: "ACTIVE",
+        bankDetails: {
+          iban: "SA0380000000608010167519",
+          bankName: "Certification Bank",
+          accountName: `Payout ${stamp}`,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     });
     const payout = await db.sellerPayout.create({
@@ -165,12 +178,13 @@ integrationSuite()("release-board commerce/finance PostgreSQL invariants", () =>
         sellerId: seller.id,
         amount: 100,
         currency: "AED",
-        status: "PROCESSING",
+        status: "PENDING",
         periodFrom: new Date("2026-01-01"),
         periodTo: new Date("2026-01-31"),
       },
     });
     try {
+      await setPayoutStatus({ payoutId: payout.id, status: "PROCESSING", actorId: actor.id });
       await expect(
         setPayoutStatus({ payoutId: payout.id, status: "PAID", actorId: actor.id }),
       ).rejects.toThrow(/settlement reference/i);
@@ -186,7 +200,7 @@ integrationSuite()("release-board commerce/finance PostgreSQL invariants", () =>
       expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
       expect(
         await db.auditLog.count({ where: { entityType: "SellerPayout", entityId: payout.id } }),
-      ).toBe(1);
+      ).toBe(2);
     } finally {
       await db.auditLog.deleteMany({ where: { entityType: "SellerPayout", entityId: payout.id } });
       await db.sellerPayout.delete({ where: { id: payout.id } });
@@ -253,7 +267,40 @@ integrationSuite()("release-board commerce/finance PostgreSQL invariants", () =>
 
       await expect(
         setPayoutStatus({ payoutId: payout.id, status: "PROCESSING", actorId: actor.id }),
+      ).rejects.toThrow(/bank details|beneficiary/i);
+      const heldBoard = await getSettlementBoard({ page: 1, limit: 1000 });
+      expect(heldBoard.payouts.find((row) => row.id === payout.id)).toMatchObject({
+        beneficiaryReady: false,
+      });
+      await db.sellerProfile.update({
+        where: { id: seller.id },
+        data: {
+          bankDetails: {
+            iban: "SA0380000000608010167519",
+            bankName: "Certification Bank",
+            accountName: `Payout Chain ${stamp}`,
+            updatedAt: "2026-02-01T00:00:00.000Z",
+          },
+        },
+      });
+      await expect(
+        setPayoutStatus({ payoutId: payout.id, status: "PROCESSING", actorId: actor.id }),
       ).resolves.toMatchObject({ status: "PROCESSING" });
+      const processing = await db.sellerPayout.findUniqueOrThrow({ where: { id: payout.id } });
+      const snapshot = (processing as unknown as { beneficiarySnapshot: unknown }).beneficiarySnapshot;
+      expect(snapshot).toMatchObject({ version: 1, rail: "IBAN", ibanLast4: "7519" });
+      expect(JSON.stringify(snapshot)).not.toContain("SA0380000000608010167519");
+      expect(JSON.stringify(snapshot)).not.toContain(`Payout Chain ${stamp}`);
+      const readyBoard = await getSettlementBoard({ page: 1, limit: 1000 });
+      const boardPayout = readyBoard.payouts.find((row) => row.id === payout.id);
+      expect(boardPayout).toMatchObject({ beneficiaryReady: true });
+      expect(boardPayout?.seller).not.toHaveProperty("bankDetails");
+      expect(boardPayout).not.toHaveProperty("beneficiarySnapshot");
+      expect(boardPayout).not.toHaveProperty("referenceKey");
+      expect(JSON.stringify(boardPayout)).not.toContain("SA0380000000608010167519");
+      expect(JSON.stringify(boardPayout)).not.toContain(
+        (snapshot as { beneficiaryFingerprint: string }).beneficiaryFingerprint,
+      );
       await expect(
         setPayoutStatus({
           payoutId: payout.id,
@@ -262,6 +309,197 @@ integrationSuite()("release-board commerce/finance PostgreSQL invariants", () =>
           reference: `BANK-${stamp}`,
         }),
       ).resolves.toMatchObject({ status: "PAID", reference: `BANK-${stamp}` });
+    } finally {
+      await db.auditLog.deleteMany({ where: { entityType: "SellerPayout", entityId: payout.id } });
+      await db.sellerPayout.delete({ where: { id: payout.id } });
+      await db.sellerProfile.delete({ where: { id: seller.id } });
+      await db.user.deleteMany({ where: { id: { in: [actor.id, owner.id] } } });
+    }
+  });
+
+  it("refuses a transfer reference already used by another payout", async () => {
+    const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    const [actor, owner] = await Promise.all([
+      db.user.create({
+        data: {
+          email: `payout-ref-actor-${stamp}@example.test`,
+          firstName: "Payout",
+          lastName: "Admin",
+          role: "ADMIN",
+          status: "ACTIVE",
+        },
+      }),
+      db.user.create({
+        data: {
+          email: `payout-ref-owner-${stamp}@example.test`,
+          firstName: "Payout",
+          lastName: "Owner",
+          role: "SELLER_OWNER",
+          status: "ACTIVE",
+        },
+      }),
+    ]);
+    const seller = await db.sellerProfile.create({
+      data: {
+        userId: owner.id,
+        businessNameEn: `Payout Ref ${stamp}`,
+        crNumber: `PAY-REF-${stamp}`,
+        type: "DISTRIBUTOR",
+        country: "SA",
+        city: "Riyadh",
+        status: "ACTIVE",
+        bankDetails: {
+          iban: "SA0380000000608010167519",
+          bankName: "Certification Bank",
+          accountName: `Payout Ref ${stamp}`,
+          updatedAt: "2026-02-01T00:00:00.000Z",
+        },
+      },
+    });
+    const payouts = await Promise.all([0, 1].map((index) => db.sellerPayout.create({
+      data: {
+        sellerId: seller.id,
+        amount: 100 + index,
+        currency: "SAR",
+        status: "PENDING",
+        periodFrom: new Date("2026-02-01"),
+        periodTo: new Date("2026-02-28"),
+      },
+    })));
+    try {
+      await Promise.all(payouts.map((payout) => setPayoutStatus({
+        payoutId: payout.id,
+        status: "PROCESSING",
+        actorId: actor.id,
+      })));
+      await setPayoutStatus({
+        payoutId: payouts[0]!.id,
+        status: "PAID",
+        actorId: actor.id,
+        reference: `bank  ref-${stamp}`,
+      });
+      await expect(setPayoutStatus({
+        payoutId: payouts[1]!.id,
+        status: "PAID",
+        actorId: actor.id,
+        reference: ` BANK REF-${stamp} `,
+      })).rejects.toThrow(/reference.*already|already.*reference/i);
+      await expect(db.sellerPayout.findUniqueOrThrow({ where: { id: payouts[1]!.id } }))
+        .resolves.toMatchObject({ status: "PROCESSING", reference: null });
+    } finally {
+      await db.auditLog.deleteMany({ where: { entityType: "SellerPayout", entityId: { in: payouts.map((p) => p.id) } } });
+      await db.sellerPayout.deleteMany({ where: { id: { in: payouts.map((p) => p.id) } } });
+      await db.sellerProfile.delete({ where: { id: seller.id } });
+      await db.user.deleteMany({ where: { id: { in: [actor.id, owner.id] } } });
+    }
+  });
+
+  it("recaptures the current beneficiary on retry and preserves it through paid", async () => {
+    const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    const [actor, owner] = await Promise.all([
+      db.user.create({
+        data: {
+          email: `payout-retry-actor-${stamp}@example.test`,
+          firstName: "Payout",
+          lastName: "Admin",
+          role: "ADMIN",
+          status: "ACTIVE",
+        },
+      }),
+      db.user.create({
+        data: {
+          email: `payout-retry-owner-${stamp}@example.test`,
+          firstName: "Payout",
+          lastName: "Owner",
+          role: "SELLER_OWNER",
+          status: "ACTIVE",
+        },
+      }),
+    ]);
+    const bankA = {
+      iban: "SA0380000000608010167519",
+      bankName: "Bank A",
+      accountName: `Retry ${stamp}`,
+      updatedAt: "2026-02-01T00:00:00.000Z",
+    };
+    const bankB = {
+      iban: "GB82WEST12345698765432",
+      bankName: "Bank B",
+      accountName: `Retry ${stamp}`,
+      updatedAt: "2026-02-02T00:00:00.000Z",
+    };
+    const seller = await db.sellerProfile.create({
+      data: {
+        userId: owner.id,
+        businessNameEn: `Payout Retry ${stamp}`,
+        crNumber: `PAY-RETRY-${stamp}`,
+        type: "DISTRIBUTOR",
+        country: "SA",
+        city: "Riyadh",
+        status: "ACTIVE",
+        bankDetails: bankA,
+      },
+    });
+    const payout = await db.sellerPayout.create({
+      data: {
+        sellerId: seller.id,
+        amount: 100,
+        currency: "SAR",
+        status: "PENDING",
+        periodFrom: new Date("2026-02-01"),
+        periodTo: new Date("2026-02-28"),
+      },
+    });
+    try {
+      await setPayoutStatus({
+        payoutId: payout.id,
+        status: "PROCESSING",
+        actorId: actor.id,
+      });
+      const firstAttempt = await db.sellerPayout.findUniqueOrThrow({
+        where: { id: payout.id },
+      });
+      const snapshotA = firstAttempt.beneficiarySnapshot as {
+        beneficiaryFingerprint: string;
+        ibanCountry: string;
+        ibanLast4: string;
+      };
+      expect(snapshotA).toMatchObject({ ibanCountry: "SA", ibanLast4: "7519" });
+
+      await setPayoutStatus({ payoutId: payout.id, status: "FAILED", actorId: actor.id });
+      await db.sellerProfile.update({
+        where: { id: seller.id },
+        data: { bankDetails: bankB },
+      });
+      await setPayoutStatus({
+        payoutId: payout.id,
+        status: "PROCESSING",
+        actorId: actor.id,
+      });
+      const retry = await db.sellerPayout.findUniqueOrThrow({ where: { id: payout.id } });
+      const snapshotB = retry.beneficiarySnapshot as {
+        beneficiaryFingerprint: string;
+        ibanCountry: string;
+        ibanLast4: string;
+      };
+      expect(snapshotB).toMatchObject({ ibanCountry: "GB", ibanLast4: "5432" });
+      expect(snapshotB.beneficiaryFingerprint).not.toBe(snapshotA.beneficiaryFingerprint);
+
+      // A settings change while the transfer is in flight must not change the
+      // beneficiary that the paid record proves was selected for this attempt.
+      await db.sellerProfile.update({
+        where: { id: seller.id },
+        data: { bankDetails: bankA },
+      });
+      await setPayoutStatus({
+        payoutId: payout.id,
+        status: "PAID",
+        actorId: actor.id,
+        reference: `BANK-RETRY-${stamp}`,
+      });
+      const paid = await db.sellerPayout.findUniqueOrThrow({ where: { id: payout.id } });
+      expect(paid.beneficiarySnapshot).toEqual(retry.beneficiarySnapshot);
+      expect(paid.beneficiarySnapshot).toMatchObject({ ibanCountry: "GB", ibanLast4: "5432" });
     } finally {
       await db.auditLog.deleteMany({ where: { entityType: "SellerPayout", entityId: payout.id } });
       await db.sellerPayout.delete({ where: { id: payout.id } });

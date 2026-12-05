@@ -29,7 +29,7 @@ const OWNED = [
   "components/checkout/order-confirmation.tsx",
   "components/checkout/payment-methods.ts",
   "app/checkout/page.tsx",
-  "app/account/orders/page.tsx",
+  "components/orders/order-history-page.tsx",
 ].map((file) => resolve(srcRoot, file));
 
 function lookup(tree: Tree, path: string): unknown {

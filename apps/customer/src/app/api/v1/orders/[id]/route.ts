@@ -5,13 +5,15 @@ import { notFound } from "../../_lib/errors";
 import { route } from "../../_lib/handler";
 import { V1_RATE_LIMITS } from "../../_lib/rate-limit";
 import { readOrderDetail } from "../order-read";
+import { BUYER_ROLES } from "../../_lib/principal";
 
 /**
  * GET /api/v1/orders/{id}
  *
- * ANOTHER ACCOUNT'S ORDER IS 404, NOT 403. `userId` is part of the lookup (see
- * `order-read.ts`), so an order that is not the caller's is indistinguishable
- * from one that does not exist — which is the point. A 403 would confirm that
+ * ANOTHER OWNER'S ORDER IS 404, NOT 403. The lookup admits only the caller's
+ * personal B2C scope or their currently active company scope (see
+ * `order-read.ts`), so anything else is indistinguishable from an id that does
+ * not exist — which is the point. A 403 would confirm that
  * the id names a real order, turning this endpoint into an oracle an attacker
  * can walk: order ids are cuids, but order NUMBERS are sequential-ish and
  * support tickets quote them. The checkout quote already answers a cart id
@@ -36,6 +38,7 @@ export const GET = route({
     const order = await readOrderDetail({
       orderId: ctx.params.id,
       userId: ctx.principal!.userId,
+      companyId: BUYER_ROLES.includes(ctx.principal!.role) ? ctx.principal!.companyId : null,
       origin: publicOrigin(ctx.req),
     });
     if (!order) throw notFound("Order not found.");

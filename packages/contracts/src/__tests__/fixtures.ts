@@ -603,7 +603,7 @@ export const SCHEMA_CASES: SchemaCase[] = [
   {
     name: "OrderListQuery",
     schema: contracts.OrderListQuerySchema,
-    valid: { status: "SHIPPED", limit: "10" },
+    valid: { scope: "company", status: "SHIPPED", limit: "10" },
     invalid: { status: "IN_TRANSIT" },
     invalidPath: "status",
   },

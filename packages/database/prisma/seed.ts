@@ -560,7 +560,7 @@ async function main() {
     b2bBulkPrice?: number;
     b2bBulkQty?: number;
     listingHealth: number;
-    images: { url: string; isPrimary: boolean }[];
+    images: { url: string; altEn?: string; altAr?: string; isPrimary: boolean }[];
   };
 
   const productSeeds: ProductSeed[] = [
@@ -593,7 +593,12 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 8000, b2cPrice: 22.00, b2bPrice: 15.00, b2bBulkPrice: 11.50, b2bBulkQty: 50,
       listingHealth: 88,
-      images: [{ url: "https://placehold.co/600x600/FF6600/fff?text=Hi-Vis+Vest", isPrimary: true }],
+      images: [{
+        url: "/catalog/demo/hi-vis-vest.webp",
+        altEn: "Illustrative high-visibility safety vest",
+        altAr: "صورة توضيحية لسترة سلامة عالية الوضوح",
+        isPrimary: true,
+      }],
     },
     {
       sku: "PPE-GLOVES-NITRILE-L",
@@ -635,7 +640,12 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 320, b2cPrice: 1250.00, b2bPrice: 1100.00, b2bBulkPrice: 980.00, b2bBulkQty: 5,
       listingHealth: 82,
-      images: [{ url: "https://placehold.co/600x600/2C3E50/fff?text=Office+Chair", isPrimary: true }],
+      images: [{
+        url: "/catalog/demo/office-chair.webp",
+        altEn: "Illustrative ergonomic mesh office chair",
+        altAr: "صورة توضيحية لكرسي مكتب مريح شبكي",
+        isPrimary: true,
+      }],
     },
     {
       sku: "INDUS-PUMP-CENTRI-2HP",
@@ -691,7 +701,12 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 25000, b2cPrice: 8.50, b2bPrice: 6.00, b2bBulkPrice: 4.50, b2bBulkQty: 200,
       listingHealth: 85,
-      images: [{ url: "https://placehold.co/600x600/FFF9C4/333?text=LED+Bulb", isPrimary: true }],
+      images: [{
+        url: "/catalog/demo/led-bulb.webp",
+        altEn: "Illustrative 12W E27 LED bulb",
+        altAr: "صورة توضيحية لمصباح LED بقدرة 12 وات وقاعدة E27",
+        isPrimary: true,
+      }],
     },
     {
       sku: "FOOD-DATES-MEDJOOL-1KG",
@@ -759,7 +774,12 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 3500, b2cPrice: 65.00, b2bPrice: 52.00, b2bBulkPrice: 44.00, b2bBulkQty: 20,
       listingHealth: 82,
-      images: [{ url: "https://placehold.co/600x600/263238/fff?text=Power+Strip", isPrimary: true }],
+      images: [{
+        url: "/catalog/demo/power-strip.webp",
+        altEn: "Illustrative six-outlet power strip with Type G plug",
+        altAr: "صورة توضيحية لوصلة كهربائية بستة منافذ وقابس من النوع G",
+        isPrimary: true,
+      }],
     },
     {
       sku: "FOOD-COFFEE-ARABICA-1KG",
@@ -773,7 +793,12 @@ async function main() {
       origin: Country.SA, moq: 1,
       stock: 4000, b2cPrice: 185.00, b2bPrice: 155.00, b2bBulkPrice: 135.00, b2bBulkQty: 20,
       listingHealth: 90,
-      images: [{ url: "https://placehold.co/600x600/4E342E/fff?text=Coffee+Beans", isPrimary: true }],
+      images: [{
+        url: "/catalog/demo/coffee-beans.webp",
+        altEn: "Illustrative unbranded Arabica coffee bag and beans",
+        altAr: "صورة توضيحية لكيس قهوة عربية غير ذي علامة تجارية وحبوب قهوة",
+        isPrimary: true,
+      }],
     },
     {
       sku: "OFF-DESK-STAND-SIT",
@@ -843,7 +868,12 @@ async function main() {
       origin: Country.AE, moq: 1,
       stock: 20000, b2cPrice: 12.00, b2bPrice: 9.50, b2bBulkPrice: 7.50, b2bBulkQty: 100,
       listingHealth: 84,
-      images: [{ url: "https://placehold.co/600x600/E3F2FD/333?text=Water+Bottle", isPrimary: true }],
+      images: [{
+        url: "/catalog/demo/water-bottle.webp",
+        altEn: "Illustrative five-gallon purified water bottle",
+        altAr: "صورة توضيحية لزجاجة مياه نقية سعة خمسة جالونات",
+        isPrimary: true,
+      }],
     },
   ];
 

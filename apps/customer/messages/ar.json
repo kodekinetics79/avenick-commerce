@@ -361,6 +361,8 @@
   },
   "orders": {
     "title": "طلباتك",
+    "backToOrders": "العودة إلى طلباتي",
+    "backToCompanyOrders": "العودة إلى طلبات الشركة",
     "orderNumber": "رقم الطلب",
     "status": "الحالة",
     "date": "التاريخ",

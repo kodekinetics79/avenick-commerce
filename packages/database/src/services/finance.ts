@@ -6,7 +6,13 @@ import {
   type PaymentStatus,
   type PayoutStatus,
 } from "../index";
+import { createHash } from "node:crypto";
 import { requireCurrentAdminActor } from "./checkout-invariants";
+import {
+  isValidIban,
+  normaliseIban,
+  parseSellerBankDetails,
+} from "./seller-settings";
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -335,6 +341,79 @@ export interface PayoutFilters {
   status?: PayoutStatus;
 }
 
+export interface PayoutBeneficiarySnapshot {
+  version: 1;
+  rail: "IBAN";
+  ibanCountry: string;
+  ibanLast4: string;
+  beneficiaryFingerprint: string;
+  bankDetailsUpdatedAt: string | null;
+  capturedAt: string;
+}
+
+export function isPayoutBeneficiarySnapshot(value: unknown): value is PayoutBeneficiarySnapshot {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return row.version === 1
+    && row.rail === "IBAN"
+    && typeof row.ibanCountry === "string"
+    && /^[A-Z]{2}$/.test(row.ibanCountry)
+    && typeof row.ibanLast4 === "string"
+    && /^[A-Z0-9]{4}$/.test(row.ibanLast4)
+    && typeof row.beneficiaryFingerprint === "string"
+    && /^[a-f0-9]{64}$/.test(row.beneficiaryFingerprint)
+    && (row.bankDetailsUpdatedAt === null || typeof row.bankDetailsUpdatedAt === "string")
+    && typeof row.capturedAt === "string";
+}
+
+/**
+ * Create audit evidence for the beneficiary without copying payout PII onto a
+ * second row. The full IBAN and account holder remain only in the encrypted
+ * seller profile; the payout retains enough information to correlate a bank
+ * record and prove whether two payouts targeted the same beneficiary.
+ */
+export function payoutBeneficiarySnapshot(input: {
+  sellerId: string;
+  bankDetails: unknown;
+  capturedAt?: Date;
+}): PayoutBeneficiarySnapshot {
+  let details;
+  try {
+    details = parseSellerBankDetails(input.bankDetails);
+  } catch {
+    throw new Error(
+      "Validated seller bank details are required before a payout can enter transfer; the stored beneficiary could not be read",
+    );
+  }
+  if (!details || !isValidIban(details.iban)) {
+    throw new Error(
+      "Validated seller bank details are required before a payout can enter transfer",
+    );
+  }
+  const iban = normaliseIban(details.iban);
+  const beneficiaryFingerprint = createHash("sha256")
+    .update(`avenick-payout-beneficiary:v1:${input.sellerId}:${iban}`)
+    .digest("hex");
+  return {
+    version: 1,
+    rail: "IBAN",
+    ibanCountry: iban.slice(0, 2),
+    ibanLast4: iban.slice(-4),
+    beneficiaryFingerprint,
+    bankDetailsUpdatedAt: details.updatedAt || null,
+    capturedAt: (input.capturedAt ?? new Date()).toISOString(),
+  };
+}
+
+/** Canonical collision identity while preserving the human bank reference. */
+export function canonicalPayoutReference(value: string): { reference: string; key: string } {
+  const reference = value.trim().replace(/\s+/g, " ");
+  if (reference.length < 3 || reference.length > 120) {
+    throw new Error("Paid payouts require a transfer reference of 3 to 120 characters");
+  }
+  return { reference, key: reference.toUpperCase() };
+}
+
 /**
  * WARNING — not currency-safe. `SellerPayout.amount` and
  * `SellerFinancialAdjustment.amount` each carry their own `currency`, and this
@@ -401,9 +480,12 @@ export async function setPayoutStatus(opts: {
   reference?: string;
 }) {
   if (!opts.actorId.trim()) throw new Error("Payout transition requires an actor");
-  const reference = opts.reference?.trim();
-  if (opts.status === "PAID" && !reference)
+  const rawReference = opts.reference?.trim();
+  if (opts.status === "PAID" && !rawReference)
     throw new Error("Paid payouts require a settlement reference");
+  const transferReference = opts.status === "PAID"
+    ? canonicalPayoutReference(rawReference!)
+    : null;
   const allowed: Record<PayoutStatus, PayoutStatus[]> = {
     // A bank transfer must be started before it can be recorded as settled.
     // This keeps the audit trail from jumping directly from an internal draft
@@ -431,7 +513,13 @@ export async function setPayoutStatus(opts: {
     );
     const current = await tx.sellerPayout.findUniqueOrThrow({
       where: { id: target.id },
-      select: { id: true, status: true, sellerId: true },
+      select: {
+        id: true,
+        status: true,
+        sellerId: true,
+        beneficiarySnapshot: true,
+        seller: { select: { bankDetails: true } },
+      },
     });
     if (current.status === opts.status)
       return tx.sellerPayout.findUniqueOrThrow({ where: { id: current.id } });
@@ -440,12 +528,49 @@ export async function setPayoutStatus(opts: {
         `Cannot move a ${current.status.toLowerCase()} payout to ${opts.status.toLowerCase()}`,
       );
     }
+    // Every attempt to enter PROCESSING is a new transfer attempt, so it locks
+    // the seller's beneficiary as configured at that moment. PAID must settle
+    // exactly that locked attempt; it must never substitute bank settings that
+    // changed while the transfer was in flight.
+    let beneficiarySnapshot: PayoutBeneficiarySnapshot | null = null;
+    if (opts.status === "PROCESSING") {
+      beneficiarySnapshot = payoutBeneficiarySnapshot({
+        sellerId: current.sellerId,
+        bankDetails: current.seller.bankDetails,
+      });
+    } else if (opts.status === "PAID") {
+      if (!isPayoutBeneficiarySnapshot(current.beneficiarySnapshot)) {
+        throw new Error(
+          "A locked beneficiary snapshot is required before a payout can be marked paid; fail and retry the transfer",
+        );
+      }
+      beneficiarySnapshot = current.beneficiarySnapshot;
+    }
+
+    if (transferReference) {
+      // The database unique key is the final guard. This lock and read turn a
+      // concurrent collision into a stable business refusal instead of a raw
+      // Prisma constraint error, including across different sellers.
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-payout-reference:${transferReference.key}`}))`,
+      );
+      const reused = await tx.sellerPayout.findFirst({
+        where: { referenceKey: transferReference.key, id: { not: current.id } },
+        select: { id: true },
+      });
+      if (reused) throw new Error("This transfer reference is already recorded against another payout");
+    }
     const processedAt = opts.status === "PAID" ? new Date() : undefined;
     const payout = await tx.sellerPayout.update({
       where: { id: target.id },
       data: {
         status: opts.status,
-        ...(reference ? { reference } : {}),
+        ...(transferReference
+          ? { reference: transferReference.reference, referenceKey: transferReference.key }
+          : {}),
+        ...(beneficiarySnapshot
+          ? { beneficiarySnapshot: beneficiarySnapshot as unknown as Prisma.InputJsonValue }
+          : {}),
         ...(processedAt ? { processedAt } : {}),
       },
     });
@@ -459,7 +584,17 @@ export async function setPayoutStatus(opts: {
         before: { status: current.status },
         after: {
           status: opts.status,
-          ...(reference ? { reference } : {}),
+          ...(transferReference ? { reference: transferReference.reference } : {}),
+          ...(beneficiarySnapshot
+            ? {
+                beneficiary: {
+                  rail: beneficiarySnapshot.rail,
+                  ibanCountry: beneficiarySnapshot.ibanCountry,
+                  ibanLast4: beneficiarySnapshot.ibanLast4,
+                  beneficiaryFingerprint: beneficiarySnapshot.beneficiaryFingerprint,
+                },
+              }
+            : {}),
           ...(processedAt ? { processedAt } : {}),
         },
       },

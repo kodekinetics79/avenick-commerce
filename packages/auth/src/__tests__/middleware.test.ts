@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
-import { createMiddleware } from "../middleware";
+import { createMiddleware, MAX_MUTATION_BYTES } from "../middleware";
 import { UserRole } from "@avenick/database";
 
 function makeSession(role: UserRole): Session {
@@ -134,6 +134,24 @@ describe("portal middleware — cross-portal role isolation", () => {
 });
 
 describe("portal middleware — mutation origin", () => {
+  it("rejects a declared oversized mutation before route or session work", async () => {
+    const auth = vi.fn(async () => makeSession(UserRole.SUPER_ADMIN));
+    const mw = createMiddleware("admin", auth);
+    const request = new NextRequest("https://admin.avenick.test/api/admin/catalog/import", {
+      method: "POST",
+      headers: {
+        "content-length": String(MAX_MUTATION_BYTES + 1),
+        host: "admin.avenick.test",
+        origin: "https://admin.avenick.test",
+      },
+    });
+
+    const res = await mw(request);
+
+    expect(res.status).toBe(413);
+    expect(auth).not.toHaveBeenCalled();
+  });
+
   it("rejects a browser cross-site mutation before route execution", async () => {
     const mw = createMiddleware("admin", as(UserRole.SUPER_ADMIN));
     const request = new NextRequest("https://admin.avenick.test/api/admin/users/u1/status", {

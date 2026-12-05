@@ -470,6 +470,8 @@
         "settled": "Settled",
         "retry": "Retry transfer",
         "markInTransfer": "Mark in transfer",
+        "beneficiaryMissing": "Add valid bank details in the seller account before starting this transfer.",
+        "beneficiarySnapshotMissing": "This transfer has no locked beneficiary and cannot be marked paid. Move it to failed, verify the seller's bank details, then retry.",
         "eyebrow": "Record as paid · final",
         "referencePlaceholder": "Bank reference",
         "referenceLabel": "Bank reference for the payout to {seller}",

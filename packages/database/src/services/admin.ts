@@ -512,7 +512,7 @@ export async function reviewProductCompliance(docId: string, status: DocumentSta
 async function decidePendingProduct(
   tx: Prisma.TransactionClient,
   productId: string,
-  data: { status: ProductStatus; publishedAt?: Date },
+  data: { status: ProductStatus; publishedAt?: Date; isPubliclyDiscoverable?: boolean },
 ) {
   await lockProductCommercialRows(tx, [productId]);
   const current = await tx.product.findFirst({ where: { id: productId, deletedAt: null }, select: { status: true, sellerId: true } });
@@ -526,8 +526,12 @@ async function decidePendingProduct(
 export async function approveProduct(productId: string, actorId: string) {
   return db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, actorId);
-    const { current, product } = await decidePendingProduct(tx, productId, { status: "ACTIVE", publishedAt: new Date() });
-    await tx.auditLog.create({ data: { actorId, sellerId: current.sellerId, entityType: "Product", entityId: productId, action: AuditAction.APPROVE, before: { status: current.status }, after: { status: "ACTIVE" } } });
+    const { current, product } = await decidePendingProduct(tx, productId, {
+      status: "ACTIVE",
+      publishedAt: new Date(),
+      isPubliclyDiscoverable: true,
+    });
+    await tx.auditLog.create({ data: { actorId, sellerId: current.sellerId, entityType: "Product", entityId: productId, action: AuditAction.APPROVE, before: { status: current.status }, after: { status: "ACTIVE", isPubliclyDiscoverable: true } } });
     return product;
   });
 }

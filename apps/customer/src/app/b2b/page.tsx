@@ -245,7 +245,7 @@ export default async function B2BDashboardPage() {
             label={t("dash.ordersToDate")}
             value={company._count.orders}
             icon={FileText}
-            href="/account/orders"
+            href="/b2b/orders"
             linkComponent={Link}
           />
           <Stat
@@ -268,7 +268,7 @@ export default async function B2BDashboardPage() {
             getRowKey={(o) => o.id}
             toolbar={
               <Button asChild variant="link" size="sm">
-                <Link href="/account/orders">{t("dash.allOrders")}</Link>
+                <Link href="/b2b/orders">{t("dash.allOrders")}</Link>
               </Button>
             }
             columns={[

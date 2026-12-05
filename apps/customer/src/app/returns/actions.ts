@@ -76,6 +76,7 @@ export async function createReturnRequest(
     );
 
     revalidatePath("/returns");
+    revalidatePath("/b2b/returns");
     return { ok: true, message: result.message ?? m.submitted };
   } catch (error) {
     return { error: error instanceof Error ? error.message : m.failed };

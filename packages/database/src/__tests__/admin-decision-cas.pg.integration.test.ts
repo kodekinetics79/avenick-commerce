@@ -133,6 +133,7 @@ run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
     const approved = await approveProduct(product.id, adminId);
     expect(approved.status).toBe("ACTIVE");
     expect(approved.publishedAt).toBeInstanceOf(Date);
+    expect(approved.isPubliclyDiscoverable).toBe(true);
     const audit = await db.auditLog.findMany({ where: { entityType: "Product", entityId: product.id, action: "APPROVE" } });
     expect(audit).toHaveLength(1);
     expect(audit[0]!.before).toMatchObject({ status: "PENDING_REVIEW" });

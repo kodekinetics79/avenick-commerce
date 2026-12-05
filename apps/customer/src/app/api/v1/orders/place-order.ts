@@ -185,7 +185,12 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
       } catch (error) {
         asContractError(error);
       }
-      const order = await readOrderDetail({ orderId: existing.id, userId, origin });
+      const order = await readOrderDetail({
+        orderId: existing.id,
+        userId,
+        companyId: principal.companyId,
+        origin,
+      });
       if (!order) throw conflict("That order is no longer readable on this account.");
       return { order, replayed: true };
     }
@@ -242,7 +247,12 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrderRes
     asContractError(error);
   }
 
-  const order = await readOrderDetail({ orderId: created.id, userId, origin });
+  const order = await readOrderDetail({
+    orderId: created.id,
+    userId,
+    companyId: principal.companyId,
+    origin,
+  });
   if (!order) {
     // The order was written a moment ago under this user id, so this is not a
     // reachable state; it is a fault, and it is reported as one.

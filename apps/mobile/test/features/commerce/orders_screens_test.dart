@@ -1,5 +1,6 @@
 import 'package:avenick/api/models/enums.dart';
 import 'package:avenick/api/models/order.dart';
+import 'package:avenick/api/orders_api.dart';
 import 'package:avenick/core/l10n/directional_text.dart';
 import 'package:avenick/core/ui/async_state_view.dart';
 import 'package:avenick/features/commerce/commerce.dart';
@@ -61,6 +62,19 @@ void main() {
   });
 
   group('OrdersListScreen — behaviour', () {
+    testWidgets('company history requests the separate company ledger',
+        (WidgetTester tester) async {
+      final FakeOrdersGateway gateway = FakeOrdersGateway();
+      await pumpCommerce(
+        tester,
+        const OrdersListScreen(scope: OrderScope.company),
+        overrides: commerceOverrides(orders: gateway),
+      );
+      await tester.pump();
+
+      expect(gateway.scopes, <OrderScope>[OrderScope.company]);
+    });
+
     testWidgets('pull-to-refresh re-asks the server',
         (WidgetTester tester) async {
       final FakeOrdersGateway gateway =

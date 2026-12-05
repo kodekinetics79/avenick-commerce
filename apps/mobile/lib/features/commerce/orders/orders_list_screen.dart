@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../api/models/order.dart';
+import '../../../api/orders_api.dart';
 import '../../../core/l10n/directional_icon.dart';
 import '../../../core/l10n/directional_text.dart';
 import '../../../core/l10n/numerals.dart';
@@ -23,31 +24,45 @@ import 'orders_controller.dart';
 /// what the buyer is about to agree to. It works in every state, including the
 /// empty one — see [PullToRefresh].
 class OrdersListScreen extends ConsumerWidget {
-  const OrdersListScreen({this.onOpenOrder, super.key});
+  const OrdersListScreen({
+    this.onOpenOrder,
+    this.scope = OrderScope.personal,
+    super.key,
+  });
 
   /// Supplied by the router, which owns `/orders/:id`. Null pushes the detail
   /// screen directly so the flow works before that wiring lands.
   final void Function(String orderId)? onOpenOrder;
+  final OrderScope scope;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final MeridianTokens t = context.tokens;
-    final AsyncValue<List<OrderCard>> orders =
-        ref.watch(ordersControllerProvider);
+    final provider = scope == OrderScope.company
+        ? companyOrdersControllerProvider
+        : ordersControllerProvider;
+    final AsyncValue<List<OrderCard>> orders = ref.watch(provider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Orders')),
+      appBar: AppBar(
+        title: Text(scope == OrderScope.company ? 'Company orders' : 'Orders'),
+      ),
       body: SafeArea(
         child: PullToRefresh(
-          onRefresh: () => ref.refresh(ordersControllerProvider.future),
+          onRefresh: () => ref.refresh(provider.future),
           child: AsyncStateView<List<OrderCard>>.standard(
             value: orders,
             isEmpty: (List<OrderCard> o) => o.isEmpty,
-            onRetry: () => ref.invalidate(ordersControllerProvider),
+            onRetry: () => ref.invalidate(provider),
             skeleton: const MeridianSkeleton(shape: MeridianSkeletonShape.list),
-            emptyTitle: 'No orders yet',
-            emptyBody: 'Orders you place appear here with their status, their '
-                'deliveries and their VAT invoice. Pull down to check again.',
+            emptyTitle: scope == OrderScope.company
+                ? 'No company orders yet'
+                : 'No orders yet',
+            emptyBody: scope == OrderScope.company
+                ? 'Orders owned by your company appear here. '
+                    'Pull down to check again.'
+                : 'Orders you place appear here with their status, their '
+                    'deliveries and their VAT invoice. Pull down to check again.',
             data: (BuildContext context, List<OrderCard> list) => Padding(
               padding: EdgeInsetsDirectional.all(t.spaceStack),
               child: Column(
@@ -72,7 +87,7 @@ class OrdersListScreen extends ConsumerWidget {
                     ),
                     SizedBox(height: t.spaceTight),
                   ],
-                  const _LoadMore(),
+                  _LoadMore(scope: scope),
                 ],
               ),
             ),
@@ -158,7 +173,9 @@ class _OrderRow extends StatelessWidget {
 /// A failed page two must not blank out page one, so the failure is rendered
 /// here beside the button rather than thrown into the screen's state.
 class _LoadMore extends ConsumerStatefulWidget {
-  const _LoadMore();
+  const _LoadMore({required this.scope});
+
+  final OrderScope scope;
 
   @override
   ConsumerState<_LoadMore> createState() => _LoadMoreState();
@@ -171,7 +188,10 @@ class _LoadMoreState extends ConsumerState<_LoadMore> {
   @override
   Widget build(BuildContext context) {
     final MeridianTokens t = context.tokens;
-    if (!ref.watch(ordersControllerProvider.notifier).hasMore) {
+    final provider = widget.scope == OrderScope.company
+        ? companyOrdersControllerProvider
+        : ordersControllerProvider;
+    if (!ref.watch(provider.notifier).hasMore) {
       return const SizedBox.shrink();
     }
 
@@ -198,7 +218,7 @@ class _LoadMoreState extends ConsumerState<_LoadMore> {
               _error = null;
             });
             final Object? failure =
-                await ref.read(ordersControllerProvider.notifier).loadMore();
+                await ref.read(provider.notifier).loadMore();
             if (!mounted) return;
             setState(() {
               _busy = false;

@@ -14,10 +14,10 @@ import {
  * Two properties are load-bearing here and both are tested as properties
  * rather than as happy paths:
  *
- *  1. OWNER SCOPING. `userId` is part of the `where`, so another account's
- *     order is never read — not read-then-rejected. The test asserts BOTH that
- *     the answer is 404 and that the predicate carried the caller's id, because
- *     a version that filtered after reading would pass the first assertion.
+ *  1. OWNER SCOPING. The default predicate admits only the caller's personal
+ *     B2C rows. The company ledger is explicit and available only while
+ *     membership is current. Another owner is never read — not
+ *     read-then-rejected — and revocation blocks company scope before query.
  *
  *  2. THE VAT SPLIT. `Order.goodsVatAmount` / `shippingVatAmount` exist as
  *     nullable columns and NOTHING WRITES THEM — `services/orders.ts` still
@@ -144,13 +144,22 @@ async function errorOf(response: Response) {
   return ErrorEnvelopeSchema.parse(await response.json()).error;
 }
 
-function signedInAs(userId: string) {
+function signedInAs(
+  userId: string,
+  membership?: { companyId: string; isActive?: boolean },
+) {
   mocks.auth.mockResolvedValue({ user: { id: userId } });
   mocks.findUniqueUser.mockResolvedValue({
-    role: "CONSUMER",
+    role: membership ? "COMPANY_BUYER" : "CONSUMER",
     status: "ACTIVE",
     deletedAt: null,
-    companyMember: null,
+    companyMember: membership
+      ? {
+          companyId: membership.companyId,
+          isActive: membership.isActive ?? true,
+          company: { status: "ACTIVE", deletedAt: null },
+        }
+      : null,
   });
 }
 
@@ -185,10 +194,61 @@ describe("who may read an order", () => {
     expect((await errorOf(response)).code).toBe("forbidden");
   });
 
-  it("scopes the LIST by the caller's id in the predicate, not after the read", async () => {
-    signedInAs("usr_a");
+  it("keeps the personal LIST limited to the caller's non-company B2C orders", async () => {
+    signedInAs("usr_a", { companyId: "comp_1" });
     await GET_LIST(get("/api/v1/orders"));
-    expect(mocks.findManyOrders.mock.calls[0]![0].where).toMatchObject({ userId: "usr_a" });
+    expect(mocks.findManyOrders.mock.calls[0]![0].where).toMatchObject({
+      userId: "usr_a", type: "B2C", companyId: null,
+    });
+  });
+
+  it("serves the company LIST only through explicit scope and current active membership", async () => {
+    signedInAs("usr_member", { companyId: "comp_1" });
+    await GET_LIST(get("/api/v1/orders?scope=company"));
+    expect(mocks.findManyOrders.mock.calls[0]![0].where).toMatchObject({
+      companyId: "comp_1", type: "B2B",
+    });
+  });
+
+  it("lets an active member read company detail without relying on the placing user id", async () => {
+    signedInAs("usr_member_2", { companyId: "comp_1" });
+    await GET_DETAIL(get("/api/v1/orders/ord_company"), {
+      params: { id: "ord_company" },
+    });
+    expect(mocks.findFirstOrder.mock.calls[0]![0].where).toEqual({
+      id: "ord_company",
+      OR: [
+        { userId: "usr_member_2", type: "B2C", companyId: null },
+        { companyId: "comp_1", type: "B2B" },
+      ],
+    });
+  });
+
+  it("blocks company list and drops company detail as soon as membership is revoked", async () => {
+    signedInAs("usr_revoked", { companyId: "comp_1", isActive: false });
+    const list = await GET_LIST(get("/api/v1/orders?scope=company"));
+    expect(list.status).toBe(403);
+    expect((await errorOf(list)).code).toBe("forbidden");
+    expect(mocks.findManyOrders).not.toHaveBeenCalled();
+
+    mocks.findFirstOrder.mockResolvedValue(null);
+    const detail = await GET_DETAIL(get("/api/v1/orders/ord_company"), {
+      params: { id: "ord_company" },
+    });
+    expect(detail.status).toBe(404);
+    expect(mocks.findFirstOrder.mock.calls[0]![0].where).toEqual({
+      id: "ord_company",
+      OR: [{ userId: "usr_revoked", type: "B2C", companyId: null }],
+    });
+  });
+
+  it("preserves the personal ledger after company membership is revoked", async () => {
+    signedInAs("usr_revoked", { companyId: "comp_1", isActive: false });
+    const response = await GET_LIST(get("/api/v1/orders"));
+    expect(response.status).toBe(200);
+    expect(mocks.findManyOrders.mock.calls[0]![0].where).toMatchObject({
+      userId: "usr_revoked", type: "B2C", companyId: null,
+    });
   });
 
   /**
@@ -213,7 +273,7 @@ describe("who may read an order", () => {
     // compared afterwards would still pass the assertions above.
     expect(mocks.findFirstOrder.mock.calls[0]![0].where).toEqual({
       id: "ord_belonging_to_b",
-      userId: "usr_a",
+      OR: [{ userId: "usr_a", type: "B2C", companyId: null }],
     });
   });
 
@@ -288,7 +348,9 @@ describe("the order list", () => {
       await (await GET_LIST(get("/api/v1/orders?limit=1"))).json(),
     );
     await GET_LIST(get(`/api/v1/orders?limit=1&cursor=${encodeURIComponent(first.meta.cursor!)}`));
-    expect(mocks.findManyOrders.mock.calls[1]![0].where).toMatchObject({ userId: "usr_a" });
+    expect(mocks.findManyOrders.mock.calls[1]![0].where).toMatchObject({
+      userId: "usr_a", type: "B2C", companyId: null,
+    });
   });
 
   it("answers 400 for a malformed cursor", async () => {
@@ -302,6 +364,13 @@ describe("the order list", () => {
     const response = await GET_LIST(get("/api/v1/orders?status=ALMOST_THERE"));
     expect(response.status).toBe(400);
     expect((await errorOf(response)).fieldErrors?.status).toBeDefined();
+  });
+
+  it("refuses an unknown ledger scope", async () => {
+    const response = await GET_LIST(get("/api/v1/orders?scope=all"));
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).fieldErrors?.scope).toBeDefined();
+    expect(mocks.findManyOrders).not.toHaveBeenCalled();
   });
 
   it("passes a valid status straight into the predicate", async () => {

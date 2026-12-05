@@ -29,6 +29,11 @@ import { z } from "zod";
 import { requireSellerPermission, requireSellerSession } from "@/lib/auth";
 import { assertProductImportPermissions } from "@/lib/product-import-policy";
 import {
+  materialListingChanges,
+  statusAfterSellerEdit,
+  type ModeratedListingSnapshot,
+} from "@/lib/product-review-policy";
+import {
   SELLER_BULK_STATUSES,
   bulkTransitionBlocker,
   type BulkStatus,
@@ -181,6 +186,8 @@ export async function loadStatutoryVatTable(): Promise<StatutoryVatRow[]> {
 export type ProductFormState = {
   ok?: boolean;
   productId?: string;
+  /** True when an approved listing was withdrawn because this save changed moderated content. */
+  reviewRequired?: boolean;
   error?: string;
   /** Keyed by form field path, e.g. "sku" or "prices.0.price". */
   fieldErrors?: Record<string, string>;
@@ -710,10 +717,9 @@ export async function createProduct(input: unknown, intent: unknown): Promise<Pr
  * Seller-side status transitions.
  *
  * A seller may move a listing between their own private states and the review
- * queue; they may never move it to ACTIVE, which only admin approval does. A
- * listing that is already live (or suppressed, or suspended by the platform)
- * keeps its status when its content is saved — silently pulling a selling
- * product back into review would take it off sale without being asked.
+ * queue; they may never move it to ACTIVE, which only admin approval does.
+ * Material edits to an approved listing are handled separately by the review
+ * policy below; platform suppression/suspension remains platform-owned.
  */
 const SELLER_WITHDRAWABLE_STATUSES = new Set<string>(["DRAFT", "PENDING_REVIEW", "REJECTED"]);
 
@@ -762,8 +768,9 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
     return failureState(error, "Couldn't price this product.");
   }
 
+  let reviewRequired = false;
   try {
-    await db.$transaction(async (tx) => {
+    reviewRequired = await db.$transaction(async (tx) => {
       await requireCurrentSellerActor(tx, userId, seller.id, capabilities);
       await lockProductCommercialRows(tx, [id]);
 
@@ -781,7 +788,48 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
       });
       if (!current) throw new ProductConflictError("That product is not in your catalog.");
 
-      const nextStatus = resolveUpdateStatus(current.status, parsedIntent.data);
+      const currentImagesById = new Map(current.images.map((image) => [image.id, image]));
+      const beforeModerated: ModeratedListingSnapshot = {
+        sku: current.sku,
+        nameEn: current.nameEn,
+        nameAr: current.nameAr,
+        descriptionEn: current.descriptionEn,
+        descriptionAr: current.descriptionAr,
+        categoryId: current.categoryId,
+        brandId: current.brandId,
+        origin: current.origin,
+        isB2CEnabled: current.isB2CEnabled,
+        isB2BEnabled: current.isB2BEnabled,
+        moq: current.moq,
+        tags: current.tags,
+        images: current.images.map((image) => ({ id: image.id, url: image.url, altEn: image.altEn })),
+      };
+      const afterModerated: ModeratedListingSnapshot = {
+        sku: data.sku,
+        nameEn: data.nameEn,
+        nameAr: data.nameAr,
+        descriptionEn: data.descriptionEn || null,
+        descriptionAr: data.descriptionAr || null,
+        categoryId: data.categoryId,
+        brandId: data.brandId,
+        origin: data.origin,
+        isB2CEnabled: data.isB2CEnabled,
+        isB2BEnabled: data.isB2BEnabled,
+        moq: data.moq,
+        tags: data.tags,
+        images: data.images.map((image) => {
+          const owned = image.id ? currentImagesById.get(image.id) : undefined;
+          return owned
+            ? { id: owned.id, url: owned.url, altEn: image.altEn }
+            : { id: null, url: image.url, altEn: image.altEn };
+        }),
+      };
+      const materialChanges = materialListingChanges(beforeModerated, afterModerated);
+      const intentStatus = resolveUpdateStatus(current.status, parsedIntent.data);
+      const reviewDecision = parsedIntent.data === "SAVE"
+        ? statusAfterSellerEdit({ status: current.status, publishedAt: current.publishedAt }, materialChanges)
+        : { status: intentStatus, reviewRequired: false };
+      const nextStatus = reviewDecision.status;
       await assertCatalogReferences(tx, data.categoryId, data.brandId);
 
       // A staff member without pricing.manage submits no `prices`, so the
@@ -823,9 +871,12 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
           origin: data.origin,
           moq: data.moq,
           tags: data.tags,
+          ...(reviewDecision.reviewRequired
+            ? { publishedAt: null, isPubliclyDiscoverable: false }
+            : {}),
           // slug is deliberately not rewritten — it is a public URL identity
-          // that outlives a name change. isPubliclyDiscoverable and publishedAt
-          // stay with the admin approval path.
+          // that outlives a name change. Reapproval stamps a fresh publishedAt
+          // and restores discoverability in the admin decision path.
         },
       });
       if (updated.count !== 1) {
@@ -1024,9 +1075,12 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
             prices: priceRows === null ? "UNCHANGED" : auditPriceSnapshot(priceRows),
             stock: data.stockQty ?? "UNCHANGED",
             imageCount: data.images.length,
+            materialChanges,
+            reviewRequired: reviewDecision.reviewRequired,
           },
         },
       });
+      return reviewDecision.reviewRequired;
     });
   } catch (error) {
     if (uniqueViolationTargets(error).includes("sku")) {
@@ -1054,7 +1108,7 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
   revalidatePath("/products");
   revalidatePath("/issues");
   revalidatePath(`/products/${id}/edit`);
-  return { ok: true, productId: id };
+  return { ok: true, productId: id, reviewRequired };
 }
 
 // ─── CSV import ──────────────────────────────────────────────────────────────
@@ -1249,12 +1303,34 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         // The status cell is judged against the row read under the fence, so
         // an admin decision that landed after the CSV was exported is what the
         // rule sees, not what the spreadsheet remembers.
-        const data: { nameEn?: string; nameAr?: string; status?: BulkStatus } = {};
+        const data: {
+          nameEn?: string;
+          nameAr?: string;
+          status?: ProductStatus;
+          publishedAt?: Date | null;
+          isPubliclyDiscoverable?: boolean;
+        } = {};
         if (nameEn?.success) data.nameEn = nameEn.data;
         if (nameAr?.success) data.nameAr = nameAr.data;
         const decision = importStatusDecision(requestedStatus, currentProduct);
         if (decision.status) data.status = decision.status;
         if (decision.refusal) refusals.push(decision.refusal);
+
+        const materialChanges = [] as Array<"NAME_EN" | "NAME_AR">;
+        if (nameEn?.success && nameEn.data !== currentProduct.nameEn) materialChanges.push("NAME_EN");
+        if (nameAr?.success && nameAr.data !== currentProduct.nameAr) materialChanges.push("NAME_AR");
+        const reviewDecision = statusAfterSellerEdit(
+          { status: currentProduct.status, publishedAt: currentProduct.publishedAt },
+          materialChanges,
+        );
+        if (reviewDecision.reviewRequired) {
+          // A status cell cannot turn an approved material edit into a pause
+          // that can later be resumed without review. The review decision wins
+          // and removes the listing from every public discovery path.
+          data.status = reviewDecision.status;
+          data.publishedAt = null;
+          data.isPubliclyDiscoverable = false;
+        }
 
         if (Object.keys(data).length > 0) {
           // Compare-and-set on the status the decision was made from, exactly
@@ -1326,7 +1402,9 @@ export async function importProductsCsv(rows: ImportRow[], options: {
               sellerId: seller.id,
               entityType: "Product",
               entityId: currentProduct.id,
-              action: AuditAction.UPDATE,
+              action: data.status && data.status !== currentProduct.status
+                ? AuditAction.STATUS_CHANGE
+                : AuditAction.UPDATE,
               before: {
                 nameEn: currentProduct.nameEn,
                 nameAr: currentProduct.nameAr,
@@ -1339,6 +1417,8 @@ export async function importProductsCsv(rows: ImportRow[], options: {
                 fields: Object.keys(data),
                 ...(priceApplied && price?.success ? { price: price.data } : {}),
                 ...(stockApplied && stock?.success ? { stock: stock.data } : {}),
+                materialChanges,
+                reviewRequired: reviewDecision.reviewRequired,
                 ...(decision.refusal ? { statusRefused: { requested: echoCell(requestedStatus ?? ""), reason: decision.refusal } } : {}),
                 ...(refusals.length > 0 ? { refused: refusals } : {}),
               },

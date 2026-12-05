@@ -42,6 +42,7 @@ const nextConfig = {
   serverExternalPackages: ["@opentelemetry/api", "@opentelemetry/sdk-node", "@vercel/otel"],
   // Lint is run as a separate `pnpm lint` step, not during the production build.
   eslint: { ignoreDuringBuilds: true },
+  poweredByHeader: false,
   images: {
     unoptimized: true,
     remotePatterns: remoteImagePatterns,

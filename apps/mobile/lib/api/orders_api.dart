@@ -4,6 +4,14 @@ import 'models/enums.dart';
 import 'models/order.dart';
 import 'models/requests.dart';
 
+/// The two order ledgers exposed by `GET /v1/orders`.
+///
+/// Personal remains the default and is deliberately omitted from the query so
+/// older servers keep their existing behaviour. Company must always be
+/// explicit; mixing colleagues' orders into a personal history is a privacy
+/// and usability defect.
+enum OrderScope { personal, company }
+
 /// `/v1/orders` and `/v1/orders/{id}`.
 ///
 /// `POST /v1/orders` is now specified, and [placeOrder] is it. Read its doc
@@ -25,6 +33,7 @@ class OrdersApi {
     String? cursor,
     int? limit,
     OrderStatus? status,
+    OrderScope scope = OrderScope.personal,
   }) =>
       _client.getPage<OrderCard>(
         ordersPath,
@@ -33,6 +42,7 @@ class OrdersApi {
           'cursor': cursor,
           'limit': limit,
           'status': status == null ? null : _statusWire(status),
+          'scope': scope == OrderScope.company ? 'company' : null,
         },
       );
 
@@ -120,10 +130,14 @@ class OrdersApi {
     return 'avn-${now.toRadixString(36)}-${salt.toRadixString(36)}';
   }
 
-  CursorPager<OrderCard> orderPager({OrderStatus? status, int? limit}) =>
+  CursorPager<OrderCard> orderPager({
+    OrderStatus? status,
+    int? limit,
+    OrderScope scope = OrderScope.personal,
+  }) =>
       CursorPager<OrderCard>(
         fetch: ({String? cursor}) =>
-            orders(cursor: cursor, limit: limit, status: status),
+            orders(cursor: cursor, limit: limit, status: status, scope: scope),
       );
 
   /// The wire spelling of an [OrderStatus]. The enum's Dart names are

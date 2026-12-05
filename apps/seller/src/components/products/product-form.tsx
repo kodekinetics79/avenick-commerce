@@ -541,7 +541,7 @@ export function ProductForm({
       toast({
         title: mode === "create" ? t("form.toast.created") : t("form.toast.saved"),
         description:
-          intent === "SUBMIT_FOR_REVIEW"
+          intent === "SUBMIT_FOR_REVIEW" || result.reviewRequired
             ? t("form.toast.sentForReview", { platform: platformName() })
             : intent === "SAVE_DRAFT"
               ? t("form.toast.savedDraft")

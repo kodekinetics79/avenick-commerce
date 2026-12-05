@@ -38,7 +38,7 @@
   --accent-edge: 22 94% 27%;
   --panel-brand-from: 281 54% 23%;
   --panel-brand-to: 281 61% 15%;
-  background: hsl(38 29% 98%);
+  background: hsl(36 32% 96%);
 }
 
 .marketplace-utility-bar {
@@ -108,6 +108,31 @@
   perspective: 1200px;
 }
 
+.marketplace-hero-stage::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    hsl(38 50% 97% / 0.96) 0%,
+    hsl(38 48% 96% / 0.88) 32%,
+    hsl(38 44% 95% / 0.18) 58%,
+    transparent 76%
+  );
+  content: "";
+  pointer-events: none;
+}
+
+[dir="rtl"] .marketplace-hero-stage::after {
+  background: linear-gradient(
+    270deg,
+    hsl(38 50% 97% / 0.96) 0%,
+    hsl(38 48% 96% / 0.88) 32%,
+    hsl(38 44% 95% / 0.18) 58%,
+    transparent 76%
+  );
+}
+
 .marketplace-hero-visual {
   position: absolute;
   inset: -1.5rem 0;
@@ -117,6 +142,7 @@
 .marketplace-hero-image {
   object-fit: cover;
   object-position: center;
+  filter: saturate(0.86) contrast(1.08) brightness(0.9);
   transform: scale(1.015);
   animation: marketplace-hero-settle var(--dur-5) var(--ease-out) both;
 }
@@ -131,14 +157,16 @@
 
 .marketplace-three-mark {
   position: relative;
-  width: 9rem;
-  height: 9rem;
+  width: 100%;
+  height: 11rem;
   margin-block-end: 1.25rem;
   overflow: hidden;
-  border: 1px solid hsl(var(--hairline));
+  border: 1px solid hsl(29 82% 55% / 0.46);
   border-radius: 1.5rem;
-  background: hsl(var(--surface-2) / 0.76);
-  box-shadow: var(--elev-3);
+  background: hsl(281 51% 10%);
+  box-shadow:
+    inset 0 1px 0 hsl(38 40% 96% / 0.12),
+    0 24px 44px -30px hsl(281 72% 5% / 0.92);
   touch-action: pan-y;
 }
 
@@ -222,7 +250,7 @@
 .marketplace-hero-description {
   max-width: 36rem;
   margin-top: 1.25rem;
-  color: hsl(225 13% 36%);
+  color: hsl(225 23% 22%);
   font-size: clamp(1rem, 1.25vw, 1.22rem);
   line-height: 1.45;
 }
@@ -1310,13 +1338,13 @@
 }
 
 .marketplace-flow-section {
-  border-top: 1px solid hsl(var(--hairline));
-  padding: 1.6rem 0;
-  background: hsl(38 26% 99%);
+  border-top: 1px solid hsl(29 82% 55% / 0.34);
+  padding: 2.6rem 0;
+  background: hsl(281 50% 12%);
 }
 
 .marketplace-flow-intro p {
-  color: hsl(225 16% 43%);
+  color: hsl(31 92% 70%);
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -1325,7 +1353,7 @@
 
 .marketplace-flow-intro h2 {
   margin-top: 0.45rem;
-  color: hsl(var(--primary));
+  color: hsl(38 38% 96%);
   font-size: clamp(2rem, 2.7vw, 3rem);
   line-height: 1;
 }
@@ -1340,7 +1368,7 @@
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0.35rem 0.8rem;
-  border-inline-start: 1px solid hsl(var(--hairline));
+  border-inline-start: 1px solid hsl(38 30% 96% / 0.18);
   padding: 0.35rem 1.2rem;
   transition: transform 180ms ease;
 }
@@ -1356,15 +1384,15 @@
   height: 1.85rem;
   place-items: center;
   border-radius: 999px;
-  background: hsl(224 18% 91%);
-  color: hsl(var(--ink-1));
+  background: hsl(31 92% 70%);
+  color: hsl(281 60% 12%);
   font-weight: 700;
 }
 
 .marketplace-step-icon {
   width: 1.7rem;
   height: 1.7rem;
-  color: hsl(var(--primary));
+  color: hsl(38 35% 94%);
   transform-origin: center;
   transition:
     transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1),
@@ -1372,8 +1400,18 @@
 }
 
 .marketplace-flow-steps li:hover .marketplace-step-icon {
-  color: hsl(var(--accent));
+  color: hsl(31 92% 70%);
   transform: translateY(-2px) rotate(-5deg) scale(1.08);
+}
+
+.marketplace-flow-steps strong {
+  color: hsl(38 38% 97%);
+}
+
+.marketplace-flow-steps p {
+  margin-top: 0.35rem;
+  color: hsl(38 19% 78%);
+  line-height: 1.5;
 }
 
 @keyframes marketplace-hero-settle {
@@ -1733,13 +1771,13 @@
 .marketplace-flow-steps strong {
   display: block;
   margin-top: 0.35rem;
-  color: hsl(var(--ink-1));
+  color: hsl(38 38% 97%);
   font-size: 0.95rem;
 }
 
 .marketplace-flow-steps p {
   grid-column: 2;
-  color: hsl(var(--ink-2));
+  color: hsl(38 19% 78%);
   font-size: 0.78rem;
   line-height: 1.35;
 }
@@ -1845,7 +1883,12 @@
 
   .marketplace-hero-image {
     object-position: 60% center;
-    opacity: 0.36;
+    opacity: 0.44;
+  }
+
+  .marketplace-hero-stage::after,
+  [dir="rtl"] .marketplace-hero-stage::after {
+    background: hsl(38 46% 97% / 0.76);
   }
 
   .marketplace-hero-copy {
@@ -2014,6 +2057,10 @@
   .marketplace-flow-steps {
     grid-template-columns: 1fr 1fr;
     gap: 1.4rem 0;
+  }
+
+  .marketplace-three-mark {
+    height: 10rem;
   }
 
   .marketplace-flow-steps li:nth-child(odd) {

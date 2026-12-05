@@ -7,7 +7,7 @@ vi.mock("@/lib/auth-instance", () => ({ auth: authMock }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { GET as getSellerOrders } from "@/app/api/seller/orders/route";
-import { importProductsCsv } from "@/app/products/actions";
+import { importProductsCsv, updateProduct } from "@/app/products/actions";
 import { integrationSuite, integrationDbEnabled } from "@avenick/database/testing";
 
 const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
@@ -102,6 +102,25 @@ afterAll(async () => {
 });
 
 integrationSuite()("seeded-role marketplace API journey", () => {
+  function productEditPayload(overrides: Record<string, unknown> = {}) {
+    return {
+      sku: productASku,
+      nameEn: "Seller A line",
+      nameAr: "Seller A line",
+      descriptionEn: "",
+      descriptionAr: "",
+      categoryId,
+      brandId: null,
+      origin: null,
+      isB2CEnabled: true,
+      isB2BEnabled: false,
+      moq: 1,
+      tags: [],
+      images: [],
+      ...overrides,
+    };
+  }
+
   async function setCatalogPermissions(permissions: string[]) {
     return db.$transaction(async (tx) => {
       await lockUserCommerceRows(tx, [catalogStaffId]);
@@ -209,6 +228,63 @@ integrationSuite()("seeded-role marketplace API journey", () => {
       .toMatchObject({ qty: 10, reservedQty: 4 });
   });
 
+  it("requeues approved material edits while price-only and inventory-only saves stay live", async () => {
+    sessionFor(sellerAOwnerId);
+    await db.product.update({
+      where: { id: productAId },
+      data: { status: "ACTIVE", publishedAt: new Date("2026-01-01"), isPubliclyDiscoverable: true, nameEn: "Seller A line" },
+    });
+
+    const material = await updateProduct(
+      productAId,
+      productEditPayload({ nameEn: "Seller A changed line" }),
+      "SAVE",
+    );
+    expect(material).toMatchObject({ ok: true, reviewRequired: true });
+    await expect(db.product.findUniqueOrThrow({ where: { id: productAId } })).resolves.toMatchObject({
+      nameEn: "Seller A changed line",
+      status: "PENDING_REVIEW",
+      publishedAt: null,
+      isPubliclyDiscoverable: false,
+    });
+
+    const price = await db.productPrice.create({
+      data: { productId: productAId, type: "B2C", currency: "AED", price: 100 },
+    });
+    await db.product.update({
+      where: { id: productAId },
+      data: { status: "ACTIVE", publishedAt: new Date("2026-01-02"), isPubliclyDiscoverable: true },
+    });
+
+    const priceOnly = await updateProduct(
+      productAId,
+      productEditPayload({
+        nameEn: "Seller A changed line",
+        prices: [{ id: price.id, type: "B2C", currency: "AED", price: "125.00", minQty: 1, maxQty: null }],
+      }),
+      "SAVE",
+    );
+    expect(priceOnly).toMatchObject({ ok: true, reviewRequired: false });
+    await expect(db.product.findUniqueOrThrow({ where: { id: productAId } })).resolves.toMatchObject({ status: "ACTIVE" });
+    expect(Number((await db.productPrice.findUniqueOrThrow({ where: { id: price.id } })).price)).toBe(125);
+
+    const inventoryOnly = await updateProduct(
+      productAId,
+      productEditPayload({ nameEn: "Seller A changed line", stockQty: 9, stockQtyAsLoaded: 10 }),
+      "SAVE",
+    );
+    expect(inventoryOnly).toMatchObject({ ok: true, reviewRequired: false });
+    await expect(db.product.findUniqueOrThrow({ where: { id: productAId } })).resolves.toMatchObject({ status: "ACTIVE" });
+    await expect(db.inventoryStock.findUniqueOrThrow({ where: { id: stockId } })).resolves.toMatchObject({ qty: 9 });
+
+    await db.productPrice.delete({ where: { id: price.id } });
+    await db.inventoryStock.update({ where: { id: stockId }, data: { qty: 10 } });
+    await db.product.update({
+      where: { id: productAId },
+      data: { nameEn: "Seller A line", status: "ACTIVE", publishedAt: null, isPubliclyDiscoverable: false },
+    });
+  });
+
   it("rejects a mixed CSV row when capability revocation wins after the session check", async () => {
     const price = await db.productPrice.create({ data: { productId: productAId, type: "B2C", currency: "AED", price: 100 } });
     await setCatalogPermissions(["catalog.view", "catalog.manage", "pricing.manage", "inventory.manage"]);
@@ -251,10 +327,15 @@ integrationSuite()("seeded-role marketplace API journey", () => {
     release();
     const [result] = await Promise.all([importing, revoke]);
     expect(result).toMatchObject({ updated: 1, skipped: 0 });
-    await expect(db.product.findUniqueOrThrow({ where: { id: productAId } })).resolves.toMatchObject({ nameEn: "Committed before revoke" });
+    await expect(db.product.findUniqueOrThrow({ where: { id: productAId } })).resolves.toMatchObject({
+      nameEn: "Committed before revoke",
+      status: "PENDING_REVIEW",
+      publishedAt: null,
+      isPubliclyDiscoverable: false,
+    });
     expect(Number((await db.productPrice.findUniqueOrThrow({ where: { id: price.id } })).price)).toBe(77);
     await expect(db.inventoryStock.findUniqueOrThrow({ where: { id: stockId } })).resolves.toMatchObject({ qty: 9 });
-    await db.product.update({ where: { id: productAId }, data: { nameEn: "Seller A line" } });
+    await db.product.update({ where: { id: productAId }, data: { nameEn: "Seller A line", status: "ACTIVE" } });
     await db.inventoryStock.update({ where: { id: stockId }, data: { qty: 10 } });
     await db.productPrice.delete({ where: { id: price.id } });
   });

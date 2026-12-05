@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { db, PUBLIC_CATALOG_SELLER } from "@avenick/database";
 import { canonicalFor } from "@/lib/page-metadata";
 import { isCatalogImageTrusted, reviewedManufacturerImage } from "@/lib/catalog-image-integrity";
+import { productOffer } from "@/components/seo/structured-data";
 
 /**
  * The product page's server-side facts: whether the URL names a product at
@@ -43,6 +44,7 @@ export type ProductMeta = {
   sku: string;
   brand: { nameEn: string; nameAr: string | null } | null;
   images: Array<{ url: string; altEn: string | null; altAr: string | null }>;
+  seoOffer?: { price: number; currency: "AED"; inStock: boolean } | null;
 };
 
 export type ProductMetaRead =
@@ -79,6 +81,43 @@ export async function readProductMeta(slug: string): Promise<ProductMetaRead> {
   }
 }
 
+/**
+ * Read only the public commerce facts needed for merchant-listing JSON-LD.
+ * Keeping this query separate preserves the metadata reader's deliberately
+ * lean privacy boundary and lets structured data fail closed without taking a
+ * product page down when price or inventory storage is unavailable.
+ */
+export async function readProductSeoOffer(slug: string): Promise<ProductMeta["seoOffer"]> {
+  try {
+    const product = await db.product.findFirst({
+      where: { slug, deletedAt: null, seller: PUBLIC_CATALOG_SELLER },
+      select: {
+        moq: true,
+        prices: {
+          where: { isActive: true, type: "B2C", currency: "AED" },
+          orderBy: { minQty: "asc" },
+          take: 1,
+          select: { price: true, vatRate: true, minQty: true },
+        },
+        inventory: { select: { qty: true, reservedQty: true } },
+      },
+    });
+    const price = product?.prices[0];
+    if (!product || !price) return null;
+    const available = product.inventory.reduce(
+      (sum, row) => sum + Math.max(0, row.qty - row.reservedQty),
+      0,
+    );
+    return {
+      price: Number((Number(price.price) * (1 + Number(price.vatRate) / 100)).toFixed(2)),
+      currency: "AED",
+      inStock: available >= Math.max(product.moq, price.minQty),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** True when this URL names nothing the storefront serves: the API's own 404. */
 export function isUnservable(read: ProductMetaRead): boolean {
   return read.kind === "missing" || (read.kind === "found" && read.product.status !== "ACTIVE");
@@ -96,6 +135,47 @@ function summarise(text: string | null): string {
   const cut = flat.slice(0, DESCRIPTION_LIMIT - 1);
   const atWord = cut.lastIndexOf(" ");
   return `${(atWord > DESCRIPTION_LIMIT / 2 ? cut.slice(0, atWord) : cut).replace(/[\s,;:.·–—-]+$/, "")}…`;
+}
+
+function visibleProductImage(product: ProductMeta) {
+  const reviewedImage = reviewedManufacturerImage(product.sku);
+  if (reviewedImage) return { url: reviewedImage.url, altEn: reviewedImage.altEn, altAr: reviewedImage.altAr };
+  return product.images.find((candidate) =>
+    isCatalogImageTrusted(candidate.url, product.brand?.nameEn, [candidate.altEn, candidate.altAr]),
+  );
+}
+
+export function productStructuredData(
+  product: ProductMeta,
+  {
+    locale,
+    origin,
+    describe,
+  }: {
+    locale: "en" | "ar";
+    origin: string;
+    describe: (facts: { name: string; brand: string; sku: string }) => string;
+  },
+): Record<string, unknown> | null {
+  if (!product.isPubliclyDiscoverable || !product.seoOffer) return null;
+  const image = visibleProductImage(product);
+  if (!image) return null;
+  const ar = locale === "ar";
+  const name = (ar ? product.nameAr.trim() || product.nameEn : product.nameEn).trim();
+  const brand = product.brand
+    ? (ar ? product.brand.nameAr?.trim() || product.brand.nameEn : product.brand.nameEn).trim()
+    : "";
+  const description = summarise(ar ? product.descriptionAr : product.descriptionEn)
+    || describe({ name, brand, sku: product.sku });
+  return productOffer({
+    url: new URL(`/products/${encodeURIComponent(product.slug)}`, origin).href,
+    name,
+    description,
+    sku: product.sku,
+    image: new URL(image.url, origin).href,
+    ...(brand ? { brand } : {}),
+    ...product.seoOffer,
+  });
 }
 
 export function productMetadata(
@@ -127,17 +207,7 @@ export function productMetadata(
   // deployment's origin, and none at all when that origin is unknown.
   const canonicalValue = canonicalFor(`/products/${product.slug}`).alternates?.canonical;
   const canonical = typeof canonicalValue === "string" ? canonicalValue : undefined;
-  const reviewedImage = reviewedManufacturerImage(product.sku);
-  const catalogImage = product.images.find((candidate) =>
-    isCatalogImageTrusted(
-      candidate.url,
-      product.brand?.nameEn,
-      [candidate.altEn, candidate.altAr],
-    ),
-  );
-  const image = reviewedImage
-    ? { url: reviewedImage.url, altEn: reviewedImage.altEn, altAr: reviewedImage.altAr }
-    : catalogImage;
+  const image = visibleProductImage(product);
   const alt = image ? ((ar ? image.altAr : image.altEn) || image.altEn || name) : name;
 
   return {

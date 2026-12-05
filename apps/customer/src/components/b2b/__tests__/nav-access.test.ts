@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { navAccessForRole } from "../nav-access";
 
 /**
- * The sidebar used to render the same eleven destinations to every role, so a
+ * The sidebar used to render the same destinations to every role, so a
  * COMPANY_BUYER read "Approval Policies", "Team & Roles" and "Delivery Sites"
  * as places they could work and found out otherwise on arrival — once per page.
  *
@@ -16,6 +16,8 @@ const EVERY_DESTINATION = [
   "/b2b/approvals",
   "/b2b/quotes",
   "/b2b/purchase-orders",
+  "/b2b/orders",
+  "/b2b/returns",
   "/b2b/lists",
   "/b2b/billing",
   "/b2b/analytics",
@@ -61,6 +63,8 @@ describe("what the buyer sidebar promises each role", () => {
       "/b2b",
       "/b2b/quotes",
       "/b2b/purchase-orders",
+      "/b2b/orders",
+      "/b2b/returns",
       "/b2b/lists",
       "/b2b/billing",
       "/b2b/analytics",
@@ -71,7 +75,7 @@ describe("what the buyer sidebar promises each role", () => {
   });
 
   it("hides nothing from anyone today", () => {
-    // Every one of the eleven pages renders something the role may read, and
+    // Every page renders something the role may read, and
     // the two a non-approver cannot act on say so on the page itself. If this
     // ever fails, a destination has been hidden — check that it is genuinely
     // unusable and not merely untidy.

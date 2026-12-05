@@ -10,6 +10,8 @@
  */
 import { db, AuditAction, Prisma, type Currency, type PayoutStatus } from "../index";
 import { requireCurrentAdminActor } from "./checkout-invariants";
+import { isPayoutBeneficiarySnapshot } from "./finance";
+import { isValidIban, parseSellerBankDetails } from "./seller-settings";
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -554,6 +556,20 @@ export interface SettlementBoardFilters {
 }
 
 /**
+ * Readiness only: the settlements board must never receive decrypted banking
+ * fields. Invalid legacy/encrypted records are held for correction instead of
+ * making the whole board unavailable.
+ */
+function hasValidPayoutBeneficiary(value: unknown): boolean {
+  try {
+    const details = parseSellerBankDetails(value);
+    return Boolean(details && isValidIban(details.iban));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Everything the settlements screen renders: the real payout rows with their
  * lines, per-currency status totals (never a cross-currency sum), and the
  * accrual a run would claim right now.
@@ -568,7 +584,7 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
       skip: (filters.page - 1) * filters.limit,
       take: filters.limit,
       include: {
-        seller: { select: { id: true, businessNameEn: true } },
+        seller: { select: { id: true, businessNameEn: true, bankDetails: true } },
         _count: { select: { items: true } },
         items: {
           orderBy: { id: "asc" },
@@ -655,12 +671,31 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
   }));
 
   return {
-    payouts: payouts.map((payout) => ({
-      ...payout,
-      /** Sum of every line on this payout, not just the previewed ones. */
-      lineTotals: totalsByPayout.get(payout.id) ?? { gross: ZERO, commission: ZERO, net: ZERO },
-      previewLimit: PAYOUT_LINE_PREVIEW,
-    })),
+    payouts: payouts.map((payout) => {
+      const { bankDetails, ...seller } = payout.seller;
+      return {
+        id: payout.id,
+        sellerId: payout.sellerId,
+        amount: payout.amount,
+        currency: payout.currency,
+        status: payout.status,
+        reference: payout.reference,
+        periodFrom: payout.periodFrom,
+        periodTo: payout.periodTo,
+        processedAt: payout.processedAt,
+        notes: payout.notes,
+        createdAt: payout.createdAt,
+        seller,
+        _count: payout._count,
+        items: payout.items,
+        beneficiaryReady: payout.status === "PENDING" || payout.status === "FAILED"
+          ? hasValidPayoutBeneficiary(bankDetails)
+          : isPayoutBeneficiarySnapshot(payout.beneficiarySnapshot),
+        /** Sum of every line on this payout, not just the previewed ones. */
+        lineTotals: totalsByPayout.get(payout.id) ?? { gross: ZERO, commission: ZERO, net: ZERO },
+        previewLimit: PAYOUT_LINE_PREVIEW,
+      };
+    }),
     total,
     statusTotals,
     claimable: {

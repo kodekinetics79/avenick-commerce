@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../api/models/order.dart';
+import '../../../api/orders_api.dart';
 import '../../../core/network/page.dart';
 import '../data/commerce_gateways.dart';
 
@@ -11,6 +12,9 @@ import '../data/commerce_gateways.dart';
 /// so `hasMore` is the only question the server answers and [hasMore] is the
 /// only one this asks.
 class OrdersController extends AsyncNotifier<List<OrderCard>> {
+  OrdersController(this.scope);
+
+  final OrderScope scope;
   String? _cursor;
   bool _hasMore = true;
 
@@ -20,7 +24,8 @@ class OrdersController extends AsyncNotifier<List<OrderCard>> {
 
   @override
   Future<List<OrderCard>> build() async {
-    final Page<OrderCard> page = await ref.read(ordersGatewayProvider).orders();
+    final Page<OrderCard> page =
+        await ref.read(ordersGatewayProvider).orders(scope: scope);
     _cursor = page.nextCursor;
     _hasMore = page.hasMore;
     return page.items;
@@ -34,11 +39,13 @@ class OrdersController extends AsyncNotifier<List<OrderCard>> {
   Future<Object?> loadMore() async {
     final String? cursor = _cursor;
     if (!_hasMore || cursor == null) return null;
-    final List<OrderCard> current =
-        state.value ?? const <OrderCard>[];
+    final List<OrderCard> current = state.value ?? const <OrderCard>[];
     try {
       final Page<OrderCard> page =
-          await ref.read(ordersGatewayProvider).orders(cursor: cursor);
+          await ref.read(ordersGatewayProvider).orders(
+                cursor: cursor,
+                scope: scope,
+              );
       _cursor = page.nextCursor;
       _hasMore = page.hasMore;
       state = AsyncData<List<OrderCard>>(<OrderCard>[
@@ -55,7 +62,13 @@ class OrdersController extends AsyncNotifier<List<OrderCard>> {
 final AsyncNotifierProvider<OrdersController, List<OrderCard>>
     ordersControllerProvider =
     AsyncNotifierProvider<OrdersController, List<OrderCard>>(
-  OrdersController.new,
+  () => OrdersController(OrderScope.personal),
+);
+
+final AsyncNotifierProvider<OrdersController, List<OrderCard>>
+    companyOrdersControllerProvider =
+    AsyncNotifierProvider<OrdersController, List<OrderCard>>(
+  () => OrdersController(OrderScope.company),
 );
 
 /// One order in full.

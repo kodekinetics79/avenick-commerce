@@ -51,6 +51,7 @@ abstract interface class OrdersGateway {
     String? cursor,
     int? limit,
     OrderStatus? status,
+    OrderScope scope = OrderScope.personal,
   });
 
   Future<OrderDetail> order(String id);
@@ -67,8 +68,14 @@ class ApiOrdersGateway implements OrdersGateway {
     String? cursor,
     int? limit,
     OrderStatus? status,
+    OrderScope scope = OrderScope.personal,
   }) =>
-      _api.orders(cursor: cursor, limit: limit, status: status);
+      _api.orders(
+        cursor: cursor,
+        limit: limit,
+        status: status,
+        scope: scope,
+      );
 
   @override
   Future<OrderDetail> order(String id) => _api.order(id);

@@ -287,7 +287,10 @@ describe("placing the order", () => {
 
   it("scopes the read back to the placing account", async () => {
     await POST(post(order()));
-    expect(mocks.findFirstOrder.mock.calls[0]![0].where).toEqual({ id: "ord_new", userId: "usr_1" });
+    expect(mocks.findFirstOrder.mock.calls[0]![0].where).toEqual({
+      id: "ord_new",
+      OR: [{ userId: "usr_1", type: "B2C", companyId: null }],
+    });
   });
 
   it("reports a stale basket as a conflict, with the reason", async () => {

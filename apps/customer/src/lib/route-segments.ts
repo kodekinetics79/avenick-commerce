@@ -32,6 +32,7 @@
  */
 export const KNOWN_TOP_LEVEL_SEGMENTS: readonly string[] = [
   // Route directories under src/app.
+  ".well-known",
   "about",
   "account",
   "api",
@@ -64,6 +65,7 @@ export const KNOWN_TOP_LEVEL_SEGMENTS: readonly string[] = [
   // becoming narrower can turn the favicon or the sitemap into a 404.
   "apple-icon",
   "icon",
+  "llms.txt",
   "manifest.webmanifest",
   "opengraph-image",
   "robots.txt",

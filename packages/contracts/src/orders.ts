@@ -154,6 +154,12 @@ export const OrderDetailSchema = z
   .strict();
 
 export const OrderListQuerySchema = CursorQuerySchema.extend({
+  /**
+   * Keep the consumer and company ledgers separate. Omitting the scope is
+   * intentionally personal so an existing client never starts receiving a
+   * colleague's company orders merely because its user joined a company.
+   */
+  scope: z.enum(["personal", "company"]).default("personal"),
   status: OrderStatusSchema.optional(),
 }).strict();
 

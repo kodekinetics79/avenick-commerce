@@ -1,10 +1,15 @@
-import { createMiddleware } from "@avenick/auth/middleware";
+import { createMiddleware, httpsRedirect } from "@avenick/auth/middleware";
+import type { NextRequest } from "next/server";
 
 // No auth instance is passed: importing it here pulled the credentials
 // provider, and therefore Prisma, into the edge bundle. createMiddleware
 // resolves the session from the JWT cookie instead, which is what the instance
 // did anyway under the jwt session strategy.
-export default createMiddleware("seller");
+const authenticatedMiddleware = createMiddleware("seller");
+
+export default function middleware(request: NextRequest) {
+  return httpsRedirect(request) ?? authenticatedMiddleware(request);
+}
 
 export const config = {
   // Named explicitly because the trailing alternation excludes by EXTENSION and
