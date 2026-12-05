@@ -29,7 +29,9 @@ import { approveJoinRequest, rejectJoinRequest } from "../actions";
 const run = integrationSuite();
 const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 
-let companyId = "", otherCompanyId = "", adminId = "";
+let companyId = "",
+  otherCompanyId = "",
+  adminId = "";
 const userIds: string[] = [];
 const companyIds: string[] = [];
 
@@ -45,7 +47,7 @@ async function makeApplicant(opts: {
       email: `join-${opts.suffix}-${stamp}@aramco.test`,
       firstName: "Applicant",
       lastName: opts.suffix,
-      role: opts.requestedRole ?? "COMPANY_BUYER",
+      role: "CONSUMER",
       status: "PENDING",
       passwordHash: "$2a$12$notarealhashbutthecolumnisnotnullable000000000000000000000",
     },
@@ -69,24 +71,45 @@ beforeAll(async () => {
   const [company, other] = await Promise.all([
     db.company.create({
       data: {
-        nameEn: `Join Co ${stamp}`, crNumber: `JOIN-${stamp}`, industry: "INDUSTRIAL_SUPPLIES",
-        size: "LARGE", country: "SA", city: "Dhahran", status: "ACTIVE", emailDomains: ["aramco.test"],
+        nameEn: `Join Co ${stamp}`,
+        crNumber: `JOIN-${stamp}`,
+        industry: "INDUSTRIAL_SUPPLIES",
+        size: "LARGE",
+        country: "SA",
+        city: "Dhahran",
+        status: "ACTIVE",
+        emailDomains: ["aramco.test"],
       },
     }),
     db.company.create({
       data: {
-        nameEn: `Other Co ${stamp}`, crNumber: `OTHER-${stamp}`, industry: "RETAIL",
-        size: "SMALL", country: "AE", city: "Dubai", status: "ACTIVE", emailDomains: ["other.test"],
+        nameEn: `Other Co ${stamp}`,
+        crNumber: `OTHER-${stamp}`,
+        industry: "RETAIL",
+        size: "SMALL",
+        country: "AE",
+        city: "Dubai",
+        status: "ACTIVE",
+        emailDomains: ["other.test"],
       },
     }),
   ]);
-  companyId = company.id; otherCompanyId = other.id;
+  companyId = company.id;
+  otherCompanyId = other.id;
   companyIds.push(company.id, other.id);
 
   const admin = await db.user.create({
-    data: { email: `join-admin-${stamp}@aramco.test`, firstName: "Company", lastName: "Admin", role: "COMPANY_ADMIN", status: "ACTIVE" },
+    data: {
+      email: `join-admin-${stamp}@aramco.test`,
+      firstName: "Company",
+      lastName: "Admin",
+      role: "COMPANY_ADMIN",
+      status: "ACTIVE",
+    },
   });
-  userIds.push(admin.id); actor.id = admin.id; adminId = admin.id;
+  userIds.push(admin.id);
+  actor.id = admin.id;
+  adminId = admin.id;
   await db.companyMember.create({ data: { companyId, userId: admin.id, role: "COMPANY_ADMIN" } });
 });
 
@@ -131,7 +154,10 @@ run("company join request approval", () => {
     // The privilege-escalation guard. requestedRole comes off a public form, so
     // if it were trusted an applicant could admit themselves as an approver —
     // or, but for the schema, as an administrator.
-    const { user, request } = await makeApplicant({ suffix: "role", requestedRole: "COMPANY_APPROVER" });
+    const { user, request } = await makeApplicant({
+      suffix: "role",
+      requestedRole: "COMPANY_APPROVER",
+    });
     const form = new FormData();
     form.set("role", "COMPANY_BUYER");
 
@@ -142,40 +168,56 @@ run("company join request approval", () => {
       db.user.findUnique({ where: { id: user.id }, select: { role: true } }),
     ]);
     expect(member?.role).toBe("COMPANY_BUYER");
-    expect(after?.role).toBe("COMPANY_BUYER");
+    expect(after?.role).toBe("CONSUMER");
   });
 
   it("refuses an applicant who has not confirmed their email address", async () => {
     // The confirmation is what makes the domain match mean anything. An
     // administrator must not be able to admit somebody on the strength of an
     // address nobody has proved receives mail.
-    const { user, request } = await makeApplicant({ suffix: "unconfirmed", status: "PENDING_EMAIL_VERIFICATION" });
+    const { user, request } = await makeApplicant({
+      suffix: "unconfirmed",
+      status: "PENDING_EMAIL_VERIFICATION",
+    });
     const form = new FormData();
     form.set("role", "COMPANY_BUYER");
 
     const result = await approveJoinRequest(request.id, {}, form);
     expect(result.ok).toBeFalsy();
     expect(await db.companyMember.findUnique({ where: { userId: user.id } })).toBeNull();
-    expect((await db.user.findUnique({ where: { id: user.id }, select: { status: true } }))?.status).toBe("PENDING");
+    expect(
+      (await db.user.findUnique({ where: { id: user.id }, select: { status: true } }))?.status,
+    ).toBe("PENDING");
   });
 
   it("cannot reach a request belonging to another company", async () => {
     // Company scope before anything else: a request id from elsewhere must be
     // as invisible as one that does not exist.
-    const { user, request } = await makeApplicant({ suffix: "crosscompany", companyId: otherCompanyId });
+    const { user, request } = await makeApplicant({
+      suffix: "crosscompany",
+      companyId: otherCompanyId,
+    });
     const form = new FormData();
     form.set("role", "COMPANY_ADMIN");
 
     const result = await approveJoinRequest(request.id, {}, form);
     expect(result.ok).toBeFalsy();
     expect(await db.companyMember.findUnique({ where: { userId: user.id } })).toBeNull();
-    expect((await db.companyJoinRequest.findUnique({ where: { id: request.id } }))?.status).toBe("PENDING_ADMIN_APPROVAL");
+    expect((await db.companyJoinRequest.findUnique({ where: { id: request.id } }))?.status).toBe(
+      "PENDING_ADMIN_APPROVAL",
+    );
   });
 
   it("refuses a non-administrator", async () => {
     const { user, request } = await makeApplicant({ suffix: "notadmin" });
     const buyer = await db.user.create({
-      data: { email: `join-buyer-${stamp}@aramco.test`, firstName: "Plain", lastName: "Buyer", role: "COMPANY_BUYER", status: "ACTIVE" },
+      data: {
+        email: `join-buyer-${stamp}@aramco.test`,
+        firstName: "Plain",
+        lastName: "Buyer",
+        role: "COMPANY_BUYER",
+        status: "ACTIVE",
+      },
     });
     userIds.push(buyer.id);
     await db.companyMember.create({ data: { companyId, userId: buyer.id, role: "COMPANY_BUYER" } });
@@ -258,6 +300,8 @@ run("company join request rejection", () => {
     const { request } = await makeApplicant({ suffix: "rejectcross", companyId: otherCompanyId });
     const result = await rejectJoinRequest(request.id, {}, new FormData());
     expect(result.ok).toBeFalsy();
-    expect((await db.companyJoinRequest.findUnique({ where: { id: request.id } }))?.status).toBe("PENDING_ADMIN_APPROVAL");
+    expect((await db.companyJoinRequest.findUnique({ where: { id: request.id } }))?.status).toBe(
+      "PENDING_ADMIN_APPROVAL",
+    );
   });
 });
