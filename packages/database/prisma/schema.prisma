@@ -307,6 +307,26 @@ enum AuditAction {
   STATUS_CHANGE
 }
 
+enum ZatcaInvoiceType {
+  STANDARD
+  SIMPLIFIED
+}
+
+enum ZatcaSubmissionStatus {
+  DRAFT
+  READY
+  SUBMITTING
+  REPORTED
+  CLEARED
+  REJECTED
+  FAILED
+}
+
+enum ZatcaEnvironment {
+  SANDBOX
+  PRODUCTION
+}
+
 enum InventoryMovementType {
   IN
   OUT
@@ -719,6 +739,8 @@ model SellerProfile {
   sellerMemberships    SellerMembership[]
   financialAdjustments SellerFinancialAdjustment[]
   purchaseOrderItems   PurchaseOrderItem[]
+  taxInvoices          TaxInvoice[]
+  zatcaConfiguration   SellerZatcaConfiguration?
 
   @@index([status])
   @@index([country])
@@ -1232,7 +1254,7 @@ model Order {
   payoutItems          SellerPayoutItem[]
   refunds              Refund[]
   financialAdjustments SellerFinancialAdjustment[]
-  taxInvoice           TaxInvoice?
+  taxInvoices          TaxInvoice[]
   shipments            Shipment[]
   returnRequests       ReturnRequest[]
   integrationStates    OrderIntegrationState[]
@@ -1366,16 +1388,61 @@ model Commission {
 }
 
 model TaxInvoice {
-  id          String   @id @default(cuid())
-  orderId     String   @unique
-  invoiceNo   String   @unique
+  id          String    @id @default(cuid())
+  orderId     String
+  /// Nullable only for legacy rows whose supplier cannot be recovered safely.
+  sellerId    String?
+  invoiceNo   String?
+  invoiceUuid String    @unique @default(uuid())
   fileUrl     String?
-  issuedAt    DateTime @default(now())
-  totalAmount Decimal  @db.Decimal(12, 2)
-  vatAmount   Decimal  @db.Decimal(12, 2)
+  issuedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  totalAmount Decimal   @db.Decimal(12, 2)
+  vatAmount   Decimal   @db.Decimal(12, 2)
+  netAmount   Decimal   @db.Decimal(12, 2)
   currency    Currency
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  invoiceType         ZatcaInvoiceType
+  submissionStatus    ZatcaSubmissionStatus @default(DRAFT)
+  buyerSnapshot       Json
+  sellerSnapshot      Json
+  unsignedXml         String?               @db.Text
+  signedXml           String?               @db.Text
+  invoiceHash         String?
+  previousInvoiceHash String?
+  icv                 Int?
+  qrCode              String?               @db.Text
+  zatcaRequestId      String?
+  zatcaStatusCode     Int?
+  zatcaResponse       Json?
+  submittedAt         DateTime?
+  acceptedAt          DateTime?
+
+  order  Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  seller SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, sellerId])
+  @@unique([sellerId, invoiceNo])
+  @@index([sellerId, submissionStatus, createdAt])
+  @@index([orderId])
+}
+
+/// Credentials never live in this table. credentialReference resolves to a
+/// deployment secret, so a database export cannot authenticate to ZATCA.
+model SellerZatcaConfiguration {
+  id                  String           @id @default(cuid())
+  sellerId            String           @unique
+  environment         ZatcaEnvironment @default(SANDBOX)
+  enabled             Boolean          @default(false)
+  deviceSerial        String
+  credentialReference String
+  lastIcv             Int              @default(0)
+  previousInvoiceHash String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  seller SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
 }
 
 // ─── RFQ ──────────────────────────────────────────────────────────────────────

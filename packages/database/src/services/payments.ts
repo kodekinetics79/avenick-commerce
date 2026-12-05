@@ -1,7 +1,14 @@
-import { AuditAction, Prisma, type Currency, type PaymentMethod, type PaymentStatus } from "@prisma/client";
-import { db } from "../index";
+import {
+  AuditAction,
+  Prisma,
+  type Currency,
+  type PaymentMethod,
+  type PaymentStatus,
+} from "@prisma/client";
+import { db } from "../client";
 import { requireCurrentAdminActor } from "./checkout-invariants";
 import { accrueCommissions } from "./orders";
+import { ensureSellerInvoiceDrafts } from "./zatca-invoices";
 
 const CLOSED_ORDER_STATUSES = new Set(["CANCELLED", "REFUNDED", "RETURNED"]);
 const CHECKOUT_METHODS = new Set<PaymentMethod>(["MADA", "APPLE_PAY", "CREDIT_CARD", "STC_PAY"]);
@@ -11,7 +18,9 @@ export function assertInternalPaymentMethodMatches(
   requested: Extract<PaymentMethod, "BANK_TRANSFER" | "MOCK">,
 ) {
   if (stored !== requested) {
-    throw new Error(`Internal payment finalizer ${requested} does not match stored order payment method ${stored ?? "NONE"}`);
+    throw new Error(
+      `Internal payment finalizer ${requested} does not match stored order payment method ${stored ?? "NONE"}`,
+    );
   }
 }
 
@@ -68,7 +77,11 @@ export function validateCheckoutEventAgainstAttempt(input: {
   if (!CHECKOUT_METHODS.has(payment.method)) {
     throw new Error("Payment webhook cannot finalize a non-Checkout.com payment attempt");
   }
-  if (!Number.isSafeInteger(event.amount) || event.amount < 0 || event.amount !== expectedCheckoutMinorAmount(payment.amount)) {
+  if (
+    !Number.isSafeInteger(event.amount) ||
+    event.amount < 0 ||
+    event.amount !== expectedCheckoutMinorAmount(payment.amount)
+  ) {
     throw new Error("Payment webhook amount does not match the payment attempt");
   }
   if (event.currency.trim().toUpperCase() !== payment.currency) {
@@ -82,7 +95,10 @@ export function validateCheckoutEventAgainstAttempt(input: {
   return evidence;
 }
 
-export function checkoutPaymentTransition(current: PaymentStatus, eventType: CheckoutPaymentEvent["type"]): {
+export function checkoutPaymentTransition(
+  current: PaymentStatus,
+  eventType: CheckoutPaymentEvent["type"],
+): {
   next: PaymentStatus;
   replay: boolean;
 } {
@@ -110,7 +126,9 @@ export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
     if (!payment) throw new Error("Referenced payment attempt was not found");
     const evidence = validateCheckoutEventAgainstAttempt({ event, payment });
     const processed = Array.isArray(evidence.processedWebhookEventIds)
-      ? evidence.processedWebhookEventIds.filter((value): value is string => typeof value === "string")
+      ? evidence.processedWebhookEventIds.filter(
+          (value): value is string => typeof value === "string",
+        )
       : [];
     if (processed.includes(event.eventId)) return { payment, replay: true, orderChanged: false };
 
@@ -156,7 +174,11 @@ export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
       if (order.paymentStatus !== "PAID") {
         await tx.order.update({ where: { id: order.id }, data: { paymentStatus: "FAILED" } });
       }
-      return { payment: updatedPayment, replay: false, orderChanged: order.paymentStatus !== "PAID" };
+      return {
+        payment: updatedPayment,
+        replay: false,
+        orderChanged: order.paymentStatus !== "PAID",
+      };
     }
 
     if (CLOSED_ORDER_STATUSES.has(order.status)) {
@@ -172,10 +194,15 @@ export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
     }
     if (shouldConfirm) {
       await tx.orderStatusHistory.create({
-        data: { orderId: order.id, status: "CONFIRMED", message: "Payment confirmed via Checkout.com" },
+        data: {
+          orderId: order.id,
+          status: "CONFIRMED",
+          message: "Payment confirmed via Checkout.com",
+        },
       });
     }
     await accrueCommissions(tx, order.id);
+    await ensureSellerInvoiceDrafts(tx, order.id);
     return { payment: updatedPayment, replay: false, orderChanged };
   });
 }
@@ -283,6 +310,7 @@ export async function finalizeInternalOrderPayment(input: {
     }
 
     await accrueCommissions(tx, order.id);
+    await ensureSellerInvoiceDrafts(tx, order.id);
     return { order: updatedOrder, payment, replay };
   });
 }
@@ -305,7 +333,12 @@ type StoredBankTransferEvidence = {
   confirmedAt?: string;
   confirmedByActorId?: string;
   /** Other orders' PAID rows carrying the same bank reference at confirmation time. */
-  sharedReferenceOrders?: Array<{ paymentId: string; orderNumber: string; amount: string; currency: string }>;
+  sharedReferenceOrders?: Array<{
+    paymentId: string;
+    orderNumber: string;
+    amount: string;
+    currency: string;
+  }>;
 };
 
 function asBankTransferEvidence(value: Prisma.JsonValue | null): StoredBankTransferEvidence {
@@ -319,7 +352,9 @@ function asBankTransferEvidence(value: Prisma.JsonValue | null): StoredBankTrans
 const BANK_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._:\/#-]{2,63}$/;
 
 export function normaliseBankReference(value: string): string {
-  const reference = String(value ?? "").trim().replace(/\s+/g, " ");
+  const reference = String(value ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
   if (!BANK_REFERENCE_PATTERN.test(reference)) {
     throw new Error(
       "A bank reference of 3-64 characters (letters, digits and space . _ : / # -) is required as settlement evidence",
@@ -333,7 +368,9 @@ export function normaliseBankReference(value: string): string {
  * amount carrying more precision than the ledger can store would be silently
  * rounded on write, so it is refused instead of quietly losing fils.
  */
-export function parseConfirmedTransferAmount(value: Prisma.Decimal | number | string): Prisma.Decimal {
+export function parseConfirmedTransferAmount(
+  value: Prisma.Decimal | number | string,
+): Prisma.Decimal {
   let amount: Prisma.Decimal;
   try {
     amount = new Prisma.Decimal(typeof value === "string" ? value.trim() : value);
@@ -342,8 +379,10 @@ export function parseConfirmedTransferAmount(value: Prisma.Decimal | number | st
   }
   if (!amount.isFinite()) throw new Error("Confirmed amount is not a valid number");
   if (amount.lessThanOrEqualTo(0)) throw new Error("Confirmed amount must be greater than zero");
-  if (amount.decimalPlaces() > 2) throw new Error("Confirmed amount cannot carry more than two decimal places");
-  if (amount.greaterThan("9999999999.99")) throw new Error("Confirmed amount exceeds the range this ledger can store");
+  if (amount.decimalPlaces() > 2)
+    throw new Error("Confirmed amount cannot carry more than two decimal places");
+  if (amount.greaterThan("9999999999.99"))
+    throw new Error("Confirmed amount exceeds the range this ledger can store");
   return amount;
 }
 
@@ -354,10 +393,13 @@ export function parseConfirmedTransferAmount(value: Prisma.Decimal | number | st
 const VALUE_DATE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 
 export function parseTransferValueDate(value: Date | string, now: Date = new Date()): Date {
-  const parsed = value instanceof Date ? new Date(value.getTime()) : new Date(String(value ?? "").trim());
+  const parsed =
+    value instanceof Date ? new Date(value.getTime()) : new Date(String(value ?? "").trim());
   if (Number.isNaN(parsed.getTime())) throw new Error("A valid bank value date is required");
   if (parsed.getTime() > now.getTime() + VALUE_DATE_TOLERANCE_MS) {
-    throw new Error("Bank value date cannot be in the future — funds cannot settle before they are received");
+    throw new Error(
+      "Bank value date cannot be in the future — funds cannot settle before they are received",
+    );
   }
   return parsed;
 }
@@ -370,7 +412,10 @@ export function parseTransferValueDate(value: Date | string, now: Date = new Dat
  * file the receipt under a period nobody will ever open. The same date-only
  * tolerance applies as for the future bound.
  */
-export function assertValueDateNotBeforeOrder(valueDate: Date, order: { orderNumber: string; createdAt: Date }) {
+export function assertValueDateNotBeforeOrder(
+  valueDate: Date,
+  order: { orderNumber: string; createdAt: Date },
+) {
   if (valueDate.getTime() < order.createdAt.getTime() - VALUE_DATE_TOLERANCE_MS) {
     throw new Error(
       `Bank value date ${valueDate.toISOString().slice(0, 10)} is before order ${order.orderNumber} was placed on ${order.createdAt.toISOString().slice(0, 10)}; a credit that predates the order cannot be reconciled against its transfer instruction`,
@@ -415,7 +460,10 @@ export async function confirmBankTransferPayment(input: {
   // it), so it is safe to read outside the fence purely to derive the lock key.
   // Every fact the decision rests on is re-read under the lock below, and the
   // binding itself is re-asserted there.
-  const target = await db.payment.findUnique({ where: { id: input.paymentId }, select: { id: true, orderId: true } });
+  const target = await db.payment.findUnique({
+    where: { id: input.paymentId },
+    select: { id: true, orderId: true },
+  });
   if (!target) throw new Error("Payment not found");
 
   return db.$transaction(async (tx) => {
@@ -431,10 +479,14 @@ export async function confirmBankTransferPayment(input: {
     const payment = await tx.payment.findUnique({ where: { id: target.id } });
     if (!payment) throw new Error("Payment not found");
     if (payment.orderId !== target.orderId) {
-      throw new Error("Payment moved to another order while it was being confirmed; reload and retry");
+      throw new Error(
+        "Payment moved to another order while it was being confirmed; reload and retry",
+      );
     }
     if (payment.method !== "BANK_TRANSFER") {
-      throw new Error("Only a bank transfer can be confirmed by an administrator; gateway payments settle through their signed webhook");
+      throw new Error(
+        "Only a bank transfer can be confirmed by an administrator; gateway payments settle through their signed webhook",
+      );
     }
 
     const order = await tx.order.findUnique({ where: { id: payment.orderId } });
@@ -489,14 +541,20 @@ export async function confirmBankTransferPayment(input: {
       );
     }
     if (payment.status !== "UNPAID") {
-      throw new Error(`A ${payment.status.toLowerCase().replace(/_/g, " ")} payment cannot be confirmed`);
+      throw new Error(
+        `A ${payment.status.toLowerCase().replace(/_/g, " ")} payment cannot be confirmed`,
+      );
     }
 
     if (CLOSED_ORDER_STATUSES.has(order.status)) {
-      throw new Error(`Cannot confirm a bank transfer for a ${order.status.toLowerCase().replace(/_/g, " ")} order`);
+      throw new Error(
+        `Cannot confirm a bank transfer for a ${order.status.toLowerCase().replace(/_/g, " ")} order`,
+      );
     }
     if (order.paymentStatus === "REFUNDED") {
-      throw new Error("This order has been refunded; a further bank transfer cannot be confirmed against it");
+      throw new Error(
+        "This order has been refunded; a further bank transfer cannot be confirmed against it",
+      );
     }
     assertValueDateNotBeforeOrder(valueDate, order);
 
@@ -511,7 +569,9 @@ export async function confirmBankTransferPayment(input: {
       select: { id: true },
     });
     if (duplicateReference) {
-      throw new Error(`Bank reference ${bankReference} is already recorded against order ${order.orderNumber}`);
+      throw new Error(
+        `Bank reference ${bankReference} is already recorded against order ${order.orderNumber}`,
+      );
     }
 
     // One wire can legitimately settle several orders, so the same reference
@@ -543,7 +603,9 @@ export async function confirmBankTransferPayment(input: {
         `Confirming ${amount.toFixed(2)} ${order.currency} would take confirmed receipts to ${confirmedTotal.toFixed(2)} against an order total of ${order.total.toFixed(2)}; record the amount actually credited, or handle the excess as a refund`,
       );
     }
-    const nextPaymentStatus: PaymentStatus = confirmedTotal.equals(order.total) ? "PAID" : "PARTIALLY_PAID";
+    const nextPaymentStatus: PaymentStatus = confirmedTotal.equals(order.total)
+      ? "PAID"
+      : "PARTIALLY_PAID";
     if (order.paymentStatus === "PAID" && nextPaymentStatus !== "PAID") {
       // Never silently downgrade a paid order. Reaching here means the order
       // flag and the receipts disagree, which a human must investigate.
@@ -584,7 +646,8 @@ export async function confirmBankTransferPayment(input: {
     }
 
     const shouldConfirmStatus =
-      nextPaymentStatus === "PAID" && ["PENDING_PAYMENT", "PAYMENT_CONFIRMED"].includes(order.status);
+      nextPaymentStatus === "PAID" &&
+      ["PENDING_PAYMENT", "PAYMENT_CONFIRMED"].includes(order.status);
     if (order.paymentStatus !== nextPaymentStatus || shouldConfirmStatus) {
       // The order total and currency are in the predicate because the
       // reconciliation above was computed from them; the advisory fence does
@@ -597,10 +660,15 @@ export async function confirmBankTransferPayment(input: {
           total: order.total,
           currency: order.currency,
         },
-        data: { paymentStatus: nextPaymentStatus, ...(shouldConfirmStatus ? { status: "CONFIRMED" } : {}) },
+        data: {
+          paymentStatus: nextPaymentStatus,
+          ...(shouldConfirmStatus ? { status: "CONFIRMED" } : {}),
+        },
       });
       if (moved.count !== 1) {
-        throw new Error("Order changed while the bank transfer was being confirmed; reload and retry");
+        throw new Error(
+          "Order changed while the bank transfer was being confirmed; reload and retry",
+        );
       }
     }
 
@@ -619,6 +687,7 @@ export async function confirmBankTransferPayment(input: {
     // paths — commission accrual is not duplicated here.
     if (nextPaymentStatus === "PAID") {
       await accrueCommissions(tx, order.id);
+      await ensureSellerInvoiceDrafts(tx, order.id);
     }
 
     // A short payment leaves the order with no open instruction to confirm the

@@ -17,7 +17,8 @@ import { CheckCircle, Clock, Download, FileText } from "lucide-react";
 
 export const metadata = { title: "Invoices" };
 
-const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const fmt = (d: Date) =>
+  d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 /** An unsupported code is printed verbatim rather than dressed in another currency's symbol. */
 function money(amount: number, currency: string): string {
@@ -40,18 +41,20 @@ export default async function InvoicesPage() {
   const { seller, membership } = await requireSellerPermission("finance.view");
 
   const invoices = await db.taxInvoice.findMany({
-    where: { order: { items: { some: { sellerId: seller.id } } } },
+    // Exact legal supplier scope. "Order contains one of my lines" is not an
+    // invoice boundary on a multi-seller marketplace.
+    where: { sellerId: seller.id },
     include: {
       order: {
         select: {
-          orderNumber: true, paymentStatus: true,
+          orderNumber: true,
+          paymentStatus: true,
           user: { select: { firstName: true, lastName: true } },
           company: { select: { nameEn: true } },
-          items: { where: { sellerId: seller.id }, select: { total: true, vatAmount: true } },
         },
       },
     },
-    orderBy: { issuedAt: "desc" },
+    orderBy: { createdAt: "desc" },
     take: 100,
   });
 
@@ -61,35 +64,41 @@ export default async function InvoicesPage() {
   // this page used to derive from it are gone — they were invented terms.
   const rows = invoices.map((inv) => ({
     id: inv.id,
-    invoiceNo: inv.invoiceNo,
+    invoiceNo: inv.invoiceNo ?? "Not issued",
     orderNumber: inv.order.orderNumber,
-    buyer: inv.order.company?.nameEn ?? `${inv.order.user.firstName} ${inv.order.user.lastName}`.trim(),
+    buyer:
+      inv.order.company?.nameEn ?? `${inv.order.user.firstName} ${inv.order.user.lastName}`.trim(),
     currency: inv.currency as string,
-    total: inv.order.items.reduce((sum, item) => sum + Number(item.total), 0),
-    vat: inv.order.items.reduce((sum, item) => sum + Number(item.vatAmount), 0),
+    total: Number(inv.totalAmount),
+    vat: Number(inv.vatAmount),
     issuedAt: inv.issuedAt,
-    fileUrl: inv.fileUrl,
-    status: inv.order.paymentStatus === "PAID" ? "PAID" : "UNPAID",
+    downloadable: Boolean(inv.signedXml && ["REPORTED", "CLEARED"].includes(inv.submissionStatus)),
+    status: inv.submissionStatus,
   }));
 
-  const byStatus = (s: string) => rows.filter((r) => r.status === s);
-  const paidRows = byStatus("PAID");
-  const unpaidRows = byStatus("UNPAID");
+  const paidRows = rows.filter((row) => ["REPORTED", "CLEARED"].includes(row.status));
+  const unpaidRows = rows.filter((row) => !["REPORTED", "CLEARED"].includes(row.status));
   const totalPaid = perCurrency(paidRows.map((r) => ({ currency: r.currency, amount: r.total })));
-  const totalUnpaid = perCurrency(unpaidRows.map((r) => ({ currency: r.currency, amount: r.total })));
+  const totalUnpaid = perCurrency(
+    unpaidRows.map((r) => ({ currency: r.currency, amount: r.total })),
+  );
 
   return (
-    <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} permissions={membership.permissions}>
+    <SellerLayout
+      sellerName={seller.businessNameEn}
+      tier={seller.tier}
+      permissions={membership.permissions}
+    >
       <div className="space-y-block">
         <PageHeader
           className="mb-0"
           eyebrow="Finance"
           title="Invoices"
-          description="Tax invoices issued to buyers for orders containing your lines."
+          description="Seller-scoped drafts and ZATCA-accepted tax invoices for your order lines."
           // LAW E, and it is the whole reason this page can be trusted: the
           // figures are this seller's slice of each order, in the invoice's own
           // currency, summed per currency and never converted.
-          dateline="Your lines on each invoiced order, in the invoice currency · totals are summed per currency and no conversion is applied · the hundred most recently issued"
+          dateline="Your legal-supplier slice only · accepted means reported or cleared by ZATCA · totals are never converted · the hundred newest records"
         />
 
         {/* Two cells in one hairline-divided panel rather than two coloured
@@ -98,20 +107,20 @@ export default async function InvoicesPage() {
             state is carried by the chip, which resolves in both themes. */}
         <CellGrid cols={{ base: 1, sm: 2 }}>
           <Stat
-            label="Invoiced on paid orders"
+            label="Accepted tax invoices"
             value={totalPaid}
             rank="section"
             icon={CheckCircle}
             chip={paidRows.length > 0 ? "success" : "neutral"}
-            note={`${paidRows.length} invoice${paidRows.length === 1 ? "" : "s"} whose order is recorded as paid.`}
+            note={`${paidRows.length} invoice${paidRows.length === 1 ? "" : "s"} reported or cleared by ZATCA.`}
           />
           <Stat
-            label="Invoiced on unpaid orders"
+            label="Not yet accepted"
             value={totalUnpaid}
             rank="section"
             icon={Clock}
             chip={unpaidRows.length > 0 ? "warning" : "neutral"}
-            note={`${unpaidRows.length} invoice${unpaidRows.length === 1 ? "" : "s"} whose order is not yet recorded as paid.`}
+            note={`${unpaidRows.length} draft, ready, rejected or failed invoice${unpaidRows.length === 1 ? "" : "s"}.`}
           />
         </CellGrid>
 
@@ -125,13 +134,17 @@ export default async function InvoicesPage() {
             {
               key: "invoiceNo",
               label: "Invoice",
-              render: (row) => <span className="u-mono text-meta font-medium text-ink-1">{row.invoiceNo}</span>,
+              render: (row) => (
+                <span className="u-mono text-meta font-medium text-ink-1">{row.invoiceNo}</span>
+              ),
             },
             {
               key: "orderNumber",
               label: "Order",
               hideOnMobile: true,
-              render: (row) => <span className="u-mono text-meta text-ink-3">{row.orderNumber}</span>,
+              render: (row) => (
+                <span className="u-mono text-meta text-ink-3">{row.orderNumber}</span>
+              ),
             },
             {
               key: "buyer",
@@ -149,25 +162,32 @@ export default async function InvoicesPage() {
               key: "total",
               label: "Your share",
               numeric: true,
-              render: (row) => <span className="font-medium text-ink-1">{money(row.total, row.currency)}</span>,
+              render: (row) => (
+                <span className="font-medium text-ink-1">{money(row.total, row.currency)}</span>
+              ),
             },
             {
               key: "issuedAt",
               label: "Issued",
               hideOnMobile: true,
-              render: (row) => <span className="u-meta text-ink-2">{fmt(row.issuedAt)}</span>,
+              render: (row) => (
+                <span className="u-meta text-ink-2">
+                  {row.issuedAt ? fmt(row.issuedAt) : "Not issued"}
+                </span>
+              ),
             },
             {
               key: "status",
-              label: "Order payment",
+              label: "ZATCA",
               render: (row) =>
-                row.status === "PAID" ? (
+                ["REPORTED", "CLEARED"].includes(row.status) ? (
                   <StatusPill tone="success">
-                    <CheckCircle className="h-3 w-3" aria-hidden="true" /> Paid
+                    <CheckCircle className="h-3 w-3" aria-hidden="true" />{" "}
+                    {row.status === "CLEARED" ? "Cleared" : "Reported"}
                   </StatusPill>
                 ) : (
                   <StatusPill tone="warning">
-                    <Clock className="h-3 w-3" aria-hidden="true" /> Unpaid
+                    <Clock className="h-3 w-3" aria-hidden="true" /> {row.status.toLowerCase()}
                   </StatusPill>
                 ),
             },
@@ -178,11 +198,11 @@ export default async function InvoicesPage() {
               render: (row) =>
                 // A download only where a file was actually stored. A button that
                 // does nothing is a promise, not a feature.
-                row.fileUrl ? (
+                row.downloadable ? (
                   <Button variant="link" size="sm" asChild>
-                    <a href={row.fileUrl} target="_blank" rel="noopener noreferrer">
-                      <Download className="h-3 w-3" aria-hidden="true" /> PDF
-                      <span className="sr-only"> for invoice {row.invoiceNo} (opens in a new tab)</span>
+                    <a href={`/api/invoices/${row.id}/xml`}>
+                      <Download className="h-3 w-3" aria-hidden="true" /> XML
+                      <span className="sr-only"> for invoice {row.invoiceNo}</span>
                     </a>
                   </Button>
                 ) : (
@@ -209,9 +229,9 @@ export default async function InvoicesPage() {
         />
 
         <Dateline>
-          A tax invoice carries the order's currency. Where this account has invoiced in more than one, the figures
-          above are listed per currency rather than added together — a cross-currency sum is a number that exists in
-          no ledger.
+          A tax invoice carries the order's currency. Where this account has invoiced in more than
+          one, the figures above are listed per currency rather than added together — a
+          cross-currency sum is a number that exists in no ledger.
         </Dateline>
       </div>
     </SellerLayout>

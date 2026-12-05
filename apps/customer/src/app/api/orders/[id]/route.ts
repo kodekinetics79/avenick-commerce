@@ -6,7 +6,8 @@ import { log } from "@avenick/observability";
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await auth();
-    if (!session?.user?.id) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    if (!session?.user?.id)
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     const { id } = await params;
     const order = await db.order.findFirst({
@@ -14,11 +15,15 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       include: {
         items: true,
         statusHistory: { orderBy: { createdAt: "asc" } },
-        taxInvoice: { select: { invoiceNo: true } },
+        taxInvoices: {
+          where: { submissionStatus: { in: ["REPORTED", "CLEARED"] } },
+          select: { id: true, invoiceNo: true, sellerId: true, submissionStatus: true },
+        },
       },
     });
 
-    if (!order) return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
+    if (!order)
+      return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
     return NextResponse.json({ success: true, data: order });
   } catch (error) {
     log.error("orders.get failed", error, { path: "/api/orders/[id]" });
