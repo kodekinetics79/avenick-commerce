@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { MainLayout } from "@/components/layout/main-layout";
 import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell";
-import { OFFICE_AR, companyHeadquarters, formatAddress, gccOffices, gccTradingEntity } from "@/lib/company";
+import { companyHeadquarters, formatAddress, gccOffices, gccTradingEntity } from "@/lib/company";
 import { platformContacts, platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
@@ -41,15 +41,12 @@ export default async function ContactPage() {
      stacked <p>s are three unrelated paragraphs. */
   const officeList = (ar: boolean) => (
     <ul className="flex flex-col gap-1">
-      {offices.map((o) => {
-        const t = ar ? OFFICE_AR[o.city] : undefined;
-        return (
-          <li key={`${o.city}-${o.country}`}>
-            <span className="text-ink-1">{t?.city ?? o.city}</span>
-            <span className="text-ink-3"> · {t?.country ?? o.country}</span>
-          </li>
-        );
-      })}
+      {offices.map((office) => (
+        <li key={`${office.city}-${office.country}`}>
+          <span className="text-ink-1">{ar ? office.cityAr ?? office.city : office.city}</span>
+          <span className="text-ink-3"> · {ar ? office.countryAr ?? office.country : office.country}</span>
+        </li>
+      ))}
     </ul>
   );
 
@@ -103,11 +100,11 @@ export default async function ContactPage() {
           <p>
             <strong className="text-ink-1">Headquarters</strong>
             <br />
-            {formatAddress(hq)}
+            {hq ? formatAddress(hq) : "Not configured for this deployment."}
           </p>
           <div>
             <strong className="text-ink-1">Gulf offices</strong>
-            {officeList(false)}
+            {offices.length > 0 ? officeList(false) : <p>Not configured for this deployment.</p>}
           </div>
           {gcc ? (
             <p>
@@ -138,11 +135,11 @@ export default async function ContactPage() {
           <p>
             <strong className="text-ink-1">المقر الرئيسي</strong>
             <br />
-            {formatAddress(hq)}
+            {hq ? formatAddress(hq) : "غير مهيأ لهذا النشر."}
           </p>
           <div>
             <strong className="text-ink-1">مكاتب الخليج</strong>
-            {officeList(true)}
+            {offices.length > 0 ? officeList(true) : <p>غير مهيأة لهذا النشر.</p>}
           </div>
           {gcc ? (
             <p>

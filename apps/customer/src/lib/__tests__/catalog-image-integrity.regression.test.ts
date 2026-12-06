@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import {
-  REVIEWED_MANUFACTURER_IMAGE_SKUS,
+  catalogImagesForProduct,
   isCatalogImageTrusted,
-  reviewedManufacturerImage,
+  reviewedCatalogImages,
   trustedCatalogImages,
 } from "../catalog-image-integrity";
 
@@ -115,45 +115,37 @@ describe("catalog image integrity gate", () => {
     ).toEqual([approved]);
   });
 
-  it("returns only exact, reviewed manufacturer mappings", () => {
-    expect(reviewedManufacturerImage("PILOT-MENNEKES-ITM-004108")).toMatchObject({
-      manufacturerPartNumber: "13619",
+  it("accepts only image provenance that matches the product and official source", () => {
+    const image = {
       url: "/catalog/mennekes/13619.webp",
+      altEn: "Mennekes product 13619",
+      altAr: "منتج مينيكيس 13619",
+      manufacturerPartNumber: "13619",
       sourcePage: "https://www.mennekes.org/industry/product-details/13619/",
-    });
-    expect(reviewedManufacturerImage("PILOT-MENNEKES-ITM-004107")).toMatchObject({
-      manufacturerPartNumber: "13516",
-      url: "/catalog/mennekes/13516.webp",
-      sourcePage: "https://www.mennekes.org/industry/product-details/13516/",
-    });
-    expect(reviewedManufacturerImage("PILOT-MENNEKES-ITM-000055")).toMatchObject({
-      manufacturerPartNumber: "5704403G",
-      url: "/catalog/mennekes/5704403G.webp",
-    });
-    expect(REVIEWED_MANUFACTURER_IMAGE_SKUS).toHaveLength(147);
-    for (const skuWithoutMedia of [
-      "PILOT-MENNEKES-106-0011169",
-      "PILOT-MENNEKES-130-0050188",
-      "PILOT-MENNEKES-130-0021312",
-      "PILOT-MENNEKES-ITM-004112",
-      "PILOT-MENNEKES-130-0049544",
-      "PILOT-MENNEKES-ITM-004113",
-      "PILOT-MENNEKES-ITM-004114",
-    ]) {
-      expect(reviewedManufacturerImage(skuWithoutMedia)).toBeNull();
-    }
-    expect(reviewedManufacturerImage("PILOT-3M-ITM-004049")).toBeNull();
+    };
+    const product = { nameEn: "MENNEKES", manufacturerPartNumber: "13619", sourceSystem: "CLIENT_PILOT_CATALOG" };
+    expect(reviewedCatalogImages([image], product, "MENNEKES")).toEqual([image]);
+    expect(reviewedCatalogImages([image], { ...product, manufacturerPartNumber: "13516" }, "MENNEKES")).toEqual([]);
+    expect(reviewedCatalogImages([{ ...image, sourcePage: "https://example.com/13619" }], product, "MENNEKES")).toEqual([]);
+    expect(reviewedCatalogImages([image], { ...product, nameEn: "3M" }, "3M")).toEqual([]);
+    expect(reviewedCatalogImages([{ ...image, manufacturerPartNumber: null }], product, "MENNEKES")).toEqual([]);
   });
 
-  it("ships a non-empty, structurally decodable first-party WebP for every reviewed mapping", () => {
+  it("does not infer manufacturer provenance from a local URL alone", () => {
+    const sellerImage = { url: "/catalog/mennekes/13619.webp", altEn: "Uploaded image" };
+    expect(reviewedCatalogImages([sellerImage], { nameEn: "MENNEKES", manufacturerPartNumber: "13619" }, "MENNEKES")).toEqual([]);
+    expect(catalogImagesForProduct([sellerImage], { nameEn: "MENNEKES", manufacturerPartNumber: "13619" }, "MENNEKES")).toEqual([sellerImage]);
+  });
+
+  it("checks the persisted reviewed files without carrying a runtime SKU table", () => {
     const publicRoot = resolve(fileURLToPath(new URL("../../../public", import.meta.url)));
-    for (const sku of REVIEWED_MANUFACTURER_IMAGE_SKUS) {
-      const image = reviewedManufacturerImage(sku);
-      expect(image).not.toBeNull();
-      expect(image?.url.startsWith("/catalog/mennekes/")).toBe(true);
-      const bytes = readFileSync(resolve(publicRoot, image!.url.slice(1)));
-      expect(bytes.byteLength, `${sku} must not map to an empty asset`).toBeGreaterThan(0);
-      expect(decodedWebPDimensions(bytes), `${sku} must map to a valid WebP`).not.toBeNull();
+    const directory = resolve(publicRoot, "catalog/mennekes");
+    const files = readdirSync(directory).filter((name) => name.endsWith(".webp"));
+    expect(files).toHaveLength(147);
+    for (const name of files) {
+      const bytes = readFileSync(resolve(directory, name));
+      expect(bytes.byteLength, `${name} must not be an empty asset`).toBeGreaterThan(0);
+      expect(decodedWebPDimensions(bytes), `${name} must be a valid WebP`).not.toBeNull();
     }
   });
 });

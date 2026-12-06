@@ -91,6 +91,11 @@ const en = {
   "common.noCompany.body":
     "The buyer workspace belongs to a company rather than to a person. Sign in with an active company membership to open it.",
   "common.noCompany.action": "Register a business",
+  "common.readFailure.eyebrow": "Could not read the company’s records",
+  "common.readFailure.headline": "This workspace is signed in, but its records did not load.",
+  "common.readFailure.body":
+    "Your company membership was recognised. Reload the page to try the read again; a failed read is not evidence that the account is missing.",
+  "common.readFailure.retry": "Reload this page",
   "common.browseCatalogue": "Browse the catalogue",
 
   /* ── Money: the register ────────────────────────────────────────────────── */
@@ -108,8 +113,6 @@ const en = {
   "dash.spatial.title": "Explore an assembly by SKU",
   "dash.spatial.body":
     "Select a part number in the standard SKU list and see the matching component highlighted in the 3D assembly. The list remains the authoritative buying path.",
-  "dash.spatial.fixture":
-    "Preview workspace · synthetic demonstration SKUs · nothing here can be ordered",
   "dash.spatial.action": "Open spatial explorer",
   "dash.desk.eyebrow": "Open now",
   "dash.desk.heading": "What is open on this company's desk",
@@ -1171,6 +1174,11 @@ const ar: Record<B2BKey, string> = {
   "common.noCompany.body":
     "مساحة عمل المشتري تخص شركة لا شخصًا. سجّل الدخول بعضوية شركة نشطة لفتحها.",
   "common.noCompany.action": "تسجيل شركة",
+  "common.readFailure.eyebrow": "تعذّرت قراءة سجلات الشركة",
+  "common.readFailure.headline": "هذه المساحة مسجَّلة الدخول، لكن سجلاتها لم تُحمَّل.",
+  "common.readFailure.body":
+    "تم التعرّف على عضوية شركتك. أعد تحميل الصفحة لمحاولة القراءة مجددًا؛ تعذّر القراءة لا يعني أن الحساب غير موجود.",
+  "common.readFailure.retry": "إعادة تحميل الصفحة",
   "common.browseCatalogue": "تصفّح الكتالوج",
 
   /* ── Money: the register ────────────────────────────────────────────────── */
@@ -1187,7 +1195,6 @@ const ar: Record<B2BKey, string> = {
   "dash.spatial.title": "استكشف التجميعة حسب رمز الصنف",
   "dash.spatial.body":
     "اختر رقم القطعة من قائمة رموز الأصناف القياسية لتُميَّز القطعة المطابقة داخل التجميعة ثلاثية الأبعاد. تبقى القائمة مسار الشراء المعتمد.",
-  "dash.spatial.fixture": "مساحة معاينة · رموز أصناف تجريبية اصطناعية · لا يمكن طلب أي عنصر منها",
   "dash.spatial.action": "فتح المستكشف المكاني",
   "dash.desk.eyebrow": "مفتوح الآن",
   "dash.desk.heading": "ما هو مفتوح على مكتب هذه الشركة",

@@ -1,9 +1,13 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { PERSONAS, PERSONA_SET, storageStatePath } from "../../personas.mjs";
 import { isLocalTarget, url } from "../../targets.mjs";
+import {
+  ensureApprovedQuoteProduct,
+  ensureCertificationCategory,
+} from "../lib/certification-catalog";
 
-const SELLER_A = "Gulf Industrial Supplies LLC";
-const SELLER_B = "Emirates Marketplace Tools LLC";
+const SELLER_A = "Certification Seller A";
+const SELLER_B = "Certification Seller B";
 
 type DealLedger = {
   id: string;
@@ -97,18 +101,27 @@ test.describe("RFQ to purchase order certification", () => {
     let buyer: BrowserContext | undefined;
     let sellerA: BrowserContext | undefined;
     let sellerB: BrowserContext | undefined;
+    let admin: BrowserContext | undefined;
 
     try {
       buyer = await authenticatedContext(browser, "companyAdmin");
       sellerA = await authenticatedContext(browser, "sellerOwner");
       sellerB = await authenticatedContext(browser, "sellerBOwner");
+      admin = await authenticatedContext(browser, "admin");
+
+      await ensureCertificationCategory(admin);
+      const token = Date.now().toString(36);
+      await ensureApprovedQuoteProduct(sellerA, admin, SELLER_A, token);
+      await ensureApprovedQuoteProduct(sellerB, admin, SELLER_B, token);
 
       const buyerPage = await buyer.newPage();
       await buyerPage.goto(url("customer", "/b2b/rfq/new"), { waitUntil: "domcontentloaded" });
       const form = buyerPage.locator("form").filter({ has: buyerPage.locator("#rfq-title") });
 
       await form.locator("#rfq-title").fill("RFQ browser certification — two supplier safety tools");
-      await form.locator("#rfq-category").selectOption({ index: 1 });
+      const category = form.locator("#rfq-category");
+      await expect(category).toHaveJSProperty("tagName", "SELECT");
+      await category.selectOption({ index: 1 });
       await form.locator("#rfq-response-due").fill(dateFromNow(7));
       await form.locator("#rfq-award-by").fill(dateFromNow(14));
       await form.locator("#rfq-required-by").fill(dateFromNow(30));
@@ -117,12 +130,12 @@ test.describe("RFQ to purchase order certification", () => {
       await form.locator('[id^="item-"][id$="-quantity"]').fill("12");
 
       const supplierSearch = form.locator('input[aria-label]').first();
-      await supplierSearch.fill("Gulf Industrial");
+      await supplierSearch.fill("Certification Seller A");
       const sellerAResult = form.getByRole("button", { name: new RegExp(SELLER_A) });
       await expect(sellerAResult).toBeVisible();
       await sellerAResult.click();
 
-      await supplierSearch.fill("Emirates Marketplace");
+      await supplierSearch.fill("Certification Seller B");
       const sellerBResult = form.getByRole("button", { name: new RegExp(SELLER_B) });
       await expect(sellerBResult).toBeVisible();
       await sellerBResult.click();
@@ -219,7 +232,7 @@ test.describe("RFQ to purchase order certification", () => {
       await expect(buyerPage.getByText(linked[0]!.purchaseOrder!.poNumber, { exact: true })).toHaveCount(1);
       await evidence(buyerPage, testInfo, "buyer-draft-po-ledger.png");
     } finally {
-      await Promise.all([buyer?.close(), sellerA?.close(), sellerB?.close()]);
+      await Promise.all([buyer?.close(), sellerA?.close(), sellerB?.close(), admin?.close()]);
     }
   });
 });

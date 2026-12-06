@@ -30,9 +30,9 @@ const labels: SpatialSkuTableLabels = {
 const items = [
   {
     id: "sku-1",
-    sku: "FIX-1",
-    name: "Fixture bearing",
-    description: "Fixture",
+    sku: "TST-1",
+    name: "Test bearing",
+    description: "Test assembly",
     unitPrice: 10,
     currency: "AED" as const,
     minimumOrderQuantity: 2,
@@ -41,9 +41,9 @@ const items = [
   },
   {
     id: "sku-2",
-    sku: "FIX-2",
-    name: "Fixture seal",
-    description: "Fixture",
+    sku: "TST-2",
+    name: "Test seal",
+    description: "Test assembly",
     unitPrice: 20,
     currency: "AED" as const,
     minimumOrderQuantity: 4,
@@ -87,28 +87,28 @@ describe("SpatialSkuTable", () => {
 
     const table = screen.getByRole("table", { name: labels.caption });
     expect(within(table).getAllByRole("columnheader")).toHaveLength(6);
-    expect(within(desktopSkuRow("FIX-1")).getAllByRole("cell")).toHaveLength(6);
-    expect(desktopSkuButton("FIX-1").getAttribute("aria-pressed")).toBe("true");
-    expect(desktopSkuButton("FIX-1").getAttribute("data-spatial-sku-id")).toBe("sku-1");
+    expect(within(desktopSkuRow("TST-1")).getAllByRole("cell")).toHaveLength(6);
+    expect(desktopSkuButton("TST-1").getAttribute("aria-pressed")).toBe("true");
+    expect(desktopSkuButton("TST-1").getAttribute("data-spatial-sku-id")).toBe("sku-1");
     const mobileButton = document.querySelector<HTMLButtonElement>('[data-spatial-surface="mobile"][data-spatial-sku-id="sku-1"]')!;
     expect(mobileButton.getAttribute("aria-pressed")).toBe("true");
     expect(mobileButton.querySelector("dl")).toBeNull();
     expect(mobileButton.closest("li")?.querySelector("dl")).not.toBeNull();
     expect(screen.getAllByText("3D unavailable")).toHaveLength(2);
-    expect(desktopSkuButton("FIX-2").getAttribute("data-binding-cardinality")).toBe("missing");
+    expect(desktopSkuButton("TST-2").getAttribute("data-binding-cardinality")).toBe("missing");
   });
 
   it("selects from a pointer click and reports the table source", () => {
     const { onSelect } = renderTable();
 
-    fireEvent.click(desktopSkuButton("FIX-2"));
+    fireEvent.click(desktopSkuButton("TST-2"));
 
     expect(onSelect).toHaveBeenCalledWith("sku-2", "sku-table");
   });
 
   it("supports Enter, Space, and reselecting an already-selected SKU", async () => {
     const { onSelect } = renderTable();
-    const button = desktopSkuButton("FIX-1");
+    const button = desktopSkuButton("TST-1");
     const user = userEvent.setup();
 
     button.focus();
@@ -125,7 +125,7 @@ describe("SpatialSkuTable", () => {
   it("treats an absent binding-index entry as missing without crashing", () => {
     renderTable({ bindings: new Map() });
 
-    expect(desktopSkuButton("FIX-1").getAttribute("data-binding-cardinality")).toBe("missing");
+    expect(desktopSkuButton("TST-1").getAttribute("data-binding-cardinality")).toBe("missing");
     expect(screen.getAllByText("3D unavailable")).toHaveLength(4);
   });
 

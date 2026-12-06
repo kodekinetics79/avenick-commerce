@@ -45,7 +45,7 @@ export function toTimestamp(value: Date | string): string {
  * A stored string as an absolute URL, or nothing.
  *
  * Half the image columns in this database hold a RELATIVE path —
- * `/brands/demo-3m.svg` from `scripts/demo-brand-logos.mjs`, `/images/...` from
+ * `/brands/<slug>.svg`, `/images/...` from
  * the seed — and `z.string().url()` refuses those. They are served by this very
  * app, so they are resolved against the request's own origin rather than
  * dropped.

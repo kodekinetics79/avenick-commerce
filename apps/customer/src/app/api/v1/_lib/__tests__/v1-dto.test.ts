@@ -88,7 +88,7 @@ describe("toImage: derived, or nothing", () => {
   });
 
   it("STATES THE FIX: a brand logo now reaches the app, unsized", () => {
-    // `scripts/demo-brand-logos.mjs` writes /brands/demo-<slug>.svg, and an SVG
+    // A same-origin SVG under /brands/ is a normal catalogue asset, and an SVG
     // carries no pixel size in its URL. While width/height were REQUIRED this
     // had to serialise as `logo: null` and the brand strip was a row of gaps.
     expect(toImage({ url: "/brands/demo-3m.svg", alt: "3M" }, ORIGIN)).toEqual({

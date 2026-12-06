@@ -3,7 +3,7 @@ import {
   B2B_MODE_CONTRACTS,
   B2B_SPATIAL_MODES,
   hasProductionArabicContent,
-  type MechanicalSku,
+  type ProductionMechanicalSku,
 } from "./contracts";
 
 describe("B2B mode contracts", () => {
@@ -22,24 +22,22 @@ describe("B2B mode contracts", () => {
 });
 
 describe("production spatial SKU localization", () => {
-  const baseSku: MechanicalSku = {
+  const baseSku = {
     id: "sku-1",
     sku: "MECH-001",
     name: "Mechanical seal",
     description: "Mechanical seal for an assembly.",
+    nameAr: "مانع تسرب ميكانيكي",
+    descriptionAr: "مانع تسرب مخصص لتجميعة ميكانيكية.",
     unitPrice: 10,
     currency: "AED",
     minimumOrderQuantity: 2,
     leadTimeDays: 5,
-    availability: "available",
-  };
+    availability: "available" as const,
+  } satisfies ProductionMechanicalSku;
 
   it("accepts complete Arabic product content", () => {
-    expect(hasProductionArabicContent({
-      ...baseSku,
-      nameAr: "مانع تسرب ميكانيكي",
-      descriptionAr: "مانع تسرب مخصص لتجميعة ميكانيكية.",
-    })).toBe(true);
+    expect(hasProductionArabicContent(baseSku as ProductionMechanicalSku)).toBe(true);
   });
 
   it.each([
@@ -48,6 +46,6 @@ describe("production spatial SKU localization", () => {
     { nameAr: "  ", descriptionAr: "وصف" },
     { nameAr: "اسم", descriptionAr: "  " },
   ])("rejects incomplete Arabic product content", (localized) => {
-    expect(hasProductionArabicContent({ ...baseSku, ...localized })).toBe(false);
+    expect(hasProductionArabicContent({ ...baseSku, ...localized } as ProductionMechanicalSku)).toBe(false);
   });
 });

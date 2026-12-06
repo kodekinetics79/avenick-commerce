@@ -48,9 +48,8 @@ export interface MechanicalSku {
 
 /**
  * Production catalog adapters must return complete Arabic commerce content.
- * The looser MechanicalSku remains useful for explicitly disclosed fixtures and
- * migration inputs, while this type prevents an Arabic production surface from
- * silently falling back to mixed-direction English product content.
+ * This prevents an Arabic production surface from silently falling back to
+ * mixed-direction English product content.
  */
 export type ProductionMechanicalSku = MechanicalSku & {
   readonly nameAr: string;

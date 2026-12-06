@@ -154,6 +154,9 @@ into the others:
 | `NEXT_PUBLIC_LEGAL_EMAIL` | bare address (optional) | Falls back to `NEXT_PUBLIC_SUPPORT_EMAIL`; omitted when that is unset too |
 | `NEXT_PUBLIC_PRIVACY_EMAIL` | bare address (optional) | Falls back to `NEXT_PUBLIC_SUPPORT_EMAIL`; omitted when that is unset too |
 | `NEXT_PUBLIC_PLATFORM_NAME` | brand name (optional) | Defaults to `Avenick` |
+| `NEXT_PUBLIC_COMPANY_HQ_ADDRESS` | `line1\|city\|region\|postal code\|country` | Headquarters is shown as not configured; no source-code fallback is used |
+| `NEXT_PUBLIC_GCC_OFFICES` | `City,Country;City,Country`; append `\|Arabic City\|Arabic Country` per office for Arabic text | Office list is shown as not configured; no source-code fallback is used |
+| `NEXT_PUBLIC_GCC_ENTITY` | `Legal Name\|line1\|city\|country` | Registered GCC entity is omitted until configured |
 
 Set wherever email is sent — today the **customer** Render service and Vercel
 project (invitations, password reset, already-registered notices):

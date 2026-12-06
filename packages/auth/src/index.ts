@@ -5,3 +5,4 @@ export * from "./middleware";
 export * from "./api";
 export * from "./rate-limit";
 export { installRedisRateLimitStore } from "./redis-rate-limit-store";
+export { reserveRateLimit } from "./rate-limit";

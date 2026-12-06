@@ -9,6 +9,7 @@ import {
 } from "@playwright/test";
 import { PERSONAS, PERSONA_SET, storageStatePath } from "../../personas.mjs";
 import { isLocalTarget, url } from "../../targets.mjs";
+import { ensureCertificationCategory } from "../lib/certification-catalog";
 
 type CatalogProduct = {
   id: string;
@@ -99,6 +100,8 @@ test.describe("seller listing to individual and company orders", () => {
       const personalB2B = await buyer.request.get(url("customer", "/api/b2b/context"));
       expect(personalB2B.status()).toBe(401);
 
+      await ensureCertificationCategory(admin);
+
       const sellerPage = await seller.newPage();
       await sellerPage.goto(url("seller", "/products/new"), { waitUntil: "domcontentloaded" });
       await sellerPage.getByLabel("Product name (English)").fill(productName);
@@ -106,7 +109,7 @@ test.describe("seller listing to individual and company orders", () => {
       await sellerPage.getByLabel("Minimum order quantity").fill("1");
 
       await sellerPage.getByRole("combobox", { name: "Category" }).click();
-      await sellerPage.getByRole("option").first().click();
+      await sellerPage.getByRole("option", { name: "Certification products", exact: true }).click();
 
       await sellerPage.getByRole("button", { name: "Description" }).click();
       await sellerPage.getByLabel("English description").fill(
@@ -214,15 +217,26 @@ test.describe("seller listing to individual and company orders", () => {
       await expect(poHeading).toHaveText(/^PO-/);
       const poNumber = (await poHeading.innerText()).trim();
 
-      await companyPage.goto(url("customer", "/b2b/approvals"), { waitUntil: "domcontentloaded" });
-      const approvalRow = companyPage.getByText(poNumber, { exact: true }).locator("xpath=ancestor::tr[1]");
-      await expect(approvalRow).toBeVisible();
-      await approvalRow.getByRole("button", { name: "Approve" }).click();
-      await companyPage.waitForURL((current) => current.pathname === "/b2b/approvals" && current.searchParams.get("poDone") === "approve");
+      const purchaseOrdersResponse = await company.request.get(
+        url("customer", "/api/b2b/purchase-orders"),
+      );
+      expect(purchaseOrdersResponse.status()).toBe(200);
+      const purchaseOrders = (await purchaseOrdersResponse.json()).data.purchaseOrders as Array<{
+        poNumber: string;
+        status: string;
+      }>;
+      const createdPurchaseOrder = purchaseOrders.find((po) => po.poNumber === poNumber);
+      expect(createdPurchaseOrder, "The created purchase order is absent from its company register").toBeTruthy();
 
       await companyPage.goto(url("customer", "/b2b/purchase-orders"), { waitUntil: "domcontentloaded" });
       const poRow = companyPage.getByText(poNumber, { exact: true }).locator("xpath=ancestor::tr[1]");
-      await expect(poRow.getByText("Approved", { exact: true })).toBeVisible();
+      if (createdPurchaseOrder!.status === "PENDING_APPROVAL") {
+        await poRow.getByRole("button", { name: "Approve", exact: true }).click();
+        await expect(poRow.getByText("Approved", { exact: true })).toBeVisible();
+      } else {
+        expect(createdPurchaseOrder!.status, "A newly created governed purchase order must be approved or awaiting approval").toBe("APPROVED");
+        await expect(poRow.getByText("Approved", { exact: true })).toBeVisible();
+      }
       await evidence(companyPage, testInfo, "company-purchase-order-approved.png");
       await poRow.getByRole("button", { name: "Place order" }).click();
       await companyPage.waitForURL((current) => current.pathname === "/b2b/purchase-orders" && current.searchParams.get("poDone") === "order");

@@ -61,3 +61,23 @@ describe("clientIpFrom", () => {
     expect(clientIpFrom(new Headers())).toBe("unknown");
   });
 });
+
+describe("reserveRateLimit", () => {
+  it("releases a reservation when the gated action did not happen", async () => {
+    process.env.TEST_RATE_LIMIT_RELEASE_PLACEHOLDER = "1";
+    const { reserveRateLimit } = await import("../rate-limit");
+    const rule = { name: `release-${Date.now()}-${Math.random()}`, limit: 1, windowMs: 60_000 };
+    const first = await reserveRateLimit(rule, "same");
+    expect(first.ok).toBe(true);
+    await first.release();
+    const retry = await reserveRateLimit(rule, "same");
+    expect(retry.ok).toBe(true);
+  });
+
+  it("keeps a successful reservation closed to the next attempt", async () => {
+    const { reserveRateLimit } = await import("../rate-limit");
+    const rule = { name: `keep-${Date.now()}-${Math.random()}`, limit: 1, windowMs: 60_000 };
+    expect((await reserveRateLimit(rule, "same")).ok).toBe(true);
+    expect((await reserveRateLimit(rule, "same")).ok).toBe(false);
+  });
+});

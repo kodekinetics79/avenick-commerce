@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { db, PUBLIC_CATALOG_SELLER } from "@avenick/database";
 import { canonicalFor } from "@/lib/page-metadata";
-import { isCatalogImageTrusted, reviewedManufacturerImage } from "@/lib/catalog-image-integrity";
+import { catalogImagesForProduct } from "@/lib/catalog-image-integrity";
 import { productOffer } from "@/components/seo/structured-data";
 import { defaultStorefrontCurrency } from "@/lib/market-context";
 
@@ -44,7 +44,17 @@ export type ProductMeta = {
   descriptionAr: string | null;
   sku: string;
   brand: { nameEn: string; nameAr: string | null } | null;
-  images: Array<{ url: string; altEn: string | null; altAr: string | null }>;
+  images: Array<{
+    url: string;
+    altEn: string | null;
+    altAr: string | null;
+    manufacturerPartNumber?: string | null;
+    sourcePage?: string | null;
+  }>;
+  commercialMetadata?: {
+    manufacturerPartNumber?: string | null;
+    sourceSystem?: string | null;
+  } | null;
   seoOffer?: { price: number; currency: "AED"; inStock: boolean } | null;
 };
 
@@ -68,8 +78,19 @@ export async function readProductMeta(slug: string): Promise<ProductMetaRead> {
         descriptionAr: true,
         sku: true,
         brand: { select: { nameEn: true, nameAr: true } },
+        commercialMetadata: { select: { manufacturerPartNumber: true, sourceSystem: true } },
         // The image a tile shows first, else the gallery's first frame.
-        images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { url: true, altEn: true, altAr: true } },
+        images: {
+          orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+          take: 1,
+          select: {
+            url: true,
+            altEn: true,
+            altAr: true,
+            manufacturerPartNumber: true,
+            sourcePage: true,
+          },
+        },
       },
     });
     return product ? { kind: "found", product } : { kind: "missing" };
@@ -160,11 +181,16 @@ function summarise(text: string | null): string {
 }
 
 function visibleProductImage(product: ProductMeta) {
-  const reviewedImage = reviewedManufacturerImage(product.sku);
-  if (reviewedImage) return { url: reviewedImage.url, altEn: reviewedImage.altEn, altAr: reviewedImage.altAr };
-  return product.images.find((candidate) =>
-    isCatalogImageTrusted(candidate.url, product.brand?.nameEn, [candidate.altEn, candidate.altAr]),
-  );
+  return catalogImagesForProduct(
+    product.images,
+    {
+      nameEn: product.brand?.nameEn,
+      nameAr: product.brand?.nameAr,
+      manufacturerPartNumber: product.commercialMetadata?.manufacturerPartNumber,
+      sourceSystem: product.commercialMetadata?.sourceSystem,
+    },
+    product.brand?.nameEn,
+  )[0];
 }
 
 export function productStructuredData(

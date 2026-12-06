@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Cuboid, Eye, EyeOff, Info } from "lucide-react";
+import { Cuboid, Eye, EyeOff } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@avenick/utils";
 import { createSpatialBindingIndex } from "../domain/bindings";
@@ -12,11 +12,8 @@ import { useSpatialRuntimePolicy } from "../state/use-spatial-motion";
 import { SpatialSkuTable } from "./sku-table";
 import { SpatialScene, skuIdForSpatialTarget, type SpatialSceneLabels } from "./scene";
 
-type SpatialCommerceDataProps =
-  | { fixtureMode: true; items: readonly MechanicalSku[] }
-  | { fixtureMode?: false; items: readonly ProductionMechanicalSku[] };
-
-export type SpatialCommerceShellProps = SpatialCommerceDataProps & {
+export type SpatialCommerceShellProps = {
+  items: readonly ProductionMechanicalSku[];
   bindings: readonly SkuSpatialBinding[];
 };
 
@@ -32,7 +29,7 @@ function useDesktopViewport() {
   return desktop;
 }
 
-export function SpatialCommerceShell({ items, bindings, fixtureMode = false }: SpatialCommerceShellProps) {
+export function SpatialCommerceShell({ items, bindings }: SpatialCommerceShellProps) {
   const t = useTranslations("spatialCommerce");
   const locale = useLocale();
   const [selection, dispatch] = React.useReducer(spatialSelectionReducer, INITIAL_SPATIAL_SELECTION);
@@ -120,13 +117,6 @@ export function SpatialCommerceShell({ items, bindings, fixtureMode = false }: S
       data-reduced-motion={String(reducedMotion)}
       data-webgl-load={String(allowWebGLLoad)}
     >
-      {fixtureMode && (
-        <div role="note" className="flex items-start gap-3 rounded-2xl border border-warning-border bg-warning-soft p-4 text-sm text-foreground">
-          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          <p><strong>{t("fixture.title")}</strong> {t("fixture.description")}</p>
-        </div>
-      )}
-
       <button
         type="button"
         aria-expanded={mobileViewerOpen}

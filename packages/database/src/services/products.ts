@@ -363,7 +363,17 @@ export const PUBLIC_CATALOG_SELLER: Prisma.SellerProfileRelationFilter = {
  * would show up as a tile that renders on one row of the page and not another.
  */
 export const PRODUCT_LIST_INCLUDE = {
-  images: { where: { isPrimary: true }, take: 1 },
+  images: {
+    where: { isPrimary: true },
+    take: 1,
+    select: {
+      url: true,
+      altEn: true,
+      altAr: true,
+      manufacturerPartNumber: true,
+      sourcePage: true,
+    },
+  },
   prices: { where: { isActive: true } },
   inventory: { select: { variantId: true, qty: true, reservedQty: true } },
   variants: {
@@ -725,7 +735,8 @@ export async function getProductBySlug(
     // the listing and lands on an item checkout will refuse.
     where: { slug, deletedAt: null, seller: PUBLIC_CATALOG_SELLER },
     include: {
-      images: { orderBy: { sortOrder: "asc" } },
+      images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }] },
+      commercialMetadata: { select: { manufacturerPartNumber: true, sourceSystem: true } },
       prices: { where: { isActive: true }, orderBy: [{ type: "asc" }, { minQty: "asc" }] },
       inventory: { include: { location: { include: { warehouse: true } } } },
       category: true,
