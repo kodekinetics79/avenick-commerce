@@ -6,6 +6,15 @@ const normalizer = readFileSync(
   fileURLToPath(new URL("../../scripts/normalize-pilot-catalog.py", import.meta.url)),
   "utf8",
 );
+const migration0800 = readFileSync(
+  fileURLToPath(
+    new URL(
+      "../../prisma/migrations/20261206080000_repair_plymouth_source_taxonomy/migration.sql",
+      import.meta.url,
+    ),
+  ),
+  "utf8",
+);
 const migration = readFileSync(
   fileURLToPath(
     new URL(
@@ -38,9 +47,16 @@ describe("Plymouth source taxonomy", () => {
     expect(migration).not.toMatch(/DELETE\s+FROM\s+"Product"/i);
   });
 
+  it("can repair a database that already recorded a failed 0800 attempt", () => {
+    expect(migration0800).not.toMatch(/name and brand repairs disagree/);
+    expect(migration0800).not.toMatch(/UPDATE\s+"Product"[\s\S]*?"nameEn"\s*=/i);
+    expect(migration).toMatch(/IF numeric_brand_id IS NULL THEN\s+RETURN;/);
+  });
+
   it("fails closed on conflicting source brands or HS codes", () => {
+    expect(migration0800).toMatch(/Refusing Plymouth taxonomy repair/);
     expect(migration).toMatch(/Refusing Plymouth brand repair/);
-    expect(migration).toMatch(/required source brands are missing/);
+    expect(migration).toMatch(/Pilot Plymouth brand is missing/);
     expect(migration).toMatch(/rows carry a conflicting HS code/);
   });
 });

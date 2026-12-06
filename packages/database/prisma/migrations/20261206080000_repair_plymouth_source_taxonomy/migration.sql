@@ -1,20 +1,17 @@
--- Repair seven Plymouth rows in which the source workbook put HS code 39199000
--- in the Brand column. The same sheet carries the classification separately in
--- HS Code and identifies the manufacturer as Plymouth. These are source repairs,
--- not guesses: name, brand and HS code are all corroborated by persisted source
--- metadata for the same row.
+-- Repair seven Plymouth rows whose source workbook put HS code 39199000 in the
+-- Brand column. Production already had useful merchandising titles, so preserve
+-- the live title and repair only the proven brand linkage and HS metadata.
 --
--- The guard runs first and checks the exact seven-row source shape. If a future
--- import has already corrected or changed those rows, the migration stops rather
--- than overwriting a valid catalogue.
+-- This migration is deliberately idempotent. It also permits the recovery shape
+-- where the same change has already been made by the later 0900 migration.
 
 DO $$
 DECLARE
   source_rows integer;
-  wrong_name_rows integer;
-  wrong_brand_rows integer;
-  metadata_rows integer;
+  malformed_rows integer;
   conflicting_rows integer;
+  numeric_brand_id text;
+  plymouth_brand_id text;
 BEGIN
   SELECT count(*) INTO source_rows
   FROM "Product" product
@@ -31,34 +28,23 @@ BEGIN
     AND metadata."sourceSheet" = 'Plymouth'
     AND metadata."manufacturerPartNumber" IS NOT NULL;
 
-  -- Empty installations must migrate cleanly. Any non-zero source set must
-  -- contain all seven rows; a partial source set is ambiguous and stops.
   IF source_rows > 7 THEN
     RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: expected at most 7 source-identified rows, found %', source_rows;
   END IF;
 
-  SELECT count(*) INTO wrong_name_rows
-  FROM "Product"
-  WHERE "sku" IN (
-    'PILOT-PLYMOUTH-106-0003312',
-    'PILOT-PLYMOUTH-106-0014747',
-    'PILOT-PLYMOUTH-106-0014748',
-    'PILOT-PLYMOUTH-106-0014749',
-    'PILOT-PLYMOUTH-106-0014750',
-    'PILOT-PLYMOUTH-ITM-004189',
-    'PILOT-PLYMOUTH-ITM-004190'
-  )
-    AND "nameEn" = '39199000';
+  SELECT id INTO numeric_brand_id FROM "Brand" WHERE slug = 'pilot-39199000';
+  SELECT id INTO plymouth_brand_id FROM "Brand" WHERE slug = 'pilot-plymouth';
 
-  -- Both 0 (already repaired) and 7 (source defect present) are valid.
-  -- A partial shape is ambiguous and must stop.
-  IF wrong_name_rows > 7 THEN
-    RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: expected at most 7 malformed names, found %', wrong_name_rows;
+  IF source_rows = 0 AND numeric_brand_id IS NULL THEN
+    RETURN;
+  END IF;
+  IF plymouth_brand_id IS NULL THEN
+    RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: Pilot Plymouth brand is missing';
   END IF;
 
-  SELECT count(*) INTO wrong_brand_rows
+  SELECT count(*) INTO malformed_rows
   FROM "Product" product
-  JOIN "Brand" brand ON brand.id = product."brandId"
+  LEFT JOIN "Brand" brand ON brand.id = product."brandId"
   WHERE product."sku" IN (
     'PILOT-PLYMOUTH-106-0003312',
     'PILOT-PLYMOUTH-106-0014747',
@@ -70,27 +56,9 @@ BEGIN
   )
     AND brand."nameEn" = '39199000';
 
-  IF wrong_brand_rows > 7 THEN
-    RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: expected at most 7 malformed brands, found %', wrong_brand_rows;
+  IF malformed_rows > 7 THEN
+    RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: expected at most 7 malformed brands, found %', malformed_rows;
   END IF;
-
-  IF wrong_name_rows <> wrong_brand_rows THEN
-    RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: name and brand repairs disagree (% vs %)', wrong_name_rows, wrong_brand_rows;
-  END IF;
-
-  SELECT count(*) INTO metadata_rows
-  FROM "ProductCommercialMetadata" metadata
-  JOIN "Product" product ON product.id = metadata."productId"
-  WHERE product."sku" IN (
-    'PILOT-PLYMOUTH-106-0003312',
-    'PILOT-PLYMOUTH-106-0014747',
-    'PILOT-PLYMOUTH-106-0014748',
-    'PILOT-PLYMOUTH-106-0014749',
-    'PILOT-PLYMOUTH-106-0014750',
-    'PILOT-PLYMOUTH-ITM-004189',
-    'PILOT-PLYMOUTH-ITM-004190'
-  )
-    AND metadata."hsCode" = '39199000';
 
   SELECT count(*) INTO conflicting_rows
   FROM "Product" product
@@ -104,20 +72,16 @@ BEGIN
     'PILOT-PLYMOUTH-ITM-004189',
     'PILOT-PLYMOUTH-ITM-004190'
   )
-    AND (metadata."hsCode" IS NOT NULL AND metadata."hsCode" <> '39199000');
+    AND metadata."hsCode" IS NOT NULL
+    AND metadata."hsCode" <> '39199000';
 
   IF conflicting_rows <> 0 THEN
     RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: % rows carry a conflicting HS code', conflicting_rows;
-  END IF;
-
-  IF metadata_rows > 7 THEN
-    RAISE EXCEPTION 'Refusing Plymouth taxonomy repair: expected at most 7 populated HS codes, found %', metadata_rows;
   END IF;
 END $$;
 
 UPDATE "Product"
 SET
-  "nameEn" = 'PLYMOUTH N-15',
   "brandId" = (SELECT id FROM "Brand" WHERE slug = 'pilot-plymouth'),
   "updatedAt" = now()
 WHERE "sku" IN (
@@ -128,7 +92,8 @@ WHERE "sku" IN (
   'PILOT-PLYMOUTH-106-0014750',
   'PILOT-PLYMOUTH-ITM-004189',
   'PILOT-PLYMOUTH-ITM-004190'
-);
+)
+  AND "brandId" = (SELECT id FROM "Brand" WHERE slug = 'pilot-39199000');
 
 UPDATE "ProductCommercialMetadata"
 SET
@@ -145,7 +110,8 @@ WHERE "productId" IN (
     'PILOT-PLYMOUTH-ITM-004189',
     'PILOT-PLYMOUTH-ITM-004190'
   )
-);
+)
+  AND ("hsCode" IS NULL OR "hsCode" = '39199000');
 
 DELETE FROM "Brand" numeric_brand
 WHERE numeric_brand.slug = 'pilot-39199000'
