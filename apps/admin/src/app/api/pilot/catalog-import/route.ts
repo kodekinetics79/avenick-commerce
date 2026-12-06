@@ -49,6 +49,7 @@ export async function POST(request: NextRequest) {
     const file = decodeCatalog(new Uint8Array(arrayBuffer), request.headers.get("content-type") ?? "");
     const validation = validatePilotCatalog(file);
     const apply = request.nextUrl.searchParams.get("apply") === "1";
+    const publishQuoteOnly = request.nextUrl.searchParams.get("publishQuoteOnly") === "1";
 
     if (validation.errors.length) {
       return NextResponse.json({
@@ -87,6 +88,7 @@ export async function POST(request: NextRequest) {
       actorId: admin.userId,
       assetBaseUrl: process.env.PILOT_ASSET_BASE_URL?.trim() || undefined,
       testPassword: process.env.PILOT_TEST_PASSWORD?.trim() || undefined,
+      publishQuoteOnly,
     });
     return NextResponse.json({ success: true, applied: true, data: result });
   } catch (error) {
