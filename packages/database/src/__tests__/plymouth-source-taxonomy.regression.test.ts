@@ -9,7 +9,7 @@ const normalizer = readFileSync(
 const migration = readFileSync(
   fileURLToPath(
     new URL(
-      "../../prisma/migrations/20261206080000_repair_plymouth_source_taxonomy/migration.sql",
+      "../../prisma/migrations/20261206090000_finish_plymouth_brand_repair/migration.sql",
       import.meta.url,
     ),
   ),
@@ -19,7 +19,7 @@ const migration = readFileSync(
 /**
  * Seven Plymouth source rows put HS code 39199000 in the Brand column. The
  * importer must prefer the real manufacturer, and the already-persisted rows
- * must be repaired without touching any other catalogue row.
+ * must be repaired without overwriting merchandising copy that is already clean.
  */
 describe("Plymouth source taxonomy", () => {
   it("cannot turn a duplicated HS code into a manufacturer brand", () => {
@@ -28,18 +28,19 @@ describe("Plymouth source taxonomy", () => {
     expect(normalizer).toMatch(/brand = manufacturer or sheet/);
   });
 
-  it("repairs only the seven source-identified Plymouth rows", () => {
+  it("repairs only the seven source-identified numeric brand links", () => {
     expect(migration.match(/PILOT-PLYMOUTH-/g)?.length).toBeGreaterThanOrEqual(21);
-    expect(migration).toMatch(/"nameEn" = 'PLYMOUTH N-15'/);
     expect(migration).toMatch(/"brandId" = \(SELECT id FROM "Brand" WHERE slug = 'pilot-plymouth'\)/);
+    expect(migration).toMatch(/"brandId" = \(SELECT id FROM "Brand" WHERE slug = 'pilot-39199000'\)/);
     expect(migration).toMatch(/"hsCode" = '39199000'/);
     expect(migration).toMatch(/numeric_brand\.slug = 'pilot-39199000'/);
+    expect(migration).not.toMatch(/UPDATE\s+"Product"[\s\S]*?"nameEn"\s*=/i);
     expect(migration).not.toMatch(/DELETE\s+FROM\s+"Product"/i);
   });
 
-  it("fails closed if the source shape or destination brand conflicts", () => {
-    expect(migration).toMatch(/Refusing Plymouth taxonomy repair/);
-    expect(migration).toMatch(/name and brand repairs disagree/);
+  it("fails closed on conflicting source brands or HS codes", () => {
+    expect(migration).toMatch(/Refusing Plymouth brand repair/);
+    expect(migration).toMatch(/required source brands are missing/);
     expect(migration).toMatch(/rows carry a conflicting HS code/);
   });
 });
