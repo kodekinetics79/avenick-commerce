@@ -374,9 +374,6 @@ export const PRODUCT_LIST_INCLUDE = {
       sourcePage: true,
     },
   },
-  commercialMetadata: {
-    select: { manufacturerPartNumber: true, sourceSystem: true },
-  },
   prices: { where: { isActive: true } },
   inventory: { select: { variantId: true, qty: true, reservedQty: true } },
   variants: {

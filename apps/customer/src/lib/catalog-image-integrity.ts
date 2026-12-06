@@ -116,8 +116,11 @@ export function isReviewedManufacturerImage(
   const sourcePage = image.sourcePage?.trim();
   const imagePart = image.manufacturerPartNumber?.trim();
   const productPart = product.manufacturerPartNumber?.trim();
-  if (!candidate || !sourcePage || !imagePart || !productPart) return false;
-  if (imagePart.toUpperCase() !== productPart.toUpperCase()) return false;
+  if (!candidate || !sourcePage || !imagePart) return false;
+  // Detail and metadata readers supply the product MPN and must match it. A
+  // list query intentionally omits commercial metadata to preserve its privacy
+  // boundary; there, the persisted image provenance itself is the attestation.
+  if (productPart && imagePart.toUpperCase() !== productPart.toUpperCase()) return false;
 
   const brand = manufacturerKey(brandName ?? product.nameEn);
   if (!brand) return false;
