@@ -3,7 +3,7 @@ import { recordProductView } from "@avenick/database";
 import { log } from "@avenick/observability";
 // Narrow subpath on purpose: the package barrel pulls in next-auth, which is
 // unnecessary here and breaks tests that never touch authentication.
-import { checkRateLimit, clientIpFrom, type RateLimitRule } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, reserveRateLimit, type RateLimitRule } from "@avenick/auth/rate-limit";
 import { z } from "zod";
 
 /**
@@ -164,11 +164,14 @@ export async function POST(req: NextRequest) {
 
     const now = new Date();
     const day = now.toISOString().slice(0, 10);
-    const fence = await checkRateLimit(SIGNAL_DEDUP_FENCE, await fenceKey(clientIp, productId, day));
+    const fence = await reserveRateLimit(SIGNAL_DEDUP_FENCE, await fenceKey(clientIp, productId, day));
     if (!fence.ok) return accepted("duplicate");
 
-    // recordProductView does not throw: it returns what happened.
+    // recordProductView does not throw: it returns what happened. A reservation
+    // survives only when the row was actually recorded; unknown ids and storage
+    // failures release it so they cannot turn later valid requests into duplicates.
     const outcome = await recordProductView(productId, { now });
+    if (outcome !== "counted") await fence.release();
     return accepted(outcome);
   } catch (error) {
     // Belt and braces. Nothing above is expected to throw, and if something does
