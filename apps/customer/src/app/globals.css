@@ -2186,3 +2186,88 @@
 
 .category-detail-header > nav { flex-wrap: wrap; min-width: 0; }
 .category-detail-header > nav a, .category-detail-header > nav span { min-width: 0; overflow-wrap: anywhere; }
+
+/* User-owned floating panels. Positions sit on the nearest positioned page
+   section, not a random viewport slot. Keyboard drag is the accessible path. */
+.floating-panel {
+  --float-x: 0px;
+  --float-y: 0px;
+  position: absolute;
+  min-width: 0;
+  max-width: min(23rem, calc(100vw - 2rem));
+  overflow: hidden;
+  border: 1px solid hsl(var(--border));
+  border-radius: 1rem;
+  background: hsl(var(--surface-1) / .94);
+  backdrop-filter: blur(22px) saturate(1.15);
+  -webkit-backdrop-filter: blur(22px) saturate(1.15);
+  box-shadow: 0 16px 44px -24px hsl(281 48% 14% / .45);
+}
+
+.floating-panel[data-kind="promo"] { z-index: 6; }
+.floating-panel[data-kind="tool"] { z-index: 5; }
+
+.floating-panel-handle {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .45rem .55rem;
+  color: hsl(var(--ink-2));
+  background: hsl(var(--surface-2) / .72);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.floating-panel-handle:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.floating-panel-handle[aria-grabbed="true"] { cursor: grabbing; }
+.floating-panel-handle span:first-child { min-width: 0; overflow: hidden; font-size: .7rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+
+.floating-panel-actions { display: flex; gap: .25rem; }
+.floating-panel-actions button {
+  min-height: 1.75rem;
+  border: 0;
+  border-radius: .4rem;
+  background: transparent;
+  padding: .2rem .45rem;
+  color: hsl(var(--ink-3));
+  font-size: .68rem;
+  font-weight: 600;
+}
+.floating-panel-actions button:hover { background: hsl(var(--primary) / .1); color: hsl(var(--primary-ink)); }
+.floating-panel-actions button:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 1px; }
+
+.floating-panel-reopen {
+  position: absolute;
+  z-index: 3;
+  inset-block-end: 5.2rem;
+  inset-inline-start: 1.5rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--surface-1) / .94);
+  padding: .45rem .75rem;
+  color: hsl(var(--primary-ink));
+  font-size: .7rem;
+  font-weight: 650;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .floating-panel { background: hsl(var(--surface-1)); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+@media (max-width: 899px) {
+  .floating-panel, .floating-panel-reopen { position: static; max-width: none; border-radius: 1rem; }
+  .panel-promo-host, .assistant-floating-host { display: contents; }
+}
+
+/* Floating product promo and AVI assistant panels. Default anchored right.
+   Stored positions are viewport-space so the panel can go anywhere. */
+.floating-panel[data-floating-panel] {
+  position: fixed;
+  left: var(--float-x, auto);
+  top: var(--float-y, auto);
+}
+
+@media (max-width: 899px) {
+  .floating-panel[data-floating-panel] { position: static !important; left: auto; top: auto; }
+}

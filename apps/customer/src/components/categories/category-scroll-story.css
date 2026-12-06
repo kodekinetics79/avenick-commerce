@@ -61,3 +61,82 @@
   .category-scroll-heading { text-align: start; }
   .category-scroll-heading h2 { font-size: 2.5rem; }
 }
+
+/* A quiet product promo, not a modal. The window stays on the stage and the
+   model keeps its scroll role. */
+.category-scroll-ad {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 5.2rem;
+  inset-inline-start: 1.5rem;
+  width: 17rem;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border));
+  border-radius: 1rem;
+  background: hsl(var(--surface-1) / .94);
+  box-shadow: 0 14px 40px -22px hsl(281 48% 14% / .4);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+}
+
+.category-scroll-ad-window {
+  position: relative;
+  height: 7.5rem;
+  overflow: hidden;
+}
+
+.category-scroll-ad-slide {
+  position: absolute;
+  inset: 0;
+  transform: scale(1.02);
+  opacity: 0;
+  transition: opacity .6s ease, transform 1.4s cubic-bezier(.22, 1, .36, 1);
+}
+
+.category-scroll-ad-slide[data-active="true"] {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.category-scroll-ad-slide[data-active="false"] { pointer-events: none; }
+
+.category-scroll-ad-image { position: relative; display: block; width: 100%; }
+
+.category-scroll-ad-content {
+  display: grid;
+  gap: .25rem;
+  padding: .8rem .9rem .9rem;
+  color: hsl(var(--ink-1));
+  text-decoration: none;
+}
+
+.category-scroll-ad-label {
+  color: hsl(var(--primary-ink));
+  font-size: .68rem;
+  font-weight: 650;
+}
+
+.category-scroll-ad-content strong { font-size: .9rem; line-height: 1.3; }
+.category-scroll-ad-content small { min-width: 0; overflow: hidden; color: hsl(var(--ink-3)); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
+
+.category-scroll-ad-cta {
+  margin-block-start: .15rem;
+  color: hsl(var(--primary-ink));
+  font-size: .74rem;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .category-scroll-ad-slide { transition: none; transform: none; }
+}
+
+@media (max-width: 899px) {
+  .panel-promo-host, .floating-panel-reopen { display: contents; }
+  .category-scroll-ad { position: static; width: 100%; }
+  .category-scroll-ad-window { height: 5.5rem; }
+  .category-scroll-ad-content strong { font-size: .8rem; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .category-scroll-ad { background: hsl(var(--surface-1)); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
