@@ -50,4 +50,5 @@ export const EXPECTED_MIGRATIONS: readonly string[] = [
   "20261206033000_product_image_provenance",
   "20261206060000_remove_persisted_demo_content",
   "20261206080000_repair_plymouth_source_taxonomy",
+  "20261206090000_finish_plymouth_brand_repair",
 ];
