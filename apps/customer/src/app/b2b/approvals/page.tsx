@@ -16,6 +16,7 @@ import { Money } from "@/components/b2b/money";
 import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import { toneRule } from "@/components/b2b/rules";
 import { fetchB2BJson } from "@/lib/b2b";
+import { getServerB2BContext } from "@/lib/b2b-server";
 import { approvePO, rejectPO } from "../purchase-orders/actions";
 import { ActionBanner } from "@/components/b2b/action-banner";
 
@@ -56,6 +57,8 @@ export default async function ApprovalsPage(props: {
     // recognised the live membership and sent them back to /b2b, producing an
     // endless loop. A read failure is its own outcome: say so and offer a retry.
     const { t } = await getB2B();
+    const context = await getServerB2BContext();
+    if (!context) redirect("/b2b/register");
     const authorizationFailure =
       error instanceof Error && /company account required|status 401|status 403/i.test(error.message);
     return (

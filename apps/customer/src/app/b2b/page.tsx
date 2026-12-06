@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Building2, ChevronRight, Cuboid, FileText, Inbox, RefreshCw, Users } from "lucide-react";
 import {
   Button,
@@ -18,6 +19,7 @@ import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import type { B2BKey } from "@/components/b2b/messages";
 import { toneRule } from "@/components/b2b/rules";
 import { fetchB2BJson } from "@/lib/b2b";
+import { getServerB2BContext } from "@/lib/b2b-server";
 import { getSpatialCommerceRuntime, SPATIAL_COMMERCE_ROUTE } from "@/lib/spatial-commerce-flag";
 
 export async function generateMetadata() {
@@ -61,6 +63,8 @@ export default async function B2BDashboardPage() {
     // registration made an active member bounce between two pages that each
     // recognised the same valid account.
     const { t } = await getB2B();
+    const context = await getServerB2BContext();
+    if (!context) redirect("/b2b/register");
     const authorizationFailure =
       error instanceof Error && /company account required|status 401|status 403/i.test(error.message);
     return (
