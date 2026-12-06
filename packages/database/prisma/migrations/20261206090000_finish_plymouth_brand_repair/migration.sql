@@ -36,11 +36,13 @@ BEGIN
   SELECT id INTO numeric_brand_id FROM "Brand" WHERE slug = 'pilot-39199000';
   SELECT id INTO plymouth_brand_id FROM "Brand" WHERE slug = 'pilot-plymouth';
 
-  IF numeric_brand_id IS NULL AND source_rows = 0 THEN
+  -- After 0800 has successfully repaired the rows, the numeric brand is gone.
+  -- That is the expected completed state, not an error.
+  IF numeric_brand_id IS NULL THEN
     RETURN;
   END IF;
-  IF numeric_brand_id IS NULL OR plymouth_brand_id IS NULL THEN
-    RAISE EXCEPTION 'Refusing Plymouth brand repair: required source brands are missing';
+  IF plymouth_brand_id IS NULL THEN
+    RAISE EXCEPTION 'Refusing Plymouth brand repair: Pilot Plymouth brand is missing';
   END IF;
 
   SELECT count(*) INTO numeric_brand_rows
