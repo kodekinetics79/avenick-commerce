@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { ChevronRight, Cuboid, FileText, Inbox, Users } from "lucide-react";
+import { Building2, ChevronRight, Cuboid, FileText, Inbox, RefreshCw, Users } from "lucide-react";
 import {
   Button,
   CellGrid,
@@ -57,8 +56,31 @@ export default async function B2BDashboardPage() {
   let data: DashboardData;
   try {
     data = await fetchB2BJson<DashboardData>("/api/b2b/dashboard");
-  } catch {
-    redirect("/b2b/register");
+  } catch (error) {
+    // A failed server-side read is not a missing membership. Redirecting it to
+    // registration made an active member bounce between two pages that each
+    // recognised the same valid account.
+    const { t } = await getB2B();
+    const authorizationFailure =
+      error instanceof Error && /company account required|status 401|status 403/i.test(error.message);
+    return (
+      <B2BShell title={t("shell.workspace")}>
+        <EmptyState
+          variant="certificate"
+          glyph={authorizationFailure ? <Building2 /> : <RefreshCw />}
+          eyebrow={t(authorizationFailure ? "common.noCompany.eyebrow" : "common.readFailure.eyebrow")}
+          headline={t(authorizationFailure ? "common.noCompany.headline" : "common.readFailure.headline")}
+          body={t(authorizationFailure ? "common.noCompany.body" : "common.readFailure.body")}
+          action={
+            <Button asChild variant="secondary">
+              <Link href={authorizationFailure ? "/b2b/register" : "/b2b"}>
+                {t(authorizationFailure ? "common.noCompany.action" : "common.readFailure.retry")}
+              </Link>
+            </Button>
+          }
+        />
+      </B2BShell>
+    );
   }
 
   const { t, f } = await getB2B();

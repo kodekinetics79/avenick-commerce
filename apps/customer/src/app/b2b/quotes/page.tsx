@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { Clock, MessageSquareQuote, Plus } from "lucide-react";
+import { Clock, MessageSquareQuote, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button, CellGrid, EmptyState, LedgerTable, Stat, StatusPill } from "@avenick/ui";
 import { B2BShell } from "@/components/b2b/b2b-shell";
 import { Money } from "@/components/b2b/money";
@@ -30,8 +29,28 @@ export default async function QuotesPage() {
   let rfqs: RFQRow[];
   try {
     rfqs = await fetchB2BJson<RFQRow[]>("/api/b2b/rfqs");
-  } catch {
-    redirect("/b2b/register");
+  } catch (error) {
+    const { t } = await getB2B();
+    const authorizationFailure =
+      error instanceof Error && /company account required|status 401|status 403/i.test(error.message);
+    return (
+      <B2BShell title={t("quotes.title")}>
+        <EmptyState
+          variant="certificate"
+          glyph={authorizationFailure ? <ShieldCheck /> : <RefreshCw />}
+          eyebrow={t(authorizationFailure ? "common.noCompany.eyebrow" : "common.readFailure.eyebrow")}
+          headline={t(authorizationFailure ? "common.noCompany.headline" : "common.readFailure.headline")}
+          body={t(authorizationFailure ? "common.noCompany.body" : "common.readFailure.body")}
+          action={
+            <Button asChild variant="secondary">
+              <Link href={authorizationFailure ? "/b2b/register" : "/b2b/quotes"}>
+                {t(authorizationFailure ? "common.noCompany.action" : "common.readFailure.retry")}
+              </Link>
+            </Button>
+          }
+        />
+      </B2BShell>
+    );
   }
 
   const { t, f } = await getB2B();

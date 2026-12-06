@@ -91,6 +91,11 @@ const en = {
   "common.noCompany.body":
     "The buyer workspace belongs to a company rather than to a person. Sign in with an active company membership to open it.",
   "common.noCompany.action": "Register a business",
+  "common.readFailure.eyebrow": "Could not read the company’s records",
+  "common.readFailure.headline": "This workspace is signed in, but its records did not load.",
+  "common.readFailure.body":
+    "Your company membership was recognised. Reload the page to try the read again; a failed read is not evidence that the account is missing.",
+  "common.readFailure.retry": "Reload this page",
   "common.browseCatalogue": "Browse the catalogue",
 
   /* ── Money: the register ────────────────────────────────────────────────── */
@@ -1169,6 +1174,11 @@ const ar: Record<B2BKey, string> = {
   "common.noCompany.body":
     "مساحة عمل المشتري تخص شركة لا شخصًا. سجّل الدخول بعضوية شركة نشطة لفتحها.",
   "common.noCompany.action": "تسجيل شركة",
+  "common.readFailure.eyebrow": "تعذّرت قراءة سجلات الشركة",
+  "common.readFailure.headline": "هذه المساحة مسجَّلة الدخول، لكن سجلاتها لم تُحمَّل.",
+  "common.readFailure.body":
+    "تم التعرّف على عضوية شركتك. أعد تحميل الصفحة لمحاولة القراءة مجددًا؛ تعذّر القراءة لا يعني أن الحساب غير موجود.",
+  "common.readFailure.retry": "إعادة تحميل الصفحة",
   "common.browseCatalogue": "تصفّح الكتالوج",
 
   /* ── Money: the register ────────────────────────────────────────────────── */
