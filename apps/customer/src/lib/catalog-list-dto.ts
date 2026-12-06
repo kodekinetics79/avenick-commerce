@@ -1,5 +1,5 @@
 import { defaultStorefrontCurrency } from "./market-context";
-import { reviewedManufacturerImage, trustedCatalogImages } from "./catalog-image-integrity";
+import { catalogImagesForProduct } from "./catalog-image-integrity";
 
 type CatalogPrice = {
   type: string; currency: string; minQty: number; maxQty: number | null;
@@ -13,11 +13,17 @@ export type CatalogListSource = {
   isPubliclyDiscoverable: boolean;
   images: Array<{
     url: string;
-    /** Prisma ProductImage fields; altText remains accepted for legacy fixtures. */
+    /** Prisma ProductImage fields; altText remains accepted for legacy callers. */
     altEn?: string | null;
     altAr?: string | null;
     altText?: string | null;
+    manufacturerPartNumber?: string | null;
+    sourcePage?: string | null;
   }>;
+  commercialMetadata?: {
+    manufacturerPartNumber?: string | null;
+    sourceSystem?: string | null;
+  } | null;
   prices: CatalogPrice[];
   inventory: Array<{ variantId: string | null; qty: number; reservedQty: number }>;
   variants: Array<{ id: string; prices: CatalogPrice[] }>;
@@ -34,7 +40,6 @@ export type CatalogListSource = {
 
 /** Explicit storefront projection: no operational inventory, issues, health, or internal timestamps. */
 export function toCatalogListDto(source: CatalogListSource, channel: "B2C" | "B2B", currency?: string) {
-  const reviewedImage = reviewedManufacturerImage(source.sku);
   const applicableAtMoq = (price: CatalogPrice) => price.type === channel
     && price.minQty <= source.moq
     && (price.maxQty == null || source.moq <= price.maxQty);
@@ -95,10 +100,16 @@ export function toCatalogListDto(source: CatalogListSource, channel: "B2C" | "B2
     isB2CEnabled: source.isB2CEnabled,
     isB2BEnabled: source.isB2BEnabled,
     isPubliclyDiscoverable: source.isPubliclyDiscoverable,
-    images: reviewedImage
-      ? [{ url: reviewedImage.url, altText: reviewedImage.altEn }]
-      : trustedCatalogImages(source.images, source.brand?.nameEn)
-        .map(({ url, altText, altEn }) => ({ url, altText: altText ?? altEn ?? null })),
+    images: catalogImagesForProduct(
+      source.images,
+      {
+        nameEn: source.brand?.nameEn,
+        nameAr: source.brand?.nameAr,
+        manufacturerPartNumber: source.commercialMetadata?.manufacturerPartNumber,
+        sourceSystem: source.commercialMetadata?.sourceSystem,
+      },
+      source.brand?.nameEn,
+    ).map(({ url, altText, altEn }) => ({ url, altText: altText ?? altEn ?? null })),
     prices: source.prices
       .filter((price) => price.type === channel && (!currency || price.currency === currency))
       .map(({ type, currency: priceCurrency, minQty, maxQty, price, vatRate }) => ({

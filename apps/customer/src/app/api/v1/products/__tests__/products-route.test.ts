@@ -206,12 +206,24 @@ describe("the page a phone scrolls", () => {
     expect(page.data[0]!.image).toBeNull();
   });
 
-  it("adds exact manufacturer-reviewed media even when the raw relation is empty", async () => {
+  it("renders exact manufacturer-reviewed media from persisted catalogue provenance", async () => {
     mocks.findManyProducts.mockResolvedValue([
       card("reviewed-image", "2026-03-01T00:00:00.000Z", {
         sku: "PILOT-MENNEKES-ITM-004107",
         brand: { nameEn: "Mennekes", nameAr: "Mennekes" },
-        images: [],
+        commercialMetadata: {
+          manufacturerPartNumber: "13516",
+          sourceSystem: "CLIENT_PILOT_CATALOG",
+        },
+        images: [{
+          url: "/catalog/mennekes/13516.webp",
+          altEn: "Mennekes product 13516",
+          altAr: "منتج مينيكيس 13516",
+          isPrimary: true,
+          sortOrder: 0,
+          manufacturerPartNumber: "13516",
+          sourcePage: "https://www.mennekes.org/industry/product-details/13516/",
+        }],
       }),
     ]);
 
@@ -219,6 +231,23 @@ describe("the page a phone scrolls", () => {
     expect(page.data[0]!.image?.url).toBe(
       "https://customer.test/catalog/mennekes/13516.webp",
     );
+  });
+
+  it("does not manufacture media when the persisted image relation is empty", async () => {
+    mocks.findManyProducts.mockResolvedValue([
+      card("no-image", "2026-03-01T00:00:00.000Z", {
+        sku: "PILOT-MENNEKES-ITM-004107",
+        brand: { nameEn: "Mennekes", nameAr: "Mennekes" },
+        commercialMetadata: {
+          manufacturerPartNumber: "13516",
+          sourceSystem: "CLIENT_PILOT_CATALOG",
+        },
+        images: [],
+      }),
+    ]);
+
+    const page = await pageOf(await GET_LIST(get("/api/v1/products")));
+    expect(page.data[0]!.image).toBeNull();
   });
 
   it("carries no total, and asks the database for no count", async () => {

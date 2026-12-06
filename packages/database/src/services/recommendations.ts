@@ -93,7 +93,7 @@ export const AFFINITY_SHARED_TAG = 1;
 /**
  * Tags are seller-entered free text with no vocabulary (the seller form takes
  * up to twenty comma-separated words), and the imported catalogue carries
- * provenance markers — "pilot-catalog", "source:<sheet>", "demo-enriched" —
+ * provenance markers — "pilot-catalog", "source:<sheet>" —
  * that most of the 385 products share. Two things follow:
  *
  *  · Tags never SOURCE a candidate. A product whose only link to the anchor is

@@ -174,7 +174,7 @@ export default async function B2BDashboardPage() {
         )}
         </section>
 
-        {spatialRuntime.fixtureMode ? (
+        {spatialRuntime.enabled ? (
           <section aria-labelledby="spatial-explorer-heading">
             <Surface rung={1} className="overflow-hidden">
               <div className="u-drawn w-14" data-on="true" aria-hidden="true" />
@@ -194,7 +194,6 @@ export default async function B2BDashboardPage() {
                     <p className="u-body mt-1 max-w-3xl text-ink-2">
                       {t("dash.spatial.body")}
                     </p>
-                    <Dateline className="mt-2">{t("dash.spatial.fixture")}</Dateline>
                   </div>
                 </div>
                 <Button asChild variant="secondary" className="shrink-0 self-start md:self-auto">

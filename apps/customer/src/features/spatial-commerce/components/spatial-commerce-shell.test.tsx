@@ -60,9 +60,9 @@ beforeAll(() => {
 afterEach(cleanup);
 
 const items = [
-  { id: "sku-1", sku: "FIX-1", name: "Bearing", description: "Fixture", unitPrice: 10, currency: "AED" as const, minimumOrderQuantity: 2, leadTimeDays: 3, availability: "available" as const },
-  { id: "sku-2", sku: "FIX-2", name: "Fastener", description: "Fixture", unitPrice: 20, currency: "AED" as const, minimumOrderQuantity: 4, leadTimeDays: 5, availability: "limited" as const },
-  { id: "sku-3", sku: "FIX-3", name: "Seal", description: "Fixture", unitPrice: 30, currency: "AED" as const, minimumOrderQuantity: 1, leadTimeDays: 8, availability: "unavailable" as const },
+  { id: "sku-1", sku: "TST-1", name: "Bearing", nameAr: "محمل", description: "Test assembly", descriptionAr: "تجميعة اختبار", unitPrice: 10, currency: "AED" as const, minimumOrderQuantity: 2, leadTimeDays: 3, availability: "available" as const },
+  { id: "sku-2", sku: "TST-2", name: "Fastener", nameAr: "مثبت", description: "Test assembly", descriptionAr: "تجميعة اختبار", unitPrice: 20, currency: "AED" as const, minimumOrderQuantity: 4, leadTimeDays: 5, availability: "limited" as const },
+  { id: "sku-3", sku: "TST-3", name: "Seal", nameAr: "مانع تسرب", description: "Test assembly", descriptionAr: "تجميعة اختبار", unitPrice: 30, currency: "AED" as const, minimumOrderQuantity: 1, leadTimeDays: 8, availability: "unavailable" as const },
 ];
 const bindings = [
   { skuId: "sku-1", targetIds: ["mounting-plate"] },
@@ -71,7 +71,7 @@ const bindings = [
 
 describe("SpatialCommerceShell integration", () => {
   it("maps row selection to a scene node and restarts pulse on reselection", async () => {
-    render(<SpatialCommerceShell items={items} bindings={bindings} fixtureMode />);
+    render(<SpatialCommerceShell items={items} bindings={bindings} />);
     const row = document.querySelector<HTMLElement>('[data-spatial-surface="desktop"][data-spatial-sku-id="sku-1"]')!;
 
     fireEvent.click(row);
@@ -84,7 +84,7 @@ describe("SpatialCommerceShell integration", () => {
   });
 
   it("maps a scene-node selection back to the corresponding SKU row", () => {
-    render(<SpatialCommerceShell fixtureMode items={items} bindings={bindings} />);
+    render(<SpatialCommerceShell items={items} bindings={bindings} />);
     fireEvent.click(screen.getByTestId("scene-adapter"));
     const rows = document.querySelectorAll<HTMLElement>('[data-spatial-sku-id="sku-2"]');
     expect([...rows].some((row) => row.getAttribute("aria-pressed") === "true")).toBe(true);
@@ -94,7 +94,7 @@ describe("SpatialCommerceShell integration", () => {
   });
 
   it("keeps focus on accessible part controls while updating the selected SKU", () => {
-    render(<SpatialCommerceShell fixtureMode items={items} bindings={bindings} />);
+    render(<SpatialCommerceShell items={items} bindings={bindings} />);
     const part = screen.getByTestId("accessible-part");
     part.focus();
 
@@ -105,7 +105,7 @@ describe("SpatialCommerceShell integration", () => {
   });
 
   it("selects an unmapped SKU without crashing or inventing a scene target", () => {
-    render(<SpatialCommerceShell fixtureMode items={items} bindings={bindings} />);
+    render(<SpatialCommerceShell items={items} bindings={bindings} />);
     fireEvent.click(document.querySelector<HTMLElement>('[data-spatial-surface="desktop"][data-spatial-sku-id="sku-3"]')!);
     expect(screen.getByTestId("scene-adapter").getAttribute("data-node")).toBe("");
     expect(screen.getByRole("status").textContent).toContain("selection.unmapped");

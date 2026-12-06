@@ -1,57 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
   getSpatialCommerceRuntime,
-  isSpatialFixtureEnvironment,
   shouldBlockSpatialCommerceRequest,
 } from "./spatial-commerce-flag";
 
 describe("spatial commerce feature flag", () => {
   it("is disabled by default", () => {
-    expect(getSpatialCommerceRuntime({})).toEqual({ enabled: false, fixtureMode: false });
+    expect(getSpatialCommerceRuntime({})).toEqual({ enabled: false });
   });
 
-  it("permits fixtures in explicit local and test environments", () => {
-    const flags = {
+  it("never exposes a synthetic catalogue, even when the fixture flag is set", () => {
+    expect(getSpatialCommerceRuntime({
+      NODE_ENV: "test",
       SPATIAL_COMMERCE_3D_ENABLED: "true",
       SPATIAL_COMMERCE_FIXTURES: "true",
-    };
-
-    expect(getSpatialCommerceRuntime({ ...flags, NODE_ENV: "development" })).toEqual({
-      enabled: true,
-      fixtureMode: true,
-    });
-    expect(getSpatialCommerceRuntime({ ...flags, NODE_ENV: "test" })).toEqual({
-      enabled: true,
-      fixtureMode: true,
-    });
+    })).toEqual({ enabled: true });
   });
 
-  it("permits an explicitly enabled Vercel preview even though its NODE_ENV is production", () => {
-    expect(
-      getSpatialCommerceRuntime({
+  it("cannot enable fixtures in a Vercel preview or production build", () => {
+    for (const VERCEL_ENV of ["preview", "production"]) {
+      expect(getSpatialCommerceRuntime({
         NODE_ENV: "production",
-        VERCEL_ENV: "preview",
+        VERCEL_ENV,
         SPATIAL_COMMERCE_3D_ENABLED: "true",
         SPATIAL_COMMERCE_FIXTURES: "true",
-      }),
-    ).toEqual({ enabled: true, fixtureMode: true });
-  });
-
-  it("fails closed for Vercel production regardless of NODE_ENV", () => {
-    expect(
-      isSpatialFixtureEnvironment({
-        NODE_ENV: "development",
-        VERCEL_ENV: "production",
-      }),
-    ).toBe(false);
-    expect(
-      getSpatialCommerceRuntime({
-        NODE_ENV: "production",
-        VERCEL_ENV: "production",
-        SPATIAL_COMMERCE_3D_ENABLED: "true",
-        SPATIAL_COMMERCE_FIXTURES: "true",
-      }),
-    ).toEqual({ enabled: true, fixtureMode: false });
+      })).toEqual({ enabled: true });
+    }
   });
 });
 

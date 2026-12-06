@@ -57,7 +57,14 @@ const product: ProductMeta = {
   descriptionAr: "هلام شفاف منخفض الاحتكاك لسحب الكابلات عبر المواسير.",
   sku: "ITM-004049",
   brand: { nameEn: "3M", nameAr: null },
-  images: [{ url: "https://images.test/wcl.png", altEn: "Gel tub", altAr: null }],
+  images: [{
+    url: "https://images.test/wcl.png",
+    altEn: "Gel tub",
+    altAr: null,
+    manufacturerPartNumber: "WCL-1",
+    sourcePage: "https://www.3m.com/3M/en_US/p/d/v0000000/",
+  }],
+  commercialMetadata: { manufacturerPartNumber: "WCL-1", sourceSystem: "CLIENT_PILOT_CATALOG" },
 };
 
 const describeFallback = ({ name, brand, sku }: { name: string; brand: string; sku: string }) =>
@@ -75,7 +82,10 @@ describe("readProductMeta", () => {
       deletedAt: null,
       seller: { is: { deletedAt: null, status: "ACTIVE" } },
     });
-    for (const forbidden of ["prices", "inventory", "reviews", "variants", "rating", "commercialMetadata"]) {
+    expect(select.commercialMetadata).toEqual({
+      select: { manufacturerPartNumber: true, sourceSystem: true },
+    });
+    for (const forbidden of ["prices", "inventory", "reviews", "variants", "rating"]) {
       expect(select).not.toHaveProperty(forbidden);
     }
   });

@@ -2,8 +2,8 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import { PERSONAS, PERSONA_SET, storageStatePath } from "../../personas.mjs";
 import { isLocalTarget, url } from "../../targets.mjs";
 
-const SELLER_A = "Gulf Industrial Supplies LLC";
-const SELLER_B = "Emirates Marketplace Tools LLC";
+const SELLER_A = "Certification Seller A";
+const SELLER_B = "Certification Seller B";
 
 type DealLedger = {
   id: string;
@@ -108,7 +108,12 @@ test.describe("RFQ to purchase order certification", () => {
       const form = buyerPage.locator("form").filter({ has: buyerPage.locator("#rfq-title") });
 
       await form.locator("#rfq-title").fill("RFQ browser certification — two supplier safety tools");
-      await form.locator("#rfq-category").selectOption({ index: 1 });
+      const category = form.locator("#rfq-category");
+      if ((await category.getAttribute("role")) === "combobox" && (await category.locator("option").count()) > 1) {
+        await category.selectOption({ index: 1 });
+      } else {
+        await category.fill("Industrial supplies");
+      }
       await form.locator("#rfq-response-due").fill(dateFromNow(7));
       await form.locator("#rfq-award-by").fill(dateFromNow(14));
       await form.locator("#rfq-required-by").fill(dateFromNow(30));
@@ -117,12 +122,12 @@ test.describe("RFQ to purchase order certification", () => {
       await form.locator('[id^="item-"][id$="-quantity"]').fill("12");
 
       const supplierSearch = form.locator('input[aria-label]').first();
-      await supplierSearch.fill("Gulf Industrial");
+      await supplierSearch.fill("Certification Seller A");
       const sellerAResult = form.getByRole("button", { name: new RegExp(SELLER_A) });
       await expect(sellerAResult).toBeVisible();
       await sellerAResult.click();
 
-      await supplierSearch.fill("Emirates Marketplace");
+      await supplierSearch.fill("Certification Seller B");
       const sellerBResult = form.getByRole("button", { name: new RegExp(SELLER_B) });
       await expect(sellerBResult).toBeVisible();
       await sellerBResult.click();

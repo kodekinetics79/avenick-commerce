@@ -305,6 +305,52 @@ export async function getStorefrontProductsBySkus(
   return data;
 }
 
+
+/**
+ * Products with a reviewed manufacturer image, ordered by the catalogue's own
+ * recency. Provenance lives on ProductImage and the exact MPN lives on
+ * ProductCommercialMetadata; the storefront does not carry a second SKU table
+ * that can drift from the catalogue.
+ */
+export async function getReviewedManufacturerProducts(
+  opts: { limit?: number; b2c?: boolean } = {},
+): Promise<ProductListRow[]> {
+  const limit = sectionSize(opts.limit ?? MAX_SECTION_SIZE);
+  const visible = publicProductWhere(opts.b2c);
+  const { data } = await read(
+    async () => {
+      const rows = await db.product.findMany({
+        where: {
+          ...visible,
+          commercialMetadata: { is: { manufacturerPartNumber: { not: null } } },
+          images: {
+            some: {
+              isPrimary: true,
+              manufacturerPartNumber: { not: null },
+              sourcePage: { not: null },
+            },
+          },
+        },
+        take: limit,
+        orderBy: { createdAt: "desc" },
+        include: PRODUCT_LIST_INCLUDE,
+      });
+      return attachProductRatings(rows);
+    },
+    {
+      name: "storefront.reviewedManufacturerProducts",
+      cache: {
+        key: `storefront:reviewedManufacturerProducts:${JSON.stringify({
+          limit,
+          b2c: opts.b2c ?? null,
+        })}`,
+        ttlMs: 300_000,
+      },
+    },
+  );
+  return data;
+}
+
 /**
  * FEATURED.
  *
@@ -544,7 +590,7 @@ export async function listBrandsWithLogos(
       });
       return brands.flatMap((brand) => {
         const logoUrl = brand.logoUrl?.trim();
-        if (!logoUrl) return [];
+        if (!logoUrl || logoUrl.startsWith("/brands/demo-")) return [];
         return [
           { id: brand.id, slug: brand.slug, nameEn: brand.nameEn, nameAr: brand.nameAr, logoUrl },
         ];

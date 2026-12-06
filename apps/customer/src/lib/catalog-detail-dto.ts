@@ -1,4 +1,4 @@
-import { reviewedManufacturerImage, trustedCatalogImages } from "./catalog-image-integrity";
+import { catalogImagesForProduct } from "./catalog-image-integrity";
 
 type DetailPrice = {
   type: string;
@@ -34,7 +34,19 @@ export type CatalogDetailSource = {
   origin: string | null;
   weight: unknown;
   moq: number;
-  images: Array<{ url: string; altEn: string | null; altAr: string | null; isPrimary: boolean; sortOrder: number }>;
+  images: Array<{
+    url: string;
+    altEn: string | null;
+    altAr: string | null;
+    isPrimary: boolean;
+    sortOrder: number;
+    manufacturerPartNumber?: string | null;
+    sourcePage?: string | null;
+  }>;
+  commercialMetadata?: {
+    manufacturerPartNumber?: string | null;
+    sourceSystem?: string | null;
+  } | null;
   prices: DetailPrice[];
   inventory: Array<{ variantId: string | null; available: number }>;
   variants: DetailVariant[];
@@ -83,7 +95,6 @@ export type CatalogDetailSource = {
 
 /** Explicit anonymous/B2B storefront detail projection. */
 export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" | "B2B" = "B2C") {
-  const reviewedImage = reviewedManufacturerImage(source.sku);
   const availableFor = (variantId: string | null) => Math.max(0, source.inventory
     .filter((stock) => stock.variantId === variantId)
     .reduce((sum, stock) => sum + stock.available, 0));
@@ -102,11 +113,18 @@ export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" |
     origin: source.origin,
     weight: source.weight,
     moq: source.moq,
-    images: reviewedImage
-      ? [{ url: reviewedImage.url, altEn: reviewedImage.altEn, altAr: reviewedImage.altAr, isPrimary: true, sortOrder: 0 }]
-      : trustedCatalogImages(source.images, source.brand?.nameEn).map(({ url, altEn, altAr, isPrimary, sortOrder }) => ({
-        url, altEn, altAr, isPrimary, sortOrder,
-      })),
+    images: catalogImagesForProduct(
+      source.images,
+      {
+        nameEn: source.brand?.nameEn,
+        nameAr: source.brand?.nameAr,
+        manufacturerPartNumber: source.commercialMetadata?.manufacturerPartNumber,
+        sourceSystem: source.commercialMetadata?.sourceSystem,
+      },
+      source.brand?.nameEn,
+    ).map(({ url, altEn, altAr, isPrimary, sortOrder }) => ({
+      url, altEn, altAr, isPrimary, sortOrder,
+    })),
     prices: source.prices.filter((price) => price.type === channel).map(({ type, currency, minQty, maxQty, price, vatRate }) => ({
       type, currency, minQty, maxQty, price, vatRate,
     })),
