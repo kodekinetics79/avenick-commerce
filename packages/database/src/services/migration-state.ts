@@ -40,9 +40,17 @@ export function classifyMigrations(
   const finished = new Set(
     rows.filter((r) => r.finished_at !== null && r.rolled_back_at === null).map((r) => r.migration_name),
   );
-  const failed = rows
-    .filter((r) => r.rolled_back_at !== null || r.finished_at === null)
-    .map((r) => r.migration_name);
+  // Prisma records a new attempt row after a failed migration is marked rolled
+  // back. A later successful retry therefore supersedes earlier failed rows for
+  // that same migration. Count only failures for migrations that have no
+  // successful attempt; otherwise a correctly recovered deploy stays red
+  // forever because its historical failure remains in this append-only table.
+  const failed = [...new Set(
+    rows
+      .filter((r) => !finished.has(r.migration_name))
+      .filter((r) => r.rolled_back_at !== null || r.finished_at === null)
+      .map((r) => r.migration_name),
+  )];
   const pending = expected.filter((name) => !finished.has(name));
 
   // Migrations the DATABASE has that this build does not is the normal shape of

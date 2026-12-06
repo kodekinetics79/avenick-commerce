@@ -64,6 +64,27 @@ describe("classifyMigrations", () => {
     expect(result.failed).toEqual(["20260103_c"]);
   });
 
+  it("accepts a finished retry as superseding earlier rolled-back attempts", () => {
+    const rows = [
+      { ...rolledBack("20260103_c"), finished_at: null },
+      { ...rolledBack("20260103_c"), finished_at: null },
+      applied("20260103_c"),
+    ];
+    expect(classifyMigrations([...EXPECTED.slice(0, 2).map(applied), ...rows], EXPECTED)).toEqual({
+      state: "ready",
+      pending: [],
+      failed: [],
+      applied: 3,
+    });
+  });
+
+  it("still fails when the latest attempt for a migration is unfinished", () => {
+    const rows = [applied("20260101_a"), applied("20260102_b"), unfinished("20260103_c")];
+    const result = classifyMigrations(rows, EXPECTED);
+    expect(result.state).toBe("failed");
+    expect(result.failed).toEqual(["20260103_c"]);
+  });
+
   it("prefers the failed verdict over pending when both are true", () => {
     // A failed migration and a genuinely missing one. "failed" names an
     // operator action (resolve it); "pending" only means "wait".
