@@ -140,15 +140,41 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Read as text and parse by hand: navigator.sendBeacon — the right way for a
-    // page to emit this — sends a Blob whose content type the browser chooses,
-    // and req.json() rejects anything that is not application/json. The length
-    // cap is applied before parsing so an oversized body is refused rather than
-    // deserialised.
-    const raw = await req.text().catch(() => "");
-    if (raw.length > MAX_BODY_BYTES) {
+    // Refuse on the declared size before allocating the body. The streamed
+    // check below remains required because Content-Length is absent for beacons
+    // and chunked requests, and is client-controlled when present.
+    const declaredLength = Number(req.headers.get("content-length") ?? 0);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
       return NextResponse.json({ success: false, error: "Body too large." }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
+
+    // Read as text and parse by hand: navigator.sendBeacon — the right way for a
+    // page to emit this — sends a Blob whose content type the browser chooses,
+    // and req.json() rejects anything that is not application/json. Read the
+    // stream incrementally so a chunked request cannot bypass the 512-byte cap
+    // and force the route to buffer an arbitrary body.
+    const reader = req.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > MAX_BODY_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          return NextResponse.json({ success: false, error: "Body too large." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+        }
+        chunks.push(value);
+      }
+    }
+    const bytes = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const raw = new TextDecoder().decode(bytes);
     let body: unknown = null;
     try {
       body = raw ? JSON.parse(raw) : null;
