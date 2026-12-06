@@ -227,10 +227,10 @@ export function validatePilotCatalog(file: PilotCatalogFile) {
       errors.push(`${row.sourceSheet}:${row.sourceRow} isB2CEnabled must be true, false or absent (received ${typeof row.isB2CEnabled})`);
     } else if (row.isB2CEnabled === true) {
       b2cEnabledRows += 1;
-      // A DRAFT product cannot be ordered in any channel, so a consumer flag on
-      // a row with no verified SAR price commits to nothing yet.
+      // Public discovery does not imply consumer checkout. A quote-only row
+      // remains unable to take an order until a verified current price exists.
       if (!(Number(row.unitPriceSAR) > 0)) {
-        warnings.push(`${row.sku}: flagged consumer-sellable but has no verified SAR price; it stays DRAFT and cannot be ordered`);
+        warnings.push(`${row.sku}: flagged consumer-sellable but has no verified SAR price; it is quote-only and cannot be ordered`);
       }
     }
   }
@@ -357,13 +357,24 @@ async function upsertProduct(
   locationId: string,
   assetBaseUrl?: string,
   defaultB2CEnabled?: boolean,
+  publishQuoteOnly = false,
 ) {
   const category = await ensureCategory(client, row);
   const brand = await ensureBrand(client, row.brand ?? row.manufacturer ?? row.sourceSheet, row.brandAr);
   const arabicName = arabicOrNull(row.nameAr);
   const arabicDescription = arabicOrNull(row.descriptionAr);
   const verifiedPrice = Number(row.unitPriceSAR) > 0 ? Number(row.unitPriceSAR) : null;
-  const status = verifiedPrice ? ProductStatus.ACTIVE : ProductStatus.DRAFT;
+  // Public discovery and purchasability are different decisions. A sourced
+  // quote-only product is a real catalogue entry even when no current sale
+  // price was supplied; `isB2CEnabled=false` and the absence of a live price
+  // keep it out of checkout while the RFQ path remains available.
+  // A source row is catalogue-visible when it has a usable identity. The
+  // normalizer already falls back to the description for a missing title and
+  // some legitimate manufacturer sheets omit a separate description, so the
+  // identity gate is the product name after that fallback. Absence of a price
+  // affects purchasing, not whether procurement can find and request the part.
+  const publiclyDiscoverable = Boolean(clean(row.name)) && (Boolean(verifiedPrice) || publishQuoteOnly);
+  const status = publiclyDiscoverable ? ProductStatus.ACTIVE : ProductStatus.DRAFT;
   const fingerprint = pilotCatalogFingerprint(row);
   const slug = `${slugify(row.sku)}-${fingerprint.slice(0, 8)}`;
   const moq = positiveInt(row.moqSales, 1);
@@ -386,7 +397,7 @@ async function upsertProduct(
       ...(arabicDescription ? { descriptionAr: arabicDescription } : {}),
       descriptionEn: row.description?.trim() || null,
       status,
-      isPubliclyDiscoverable: Boolean(verifiedPrice),
+      isPubliclyDiscoverable: publiclyDiscoverable,
       isB2BEnabled: true,
       // The consumer-channel flag is written on re-import ONLY when this import
       // actually states one — on the row, or via the import-wide option. It
@@ -401,7 +412,7 @@ async function upsertProduct(
       dimensions: { cm: row.dimensionsCm ?? null, cbm: row.cbm ?? null, grossWeightKg: row.grossWeightKg ?? null },
       tags: ["pilot-catalog", `source:${slugify(row.sourceSheet)}`],
       moq,
-      publishedAt: verifiedPrice ? new Date() : null,
+      publishedAt: publiclyDiscoverable ? new Date() : null,
       deletedAt: null,
     },
     create: {
@@ -415,7 +426,7 @@ async function upsertProduct(
       descriptionEn: row.description?.trim() || null,
       descriptionAr: arabicDescription,
       status,
-      isPubliclyDiscoverable: Boolean(verifiedPrice),
+      isPubliclyDiscoverable: publiclyDiscoverable,
       isB2BEnabled: true,
       // A product that does not exist yet has no value to preserve, so the
       // default applies here and is written explicitly rather than left to the
@@ -427,7 +438,7 @@ async function upsertProduct(
       tags: ["pilot-catalog", `source:${slugify(row.sourceSheet)}`],
       moq,
       listingHealth: 0,
-      publishedAt: verifiedPrice ? new Date() : null,
+      publishedAt: publiclyDiscoverable ? new Date() : null,
     },
   });
 
@@ -527,7 +538,7 @@ async function upsertProduct(
   }
   if (!verifiedPrice) {
     await client.productIssue.create({
-      data: { productId: product.id, issueType: ProductIssueType.NO_PRICE, severity: "ERROR", message: "No verified SAR sales price exists in the supplied source. Product remains DRAFT and cannot be ordered." },
+      data: { productId: product.id, issueType: ProductIssueType.NO_PRICE, severity: "WARNING", message: "No verified SAR sales price exists in the supplied source. The product is publicly discoverable for RFQ, but cannot be ordered until a price is verified." },
     });
   }
 
@@ -581,7 +592,8 @@ async function upsertProduct(
     });
   }
   return {
-    active: Boolean(verifiedPrice),
+    active: publiclyDiscoverable,
+    hasVerifiedPrice: Boolean(verifiedPrice),
     hasSourceStock: row.stockAvailable != null,
     hasMappedMedia: Boolean(row.assets?.images?.length || row.assets?.documents?.length),
     // What this import STATED, not what is now stored: a row that stayed silent
@@ -596,6 +608,13 @@ export async function applyPilotCatalog(file: PilotCatalogFile, options: {
   actorId?: string;
   assetBaseUrl?: string;
   testPassword?: string;
+  /**
+   * Publish rows that have no verified sale price as quote-only catalogue
+   * entries. They remain `isB2CEnabled=false` and carry no ProductPrice, so
+   * the storefront can discover them and start an RFQ but checkout cannot sell
+   * them. Defaults to false; callers must state this commercial decision.
+   */
+  publishQuoteOnly?: boolean;
   /**
    * Consumer-channel flag for every row that does not state its own.
    *
@@ -659,16 +678,26 @@ export async function applyPilotCatalog(file: PilotCatalogFile, options: {
     }
 
     let activeWithVerifiedPrice = 0;
-    let draftMissingPrice = 0;
+    let quoteOnlyWithoutPrice = 0;
+    let draftUnpublishable = 0;
     let rowsWithSourceStock = 0;
     let rowsWithMappedMedia = 0;
     let rowsFlaggedConsumerSellable = 0;
     for (const row of file.records) {
       const context = contexts.get(row.sellerKey);
       if (!context) throw new Error(`Seller context missing for ${row.sellerKey}`);
-      const applied = await upsertProduct(tx, row, context.seller.id, context.location.id, options.assetBaseUrl, options.defaultB2CEnabled);
-      if (applied.active) activeWithVerifiedPrice += 1;
-      else draftMissingPrice += 1;
+      const applied = await upsertProduct(
+        tx,
+        row,
+        context.seller.id,
+        context.location.id,
+        options.assetBaseUrl,
+        options.defaultB2CEnabled,
+        options.publishQuoteOnly === true,
+      );
+      if (applied.hasVerifiedPrice) activeWithVerifiedPrice += 1;
+      if (applied.active && !applied.hasVerifiedPrice) quoteOnlyWithoutPrice += 1;
+      if (!applied.active) draftUnpublishable += 1;
       if (applied.hasSourceStock) rowsWithSourceStock += 1;
       if (applied.hasMappedMedia) rowsWithMappedMedia += 1;
       if (applied.flaggedConsumerSellable) rowsFlaggedConsumerSellable += 1;
@@ -677,7 +706,8 @@ export async function applyPilotCatalog(file: PilotCatalogFile, options: {
     const result = {
       imported: file.records.length,
       activeWithVerifiedPrice,
-      draftMissingPrice,
+      quoteOnlyWithoutPrice,
+      draftUnpublishable,
       rowsWithSourceStock,
       rowsWithMappedMedia,
       rowsFlaggedConsumerSellable,

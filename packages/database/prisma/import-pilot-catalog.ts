@@ -28,15 +28,18 @@ async function load(path: string): Promise<PilotCatalogFile> {
 async function main() {
   const args = process.argv.slice(2);
   const apply = args.includes("--apply");
+  const publishQuoteOnly = args.includes("--publish-quote-only");
   const fileArg = args.find((arg) => !arg.startsWith("--"));
   if (!fileArg) throw new Error("Usage: pnpm db:import-pilot <catalog.json|catalog.json.gz> [--apply]");
 
   const file = await load(resolve(process.cwd(), fileArg));
   const validation = validatePilotCatalog(file);
+  const quoteOnlyRows = file.records.filter((row) => !(Number(row.unitPriceSAR) > 0) && Boolean(row.name?.trim())).length;
   console.log(JSON.stringify({
     rows: file.records?.length ?? 0,
     sellerCounts: validation.counts,
     verifiedPriceRows: validation.verifiedPriceRows,
+    quoteOnlyRows,
     sourceStockRows: validation.sourceStockRows,
     mediaMappedRows: validation.mediaMappedRows,
     warnings: validation.warnings.length,
@@ -66,6 +69,7 @@ async function main() {
     actorId,
     assetBaseUrl: process.env.PILOT_ASSET_BASE_URL?.trim() || undefined,
     testPassword: process.env.PILOT_TEST_PASSWORD?.trim() || undefined,
+    publishQuoteOnly,
   });
   console.log(JSON.stringify(result, null, 2));
 }

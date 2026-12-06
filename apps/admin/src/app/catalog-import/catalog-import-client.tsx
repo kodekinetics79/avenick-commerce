@@ -20,7 +20,8 @@ type ImportResult = {
     applyEnabled?: boolean;
     imported?: number;
     activeWithVerifiedPrice?: number;
-    draftMissingPrice?: number;
+    quoteOnlyWithoutPrice?: number;
+    draftUnpublishable?: number;
     rowsWithSourceStock?: number;
     rowsWithMappedMedia?: number;
     sellerKeys?: string[];
@@ -33,12 +34,16 @@ export function CatalogImportClient() {
   const [validating, setValidating] = useState(false);
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [publishQuoteOnly, setPublishQuoteOnly] = useState(true);
 
   async function submit(apply: boolean) {
     if (!file) return;
     apply ? setApplying(true) : setValidating(true);
     try {
-      const response = await fetch(`/api/pilot/catalog-import${apply ? "?apply=1" : ""}`, {
+      const query = new URLSearchParams();
+      if (apply) query.set("apply", "1");
+      if (publishQuoteOnly) query.set("publishQuoteOnly", "1");
+      const response = await fetch(`/api/pilot/catalog-import${query.size ? `?${query}` : ""}`, {
         method: "POST",
         headers: { "content-type": file.name.endsWith(".gz") ? "application/gzip" : "application/json" },
         body: file,
@@ -96,6 +101,19 @@ export function CatalogImportClient() {
             {t("upload.selected", { name: file.name, size: (file.size / 1024).toFixed(1) })}
           </Dateline>
         )}
+
+        <label className="mt-4 flex items-start gap-2.5 text-ui text-ink-1">
+          <input
+            type="checkbox"
+            checked={publishQuoteOnly}
+            onChange={(event) => { setPublishQuoteOnly(event.target.checked); setResult(null); }}
+            className="u-focus mt-0.5 h-4 w-4 shrink-0 accent-primary"
+          />
+          <span>
+            <span className="block font-medium">{t("upload.quoteOnlyLabel")}</span>
+            <span className="u-meta block text-ink-2">{t("upload.quoteOnlyHint")}</span>
+          </span>
+        </label>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button
@@ -175,7 +193,7 @@ export function CatalogImportClient() {
                   {[
                     [t("result.rows"), rows],
                     [t("result.verified"), verified],
-                    [t("result.draft"), data.draftMissingPrice ?? Math.max(0, (data.rowCount ?? 0) - (data.verifiedPriceRows ?? 0))],
+                    [t("result.quoteOnly"), data.quoteOnlyWithoutPrice ?? Math.max(0, (data.rowCount ?? 0) - (data.verifiedPriceRows ?? 0))],
                     [t("result.sourceStock"), data.rowsWithSourceStock ?? data.sourceStockRows ?? 0],
                   ].map(([label, value]) => (
                     <div key={String(label)}>
@@ -192,6 +210,12 @@ export function CatalogImportClient() {
                     rows: Object.entries(data.counts).map(([seller, count]) => `${seller} ${count}`).join(" · "),
                   })}
                 </Dateline>
+              )}
+
+              {(data?.draftUnpublishable ?? 0) > 0 && (
+                <p className="u-meta mt-3 font-medium text-warning-ink">
+                  {t("result.draftUnpublishable", { count: String(data!.draftUnpublishable) })}
+                </p>
               )}
 
               {result.success && !result.applied && !data?.applyEnabled && (
