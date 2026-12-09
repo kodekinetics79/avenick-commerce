@@ -162,7 +162,7 @@ export async function POST(req: NextRequest) {
     if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
       return NextResponse.json(
         { success: false, error: "Body too large." },
-        { status: 400, headers: { "Cache-Control": "no-store" } },
+        { status: 413, headers: { "Cache-Control": "no-store" } },
       );
     }
 
@@ -183,7 +183,7 @@ export async function POST(req: NextRequest) {
           await reader.cancel().catch(() => undefined);
           return NextResponse.json(
             { success: false, error: "Body too large." },
-            { status: 400, headers: { "Cache-Control": "no-store" } },
+            { status: 413, headers: { "Cache-Control": "no-store" } },
           );
         }
         chunks.push(value);
@@ -207,7 +207,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         { success: false, error: "Invalid signal." },
-        { status: 400, headers: { "Cache-Control": "no-store" } },
+        { status: 413, headers: { "Cache-Control": "no-store" } },
       );
     }
     const { productId } = parsed.data;

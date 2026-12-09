@@ -43,8 +43,11 @@ describe("view signal request body", () => {
     });
 
     const response = await POST(request);
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({ success: false, error: "Body too large." });
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: "Body too large.",
+    });
     expect(mocks.reserve).not.toHaveBeenCalled();
     expect(mocks.recordProductView).not.toHaveBeenCalled();
   });
@@ -57,6 +60,6 @@ describe("view signal request body", () => {
       headers: { "content-length": "513", "content-type": "application/json" },
     });
     const response = await POST(request);
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(413);
   });
 });
