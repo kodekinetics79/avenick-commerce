@@ -1,7 +1,12 @@
 import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { resolve } from "node:path";
 import { url } from "../../targets.mjs";
 
 export const CERTIFICATION_CATEGORY = "Certification products";
+const CERTIFICATION_PRODUCT_IMAGE = resolve(
+  process.cwd(),
+  "../../apps/customer/public/catalog/demo/ups-600va.webp",
+);
 
 async function createCategory(admin: BrowserContext): Promise<void> {
   const page = await admin.newPage();
@@ -58,9 +63,11 @@ export async function ensureApprovedQuoteProduct(
     await selectCategory(page);
 
     await page.getByRole("button", { name: "Description" }).click();
-    await page.getByLabel("English description").fill(
-      "Disposable B2B certification listing used to exercise quote submission and purchase-order approval.",
-    );
+    await page
+      .getByLabel("English description")
+      .fill(
+        "Disposable B2B certification listing used to exercise quote submission and purchase-order approval.",
+      );
 
     await page.getByRole("button", { name: "Channels & pricing" }).click();
     await page.getByRole("button", { name: "Add B2B price" }).click();
@@ -69,6 +76,13 @@ export async function ensureApprovedQuoteProduct(
 
     await page.getByRole("button", { name: "Stock" }).click();
     await page.getByLabel("Opening stock on hand").fill("40");
+
+    // Publication now requires reviewed media. Exercise the same browser-PUT
+    // upload path as the complete catalogue certification instead of bypassing
+    // the approval gate with an incomplete disposable listing.
+    await page.getByRole("button", { name: "Images" }).click();
+    await page.locator('input[type="file"]').setInputFiles(CERTIFICATION_PRODUCT_IMAGE);
+    await expect(page.getByText("Primary", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Submit for review" }).click();
     await page.waitForURL((current) => current.pathname === "/products");
@@ -86,8 +100,11 @@ export async function ensureApprovedQuoteProduct(
     url("admin", `/api/admin/products/${encodeURIComponent(productId)}/approve`),
     { method: "PUT" },
   );
-  expect(response.status(), `Admin product approval answered HTTP ${response.status()}`).toBe(200);
   const approved = await response.json();
+  expect(
+    response.status(),
+    `Admin product approval answered HTTP ${response.status()}: ${JSON.stringify(approved)}`,
+  ).toBe(200);
   expect(approved.success).toBe(true);
   expect(approved.data).toMatchObject({
     id: productId,
