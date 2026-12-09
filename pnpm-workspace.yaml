@@ -22,6 +22,11 @@ allowBuilds:
   # the suites fail at launch rather than at install time.
   cypress: true
   puppeteer: true
+  # next-intl's catalogue watcher and SWC's source-build hook are optional in
+  # this workspace: production uses prebuilt platform binaries and no install-
+  # time message extraction. Keep their scripts blocked explicitly.
+  '@parcel/watcher': false
+  '@swc/core': false
 
 minimumReleaseAgeExclude:
   - '@playwright/test@1.62.1'
@@ -32,8 +37,8 @@ minimumReleaseAgeExclude:
 # Next.js and the email renderer, so workspace-level overrides keep every app
 # on the same patched implementation instead of leaving one portal exposed.
 overrides:
-  'brace-expansion@2': 2.1.6
+  'brace-expansion@2': 2.1.7
   'cross-spawn@7': 7.1.1
   'nanoid@3': 3.3.18
-  'postcss@8': 8.5.18
+  'postcss@8': 8.5.23
   'source-map-js@1': 1.2.2

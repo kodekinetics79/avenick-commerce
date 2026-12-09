@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { requireSellerPermission } from "@/lib/auth";
+import { requireSellerActionPermission as requireSellerPermission } from "@/lib/auth";
 import { db, setReturnStatus as applyReturnStatus } from "@avenick/database";
 
 const STATUSES = ["REQUESTED", "APPROVED", "REJECTED", "IN_TRANSIT", "RECEIVED", "REFUNDED"] as const;

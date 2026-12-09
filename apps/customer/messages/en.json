@@ -37,6 +37,8 @@
     "signedInAs": "Signed in as",
     "accountDetails": "Account details",
     "personalOrders": "Personal orders",
+    "personalCart": "Personal cart",
+    "companyCart": "Company cart",
     "businessAccess": "Open or set up workspace",
     "dashboard": "Dashboard",
     "signIn": "Sign in",
@@ -123,7 +125,14 @@
   },
   "cart": {
     "title": "Your cart",
-    "empty": "Your cart is empty",
+    "eyebrow": "Cart",
+    "dateline": "Held in this browser · each price is the one recorded when the line was added",
+    "empty": {
+      "eyebrow": "Nothing in the cart",
+      "headline": "Your cart is empty.",
+      "body": "Anything you add from the marketplace is held here, in this browser, until you check out."
+    },
+    "browse": "Browse products",
     "continueShopping": "Continue shopping",
     "checkout": "Proceed to checkout",
     "subtotal": "Subtotal",
@@ -496,7 +505,7 @@
     "heroTitle1": "One place to source",
     "heroTitle2": "what operations need.",
     "heroDesc": "Publish your requirements, receive a supplier quote, and keep the purchasing trail in one trusted GCC marketplace.",
-    "shopStockedProducts": "Shop stocked products",
+    "shopStockedProducts": "Browse supplier catalogue",
     "searchLabel": "Search the marketplace",
     "searchPlaceholder": "Search products, brands, or manufacturer part numbers…",
     "searchCategoryLabel": "Choose a category",
@@ -731,6 +740,7 @@
       },
       "verifiedBasis": "{document} reviewed {date}",
       "document": {
+        "DATASHEET": "Product data sheet",
         "COMMERCIAL_REGISTRATION": "Commercial registration",
         "TRADE_LICENSE": "Trade licence",
         "VAT_CERTIFICATE": "VAT certificate",
@@ -752,6 +762,12 @@
       "boughtTogether": "Others also bought",
       "trending": "Moving in the catalogue"
     },
+    "documents": {
+      "title": "Datasheets and certificates",
+      "basis": "Only current documents approved for this listing are shown.",
+      "expires": "Valid until {date}",
+      "open": "Open document"
+    },
     "description": {
       "none": "No description has been published for this product"
     },
@@ -759,6 +775,13 @@
       "basisProduct": "As recorded on this product",
       "basisVariant": "As recorded on this product and the selected variant",
       "sku": "SKU",
+      "mpn": "Manufacturer part number",
+      "uom": "Unit of measure",
+      "packQty": "Pack quantity",
+      "leadTime": "Lead time",
+      "leadTimeDays": "{count, plural, one {# day} other {# days}}",
+      "hsCode": "HS code",
+      "incoterms": "Incoterms",
       "brand": "Brand",
       "origin": "Origin",
       "weight": "Weight",
@@ -968,6 +991,7 @@
     },
     "viewProduct": "View {name}",
     "skuLabel": "SKU",
+    "mpnLabel": "MPN",
     "rating": {
       "count": "({formatted})",
       "aria": "Rated {value} out of 5, from {count, plural, one {# review} other {# reviews}}."

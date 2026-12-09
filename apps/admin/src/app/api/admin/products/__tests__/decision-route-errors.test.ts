@@ -121,6 +121,22 @@ describe.each([
 });
 
 describe("admin product approve route", () => {
+  it("answers 409 with the actionable approval-gate refusal", async () => {
+    const refusal = new Error("A primary product image is required");
+    refusal.name = "ProductApprovalEvidenceError";
+    mocks.approveProduct.mockRejectedValue(refusal);
+
+    const response = await approveCall(productId);
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      code: "PRODUCT_EVIDENCE_INCOMPLETE",
+      error: "A primary product image is required",
+    });
+    expect(mocks.logError).not.toHaveBeenCalled();
+  });
+
   it("passes the id and the acting admin to the service and returns its row", async () => {
     mocks.approveProduct.mockResolvedValue({ id: productId, status: "ACTIVE" });
     const response = await approveCall(productId);

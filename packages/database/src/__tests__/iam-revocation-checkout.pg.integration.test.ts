@@ -103,7 +103,7 @@ run("IAM revocation and order serialization", () => {
   it("rejects B2B checkout and PO creation after company suspension wins", async () => {
     const f = await fixture("company-first", true);
     const po = await createGovernedPurchaseOrder({ companyId: f.company!.id, requesterId: f.buyer.id, currency: "AED", items: [{ productId: f.product.id, quantity: 1 }] });
-    await setCompanyStatus({ companyId: f.company!.id, status: "SUSPENDED", actorId: f.platformAdmin.id });
+    await setCompanyStatus({ companyId: f.company!.id, status: "SUSPENDED", actorId: f.platformAdmin.id, reason: "Security review" });
     await expect(placeGovernedPurchaseOrder({ purchaseOrderId: po.id, companyId: f.company!.id, actorId: f.buyer.id })).rejects.toThrow(/active current company membership|approved purchase order/i);
     await expect(createGovernedPurchaseOrder({ companyId: f.company!.id, requesterId: f.buyer.id, currency: "AED", items: [{ productId: f.product.id, quantity: 1 }] })).rejects.toThrow(/active current company membership/i);
   });
@@ -119,7 +119,7 @@ run("IAM revocation and order serialization", () => {
       afterGovernanceLocks: async () => { locked(); await held; },
     });
     await lockSignal;
-    const suspension = setCompanyStatus({ companyId: f.company!.id, status: "SUSPENDED", actorId: f.platformAdmin.id });
+    const suspension = setCompanyStatus({ companyId: f.company!.id, status: "SUSPENDED", actorId: f.platformAdmin.id, reason: "Security review" });
     release();
     const [po] = await Promise.all([creation, suspension]);
     await expect(db.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).resolves.toMatchObject({ status: "PENDING_APPROVAL" });

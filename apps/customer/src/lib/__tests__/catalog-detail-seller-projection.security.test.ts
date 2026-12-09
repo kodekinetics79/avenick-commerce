@@ -40,8 +40,9 @@ describe("catalog detail seller projection", () => {
       reviewSummary: { averageRating: null, reviewCount: 0 },
       verification: { type: "TRADE_LICENSE", reviewedAt },
     });
+    expect(dto.documents).toEqual([]);
     const serialized = JSON.stringify(dto);
-    for (const privateValue of ["documents", "fileUrl", "licence.pdf", "admin-1", "CR-PRIVATE", "user-private", "commissionRate", "4.9"]) {
+    for (const privateValue of ["fileUrl", "licence.pdf", "admin-1", "CR-PRIVATE", "user-private", "commissionRate", "4.9"]) {
       expect(serialized).not.toContain(privateValue);
     }
   });

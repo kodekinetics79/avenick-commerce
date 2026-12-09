@@ -56,6 +56,8 @@ export default async function SellerReturnsPage(props: {
     "returns.view",
     "returns.manage",
   ]);
+  const canManage =
+    membership.permissions.includes("*") || membership.permissions.includes("returns.manage");
 
   // A status nobody has named yet is still a fact about the record, so it is
   // shown as it reads rather than dropped or relabelled.
@@ -226,7 +228,7 @@ export default async function SellerReturnsPage(props: {
               label: t("returns.col.decision"),
               align: "end",
               render: (r) =>
-                r.status === "REQUESTED" ? (
+                canManage && r.status === "REQUESTED" ? (
                   // Two decisions of equal visual weight sitting a few pixels
                   // apart is how a return gets rejected by accident in a dense
                   // row. Approve is a real raised control; reject is a quiet one

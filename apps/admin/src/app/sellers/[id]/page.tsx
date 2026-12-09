@@ -3,7 +3,7 @@
 import { useState, useEffect, useId, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { CheckCircle2, XCircle, FileText } from "lucide-react";
+import { CheckCircle2, XCircle, FileText, MailPlus } from "lucide-react";
 import { format } from "date-fns";
 import { useTranslations } from "next-intl";
 import { isRecordId } from "@avenick/utils";
@@ -72,6 +72,8 @@ export default function SellerDetailPage() {
   const [sellerRejectReason, setSellerRejectReason] = useState("");
   const [sellerRejectError, setSellerRejectError] = useState<string | null>(null);
   const [sellerDecisionError, setSellerDecisionError] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [docNotice, setDocNotice] = useState<DocumentNotice | null>(null);
   const [docBusy, setDocBusy] = useState<string | null>(null);
@@ -174,6 +176,22 @@ export default function SellerDetailPage() {
       setSellerDecisionError(t("sellerDetail.errors.approvalNotRecorded"));
       setSubmitting(false);
       setSellerAction(null);
+    }
+  }
+
+  async function resendSetupInvitation() {
+    setInviteBusy(true);
+    setInviteNotice(null);
+    try {
+      const res = await fetch(`/api/admin/sellers/${id}/invite`, { method: "POST" });
+      const body = await res.json().catch(() => null);
+      setInviteNotice(res.ok && body?.success
+        ? t("sellerDetail.invitationSent")
+        : t("sellerDetail.invitationFailed"));
+    } catch {
+      setInviteNotice(t("sellerDetail.invitationFailed"));
+    } finally {
+      setInviteBusy(false);
     }
   }
 
@@ -556,6 +574,11 @@ export default function SellerDetailPage() {
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                {Boolean(s.requiresPasswordSetup) && (
+                  <Button variant="secondary" onClick={resendSetupInvitation} loading={inviteBusy} disabled={submitting || inviteBusy}>
+                    <MailPlus className="h-4 w-4" aria-hidden="true" /> {t("sellerDetail.resendInvitation")}
+                  </Button>
+                )}
                 <Button
                   variant="secondary"
                   onClick={approveSeller}
@@ -577,6 +600,7 @@ export default function SellerDetailPage() {
             </div>
 
             {sellerDecisionError && <DecisionNotice message={sellerDecisionError} />}
+            {inviteNotice && <DecisionNotice message={inviteNotice} />}
 
             {rejectSellerOpen && (
               <FieldWell

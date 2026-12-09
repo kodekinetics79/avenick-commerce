@@ -11,13 +11,14 @@ vi.mock("@avenick/database", () => ({
   getCartCompletions: mocks.getCartCompletions,
   getRelatedProducts: mocks.getRelatedProducts,
 }));
-vi.mock("@avenick/auth/rate-limit", () => ({
-  checkRateLimit: mocks.checkRateLimit,
-  clientIpFrom: () => "127.0.0.1",
-  // catalog-throttle reads the shared rule; an undefined RATE_LIMITS
-  // makes every route under test answer 500 for the wrong reason.
-  RATE_LIMITS: { catalogRead: { name: "catalog-read", limit: 120, windowMs: 60_000 } },
-}));
+vi.mock("@avenick/auth/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@avenick/auth/rate-limit")>();
+  return {
+    ...actual,
+    checkRateLimit: mocks.checkRateLimit,
+    clientIpFrom: () => "127.0.0.1",
+  };
+});
 // The route resolves its channel through @/lib/catalog-channel, which reads the
 // session. These cases are all public-channel, so the context is never
 // consulted — but the module still has to load, and next-auth cannot in this
@@ -104,6 +105,18 @@ describe("POST /api/cart/completions", () => {
   it("answers an empty basket without touching either service", async () => {
     const body = await (await post({ productIds: [] })).json();
     expect(body.data).toEqual([]);
+    expect(mocks.getCartCompletions).not.toHaveBeenCalled();
+    expect(mocks.getRelatedProducts).not.toHaveBeenCalled();
+  });
+
+  it("rejects an oversized anonymous basket before any catalogue service runs", async () => {
+    const response = await post({ productIds: Array.from({ length: 12_000 }, (_, index) => `bad-${index}`) });
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({
+      success: false,
+      error: "Request body is too large",
+    });
     expect(mocks.getCartCompletions).not.toHaveBeenCalled();
     expect(mocks.getRelatedProducts).not.toHaveBeenCalled();
   });

@@ -18,6 +18,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${url}`);
   },
 }));
+vi.mock("next/headers", () => ({ cookies: () => ({ get: () => undefined }) }));
 vi.mock("@/lib/auth-instance", () => ({ auth: vi.fn(async () => ({ user: { id: "owner-1" } })) }));
 vi.mock("@avenick/utils", () => ({ claimableDomainOf: () => "buyer.example" }));
 vi.mock("@avenick/database", () => ({

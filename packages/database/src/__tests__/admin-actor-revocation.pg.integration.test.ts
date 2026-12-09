@@ -42,7 +42,7 @@ run("platform admin actor revocation serialization", () => {
     const held = new Promise<void>((resolve) => { release = resolve; });
     let locked!: () => void;
     const signal = new Promise<void>((resolve) => { locked = resolve; });
-    const mutation = setCompanyStatus({ companyId: f.company.id, status: "SUSPENDED", actorId: f.actor.id, afterCompanyLock: async () => { locked(); await held; } });
+    const mutation = setCompanyStatus({ companyId: f.company.id, status: "SUSPENDED", actorId: f.actor.id, reason: "Security review", afterCompanyLock: async () => { locked(); await held; } });
     await signal;
     const suspension = setUserStatus({ userId: f.actor.id, status: "SUSPENDED", actorId: f.superAdmin.id, actorRole: "SUPER_ADMIN" });
     release();

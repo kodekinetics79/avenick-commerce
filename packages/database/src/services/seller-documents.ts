@@ -31,6 +31,7 @@ export const SELLER_DOCUMENT_TYPES: readonly DocumentType[] = [
 
 /** Enum → human label. Checked against the Prisma enum at compile time. */
 export const SELLER_DOCUMENT_TYPE_LABELS: Readonly<Record<DocumentType, string>> = {
+  DATASHEET: "Product data sheet",
   COMMERCIAL_REGISTRATION: "Commercial Registration (CR)",
   TRADE_LICENSE: "Trade License",
   VAT_CERTIFICATE: "VAT Certificate",

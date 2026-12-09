@@ -72,7 +72,7 @@ export function CookieConsent() {
 
   return (
     <section
-      className="fixed inset-x-gutter bottom-gutter z-[100] mx-auto max-w-4xl rounded-shell border border-border bg-surface-1 p-4 shadow-2xl sm:p-5"
+      className="relative z-[1] mx-auto my-4 w-[calc(100%-2rem)] max-w-4xl rounded-shell border border-border bg-surface-1 p-4 shadow-lg sm:p-5"
       aria-labelledby="cookie-consent-title"
       aria-describedby="cookie-consent-description"
       role="region"

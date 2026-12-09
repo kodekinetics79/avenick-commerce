@@ -14,8 +14,12 @@ describe("public catalog detail privacy DTO", () => {
       seller: { id: "seller", businessNameEn: "Seller", businessNameAr: null, tier: "VERIFIED", reviewSummary: { averageRating: 5, reviewCount: 1 }, city: "Dubai", country: "AE" },
       reviews: [{ id: "review", productId: "product", userId: "private-user", rating: 5, title: null, body: "Good", isVerified: true, createdAt: new Date(), user: { firstName: "A", lastName: "B" } }],
       listingHealth: 12, createdAt: new Date(), updatedAt: new Date(),
-      commercialMetadata: { purchasePrice: 1, landedCost: 2, vendorCode: "PRIVATE", sourceFingerprint: "PRIVATE" },
-      compliance: [{ fileUrl: "https://private.test/certificate.pdf", fileName: "secret-certificate.pdf", certificateNo: "CERT-PRIVATE" }],
+      commercialMetadata: {
+        manufacturerPartNumber: "1145A", uom: "EA", packQty: 10,
+        deliveryLeadTimeDays: 7, leadTimeText: "Usually 7 days", hsCode: "853669", incoterms: "DAP",
+        purchasePrice: 1, landedCost: 2, vendorCode: "PRIVATE", sourceFingerprint: "PRIVATE",
+      },
+      compliance: [{ id: "document-id", type: "ISO_CERTIFICATE", fileUrl: "https://private.test/certificate.pdf", fileName: "ISO-9001.pdf", issuingBody: "ISO body", validUntil: new Date("2027-12-31"), certificateNo: "CERT-PRIVATE" }],
       variants: [{
         id: "variant-selector", productId: "product", sku: "SKU-V", nameEn: "Blue", nameAr: null,
         attributes: { color: "blue" }, isActive: true,
@@ -32,9 +36,25 @@ describe("public catalog detail privacy DTO", () => {
     }]);
     expect(dto.images).toEqual([{ url: "https://images.test/item.png", altEn: null, altAr: null, isPrimary: true, sortOrder: 0 }]);
     expect(dto.brand).toEqual({ nameEn: "Mennekes", nameAr: "مينيكيس" });
+    expect(dto.commercial).toEqual({
+      manufacturerPartNumber: "1145A",
+      uom: "EA",
+      packQty: 10,
+      deliveryLeadTimeDays: 7,
+      leadTimeText: "Usually 7 days",
+      hsCode: "853669",
+      incoterms: "DAP",
+    });
+    expect(dto.documents).toEqual([{
+      id: "document-id",
+      type: "ISO_CERTIFICATE",
+      fileName: "ISO-9001.pdf",
+      issuingBody: "ISO body",
+      validUntil: new Date("2027-12-31"),
+    }]);
     const serialized = JSON.stringify(dto);
     for (const privateValue of [
-      "listingHealth", "updatedAt", "compliance", "fileUrl", "secret-certificate.pdf", "CERT-PRIVATE",
+      "listingHealth", "updatedAt", "compliance", "fileUrl", "certificate.pdf", "CERT-PRIVATE",
       "price-id", "variant-price-id", "private-brand-id", "private-user", "productId", "purchasePrice", "landedCost", "vendorCode", "sourceFingerprint", "PRIVATE",
     ]) expect(serialized).not.toContain(privateValue);
   });

@@ -11,7 +11,10 @@ import {
   browserDirectUploadsEnabled,
   isKeyInUploadNamespace,
 } from "@avenick/utils/browser-upload-policy";
-import { ONBOARDING_SELLER_STATUSES, requireSellerPermission } from "@/lib/auth";
+import {
+  ONBOARDING_SELLER_STATUSES,
+  requireSellerActionPermission as requireSellerPermission,
+} from "@/lib/auth";
 
 const DOCUMENT_POLICY = UPLOAD_POLICIES["seller-document"];
 

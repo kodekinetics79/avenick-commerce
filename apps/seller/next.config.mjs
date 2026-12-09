@@ -17,9 +17,10 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  * and the browser blocked images the config had already allowed. `imageOriginsFrom`
  * derives the second from the first so they cannot disagree again.
  */
+const objectStoragePatterns = objectStorageRemotePatterns();
 const remoteImagePatterns = [
   // Uploaded media (S3/MinIO/R2), resolved from env at build time.
-  ...objectStorageRemotePatterns(),
+  ...objectStoragePatterns,
   { protocol: "https", hostname: "*.avenick.com" },
   { protocol: "http", hostname: "localhost" },
   { protocol: "https", hostname: "placehold.co" },
@@ -53,12 +54,17 @@ const nextConfig = {
     const backend = process.env.NEXT_PUBLIC_SELLER_BACKEND_URL?.trim();
     const isLocalPreview = process.env.AVENICK_LOCAL_PREVIEW === "1";
     const isDevLike = process.env.NODE_ENV !== "production" || isLocalPreview;
+    const uploadOrigins = imageOriginsFrom(objectStoragePatterns, { isDev: isDevLike });
     return [
       securityHeadersRoute({
         imgSrc: imageOriginsFrom(remoteImagePatterns, {
           isDev: isDevLike,
         }),
-        connectSrc: backend ? [backend] : [],
+        // Browser-direct uploads are fetch/PUT requests to object storage, so
+        // the same configured endpoint that may serve images must also be an
+        // explicit connect-src. Without this the presign succeeds but the
+        // browser blocks the PUT before it reaches storage.
+        connectSrc: [...(backend ? [backend] : []), ...uploadOrigins],
         isDev: isDevLike,
       }),
     ];

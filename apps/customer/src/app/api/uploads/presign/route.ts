@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { auth } from "@/lib/auth-instance";
 import { BUYER_ROLES, checkRateLimit, guarded, jsonErr, jsonOk } from "@avenick/auth";
+import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 import {
   UPLOAD_PRESIGN_RATE_LIMIT,
   browserDirectUploadsEnabled,
@@ -47,7 +48,9 @@ export const POST = guarded({ auth, roles: BUYER_ROLES }, async ({ req, userId, 
     return jsonErr("Too many upload requests. Please try again shortly.", 429, requestId);
   }
 
-  const body = PresignSchema.parse(await req.json().catch(() => ({})));
+  const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+  if (!bodyResult.ok) return jsonErr(bodyResult.error, bodyResult.status, requestId);
+  const body = PresignSchema.parse(bodyResult.data);
 
   const decision = createPresignedUpload({
     // The namespace is derived from the authenticated session id alone. Nothing

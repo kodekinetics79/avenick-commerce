@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { AuditAction, db, RefreshTokenRevokedReason, UserRole, UserStatus } from "@avenick/database";
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { RegisterConsumerSchema } from "@avenick/types";
 import { fingerprintMatches, verifyPasswordResetToken } from "@/lib/password-reset";
@@ -50,7 +50,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body: unknown = await req.json().catch(() => null);
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 32 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    }
+    const body: unknown = bodyResult.data;
     const parsed = RedeemSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });

@@ -4,6 +4,7 @@ import { createCustomerReturnRequests, db } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyOrderScope, personalOrderScope } from "@/lib/order-access";
+import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export async function GET(req: NextRequest) {
   try {
@@ -66,16 +67,33 @@ export async function POST(req: NextRequest) {
     const userId = session?.user?.id;
     if (!userId) return NextResponse.json({ success: false, error: "Sign in to request a return." }, { status: 401 });
 
-    const body = await req.json();
-    const orderId = String(body.orderId ?? "").trim();
-    const reason = String(body.reason ?? "").trim();
-    const notes = String(body.notes ?? "").trim();
-    const selections = Array.isArray(body.items)
-      ? body.items.map((item: unknown) => {
+    let body: unknown;
+    try {
+      body = await readJsonBodyLimited(req);
+    } catch (error) {
+      const status = requestBodyErrorStatus(error);
+      if (status) {
+        return NextResponse.json(
+          { success: false, error: status === 413 ? "Request body is too large" : "Invalid JSON body" },
+          { status },
+        );
+      }
+      throw error;
+    }
+    const input = body && typeof body === "object" ? body as Record<string, unknown> : {};
+    const orderId = String(input.orderId ?? "").trim();
+    const reason = String(input.reason ?? "").trim();
+    const notes = String(input.notes ?? "").trim();
+    const selections = Array.isArray(input.items)
+      ? input.items.slice(0, 501).map((item: unknown) => {
           const value = item as { orderItemId?: unknown; quantity?: unknown };
           return { orderItemId: String(value.orderItemId ?? ""), quantity: Number(value.quantity) };
         })
       : [];
+
+    if (Array.isArray(input.items) && input.items.length > 500) {
+      return NextResponse.json({ success: false, error: "Too many return items." }, { status: 400 });
+    }
 
     if (!orderId) return NextResponse.json({ success: false, error: "Order is required." }, { status: 400 });
     if (reason.length < 3) return NextResponse.json({ success: false, error: "Add a reason." }, { status: 400 });

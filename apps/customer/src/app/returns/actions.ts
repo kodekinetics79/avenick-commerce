@@ -51,7 +51,9 @@ export async function createReturnRequest(
   try {
     const cookieHeader = cookieHeaderFromStore(store);
 
-    const selectedIds = formData.getAll("orderItemId").map(String);
+    const selectedValues = formData.getAll("orderItemId");
+    if (selectedValues.length > 500) return { error: m.invalid };
+    const selectedIds = selectedValues.map(String);
     const parsed = CreateReturnSchema.safeParse({
       orderId: formData.get("orderId"),
       reason: formData.get("reason"),

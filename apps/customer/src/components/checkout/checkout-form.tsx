@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Check, Info, ShoppingCart, Ticket
 import { useLocale, useTranslations } from "next-intl";
 import { Button, Dateline, EmptyState, Eyebrow, Input, Skeleton, StatusPill, Surface } from "@avenick/ui";
 import { cn, formatCurrency } from "@avenick/utils";
-import { cartQuantityChangeHref, useCartStore, type CartItem } from "@/stores/cart";
+import { cartItemsForChannel, cartQuantityChangeHref, useCartStore, type CartItem } from "@/stores/cart";
 import { summarizeCartCommercial } from "@/lib/cart-commercial";
 import { emptyMarketAddress, SUPPORTED_COUNTRIES } from "@/lib/market-context";
 import { copyFrom, LineFrame } from "@/app/cart/_money-path";
@@ -145,7 +145,9 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
   const t = useTranslations();
   const c = copyFrom(t);
   const locale = useLocale() === "ar" ? "ar" : "en";
-  const { items, clearCart } = useCartStore();
+  const { items: allItems, clearCart, setActiveChannel } = useCartStore();
+  const items = cartItemsForChannel(allItems, "B2C");
+  useEffect(() => setActiveChannel("B2C"), [setActiveChannel]);
   const paymentMethods = useMemo(() => paymentMethodsFor(mockPaymentsEnabled), [mockPaymentsEnabled]);
 
   const [step, setStep] = useState<Step>("address");

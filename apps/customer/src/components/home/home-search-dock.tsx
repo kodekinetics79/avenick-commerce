@@ -217,9 +217,9 @@ export function HomeSearchDock({ categories }: { categories: HomeSearchCategory[
 
       <div className="marketplace-popular-searches" aria-label={t("popularSearches")}>
         <span>{t("popularSearches")}</span>
-        <Link href="/search?q=cable">{t("popularCable")}</Link>
-        <Link href="/search?q=safety%20equipment">{t("popularSafety")}</Link>
-        <Link href="/search?q=electrical%20components">{t("popularElectrical")}</Link>
+        <Link href="/search?q=cable" className="u-focus">{t("popularCable")}</Link>
+        <Link href="/search?q=safety%20equipment" className="u-focus">{t("popularSafety")}</Link>
+        <Link href="/search?q=electrical%20components" className="u-focus">{t("popularElectrical")}</Link>
         {discovery?.available ? (
           <button
             type="button"

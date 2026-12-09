@@ -208,7 +208,7 @@ export const RegisterSellerSchema = z.object({
     .regex(/[A-Z]/, "Password must contain an uppercase letter")
     .regex(/[0-9]/, "Password must contain a number"),
   language: z.enum(LANGUAGE_VALUES).default("AR"),
-  acceptTerms: z.literal(true, { errorMap: () => ({ message: "You must accept the seller agreement" }) }),
+  acceptTerms: z.literal(true, { error: "You must accept the seller agreement" }),
 });
 
 export type RegisterSellerInput = z.infer<typeof RegisterSellerSchema>;

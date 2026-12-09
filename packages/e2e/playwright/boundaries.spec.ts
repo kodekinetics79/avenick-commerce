@@ -157,17 +157,17 @@ test.describe("the public view beacon", () => {
   });
 
   const GARBAGE = [
-    ["a body that is not JSON", "not json"],
-    ["an empty body", ""],
-    ["a productId that is not an id", JSON.stringify({ productId: "../../etc/passwd" })],
-    ["a body with no productId", JSON.stringify({})],
-    ["a body over the size cap", JSON.stringify({ productId: "x".repeat(600) })],
+    ["a body that is not JSON", "not json", 400],
+    ["an empty body", "", 400],
+    ["a productId that is not an id", JSON.stringify({ productId: "../../etc/passwd" }), 400],
+    ["a body with no productId", JSON.stringify({}), 400],
+    ["a body over the size cap", JSON.stringify({ productId: "x".repeat(600) }), 413],
   ] as const;
 
-  for (const [label, data] of GARBAGE) {
-    test(`POST /api/signals/view answers 400 to ${label}`, async ({ request }) => {
+  for (const [label, data, expectedStatus] of GARBAGE) {
+    test(`POST /api/signals/view answers ${expectedStatus} to ${label}`, async ({ request }) => {
       const response = await beacon(request, data);
-      expect(response.status(), `${label}: HTTP ${response.status()}`).toBe(400);
+      expect(response.status(), `${label}: HTTP ${response.status()}`).toBe(expectedStatus);
       const body = await response.json();
       expect(body.success).toBe(false);
       expect(typeof body.error).toBe("string");

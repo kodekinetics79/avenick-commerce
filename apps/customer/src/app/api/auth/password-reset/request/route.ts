@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { db, UserRole, UserStatus } from "@avenick/database";
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { safeReturnTo } from "@avenick/auth/safe-redirect";
 import { log } from "@avenick/observability";
 import { selfOrigin } from "@avenick/utils/portal-config";
@@ -110,7 +110,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body: unknown = await req.json().catch(() => null);
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    }
+    const body: unknown = bodyResult.data;
     const parsed = RequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

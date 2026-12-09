@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCartCompletions, getRelatedProducts, type Currency } from "@avenick/database";
-import { checkRateLimit, clientIpFrom, type RateLimitRule } from "@avenick/auth/rate-limit";
+import {
+  checkRateLimit,
+  clientIpFrom,
+  readJsonBodyLimited,
+  requestBodyErrorStatus,
+  type RateLimitRule,
+} from "@avenick/auth/rate-limit";
 import { toCatalogListDto } from "@/lib/catalog-list-dto";
 import { resolveCatalogChannel } from "@/lib/catalog-channel";
 
@@ -8,6 +14,7 @@ export const dynamic = "force-dynamic";
 
 const CURRENCIES = new Set<Currency>(["AED", "SAR", "QAR", "KWD", "OMR", "BHD", "USD"]);
 const MAX_BASKET_IDS = 50;
+const MAX_COMPLETIONS_BODY_BYTES = 16 * 1024;
 const CUID = /^c[a-z0-9]{20,32}$/;
 
 /**
@@ -43,7 +50,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json().catch(() => null)) as { productIds?: unknown; b2b?: unknown; currency?: unknown } | null;
+    let rawBody: unknown;
+    try {
+      rawBody = await readJsonBodyLimited(req, { maxBytes: MAX_COMPLETIONS_BODY_BYTES });
+    } catch (error) {
+      const status = requestBodyErrorStatus(error);
+      if (status) {
+        return NextResponse.json(
+          { success: false, error: status === 413 ? "Request body is too large" : "Invalid JSON body" },
+          { status, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      throw error;
+    }
+    const body = rawBody && typeof rawBody === "object"
+      ? (rawBody as { productIds?: unknown; b2b?: unknown; currency?: unknown })
+      : null;
     const ids = Array.isArray(body?.productIds)
       ? [...new Set(body!.productIds.filter((v): v is string => typeof v === "string" && CUID.test(v)))].slice(0, MAX_BASKET_IDS)
       : [];

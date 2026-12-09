@@ -42,12 +42,12 @@ import {
  * also what makes the refusal below testable in three lines.
  *
  * ── THE REFUSAL ────────────────────────────────────────────────────────────
- * NEXT_PUBLIC_PLATFORM_NAME is a documented, live override (DEPLOYMENT.md), and
- * this repository is named `manzil` because the brand has already been renamed
- * once. So the mark cannot be unconditional: an Avenick "A" standing next to a
- * wordmark that reads "Manzil" is a logo asserting a brand the deployment does
- * not have — a claim rendered as fact, which is LAW F's territory, and worse
- * than the plain letter it replaced precisely because it looks authoritative.
+ * NEXT_PUBLIC_PLATFORM_NAME is a documented, live override (DEPLOYMENT.md).
+ * Therefore the mark cannot be unconditional: an Avenick "A" standing next to
+ * a different deployment wordmark is a logo asserting a brand the deployment
+ * does not have — a claim rendered as fact, which is LAW F's territory, and
+ * worse than the plain letter it replaced precisely because it looks
+ * authoritative.
  *
  * Avenick gets the Avenick mark. Everyone else gets their own initial on the
  * plate that has always carried it. Both are true; only one is Avenick.

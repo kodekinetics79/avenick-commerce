@@ -12,7 +12,7 @@ import {
   REVIEW_RATING_MIN,
   REVIEW_TITLE_MAX_LENGTH,
 } from "@avenick/database";
-import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 
 /**
@@ -77,12 +77,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     if (!slug.success)
       return NextResponse.json({ success: false, error: "Product not found" }, { status: 404 });
 
-    let json: unknown;
-    try {
-      json = await req.json();
-    } catch {
-      return NextResponse.json({ success: false, error: "Invalid request body" }, { status: 400 });
-    }
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+    if (!bodyResult.ok) return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    const json: unknown = bodyResult.data;
     const parsed = ReviewSchema.safeParse(json);
     if (!parsed.success) {
       return NextResponse.json(

@@ -352,8 +352,7 @@ entirely.
 | **Rasterisers**               | `brandMarkDocument({ theme })` flattens to literal values with no `var()`, no `@media` and no `<style>`. Satori composites through resvg, which has **no CSS custom property support** and hands back an empty box with no error.                                                                                                                                                                   |
 
 **THE REFUSAL.** `platformName()` reads `NEXT_PUBLIC_PLATFORM_NAME` and falls back to
-`"Avenick"`; `DEPLOYMENT.md` documents the override and this repository is called
-`manzil` because the brand has already been renamed once. An unconditional Avenick "A"
+`"Avenick"`; `DEPLOYMENT.md` documents the override. An unconditional Avenick "A"
 beside a wordmark reading something else is **a logo asserting a brand the deployment
 does not have** — LAW F, and worse than the plain letter it replaced because it looks
 authoritative. So `<BrandMark>` renders the mark **only when the name is Avenick**, and

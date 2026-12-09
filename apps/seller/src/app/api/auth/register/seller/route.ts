@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash, createHmac } from "node:crypto";
 import { hashSellerPassword, isSellerRegistrationConflictError, registerSeller } from "@avenick/database";
 import { RegisterSellerSchema } from "@avenick/types";
-import { checkRateLimit, clientIpFrom, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 
 // node:crypto (the log pseudonym) and bcrypt have no edge build; pin the
@@ -42,7 +42,7 @@ function labelFor(field: string) {
  * One sentence per failed field, keeping Zod's own text (which names the
  * accepted values) rather than inventing a summary.
  */
-function describeValidationFailure(issues: readonly { path: (string | number)[]; message: string }[]) {
+function describeValidationFailure(issues: readonly { path: readonly PropertyKey[]; message: string }[]) {
   const fieldErrors: Record<string, string> = {};
   for (const issue of issues) {
     const field = issue.path.map(String).join(".") || "form";
@@ -114,12 +114,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json({ success: false, error: "The request body must be JSON." }, { status: 400 });
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 32 * 1024, maxArrayItems: 50, maxTotalNodes: 500 });
+    if (!bodyResult.ok) {
+      return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
     }
+    const body: unknown = bodyResult.data;
 
     const parsed = RegisterSellerSchema.safeParse(body);
     if (!parsed.success) {
@@ -168,10 +167,8 @@ export async function POST(req: NextRequest) {
             { status: 409 },
           );
         case "phone":
-          return NextResponse.json(
-            { success: false, field: "phone", error: "This phone number is already registered." },
-            { status: 409 },
-          );
+          log.info("register.seller: phone already registered", { path: PATH });
+          return NextResponse.json(APPLICATION_RECEIVED);
         default:
           throw e;
       }

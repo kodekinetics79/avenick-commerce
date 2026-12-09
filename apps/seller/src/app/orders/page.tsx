@@ -37,6 +37,8 @@ export default async function OrdersPage(props: { searchParams: Promise<{ status
     "orders.view",
     "orders.fulfill",
   ]);
+  const canFulfill =
+    membership.permissions.includes("*") || membership.permissions.includes("orders.fulfill");
   const { orders, total } = await getSellerOrderProjections(seller.id, {
     status: searchParams.status as never,
     limit: 50,
@@ -163,7 +165,7 @@ export default async function OrdersPage(props: { searchParams: Promise<{ status
 
         <SavedViews entity="orders" basePath="/orders" views={savedViews} />
 
-        <OrdersTable rows={rows} total={total} />
+        <OrdersTable rows={rows} total={total} canFulfill={canFulfill} />
       </div>
     </SellerLayout>
   );

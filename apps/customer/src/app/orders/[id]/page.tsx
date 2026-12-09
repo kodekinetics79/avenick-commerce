@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { MainLayout } from "@/components/layout/main-layout";
+import { B2BShell } from "@/components/b2b/b2b-shell";
 import {
   Button,
   CellGrid,
@@ -258,8 +259,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const historyHref = isCompanyOrder ? "/b2b/orders" : "/account/orders";
   const returnHref = isCompanyOrder ? "/b2b/returns" : "/returns";
 
-  return (
-    <MainLayout>
+  const content = (
       <div className="mx-auto max-w-6xl px-4 py-block">
         <Link
           href={historyHref}
@@ -611,6 +611,12 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
           )}
         </Dateline>
       </div>
-    </MainLayout>
+  );
+  return isCompanyOrder ? (
+    <B2BShell workspace={company?.company.nameEn} role={company?.member.role}>
+      {content}
+    </B2BShell>
+  ) : (
+    <MainLayout>{content}</MainLayout>
   );
 }

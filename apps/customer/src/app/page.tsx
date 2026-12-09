@@ -636,9 +636,9 @@ function OperationsShelf({
             as="article"
             index={index}
             key={product.id}
-            className="marketplace-shelf-item max-md:[&[data-reveal][data-reveal-state=hidden]]:opacity-100 max-md:[&[data-reveal][data-reveal-state=hidden]]:[transform:none]"
+            className="marketplace-shelf-item [&[data-reveal][data-reveal-state=hidden]]:opacity-100 max-md:[&[data-reveal][data-reveal-state=hidden]]:[transform:none]"
           >
-            <Link href={`/products/${product.slug}`} className="marketplace-shelf-link">
+            <Link href={`/products/${product.slug}`} className="marketplace-shelf-link u-focus">
               <span className="marketplace-shelf-image">
                 {product.imageUrl ? (
                   <Image
@@ -705,7 +705,10 @@ async function MarketplaceBrandStrip({
         <ul>
           {brands.slice(0, 8).map((brand) => (
             <li key={brand["slug"] as string}>
-              <Link href={`/products?brand=${encodeURIComponent(brand["slug"] as string)}`}>
+              <Link
+                href={`/products?brand=${encodeURIComponent(brand["slug"] as string)}`}
+                className="u-focus rounded-nested"
+              >
                 <img
                   src={brand["logoUrl"] as string}
                   alt={locale === "ar" ? brand["nameAr"] || brand["nameEn"] : brand["nameEn"]}

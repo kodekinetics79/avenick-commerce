@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { db, AuditAction, type Country, type Language, type SellerStatus, type SellerTier, type SellerType } from "../index";
-import { requireCurrentAdminActor } from "./checkout-invariants";
+import { lockSellerCommercialRows, lockUserCommerceRows, requireCurrentAdminActor } from "./checkout-invariants";
 
 /**
  * Seller self-registration.
@@ -236,7 +236,13 @@ export async function registerSeller(input: SellerRegistrationInput): Promise<Se
 //      hiding it from them would only produce a confusing failure.
 
 /** What an administrator may set that a self-registering applicant may not. */
-export interface AdminSellerCreationInput extends SellerRegistrationInput {
+export interface AdminSellerCreationInput extends Omit<SellerRegistrationInput, "passwordHash"> {
+  /**
+   * Null only for an emailed setup invitation. A null-password identity cannot
+   * authenticate through credentials; createSellerAccount refuses it unless a
+   * delivery callback succeeds inside the same transaction.
+   */
+  passwordHash: string | null;
   /**
    * The status the organisation opens in. PENDING_REVIEW puts it in the same
    * queue a self-registration lands in; ACTIVE lets it trade at once and
@@ -251,6 +257,123 @@ export interface AdminSellerCreationInput extends SellerRegistrationInput {
 
 export interface AdminSellerCreationResult extends SellerRegistrationResult {
   status: SellerStatus;
+  delivery?: AdminSellerInvitationDelivery;
+  /** False means provider acceptance succeeded but its receipt remains PENDING in the audit row. */
+  auditFinalized?: boolean;
+}
+
+export interface AdminSellerInvitationCandidate extends SellerRegistrationResult {
+  ownerEmail: string;
+  ownerName: string;
+  businessName: string;
+  language: Language;
+  passwordHash: null;
+}
+
+export interface AdminSellerInvitationDelivery {
+  /** Provider acceptance identifier; delivery to the final inbox is asynchronous. */
+  providerMessageId: string;
+}
+
+export interface AdminSellerCreationOptions {
+  /**
+   * Runs after the creation transaction commits. A rejection triggers a
+   * compare-and-delete compensation transaction; an accepted message never
+   * waits inside an interactive database transaction.
+   */
+  deliverInvitation?: (
+    candidate: AdminSellerInvitationCandidate,
+  ) => Promise<AdminSellerInvitationDelivery>;
+}
+
+export class SellerInvitationRollbackError extends Error {
+  constructor() {
+    super("Invitation delivery failed and the pending seller shell could not be rolled back safely");
+    this.name = "SellerInvitationRollbackError";
+  }
+}
+
+export async function retrySellerInvitation(
+  sellerId: string,
+  actorId: string,
+  deliverInvitation: (
+    candidate: AdminSellerInvitationCandidate,
+  ) => Promise<AdminSellerInvitationDelivery>,
+): Promise<AdminSellerInvitationDelivery> {
+  const candidate = await db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, actorId);
+    await lockSellerCommercialRows(tx, [sellerId]);
+    const seller = await tx.sellerProfile.findUnique({
+      where: { id: sellerId },
+      select: {
+        id: true,
+        status: true,
+        businessNameEn: true,
+        user: { select: { id: true, email: true, firstName: true, passwordHash: true, role: true, language: true, deletedAt: true } },
+      },
+    });
+    if (
+      !seller || seller.status !== "PENDING_REVIEW" || seller.user.role !== "SELLER_OWNER" ||
+      seller.user.deletedAt || seller.user.passwordHash !== null
+    ) {
+      throw new Error("Only a pending seller owner who has not set a password can receive a setup invitation");
+    }
+    const createAudit = await tx.auditLog.findFirst({
+      where: { sellerId, entityType: "SellerProfile", entityId: sellerId, action: AuditAction.CREATE },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, after: true },
+    });
+    if (!createAudit) throw new Error("The seller has no auditable invitation origin");
+    return {
+      userId: seller.user.id,
+      sellerId: seller.id,
+      ownerEmail: seller.user.email,
+      ownerName: seller.user.firstName,
+      businessName: seller.businessNameEn,
+      language: seller.user.language,
+      passwordHash: null as null,
+      auditId: createAudit.id,
+      auditAfter: createAudit.after,
+    };
+  });
+
+  let delivery: AdminSellerInvitationDelivery;
+  try {
+    delivery = await deliverInvitation(candidate);
+  } catch (error) {
+    await db.auditLog.create({
+      data: {
+        actorId,
+        sellerId,
+        entityType: "SellerInvitation",
+        entityId: sellerId,
+        action: AuditAction.UPDATE,
+        after: { invitationDelivery: "RETRY_FAILED" },
+      },
+    }).catch(() => undefined);
+    throw error;
+  }
+
+  const prior = candidate.auditAfter && typeof candidate.auditAfter === "object" && !Array.isArray(candidate.auditAfter)
+    ? candidate.auditAfter as Record<string, unknown>
+    : {};
+  await db.$transaction([
+    db.auditLog.update({
+      where: { id: candidate.auditId },
+      data: { after: { ...prior, invitationDelivery: "PROVIDER_ACCEPTED", invitationProviderMessageId: delivery.providerMessageId } },
+    }),
+    db.auditLog.create({
+      data: {
+        actorId,
+        sellerId,
+        entityType: "SellerInvitation",
+        entityId: sellerId,
+        action: AuditAction.UPDATE,
+        after: { invitationDelivery: "RESENT", invitationProviderMessageId: delivery.providerMessageId },
+      },
+    }),
+  ]);
+  return delivery;
 }
 
 /**
@@ -260,11 +383,19 @@ export interface AdminSellerCreationResult extends SellerRegistrationResult {
 export async function createSellerAccount(
   input: AdminSellerCreationInput,
   actorId: string,
+  options: AdminSellerCreationOptions = {},
 ): Promise<AdminSellerCreationResult> {
   const email = input.email.trim().toLowerCase();
   const crNumber = input.crNumber.trim();
   const phone = nullableText(input.phone);
   const status: SellerStatus = input.status ?? "PENDING_REVIEW";
+
+  if (input.passwordHash === null && status === "ACTIVE") {
+    throw new Error("An ACTIVE seller owner must already have a password credential");
+  }
+  if (input.passwordHash === null && !options.deliverInvitation) {
+    throw new Error("Invitation delivery is required for a null-password seller owner");
+  }
 
   if (input.commissionRate !== undefined) {
     // Guarded here as well as at the form: this is the number every settlement
@@ -276,7 +407,7 @@ export async function createSellerAccount(
   }
 
   try {
-    return await db.$transaction(async (tx) => {
+    const created = await db.$transaction(async (tx) => {
       // Opening an account ACTIVE skips the review queue entirely, so it is
       // held to the higher role. Creating one for the queue is ordinary admin
       // work.
@@ -329,7 +460,7 @@ export async function createSellerAccount(
       // an admin-created account distinguishable from a self-registration in
       // the audit trail, which matters when asking later why a seller was
       // trading without ever appearing in the queue.
-      await tx.auditLog.create({
+      const audit = await tx.auditLog.create({
         data: {
           actorId,
           sellerId: seller.id,
@@ -343,12 +474,112 @@ export async function createSellerAccount(
             ownerUserId: user.id,
             createdBy: "admin",
             openedWithoutReview: seller.status === "ACTIVE",
+            invitationDelivery: input.passwordHash === null ? "PENDING" : "NOT_REQUIRED",
+          },
+        },
+        select: { id: true, after: true },
+      });
+
+      return {
+        userId: user.id,
+        sellerId: seller.id,
+        status: seller.status,
+        auditId: audit.id,
+        auditAfter: audit.after,
+      };
+    });
+
+    if (input.passwordHash !== null) {
+      return { userId: created.userId, sellerId: created.sellerId, status: created.status };
+    }
+
+    let delivery: AdminSellerInvitationDelivery;
+    try {
+      delivery = await options.deliverInvitation!({
+        userId: created.userId,
+        sellerId: created.sellerId,
+        ownerEmail: email,
+        ownerName: input.firstName.trim(),
+        businessName: input.businessNameEn.trim(),
+        language: input.language,
+        passwordHash: null,
+      });
+    } catch (deliveryError) {
+      try {
+        await db.$transaction(async (tx) => {
+          await lockUserCommerceRows(tx, [actorId, created.userId]);
+          await lockSellerCommercialRows(tx, [created.sellerId]);
+          const [seller, owner, audit] = await Promise.all([
+            tx.sellerProfile.findUnique({
+              where: { id: created.sellerId },
+              select: { id: true, userId: true, status: true },
+            }),
+            tx.user.findUnique({
+              where: { id: created.userId },
+              select: { id: true, role: true, passwordHash: true },
+            }),
+            tx.auditLog.findUnique({
+              where: { id: created.auditId },
+              select: { id: true, actorId: true, sellerId: true },
+            }),
+          ]);
+          if (
+            !seller || seller.userId !== created.userId || seller.status !== "PENDING_REVIEW" ||
+            !owner || owner.role !== "SELLER_OWNER" || owner.passwordHash !== null ||
+            !audit || audit.actorId !== actorId || audit.sellerId !== created.sellerId
+          ) {
+            throw new Error("Seller invitation state changed before compensation");
+          }
+          await tx.auditLog.delete({ where: { id: created.auditId } });
+          await tx.sellerProfile.delete({ where: { id: created.sellerId } });
+          await tx.user.delete({ where: { id: created.userId } });
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              entityType: "SellerInvitation",
+              entityId: created.sellerId,
+              action: AuditAction.DELETE,
+              after: {
+                result: "ROLLED_BACK",
+                reason: "DELIVERY_FAILED",
+                ownerUserId: created.userId,
+              },
+            },
+          });
+        });
+      } catch {
+        throw new SellerInvitationRollbackError();
+      }
+      throw deliveryError;
+    }
+
+    let auditFinalized = true;
+    try {
+      const prior = created.auditAfter && typeof created.auditAfter === "object" && !Array.isArray(created.auditAfter)
+        ? created.auditAfter as Record<string, unknown>
+        : {};
+      await db.auditLog.update({
+        where: { id: created.auditId },
+        data: {
+          after: {
+            ...prior,
+            invitationDelivery: "PROVIDER_ACCEPTED",
+            invitationProviderMessageId: delivery.providerMessageId,
           },
         },
       });
-
-      return { userId: user.id, sellerId: seller.id, status: seller.status };
-    });
+    } catch {
+      // Delivery already happened and cannot be rolled back. Preserve the live
+      // setup link and the PENDING audit row instead of deleting a usable shell.
+      auditFinalized = false;
+    }
+    return {
+      userId: created.userId,
+      sellerId: created.sellerId,
+      status: created.status,
+      delivery,
+      auditFinalized,
+    };
   } catch (error) {
     if (isSellerRegistrationConflictError(error)) throw error;
     const field = conflictFieldFrom(error);

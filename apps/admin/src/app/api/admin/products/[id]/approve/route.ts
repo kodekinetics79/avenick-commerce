@@ -17,6 +17,12 @@ export async function PUT(_req: NextRequest, props: { params: Promise<{ id: stri
     const product = await approveProduct(params.id, admin.userId);
     return NextResponse.json({ success: true, data: product });
   } catch (error) {
+    if (error instanceof Error && error.name === "ProductApprovalEvidenceError") {
+      return NextResponse.json(
+        { success: false, error: error.message, code: "PRODUCT_EVIDENCE_INCOMPLETE" },
+        { status: 409 },
+      );
+    }
     // A stale-page refusal is an expected outcome, told apart from a failure
     // so the caller can reload instead of retrying a decision that cannot land.
     if (error instanceof ProductNotPendingError) {

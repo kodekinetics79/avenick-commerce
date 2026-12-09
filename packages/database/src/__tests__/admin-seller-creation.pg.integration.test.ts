@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "../index";
 import {
   SellerRegistrationConflictError,
   createSellerAccount,
+  retrySellerInvitation,
   type AdminSellerCreationInput,
 } from "../services/seller-registration";
 import { integrationSuite } from "../testing/integration-db";
@@ -107,6 +108,79 @@ run("admin-created seller accounts", () => {
       openedWithoutReview: false,
       status: "PENDING_REVIEW",
     });
+  });
+
+  it("creates a null-password pending shell only when invitation delivery succeeds", async () => {
+    const actorId = await makeActor("ADMIN", "invites");
+    const input = application("invited", { passwordHash: null });
+    const delivery = vi.fn(async () => ({ providerMessageId: "mail-provider-1" }));
+    const result = await createSellerAccount(input, actorId, { deliverInvitation: delivery });
+    userIds.push(result.userId);
+    sellerIds.push(result.sellerId);
+
+    expect(result.status).toBe("PENDING_REVIEW");
+    expect(delivery).toHaveBeenCalledWith(expect.objectContaining({
+      userId: result.userId,
+      sellerId: result.sellerId,
+      ownerEmail: input.email,
+      passwordHash: null,
+    }));
+    const owner = await db.user.findUniqueOrThrow({ where: { id: result.userId } });
+    expect(owner.passwordHash).toBeNull();
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { entityType: "SellerProfile", entityId: result.sellerId, action: "CREATE" },
+    });
+    expect(audit.after).toMatchObject({
+      invitationDelivery: "PROVIDER_ACCEPTED",
+      invitationProviderMessageId: "mail-provider-1",
+    });
+  });
+
+  it("rolls the owner, seller and audit back when invitation delivery fails", async () => {
+    const actorId = await makeActor("ADMIN", "mailfails");
+    const input = application("mailfails", { passwordHash: null });
+
+    await expect(createSellerAccount(input, actorId, {
+      deliverInvitation: async () => { throw new Error("provider refused"); },
+    })).rejects.toThrow("provider refused");
+    await expect(db.user.findUnique({ where: { email: input.email } })).resolves.toBeNull();
+    await expect(db.sellerProfile.findUnique({ where: { crNumber: input.crNumber } })).resolves.toBeNull();
+  });
+
+  it("retries a durable pending invitation for an owner who still has no password", async () => {
+    const actorId = await makeActor("ADMIN", "retryinvite");
+    const result = await createSellerAccount(
+      application("retryinvite", { passwordHash: null }),
+      actorId,
+      { deliverInvitation: async () => ({ providerMessageId: "mail-provider-initial" }) },
+    );
+    userIds.push(result.userId);
+    sellerIds.push(result.sellerId);
+    const resend = vi.fn(async () => ({ providerMessageId: "mail-provider-retry" }));
+
+    await expect(retrySellerInvitation(result.sellerId, actorId, resend))
+      .resolves.toEqual({ providerMessageId: "mail-provider-retry" });
+    expect(resend).toHaveBeenCalledWith(expect.objectContaining({
+      userId: result.userId,
+      sellerId: result.sellerId,
+      passwordHash: null,
+    }));
+    const retryAudit = await db.auditLog.findFirstOrThrow({
+      where: { sellerId: result.sellerId, entityType: "SellerInvitation" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(retryAudit.after).toMatchObject({
+      invitationDelivery: "RESENT",
+      invitationProviderMessageId: "mail-provider-retry",
+    });
+  });
+
+  it("refuses a null-password shell with no delivery callback", async () => {
+    const actorId = await makeActor("ADMIN", "nodellivery");
+    const input = application("nodellivery", { passwordHash: null });
+
+    await expect(createSellerAccount(input, actorId)).rejects.toThrow(/invitation delivery is required/i);
+    await expect(db.user.findUnique({ where: { email: input.email } })).resolves.toBeNull();
   });
 
   it("refuses to open an account for trading below SUPER_ADMIN, and creates nothing", async () => {

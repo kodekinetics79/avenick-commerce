@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth-instance";
 import { guarded, jsonOk, ApiError, ADMIN_ROLES } from "@avenick/auth";
 import { setReturnStatus, ReturnStatus } from "@avenick/database";
 import { z } from "zod";
+import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 
 const BodySchema = z.object({
   status: z.nativeEnum(ReturnStatus),
@@ -11,7 +12,9 @@ const BodySchema = z.object({
 });
 
 export const PATCH = guarded({ auth, roles: ADMIN_ROLES }, async ({ req, params, userId }) => {
-  const body = BodySchema.parse(await req.json());
+  const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+  if (!bodyResult.ok) throw new ApiError(bodyResult.error, bodyResult.status);
+  const body = BodySchema.parse(bodyResult.data);
 
   try {
     const ret = await setReturnStatus({

@@ -5,7 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { isValidIban, normaliseIban, updateSellerSettings } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { z } from "zod";
-import { requireSellerPermission } from "@/lib/auth";
+import { requireSellerActionPermission as requireSellerPermission } from "@/lib/auth";
 
 export type SettingsActionState = {
   ok?: boolean;
@@ -77,7 +77,7 @@ function pick(formData: FormData, keys: readonly string[]): Record<string, strin
 }
 
 /**
- * requireSellerPermission signals a missing capability by throwing a plain
+ * The action permission helper signals a missing capability by throwing a plain
  * Error ("Seller permission required: …"). That one case is reported inline,
  * because the form must not describe a revoked permission as a network
  * failure. Everything else — redirect()/notFound() (which throw by design so
@@ -86,10 +86,10 @@ function pick(formData: FormData, keys: readonly string[]): Record<string, strin
  */
 async function requireSettingsActor(
   t: (key: string, values?: Record<string, string | number>) => string,
-): Promise<{ sellerId: string; userId: string } | { error: string }> {
+): Promise<{ sellerId: string; userId: string; isOwner: boolean } | { error: string }> {
   try {
     const { seller, userId } = await requireSellerPermission("settings.manage");
-    return { sellerId: seller.id, userId };
+    return { sellerId: seller.id, userId, isOwner: userId === seller.userId };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Seller permission required")) {
       return { error: t("settingsErrors.permissionWithdrawn") };
@@ -133,6 +133,7 @@ export async function updateSellerBankAction(
   const t = await getTranslations("sellerRelations");
   const actor = await requireSettingsActor(t);
   if ("error" in actor) return { error: actor.error };
+  if (!actor.isOwner) return { error: t("settingsErrors.payoutOwnerRequired") };
   const { sellerId, userId } = actor;
 
   let bank: z.infer<ReturnType<typeof bankSchema>>;

@@ -3,7 +3,12 @@ import { recordProductView } from "@avenick/database";
 import { log } from "@avenick/observability";
 // Narrow subpath on purpose: the package barrel pulls in next-auth, which is
 // unnecessary here and breaks tests that never touch authentication.
-import { checkRateLimit, clientIpFrom, reserveRateLimit, type RateLimitRule } from "@avenick/auth/rate-limit";
+import {
+  checkRateLimit,
+  clientIpFrom,
+  reserveRateLimit,
+  type RateLimitRule,
+} from "@avenick/auth/rate-limit";
 import { z } from "zod";
 
 /**
@@ -67,7 +72,11 @@ const SIGNAL_INGEST_LIMIT: RateLimitRule = { name: "signal-view", limit: 120, wi
  * addresses; nothing that is both public and login-free can. Trending is a
  * measure of attention, not an audited figure, and nothing financial reads it.
  */
-const SIGNAL_DEDUP_FENCE: RateLimitRule = { name: "signal-view-dedup", limit: 1, windowMs: 24 * 60 * 60_000 };
+const SIGNAL_DEDUP_FENCE: RateLimitRule = {
+  name: "signal-view-dedup",
+  limit: 1,
+  windowMs: 24 * 60 * 60_000,
+};
 
 /**
  * Salt for the fence key.
@@ -86,7 +95,10 @@ const ViewSignalSchema = z.object({
   // A cuid. Shape-checked so nothing arbitrary reaches a query or a fence key;
   // whether the id names a real product is the foreign key's business, not this
   // route's, and an unknown id is answered "ignored" rather than looked up.
-  productId: z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  productId: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/),
 });
 
 /** Biggest body this route will read. A view signal is one short id. */
@@ -117,7 +129,10 @@ function accepted(outcome: "counted" | "duplicate" | "ignored" | "unavailable") 
   // of it, and there is nothing for it to do in any case. `outcome` is reported
   // truthfully — "counted" and "unavailable" are different facts, and a client
   // that logs them as one loses the ability to notice the signal has stopped.
-  return NextResponse.json({ success: true, outcome }, { status: 202, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(
+    { success: true, outcome },
+    { status: 202, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -145,7 +160,10 @@ export async function POST(req: NextRequest) {
     // and chunked requests, and is client-controlled when present.
     const declaredLength = Number(req.headers.get("content-length") ?? 0);
     if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-      return NextResponse.json({ success: false, error: "Body too large." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(
+        { success: false, error: "Body too large." },
+        { status: 413, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     // Read as text and parse by hand: navigator.sendBeacon — the right way for a
@@ -163,7 +181,10 @@ export async function POST(req: NextRequest) {
         received += value.byteLength;
         if (received > MAX_BODY_BYTES) {
           await reader.cancel().catch(() => undefined);
-          return NextResponse.json({ success: false, error: "Body too large." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+          return NextResponse.json(
+            { success: false, error: "Body too large." },
+            { status: 413, headers: { "Cache-Control": "no-store" } },
+          );
         }
         chunks.push(value);
       }
@@ -184,13 +205,19 @@ export async function POST(req: NextRequest) {
 
     const parsed = ViewSignalSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ success: false, error: "Invalid signal." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(
+        { success: false, error: "Invalid signal." },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
     }
     const { productId } = parsed.data;
 
     const now = new Date();
     const day = now.toISOString().slice(0, 10);
-    const fence = await reserveRateLimit(SIGNAL_DEDUP_FENCE, await fenceKey(clientIp, productId, day));
+    const fence = await reserveRateLimit(
+      SIGNAL_DEDUP_FENCE,
+      await fenceKey(clientIp, productId, day),
+    );
     if (!fence.ok) return accepted("duplicate");
 
     // recordProductView does not throw: it returns what happened. A reservation

@@ -41,6 +41,10 @@ services:
     environment:
       MINIO_ROOT_USER: avenick_access
       MINIO_ROOT_PASSWORD: avenick_secret
+      # Browser-direct seller uploads use presigned PUTs. Keep the local seller
+      # origins explicit so development exercises the same CORS boundary as
+      # production object storage instead of silently bypassing it.
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:3001,http://localhost:13101"
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -55,7 +59,10 @@ services:
 
   # MinIO bucket creation on startup
   minio-init:
-    image: minio/mc:latest
+    # The server image also ships /usr/bin/mc. The former minio/mc image name is
+    # no longer published and made a fresh `docker compose up` fail before the
+    # bucket could be created.
+    image: minio/minio:latest
     container_name: avenick_minio_init
     depends_on:
       minio:

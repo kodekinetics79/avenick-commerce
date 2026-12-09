@@ -4,6 +4,7 @@ import { DocumentNotPendingError, reviewDocument } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { isRecordId } from "@avenick/utils";
 import { z } from "zod";
+import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 
 // A rejection reason is written to the audit log and shown to the seller, so
 // it must be a real sentence, not an empty string or an arbitrary payload.
@@ -19,7 +20,9 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
     if (!admin) return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
     if (!isRecordId(params.id))
       return NextResponse.json({ success: false, error: "Not found" }, { status: 404 });
-    const parsed = RejectSchema.safeParse(await req.json().catch(() => null));
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 16 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+    if (!bodyResult.ok) return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    const parsed = RejectSchema.safeParse(bodyResult.data);
     if (!parsed.success)
       return NextResponse.json({ success: false, error: "Reason required" }, { status: 400 });
     const doc = await reviewDocument(params.id, "REJECTED", admin.userId, parsed.data.reason);

@@ -88,6 +88,11 @@ describe("ProductCard on a quote-only catalogue", () => {
     expect(screen.getByText(quoteOnly.category)).toBeTruthy();
   });
 
+  it("shows the manufacturer part number that can match a catalogue search", () => {
+    render(<ProductCard {...quoteOnly} manufacturerPartNumber="1145A" />);
+    expect(screen.getByText("1145A")).toBeTruthy();
+  });
+
   it("leaves the eyebrow out, not blank, when there is nothing to file it under", () => {
     const { container } = render(<ProductCard {...quoteOnly} category={undefined} />);
     expect(container.querySelector(".u-micro")).toBeNull();

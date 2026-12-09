@@ -3,7 +3,9 @@ import { db } from "../index";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 import {
   DocumentNotPendingError,
+  ProductApprovalEvidenceError,
   ProductNotPendingError,
+  SellerApprovalEvidenceError,
   SellerNotPendingError,
   approveProduct,
   approveSeller,
@@ -39,7 +41,11 @@ let categoryId = "";
 let productSeq = 0;
 let documentSeq = 0;
 
-async function makeProduct(status: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "SUPPRESSED" | "REJECTED", publishedAt: Date | null = null) {
+async function makeProduct(
+  status: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "SUPPRESSED" | "REJECTED",
+  publishedAt: Date | null = null,
+  approvalReady = false,
+) {
   productSeq += 1;
   const product = await db.product.create({
     data: {
@@ -54,6 +60,12 @@ async function makeProduct(status: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "SUPP
     },
   });
   created.products.push(product.id);
+  if (approvalReady) {
+    await Promise.all([
+      db.productImage.create({ data: { productId: product.id, url: `https://example.test/${product.id}.jpg`, isPrimary: true } }),
+      db.productPrice.create({ data: { productId: product.id, type: "B2B", currency: "AED", price: 10, isActive: true } }),
+    ]);
+  }
   return product;
 }
 
@@ -81,7 +93,10 @@ async function makeDocument(type: "TRADE_LICENSE" | "VAT_CERTIFICATE", status: "
  * the first case's outcome.
  */
 let applicantSeq = 0;
-async function makeApplicant(status: "PENDING_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED") {
+async function makeApplicant(
+  status: "PENDING_REVIEW" | "ACTIVE" | "REJECTED" | "SUSPENDED",
+  approvalReady = false,
+) {
   applicantSeq += 1;
   const owner = await db.user.create({
     data: { email: `${stamp}-applicant${applicantSeq}@test.invalid`, firstName: "Applicant", lastName: `${applicantSeq}`, role: "SELLER_OWNER", status: "ACTIVE" },
@@ -91,6 +106,23 @@ async function makeApplicant(status: "PENDING_REVIEW" | "ACTIVE" | "REJECTED" | 
     data: { userId: owner.id, businessNameEn: `Applicant ${applicantSeq} ${stamp}`, crNumber: `CR-${stamp}-a${applicantSeq}`, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status },
   });
   created.sellers.push(seller.id);
+  if (approvalReady) {
+    for (const type of ["COMMERCIAL_REGISTRATION", "TRADE_LICENSE"] as const) {
+      const document = await db.sellerDocument.create({
+        data: {
+          sellerId: seller.id,
+          type,
+          status: "APPROVED",
+          fileUrl: `${sellerDocumentKeyPrefix(seller.id)}${type.toLowerCase()}-${stamp}.pdf`,
+          fileName: `${type.toLowerCase()}.pdf`,
+          reviewedAt: new Date(),
+          reviewedBy: adminId,
+          expiryDate: new Date(Date.now() + 86_400_000),
+        },
+      });
+      created.documents.push(document.id);
+    }
+  }
   return seller;
 }
 
@@ -128,8 +160,18 @@ afterAll(async () => {
 });
 
 run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
-  it("approves a listing that is awaiting review and stamps publishedAt", async () => {
+  it("refuses approval when the listing has no primary image or active positive price", async () => {
     const product = await makeProduct("PENDING_REVIEW");
+    await expect(approveProduct(product.id, adminId)).rejects.toBeInstanceOf(ProductApprovalEvidenceError);
+    await expect(db.product.findUniqueOrThrow({ where: { id: product.id } })).resolves.toMatchObject({
+      status: "PENDING_REVIEW",
+      isPubliclyDiscoverable: false,
+    });
+    expect(await db.auditLog.count({ where: { entityType: "Product", entityId: product.id } })).toBe(0);
+  });
+
+  it("approves a listing that is awaiting review and stamps publishedAt", async () => {
+    const product = await makeProduct("PENDING_REVIEW", null, true);
     const approved = await approveProduct(product.id, adminId);
     expect(approved.status).toBe("ACTIVE");
     expect(approved.publishedAt).toBeInstanceOf(Date);
@@ -149,7 +191,7 @@ run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
   });
 
   it("refuses a second decision on a listing another admin already approved", async () => {
-    const product = await makeProduct("PENDING_REVIEW");
+    const product = await makeProduct("PENDING_REVIEW", null, true);
     await approveProduct(product.id, adminId);
     await expect(rejectProduct(product.id, adminId, "Second reviewer disagreed")).rejects.toMatchObject({ name: "ProductNotPendingError", currentStatus: "ACTIVE" });
     await expect(db.product.findUniqueOrThrow({ where: { id: product.id } })).resolves.toMatchObject({ status: "ACTIVE" });
@@ -247,8 +289,17 @@ run("admin document decisions compare-and-set on PENDING_REVIEW", () => {
 });
 
 run("admin seller decisions compare-and-set on PENDING_REVIEW", () => {
-  it("approves an application that is awaiting review", async () => {
+  it("refuses approval when required reviewed evidence is absent", async () => {
     const applicant = await makeApplicant("PENDING_REVIEW");
+    await expect(approveSeller(applicant.id, adminId)).rejects.toBeInstanceOf(SellerApprovalEvidenceError);
+    await expect(db.sellerProfile.findUniqueOrThrow({ where: { id: applicant.id } })).resolves.toMatchObject({
+      status: "PENDING_REVIEW",
+    });
+    expect(await db.auditLog.count({ where: { entityType: "SellerProfile", entityId: applicant.id } })).toBe(0);
+  });
+
+  it("approves an application that is awaiting review", async () => {
+    const applicant = await makeApplicant("PENDING_REVIEW", true);
     const approved = await approveSeller(applicant.id, adminId);
     expect(approved.status).toBe("ACTIVE");
     const audit = await db.auditLog.findMany({ where: { entityType: "SellerProfile", entityId: applicant.id, action: "APPROVE" } });
@@ -304,7 +355,7 @@ run("admin seller decisions compare-and-set on PENDING_REVIEW", () => {
   });
 
   it("refuses to re-approve an application it just approved", async () => {
-    const applicant = await makeApplicant("PENDING_REVIEW");
+    const applicant = await makeApplicant("PENDING_REVIEW", true);
     await approveSeller(applicant.id, adminId);
     await expect(approveSeller(applicant.id, adminId)).rejects.toMatchObject({ name: "SellerNotPendingError", currentStatus: "ACTIVE" });
     expect(await db.auditLog.count({ where: { entityType: "SellerProfile", entityId: applicant.id, action: "APPROVE" } })).toBe(1);

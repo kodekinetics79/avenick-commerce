@@ -4,7 +4,7 @@ import { db } from "@avenick/database";
 import { log } from "@avenick/observability";
 // Narrow subpath on purpose: the package barrel pulls in next-auth, which is
 // unnecessary here and breaks tests that never touch authentication.
-import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
+import { checkRateLimit, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { z } from "zod";
 
 // The same category list the support page renders; anything else is stored
@@ -72,7 +72,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "An active account is required to open a ticket." }, { status: 403 });
     }
 
-    const body = await req.json().catch(() => null);
+    const bodyResult = await readJsonBodyResult(req, { maxBytes: 32 * 1024, maxArrayItems: 10, maxTotalNodes: 100 });
+    if (!bodyResult.ok) return NextResponse.json({ success: false, error: bodyResult.error }, { status: bodyResult.status });
+    const body = bodyResult.data;
     const parsed = CreateTicketSchema.safeParse(body);
     if (!parsed.success) {
       const first = parsed.error.issues[0]?.message ?? "Invalid ticket.";

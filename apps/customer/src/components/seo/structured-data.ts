@@ -14,7 +14,12 @@
  * No SearchAction. It fed the sitelinks search box, which Google retired in
  * late 2024, so the markup would describe a feature no engine still renders.
  */
-export function siteIdentity(origin: string, name: string, logoPath: string): Array<Record<string, unknown>> {
+export function siteIdentity(
+  origin: string,
+  name: string,
+  logoPath: string,
+  verifiedProfileUrls: string[] = [],
+): Array<Record<string, unknown>> {
   const url = new URL("/", origin).href;
   return [
     {
@@ -30,6 +35,7 @@ export function siteIdentity(origin: string, name: string, logoPath: string): Ar
       url,
       logo: new URL(logoPath, origin).href,
       description: "Industrial B2B sourcing marketplace for the GCC.",
+      ...(verifiedProfileUrls.length > 0 ? { sameAs: verifiedProfileUrls } : {}),
       areaServed: [
         "Bahrain",
         "Kuwait",

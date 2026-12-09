@@ -12,7 +12,7 @@ import {
   SELLER_MESSAGING_PERMISSION,
   replyToThread,
 } from "@avenick/database";
-import { requireSellerPermission } from "@/lib/auth";
+import { requireSellerActionPermission as requireSellerPermission } from "@/lib/auth";
 
 export type ReplyActionState = {
   error?: string;

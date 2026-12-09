@@ -71,6 +71,248 @@ export class SellerNotPendingError extends Error {
 /** The only outcomes a reviewer can record. PENDING_REVIEW and EXPIRED are set by upload and by the clock, never by a click. */
 const DOCUMENT_REVIEW_DECISIONS: readonly DocumentStatus[] = ["APPROVED", "REJECTED"];
 
+type ApprovalEvidenceResult = { problems: string[]; evidenceIds: string[] };
+
+type SellerApprovalEvidenceInput = {
+  sellerDeletedAt: Date | null;
+  ownerStatus: UserStatus;
+  ownerDeletedAt: Date | null;
+  ownerRole?: UserRole;
+  businessNameEn?: string;
+  crNumber?: string;
+  vatNumber: string | null;
+  documents: Array<{
+    id: string;
+    type: string;
+    status: string;
+    expiryDate: Date | null;
+    reviewedAt: Date | null;
+    reviewedBy: string | null;
+  }>;
+};
+
+function approvedCurrentDocument<T extends {
+  id: string;
+  type: string;
+  status: string;
+  reviewedAt: Date | null;
+}>(
+  documents: readonly T[],
+  type: string,
+  expiryOf: (document: T) => Date | null,
+  reviewerOf: (document: T) => string | null,
+  now: Date,
+): T | undefined {
+  return documents.find((document) =>
+    document.type === type &&
+    document.status === "APPROVED" &&
+    document.reviewedAt !== null &&
+    reviewerOf(document) !== null &&
+    (expiryOf(document) === null || expiryOf(document)!.getTime() > now.getTime()));
+}
+
+const SELLER_REQUIRED_DOCUMENTS = [
+  ["COMMERCIAL_REGISTRATION", "Commercial Registration"],
+  ["TRADE_LICENSE", "Trade License"],
+] as const;
+
+/** Pure seller gate, exported so the evidence policy can be regression-tested without a database. */
+export function evaluateSellerApprovalEvidence(
+  input: SellerApprovalEvidenceInput,
+  now = new Date(),
+): ApprovalEvidenceResult {
+  const problems: string[] = [];
+  const evidenceIds: string[] = [];
+  if (input.sellerDeletedAt) problems.push("The seller profile is deleted");
+  if (input.ownerStatus !== "ACTIVE" || input.ownerDeletedAt || (input.ownerRole && input.ownerRole !== "SELLER_OWNER")) {
+    problems.push("The seller owner account must be active");
+  }
+  if (input.businessNameEn !== undefined && !input.businessNameEn.trim())
+    problems.push("The seller business name is required");
+  if (input.crNumber !== undefined && !input.crNumber.trim())
+    problems.push("The seller commercial registration number is required");
+
+  const required = [
+    ...SELLER_REQUIRED_DOCUMENTS,
+    ...(input.vatNumber?.trim() ? [["VAT_CERTIFICATE", "VAT Certificate"]] as const : []),
+  ];
+  for (const [type, label] of required) {
+    const evidence = approvedCurrentDocument(
+      input.documents,
+      type,
+      (document) => document.expiryDate,
+      (document) => document.reviewedBy,
+      now,
+    );
+    if (evidence) evidenceIds.push(evidence.id);
+    else problems.push(`${label} must be approved, reviewed, and unexpired`);
+  }
+  return { problems, evidenceIds };
+}
+
+export class SellerApprovalEvidenceError extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(problems.join("; "));
+    this.name = "SellerApprovalEvidenceError";
+    this.problems = problems;
+  }
+}
+
+type CompanyStatusDecisionInput = {
+  currentStatus: CompanyStatus;
+  nextStatus: CompanyStatus;
+  reason?: string;
+  submittedAt: Date | null;
+  verifiedAt: Date | null;
+  vatNumber: string | null;
+  documents: Array<{
+    id: string;
+    type: string;
+    status: string;
+    expiresOn: Date | null;
+    reviewedAt: Date | null;
+    reviewedById: string | null;
+  }>;
+  actorId: string;
+};
+
+const COMPANY_STATUS_TRANSITIONS: Readonly<Record<CompanyStatus, readonly CompanyStatus[]>> = {
+  PENDING_VERIFICATION: ["ACTIVE", "REJECTED", "INFO_REQUESTED"],
+  ACTIVE: ["SUSPENDED"],
+  SUSPENDED: ["ACTIVE"],
+  REJECTED: ["INFO_REQUESTED"],
+  INFO_REQUESTED: ["REJECTED"],
+};
+
+export class CompanyStatusDecisionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CompanyStatusDecisionError";
+  }
+}
+
+/**
+ * Resolve one buyer-company decision into the exact columns it may write.
+ * The owner-completion action is the only INFO_REQUESTED -> PENDING path; this
+ * admin path cannot skip from a refusal directly into trading.
+ */
+export function evaluateCompanyStatusDecision(
+  input: CompanyStatusDecisionInput,
+  now = new Date(),
+): {
+  data: {
+    status: CompanyStatus;
+    verifiedAt?: Date;
+    verifiedById?: string;
+    reviewNotes: string | null;
+  };
+  evidenceIds: string[];
+} {
+  if (!COMPANY_STATUS_TRANSITIONS[input.currentStatus].includes(input.nextStatus)) {
+    throw new CompanyStatusDecisionError(
+      `A company cannot move from ${input.currentStatus} to ${input.nextStatus}`,
+    );
+  }
+  const reason = input.reason?.trim();
+  if (["REJECTED", "INFO_REQUESTED", "SUSPENDED"].includes(input.nextStatus) && !reason) {
+    throw new CompanyStatusDecisionError(`A reason is required when setting a company to ${input.nextStatus}`);
+  }
+
+  const evidenceIds: string[] = [];
+  if (input.nextStatus === "ACTIVE") {
+    if (input.currentStatus === "PENDING_VERIFICATION" && !input.submittedAt) {
+      throw new CompanyStatusDecisionError("The company profile must be submitted before verification");
+    }
+    if (input.currentStatus === "SUSPENDED" && !input.verifiedAt) {
+      throw new CompanyStatusDecisionError("A company without a prior verification cannot be reactivated");
+    }
+    const required = [
+      ["COMMERCIAL_REGISTRATION", "Commercial Registration"],
+      ...(input.vatNumber?.trim() ? [["VAT_CERTIFICATE", "VAT Certificate"]] : []),
+    ] as const;
+    const missing: string[] = [];
+    for (const [type, label] of required) {
+      const evidence = approvedCurrentDocument(
+        input.documents,
+        type,
+        (document) => document.expiresOn,
+        (document) => document.reviewedById,
+        now,
+      );
+      if (evidence) evidenceIds.push(evidence.id);
+      else missing.push(`${label} must be approved, reviewed, and unexpired`);
+    }
+    if (missing.length) throw new CompanyStatusDecisionError(missing.join("; "));
+    return {
+      data: {
+        status: "ACTIVE",
+        verifiedAt: now,
+        verifiedById: input.actorId,
+        reviewNotes: null,
+      },
+      evidenceIds,
+    };
+  }
+
+  return { data: { status: input.nextStatus, reviewNotes: reason ?? null }, evidenceIds };
+}
+
+type ProductApprovalEvidenceInput = {
+  sellerStatus: SellerStatus;
+  sellerDeletedAt: Date | null;
+  primaryImageIds: string[];
+  activePrices: Array<{ id: string; price: number }>;
+  blockingIssues: Array<{ id: string; issueType: string }>;
+  compliance: Array<{
+    id: string;
+    type: string;
+    status: string;
+    validUntil: Date | null;
+    reviewedAt: Date | null;
+  }>;
+};
+
+/** Pure minimum-publication gate. Category-specific compliance remains schema-limited. */
+export function evaluateProductApprovalEvidence(
+  input: ProductApprovalEvidenceInput,
+  now = new Date(),
+): ApprovalEvidenceResult {
+  const problems: string[] = [];
+  if (input.sellerStatus !== "ACTIVE" || input.sellerDeletedAt)
+    problems.push("The seller must be active");
+  if (input.primaryImageIds.length === 0)
+    problems.push("A primary product image is required");
+  if (!input.activePrices.some((price) => Number.isFinite(price.price) && price.price > 0))
+    problems.push("At least one positive active product price is required");
+  for (const issue of input.blockingIssues) {
+    problems.push(`Resolve blocking product issue ${issue.issueType} before approval`);
+  }
+
+  const evidenceIds: string[] = [];
+  for (const type of [...new Set(input.compliance.map((document) => document.type))].sort()) {
+    // A pending renewal must not invalidate a still-current approved certificate
+    // of the same type. Select the governing approved row, as seller evidence does.
+    const evidence = input.compliance.find((document) =>
+      document.type === type &&
+      document.status === "APPROVED" &&
+      document.reviewedAt !== null &&
+      (document.validUntil === null || document.validUntil.getTime() > now.getTime()));
+    if (evidence) evidenceIds.push(evidence.id);
+    else problems.push(`${type} compliance evidence must be approved, reviewed, and unexpired`);
+  }
+  return { problems, evidenceIds };
+}
+
+export class ProductApprovalEvidenceError extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(problems.join("; "));
+    this.name = "ProductApprovalEvidenceError";
+    this.problems = problems;
+  }
+}
+
 // ─── PLATFORM USERS ───────────────────────────────────────────────────────────
 
 export interface AdminUserFilters {
@@ -250,16 +492,46 @@ export async function setCompanyStatus(opts: {
     await requireCurrentAdminActor(tx, opts.actorId);
     await opts.afterCompanyLock?.();
     const target = await tx.company.findUnique({
-      where: { id: opts.companyId }, select: { id: true, status: true },
+      where: { id: opts.companyId },
+      select: {
+        id: true,
+        status: true,
+        submittedAt: true,
+        verifiedAt: true,
+        vatNumber: true,
+        documents: {
+          select: {
+            id: true,
+            type: true,
+            status: true,
+            expiresOn: true,
+            reviewedAt: true,
+            reviewedById: true,
+          },
+        },
+      },
     });
     if (!target) throw new Error("Company not found");
+    const decision = evaluateCompanyStatusDecision({
+      currentStatus: target.status,
+      nextStatus: opts.status,
+      reason: opts.reason,
+      submittedAt: target.submittedAt,
+      verifiedAt: target.verifiedAt,
+      vatNumber: target.vatNumber,
+      documents: target.documents,
+      actorId: opts.actorId,
+    });
     const affected = opts.status !== "ACTIVE" && target.status !== opts.status
       ? await tx.purchaseOrder.findMany({
           where: { companyId: opts.companyId, status: "APPROVED" },
           select: { id: true, approvalVersion: true },
         })
       : [];
-    const company = await tx.company.update({ where: { id: opts.companyId }, data: { status: opts.status } });
+    const company = await tx.company.update({
+      where: { id: opts.companyId },
+      data: decision.data,
+    });
     if (affected.length) {
       await tx.purchaseOrder.updateMany({
         where: { id: { in: affected.map(({ id }) => id) }, status: "APPROVED" },
@@ -287,7 +559,12 @@ export async function setCompanyStatus(opts: {
               ? AuditAction.ACTIVATE
               : AuditAction.STATUS_CHANGE,
         before: { status: target.status },
-        after: { status: opts.status, invalidatedPurchaseOrderIds: affected.map(({ id }) => id), ...(opts.reason ? { reason: opts.reason } : {}) },
+        after: {
+          status: opts.status,
+          invalidatedPurchaseOrderIds: affected.map(({ id }) => id),
+          verificationEvidenceIds: decision.evidenceIds,
+          ...(opts.reason ? { reason: opts.reason.trim() } : {}),
+        },
       },
     });
     return company;
@@ -347,17 +624,66 @@ export async function getAdminDashboard() {
 
 export async function approveSeller(sellerId: string, actorId: string) {
   return db.$transaction(async (tx) => {
-    await requireCurrentAdminActor(tx, actorId);
+    // Resolve the owner ID before locks, then re-read every approval fact after
+    // the user and seller fences. This prevents an owner suspension or document
+    // replacement from racing the decision.
+    const subject = await tx.sellerProfile.findUnique({
+      where: { id: sellerId },
+      select: { userId: true },
+    });
+    if (!subject) throw new Error("Seller not found");
+    await requireCurrentAdminActor(tx, actorId, undefined, [subject.userId]);
     await lockSellerCommercialRows(tx, [sellerId]);
-    const current = await tx.sellerProfile.findUnique({ where: { id: sellerId }, select: { status: true } });
+    const current = await tx.sellerProfile.findUnique({
+      where: { id: sellerId },
+      select: {
+        status: true,
+        deletedAt: true,
+        businessNameEn: true,
+        crNumber: true,
+        vatNumber: true,
+        user: { select: { role: true, status: true, deletedAt: true } },
+        documents: {
+          select: {
+            id: true,
+            type: true,
+            status: true,
+            expiryDate: true,
+            reviewedAt: true,
+            reviewedBy: true,
+          },
+        },
+      },
+    });
     if (!current) throw new Error("Seller not found");
+    if (current.status !== "PENDING_REVIEW")
+      throw new SellerNotPendingError(sellerId, current.status);
+    const evidence = evaluateSellerApprovalEvidence({
+      sellerDeletedAt: current.deletedAt,
+      ownerStatus: current.user.status,
+      ownerDeletedAt: current.user.deletedAt,
+      ownerRole: current.user.role,
+      businessNameEn: current.businessNameEn,
+      crNumber: current.crNumber,
+      vatNumber: current.vatNumber,
+      documents: current.documents,
+    });
+    if (evidence.problems.length) throw new SellerApprovalEvidenceError(evidence.problems);
     // Only a pending application can be approved. The predicate is the rule:
     // a seller another admin has since rejected, or who was never in the queue,
     // is left exactly as it is and nothing is audited.
     const decided = await tx.sellerProfile.updateMany({ where: { id: sellerId, status: "PENDING_REVIEW" }, data: { status: "ACTIVE" } });
     if (decided.count !== 1) throw new SellerNotPendingError(sellerId, current.status);
     const seller = await tx.sellerProfile.findUniqueOrThrow({ where: { id: sellerId } });
-    await tx.auditLog.create({ data: { actorId, sellerId, entityType: "SellerProfile", entityId: sellerId, action: AuditAction.APPROVE, before: { status: "PENDING_REVIEW" }, after: { status: "ACTIVE" } } });
+    await tx.auditLog.create({ data: {
+      actorId,
+      sellerId,
+      entityType: "SellerProfile",
+      entityId: sellerId,
+      action: AuditAction.APPROVE,
+      before: { status: "PENDING_REVIEW" },
+      after: { status: "ACTIVE", verificationEvidenceIds: evidence.evidenceIds },
+    } });
     return seller;
   });
 }
@@ -525,13 +851,79 @@ async function decidePendingProduct(
 
 export async function approveProduct(productId: string, actorId: string) {
   return db.$transaction(async (tx) => {
+    const subject = await tx.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { sellerId: true },
+    });
+    if (!subject) throw new Error("Product not found");
     await requireCurrentAdminActor(tx, actorId);
-    const { current, product } = await decidePendingProduct(tx, productId, {
+    // Seller then product is the same commercial-lock order used by checkout.
+    await lockSellerCommercialRows(tx, [subject.sellerId]);
+    await lockProductCommercialRows(tx, [productId]);
+    const current = await tx.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: {
+        status: true,
+        sellerId: true,
+        seller: { select: { status: true, deletedAt: true } },
+        images: { where: { isPrimary: true }, select: { id: true } },
+        prices: { where: { isActive: true }, select: { id: true, price: true } },
+        variants: {
+          where: { isActive: true },
+          select: {
+            prices: { where: { isActive: true }, select: { id: true, price: true } },
+          },
+        },
+        issues: {
+          where: { severity: "ERROR", resolvedAt: null },
+          select: { id: true, issueType: true },
+        },
+        compliance: {
+          select: { id: true, type: true, status: true, validUntil: true, reviewedAt: true },
+        },
+      },
+    });
+    if (!current) throw new Error("Product not found");
+    if (current.status !== "PENDING_REVIEW")
+      throw new ProductNotPendingError(productId, current.status);
+    const activePrices = [
+      ...current.prices,
+      ...current.variants.flatMap((variant) => variant.prices),
+    ].map((price) => ({ id: price.id, price: Number(price.price) }));
+    const evidence = evaluateProductApprovalEvidence({
+      sellerStatus: current.seller.status,
+      sellerDeletedAt: current.seller.deletedAt,
+      primaryImageIds: current.images.map(({ id }) => id),
+      activePrices,
+      blockingIssues: current.issues,
+      compliance: current.compliance,
+    });
+    if (evidence.problems.length) throw new ProductApprovalEvidenceError(evidence.problems);
+    const decided = await tx.product.updateMany({
+      where: { id: productId, deletedAt: null, status: "PENDING_REVIEW" },
+      data: {
       status: "ACTIVE",
       publishedAt: new Date(),
       isPubliclyDiscoverable: true,
+      },
     });
-    await tx.auditLog.create({ data: { actorId, sellerId: current.sellerId, entityType: "Product", entityId: productId, action: AuditAction.APPROVE, before: { status: current.status }, after: { status: "ACTIVE", isPubliclyDiscoverable: true } } });
+    if (decided.count !== 1) throw new ProductNotPendingError(productId, current.status);
+    const product = await tx.product.findUniqueOrThrow({ where: { id: productId } });
+    await tx.auditLog.create({ data: {
+      actorId,
+      sellerId: current.sellerId,
+      entityType: "Product",
+      entityId: productId,
+      action: AuditAction.APPROVE,
+      before: { status: current.status },
+      after: {
+        status: "ACTIVE",
+        isPubliclyDiscoverable: true,
+        primaryImageIds: current.images.map(({ id }) => id),
+        activePriceIds: activePrices.filter(({ price }) => price > 0).map(({ id }) => id),
+        complianceEvidenceIds: evidence.evidenceIds,
+      },
+    } });
     return product;
   });
 }

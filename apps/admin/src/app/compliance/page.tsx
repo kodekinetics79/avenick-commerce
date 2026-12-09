@@ -8,6 +8,7 @@ import { FileText, FileCheck } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Button, EmptyState, LedgerTable, PageHeader, StatusPill, type PillTone } from "@avenick/ui";
 import { documentTypeLabel, statusLabel } from "@/app/approvals/status-labels";
+import { ProductComplianceQueue } from "./product-compliance-queue";
 
 export async function generateMetadata() {
   const t = await getTranslations("adminReview");
@@ -107,6 +108,24 @@ export default async function AdminCompliancePage() {
     take: 100,
     include: { seller: { select: { id: true, businessNameEn: true } } },
   });
+  const productDocuments = await db.productComplianceDocument.findMany({
+    where: { status: "PENDING_REVIEW" },
+    orderBy: { createdAt: "asc" },
+    take: 100,
+    select: {
+      id: true,
+      type: true,
+      fileName: true,
+      createdAt: true,
+      validUntil: true,
+      product: {
+        select: {
+          nameEn: true,
+          seller: { select: { businessNameEn: true } },
+        },
+      },
+    },
+  });
 
   // The query orders by status alphabetically, which buries PENDING_REVIEW under
   // APPROVED and EXPIRED — the one queue an operator opens this page to work was
@@ -148,6 +167,18 @@ export default async function AdminCompliancePage() {
           // is what makes opening a supplier's trade licence read as an audited
           // act rather than as clicking a file share.
           dateline={t("compliance.dateline")}
+        />
+
+        <ProductComplianceQueue
+          rows={productDocuments.map((document) => ({
+            id: document.id,
+            productName: document.product.nameEn,
+            sellerName: document.product.seller.businessNameEn,
+            type: document.type,
+            fileName: document.fileName,
+            createdAt: document.createdAt.toISOString(),
+            validUntil: document.validUntil?.toISOString() ?? null,
+          }))}
         />
 
         <LedgerTable<ComplianceRow>

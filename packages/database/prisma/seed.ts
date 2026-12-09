@@ -38,8 +38,7 @@ if (SEED_PASSWORD_WAS_GENERATED && process.env.CI === "true") {
   process.exit(1);
 }
 
-const SEED_PASSWORD =
-  process.env.SEED_PASSWORD?.trim() || randomBytes(18).toString("base64url");
+const SEED_PASSWORD = process.env.SEED_PASSWORD?.trim() || randomBytes(18).toString("base64url");
 
 function assertSafeDatabase() {
   const override = process.env.ALLOW_DESTRUCTIVE_SEED === "1";

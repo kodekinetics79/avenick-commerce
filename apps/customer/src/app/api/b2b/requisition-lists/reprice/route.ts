@@ -3,6 +3,7 @@ import { db } from "@avenick/database";
 import { z } from "zod";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
+import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,18 @@ const BodySchema = z.object({
 export async function POST(request: Request) {
   const ctx = await getServerB2BContext();
   if (!ctx) return NextResponse.json({ success: false, error: "Active company account required" }, { status: 401 });
-  const parsed = BodySchema.safeParse(await request.json().catch(() => null));
+  let body: unknown;
+  try {
+    body = await readJsonBodyLimited(request);
+  } catch (error) {
+    const status = requestBodyErrorStatus(error);
+    if (status) return NextResponse.json(
+      { success: false, error: status === 413 ? "Request body is too large" : "Invalid JSON body" },
+      { status },
+    );
+    throw error;
+  }
+  const parsed = BodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ success: false, error: "Invalid requisition basket" }, { status: 400 });
 
   const currency = companyCurrencyForCountry(ctx.company.country);

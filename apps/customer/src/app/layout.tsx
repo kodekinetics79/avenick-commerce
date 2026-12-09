@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-page-custom-font -- App Router root layout owns these fonts for every storefront page. */
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { NextIntlClientProvider } from "next-intl";
@@ -6,7 +7,7 @@ import { cookies } from "next/headers";
 import { AuthProvider } from "@/components/auth-provider";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { AmbientField, EnvironmentFlags, RevealRoot } from "@avenick/ui";
-import { platformName, selfOrigin } from "@avenick/utils/portal-config";
+import { platformName, platformProfileUrls, selfOrigin } from "@avenick/utils/portal-config";
 import { appIconPath } from "@/components/seo/app-icons";
 import { JsonLd } from "@/components/seo/json-ld";
 import { siteIdentity } from "@/components/seo/structured-data";
@@ -144,7 +145,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           }}
         />
         {origin && (
-          <JsonLd data={{ "@graph": siteIdentity(origin, platformName(), appIconPath(512)) }} />
+          <JsonLd data={{ "@graph": siteIdentity(origin, platformName(), appIconPath(512), platformProfileUrls()) }} />
         )}
       </head>
       <body>
@@ -169,8 +170,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <NavigationProgress />
         </Suspense>
         <NextIntlClientProvider messages={messages} locale={locale}>
-          <AuthProvider>{children}</AuthProvider>
           <CookieConsent />
+          <AuthProvider>{children}</AuthProvider>
         </NextIntlClientProvider>
       </body>
     </html>

@@ -203,8 +203,16 @@ run("catalog discovery search", () => {
     await expectSearch("35-Green");
     await expectSearch("3459");
     const result = await expectSearch(`811-${stamp}`);
-    expect(JSON.stringify(result.products)).not.toContain("manufacturerPartNumber");
-    expect(JSON.stringify(result.products)).not.toContain("sourceFingerprint");
+    // A manufacturer part number is a public procurement identifier and is
+    // intentionally selected for catalogue cards. Supplier/ERP identifiers and
+    // import fingerprints remain private operational data.
+    expect(result.products.find((product) => product.id === ids.product)?.commercialMetadata)
+      .toEqual({ manufacturerPartNumber: "1145A" });
+    const serialized = JSON.stringify(result.products);
+    expect(serialized).not.toContain("sourceFingerprint");
+    expect(serialized).not.toContain("supplierPartNumber");
+    expect(serialized).not.toContain("externalItemNumber");
+    expect(serialized).not.toContain("erpCode");
   });
 
   /**

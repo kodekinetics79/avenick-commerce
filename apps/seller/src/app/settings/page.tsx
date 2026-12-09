@@ -33,10 +33,14 @@ const KNOWN_SELLER_TYPES = ["MANUFACTURER", "DISTRIBUTOR", "IMPORTER", "RETAILER
 const KNOWN_SELLER_STATUSES = ["PENDING_REVIEW", "ACTIVE", "SUSPENDED", "REJECTED"] as const;
 
 export default async function SettingsPage() {
-  const { seller, membership } = await requireSellerPermission("settings.manage");
+  const { seller, membership, userId } = await requireSellerPermission("settings.manage");
   const t = await getTranslations("sellerRelations");
-  const bank = parseSellerBankDetails(seller.bankDetails);
+  const canManagePayout = userId === seller.userId;
+  const bank = canManagePayout ? parseSellerBankDetails(seller.bankDetails) : null;
   const { support } = platformContacts();
+  const settingsSections = canManagePayout
+    ? (["profile", "registration", "payout"] as const)
+    : (["profile", "registration"] as const);
 
   // Registration identity and platform decisions are shown, never edited, here:
   // changing any of them re-opens verification, which is an admin decision.
@@ -69,7 +73,7 @@ export default async function SettingsPage() {
           description={t("settings.description")}
         />
         <nav aria-label={t("settings.title")} className="flex flex-wrap gap-2 border-b border-hairline pb-4">
-          {(["profile", "registration", "payout"] as const).map((section) => (
+          {settingsSections.map((section) => (
             <a key={section} href={`#${section}`} className="u-focus u-ui inline-flex min-h-11 items-center rounded-nested bg-surface-2 px-4 py-2 font-medium text-ink-2 hover:bg-surface-3 hover:text-primary-ink">
               {t(`settings.${section}.title`)}
             </a>
@@ -147,52 +151,54 @@ export default async function SettingsPage() {
           </Dateline>
         </Surface>
 
-        {/* Payout account — seller-editable, IBAN shown masked */}
-        <Surface as="section" id="payout" rung={2} className="scroll-mt-4 p-4 sm:p-6">
-          <SectionHeader
-            icon={CreditCard}
-            eyebrow={t("settings.sellerEditable")}
-            title={t("settings.payout.title")}
-            description={t("settings.payout.description")}
-          />
-          <FieldWell className="mb-5 p-4">
-            {bank ? (
-              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="min-w-0">
-                  <dt>
-                    <Eyebrow as="span">{t("settings.payout.iban")}</Eyebrow>
-                  </dt>
-                  <dd className="u-ui u-mono mt-0.5 truncate font-medium text-ink-1" dir="ltr">
-                    {maskIban(bank.iban)}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt>
-                    <Eyebrow as="span">{t("settings.payout.bank")}</Eyebrow>
-                  </dt>
-                  <dd className="u-ui mt-0.5 break-words font-medium text-ink-1">{bank.bankName}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt>
-                    <Eyebrow as="span">{t("settings.payout.accountHolder")}</Eyebrow>
-                  </dt>
-                  <dd className="u-ui mt-0.5 break-words font-medium text-ink-1">{bank.accountName}</dd>
-                </div>
-                {bank.updatedAt && !Number.isNaN(Date.parse(bank.updatedAt)) && (
-                  <div className="sm:col-span-3">
-                    <dt className="sr-only">{t("settings.payout.lastChangedLabel")}</dt>
-                    <dd>
-                      <Dateline>{t("settings.payout.lastChanged", { date: format(new Date(bank.updatedAt), "MMM d, yyyy") })}</Dateline>
+        {/* Payout identity is owner-only: staff never receive decrypted details or an editor. */}
+        {canManagePayout && (
+          <Surface as="section" id="payout" rung={2} className="scroll-mt-4 p-4 sm:p-6">
+            <SectionHeader
+              icon={CreditCard}
+              eyebrow={t("settings.sellerEditable")}
+              title={t("settings.payout.title")}
+              description={t("settings.payout.description")}
+            />
+            <FieldWell className="mb-5 p-4">
+              {bank ? (
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="min-w-0">
+                    <dt>
+                      <Eyebrow as="span">{t("settings.payout.iban")}</Eyebrow>
+                    </dt>
+                    <dd className="u-ui u-mono mt-0.5 truncate font-medium text-ink-1" dir="ltr">
+                      {maskIban(bank.iban)}
                     </dd>
                   </div>
-                )}
-              </dl>
-            ) : (
-              <p className="u-ui text-ink-2">{t("settings.payout.none")}</p>
-            )}
-          </FieldWell>
-          <PayoutAccountForm configured={bank !== null} />
-        </Surface>
+                  <div className="min-w-0">
+                    <dt>
+                      <Eyebrow as="span">{t("settings.payout.bank")}</Eyebrow>
+                    </dt>
+                    <dd className="u-ui mt-0.5 break-words font-medium text-ink-1">{bank.bankName}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt>
+                      <Eyebrow as="span">{t("settings.payout.accountHolder")}</Eyebrow>
+                    </dt>
+                    <dd className="u-ui mt-0.5 break-words font-medium text-ink-1">{bank.accountName}</dd>
+                  </div>
+                  {bank.updatedAt && !Number.isNaN(Date.parse(bank.updatedAt)) && (
+                    <div className="sm:col-span-3">
+                      <dt className="sr-only">{t("settings.payout.lastChangedLabel")}</dt>
+                      <dd>
+                        <Dateline>{t("settings.payout.lastChanged", { date: format(new Date(bank.updatedAt), "MMM d, yyyy") })}</Dateline>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              ) : (
+                <p className="u-ui text-ink-2">{t("settings.payout.none")}</p>
+              )}
+            </FieldWell>
+            <PayoutAccountForm configured={bank !== null} />
+          </Surface>
+        )}
       </div>
     </SellerLayout>
   );

@@ -100,6 +100,14 @@ jobs:
       E2E_CUSTOMER_URL: http://localhost:13100
       E2E_SELLER_URL: http://localhost:13101
       E2E_ADMIN_URL: http://localhost:13102
+      # The catalogue certification uploads a real seller image through a
+      # browser-signed PUT. These values are CI-only credentials for the
+      # disposable MinIO container started below; they are also present during
+      # `next build` so the seller CSP permits the upload origin.
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_BUCKET: avenick-ci-uploads
+      S3_REGION: us-east-1
+      AVENICK_LOCAL_PREVIEW: "1"
       # This job seeds an empty Postgres with prisma/seed.ts, so the personas
       # are the seed's addresses (seller@, company@, ...). The harness defaults
       # to the `shared` set — the cert-* accounts on the shared database local
@@ -120,6 +128,35 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Start disposable object storage
+        run: |
+          S3_ACCESS_KEY="avenickci$(openssl rand -hex 8)"
+          S3_SECRET_KEY="$(openssl rand -hex 24)"
+          echo "::add-mask::$S3_ACCESS_KEY"
+          echo "::add-mask::$S3_SECRET_KEY"
+          {
+            echo "S3_ACCESS_KEY=$S3_ACCESS_KEY"
+            echo "S3_SECRET_KEY=$S3_SECRET_KEY"
+          } >> "$GITHUB_ENV"
+
+          # MinIO stopped publishing the previous pinned image. S3Mock accepts
+          # the same SigV4-shaped presigned PUT used in production, starts the
+          # bucket on boot, and answers the browser preflight for the seller
+          # origin, so this fixture still certifies the real upload boundary.
+          docker run --detach --name avenick-ci-s3mock \
+            --publish 9000:9090 \
+            --env COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS="$S3_BUCKET" \
+            --env COM_ADOBE_TESTING_S3MOCK_STORE_REGION="$S3_REGION" \
+            adobe/s3mock@sha256:b3f846f27e029a14490bf1f3f480db6fae75563cf1d847c05290282c49a85221
+
+          for _ in $(seq 1 30); do
+            if curl --fail --silent "$S3_ENDPOINT/favicon.ico" > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent "$S3_ENDPOINT/favicon.ico" > /dev/null
 
       # Browser binaries are large and version-stable; key on the lockfile.
       - name: Cache browser binaries
@@ -172,6 +209,20 @@ jobs:
 
       - name: Build all apps
         run: pnpm build
+
+      - name: Verify the seller build permits the upload origin
+        run: |
+          node <<'NODE'
+          const manifest = require("./apps/seller/.next/routes-manifest.json");
+          const csp = manifest.headers
+            .flatMap((route) => route.headers ?? [])
+            .find((header) => header.key.toLowerCase() === "content-security-policy");
+
+          if (!csp?.value.includes("connect-src") || !csp.value.includes(process.env.S3_ENDPOINT)) {
+            throw new Error("seller build CSP is missing the disposable object-storage origin");
+          }
+          console.log("seller build CSP contains the disposable object-storage origin");
+          NODE
 
       - name: Start portals
         run: |
@@ -276,3 +327,7 @@ jobs:
           path: /tmp/*.log
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Stop disposable object storage
+        if: always()
+        run: docker rm --force avenick-ci-s3mock > /dev/null 2>&1 || true

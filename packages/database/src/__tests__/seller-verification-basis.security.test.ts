@@ -45,7 +45,15 @@ const row = (documents: Array<{ type: string; reviewedAt: Date | null }>) => ({
   variants: [],
   prices: [],
   _count: { reviews: 0 },
-  seller: { id: "s1", businessNameEn: "Seller", businessNameAr: null, tier: "VERIFIED", city: "Riyadh", country: "SA", documents },
+  seller: {
+    id: "s1",
+    businessNameEn: "Seller",
+    businessNameAr: null,
+    tier: "VERIFIED",
+    city: "Riyadh",
+    country: "SA",
+    documents,
+  },
 });
 
 describe("getProductBySlug seller verification basis", () => {
@@ -61,6 +69,21 @@ describe("getProductBySlug seller verification basis", () => {
     expect(documents.orderBy).toEqual({ reviewedAt: "desc" });
     expect(documents.take).toBe(1);
     expect(documents.select).toEqual({ type: true, reviewedAt: true });
+  });
+
+  it("selects only customer-safe commercial identifiers and fulfilment facts", async () => {
+    mocks.findFirst.mockResolvedValue(row([]));
+    await getProductBySlug("p1");
+    expect(mocks.findFirst.mock.calls[0]![0].include.commercialMetadata.select).toEqual({
+      manufacturerPartNumber: true,
+      sourceSystem: true,
+      uom: true,
+      packQty: true,
+      deliveryLeadTimeDays: true,
+      leadTimeText: true,
+      hsCode: true,
+      incoterms: true,
+    });
   });
 
   it("returns the citation as `verification` and never the relation", async () => {

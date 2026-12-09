@@ -40,7 +40,9 @@ describe("the cookies policy matches what the storefront stores", () => {
     const checkout = read(appRoot, "src/components/checkout/checkout-form.tsx");
     expect(checkout).toMatch(/const DRAFT_KEY = "avenick-checkout-draft"/);
     expect(checkout).toMatch(/sessionStorage\.setItem\(DRAFT_KEY/);
-    expect(text).toMatch(/Session storage \(not a cookie\):<\/strong> while you check out, the delivery address/);
+    expect(text).toMatch(
+      /Session storage \(not a cookie\):<\/strong> while you check out, the delivery address/,
+    );
     expect(text).toMatch(/تخزين الجلسة \(ليس ملف تعريف ارتباط\)/);
     // It says "kept with the count", not "not in our database": the rate-limit
     // store holding both short-lived records is Redis wherever it is configured.
@@ -59,18 +61,33 @@ describe("the cookies policy matches what the storefront stores", () => {
     const columns = body
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith("///") && !line.startsWith("@@") && !line.startsWith("model"))
+      .filter(
+        (line) =>
+          line && !line.startsWith("///") && !line.startsWith("@@") && !line.startsWith("model"),
+      )
       .map((line) => line.split(/\s+/)[0]);
-    expect(columns.sort()).toEqual(["bucketDate", "createdAt", "id", "product", "productId", "updatedAt", "views"]);
+    expect(columns.sort()).toEqual([
+      "bucketDate",
+      "createdAt",
+      "id",
+      "product",
+      "productId",
+      "updatedAt",
+      "views",
+    ]);
   });
 
   it("quotes the two short-lived windows the view route actually uses", () => {
     const route = read(appRoot, "src/app/api/signals/view/route.ts");
     // "used for up to a minute"
-    expect(route).toMatch(/name: "signal-view", limit: 120, windowMs: 60_000/);
+    expect(route).toMatch(
+      /const SIGNAL_INGEST_LIMIT: RateLimitRule = \{\s*name: "signal-view",\s*limit: 120,\s*windowMs: 60_000,?\s*\}/s,
+    );
     expect(text).toMatch(/for up to a minute/);
     // "lapses within 24 hours", and never written to Postgres
-    expect(route).toMatch(/name: "signal-view-dedup", limit: 1, windowMs: 24 \* 60 \* 60_000/);
+    expect(route).toMatch(
+      /const SIGNAL_DEDUP_FENCE: RateLimitRule = \{[\s\S]*?name: "signal-view-dedup",[\s\S]*?limit: 1,[\s\S]*?windowMs: 24 \* 60 \* 60_000,?[\s\S]*?\}/,
+    );
     expect(text).toMatch(/lapses within 24 hours/);
     expect(text).toMatch(/خلال 24 ساعة/);
   });
@@ -78,7 +95,13 @@ describe("the cookies policy matches what the storefront stores", () => {
   it("reads the Discovery trail's limits and ages from the panel's own constants", () => {
     expect(policy).toMatch(/from "@\/components\/discovery\/interest-signals"/);
     expect(policy).toMatch(/from "@\/components\/discovery\/history-storage"/);
-    for (const constant of ["VIEW_LIMIT", "CATEGORY_VISIT_LIMIT", "SEARCH_LIMIT", "SIGNAL_TTL_MS", "DISMISSAL_TTL_MS"]) {
+    for (const constant of [
+      "VIEW_LIMIT",
+      "CATEGORY_VISIT_LIMIT",
+      "SEARCH_LIMIT",
+      "SIGNAL_TTL_MS",
+      "DISMISSAL_TTL_MS",
+    ]) {
       expect(text).toContain(constant);
     }
   });
@@ -88,11 +111,16 @@ describe("the cookies policy matches what the storefront stores", () => {
     // script-src is assembled from an array, so the array is what is checked —
     // and it must be found, or this assertion would pass on an empty string.
     const scriptSrc = csp.match(/const scriptSrc = \[([^\]]*)\]/)?.[1];
-    expect(scriptSrc, "security-headers.mjs no longer declares `const scriptSrc = [...]`").toBeDefined();
+    expect(
+      scriptSrc,
+      "security-headers.mjs no longer declares `const scriptSrc = [...]`",
+    ).toBeDefined();
     expect(scriptSrc).not.toMatch(/https?:|\*/);
     expect(csp).toMatch(/`script-src \$\{scriptSrc\.join\(" "\)\}`/);
     // Nothing else is pushed onto it except the development-only eval.
-    expect(csp.match(/scriptSrc\.push\(([^)]*)\)/g) ?? []).toEqual([`scriptSrc.push("'unsafe-eval'")`]);
+    expect(csp.match(/scriptSrc\.push\(([^)]*)\)/g) ?? []).toEqual([
+      `scriptSrc.push("'unsafe-eval'")`,
+    ]);
     expect(csp).toMatch(/"frame-src 'none'"/);
     expect(text).toMatch(/loads no third-party scripts and embeds no third-party frames/);
   });

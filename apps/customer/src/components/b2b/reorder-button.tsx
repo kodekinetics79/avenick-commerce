@@ -60,7 +60,7 @@ export function ReorderButton({ items }: { items: Item[] }) {
         return;
       }
       for (const line of lines) addItem(line);
-      router.push("/cart");
+      router.push("/cart?channel=B2B");
     } catch {
       setError(t("lists.reorder.failed"));
     } finally {

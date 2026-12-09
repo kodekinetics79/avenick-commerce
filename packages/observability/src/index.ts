@@ -10,7 +10,11 @@
  * See slo.ts for the service-level objectives these signals are measured
  * against, and OBSERVABILITY.md for the operator runbook.
  */
-export { initObservability, type OTelInitOptions } from "./instrumentation";
+// The SDK bootstrap is deliberately exported only from
+// `@avenick/observability/instrumentation`. Keeping it out of the domain-helper
+// barrel prevents database/CLI processes from eagerly loading @vercel/otel —
+// which is unnecessary for migrations and can cross the ESM/CJS boundary in
+// tsx before the CLI has even checked whether telemetry is enabled.
 export { log, createLogger, type Logger, type LogLevel, type LogFields } from "./logger";
 export {
   recordRequest,

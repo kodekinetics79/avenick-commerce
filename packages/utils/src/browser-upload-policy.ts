@@ -35,7 +35,12 @@
 import crypto from "crypto";
 import { buildObjectKey, getS3Config, isObjectStorageConfigured, objectPublicUrl } from "./s3";
 
-export type UploadPurpose = "product-image" | "seller-document" | "message-attachment" | "avatar";
+export type UploadPurpose =
+  | "product-image"
+  | "product-document"
+  | "seller-document"
+  | "message-attachment"
+  | "avatar";
 
 export interface UploadPurposePolicy {
   /** Hard byte ceiling for this purpose; signed into the URL. */
@@ -69,6 +74,7 @@ const DOCUMENT_TYPES: Readonly<Record<string, string>> = { ...IMAGE_TYPES, ".pdf
 
 export const UPLOAD_POLICIES: Readonly<Record<UploadPurpose, UploadPurposePolicy>> = {
   "product-image": { maxBytes: 5 * 1024 * 1024, mediaTypesByExtension: IMAGE_TYPES, visibility: "public" },
+  "product-document": { maxBytes: 10 * 1024 * 1024, mediaTypesByExtension: DOCUMENT_TYPES, visibility: "private" },
   "seller-document": { maxBytes: 10 * 1024 * 1024, mediaTypesByExtension: DOCUMENT_TYPES, visibility: "private" },
   "message-attachment": { maxBytes: 10 * 1024 * 1024, mediaTypesByExtension: DOCUMENT_TYPES, visibility: "private" },
   avatar: { maxBytes: 2 * 1024 * 1024, mediaTypesByExtension: IMAGE_TYPES, visibility: "public" },
@@ -108,7 +114,7 @@ export type UploadPrincipal =
  * A principal may only request the purposes listed for its kind.
  */
 const PURPOSES_BY_PRINCIPAL: Readonly<Record<UploadPrincipal["kind"], readonly UploadPurpose[]>> = {
-  seller: ["product-image", "seller-document"],
+  seller: ["product-image", "product-document", "seller-document"],
   buyer: ["message-attachment", "avatar"],
 };
 
@@ -141,9 +147,9 @@ function namespaceFor(principal: UploadPrincipal, purpose: UploadPurpose): strin
 
   if (principal.kind === "seller") {
     if (!SAFE_ID.test(principal.sellerId)) return null;
-    return purpose === "product-image"
-      ? `${visibilityPrefix}sellers/${principal.sellerId}/products`
-      : `${visibilityPrefix}sellers/${principal.sellerId}/documents`;
+    if (purpose === "product-image") return `${visibilityPrefix}sellers/${principal.sellerId}/products`;
+    if (purpose === "product-document") return `${visibilityPrefix}sellers/${principal.sellerId}/product-documents`;
+    return `${visibilityPrefix}sellers/${principal.sellerId}/documents`;
   }
 
   if (!SAFE_ID.test(principal.userId)) return null;
