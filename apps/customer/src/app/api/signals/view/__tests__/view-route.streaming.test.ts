@@ -62,4 +62,19 @@ describe("view signal request body", () => {
     const response = await POST(request);
     expect(response.status).toBe(413);
   });
+
+  it("keeps malformed and oversized signals as distinct HTTP outcomes", async () => {
+    mocks.check.mockResolvedValue({ ok: true, count: 1, limit: 120, resetAt: Date.now() + 60_000 });
+    const request = new NextRequest("https://customer.test/api/signals/view", {
+      method: "POST",
+      body: JSON.stringify({ productId: "../../etc/passwd" }),
+      headers: { "content-type": "application/json" },
+    });
+    const response = await POST(request);
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: "Invalid signal.",
+    });
+  });
 });

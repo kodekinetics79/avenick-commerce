@@ -207,7 +207,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         { success: false, error: "Invalid signal." },
-        { status: 413, headers: { "Cache-Control": "no-store" } },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
       );
     }
     const { productId } = parsed.data;
