@@ -1,4 +1,4 @@
-import { reviewedManufacturerImage, trustedCatalogImages } from "./catalog-image-integrity";
+import { catalogImagesForProduct } from "./catalog-image-integrity";
 
 type DetailPrice = {
   type: string;
@@ -34,16 +34,26 @@ export type CatalogDetailSource = {
   origin: string | null;
   weight: unknown;
   moq: number;
+  images: Array<{
+    url: string;
+    altEn: string | null;
+    altAr: string | null;
+    isPrimary: boolean;
+    sortOrder: number;
+    manufacturerPartNumber?: string | null;
+    sourcePage?: string | null;
+  }>;
   commercialMetadata?: {
-    manufacturerPartNumber: string | null;
-    uom: string | null;
-    packQty: number | null;
-    deliveryLeadTimeDays: number | null;
-    leadTimeText: string | null;
-    hsCode: string | null;
-    incoterms: string | null;
+    manufacturerPartNumber?: string | null;
+    sourceSystem?: string | null;
+    uom?: string | null;
+    packQty?: number | null;
+    deliveryLeadTimeDays?: number | null;
+    leadTimeText?: string | null;
+    hsCode?: string | null;
+    incoterms?: string | null;
   } | null;
-  images: Array<{ url: string; altEn: string | null; altAr: string | null; isPrimary: boolean; sortOrder: number }>;
+
   prices: DetailPrice[];
   inventory: Array<{ variantId: string | null; available: number }>;
   variants: DetailVariant[];
@@ -99,10 +109,13 @@ export type CatalogDetailSource = {
 
 /** Explicit anonymous/B2B storefront detail projection. */
 export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" | "B2B" = "B2C") {
-  const reviewedImage = reviewedManufacturerImage(source.sku);
-  const availableFor = (variantId: string | null) => Math.max(0, source.inventory
-    .filter((stock) => stock.variantId === variantId)
-    .reduce((sum, stock) => sum + stock.available, 0));
+  const availableFor = (variantId: string | null) =>
+    Math.max(
+      0,
+      source.inventory
+        .filter((stock) => stock.variantId === variantId)
+        .reduce((sum, stock) => sum + stock.available, 0),
+    );
   return {
     id: source.id,
     sellerId: source.sellerId,
@@ -110,13 +123,13 @@ export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" |
     manufacturerPartNumber: source.commercialMetadata?.manufacturerPartNumber ?? null,
     commercial: source.commercialMetadata
       ? {
-          manufacturerPartNumber: source.commercialMetadata.manufacturerPartNumber,
-          uom: source.commercialMetadata.uom,
-          packQty: source.commercialMetadata.packQty,
-          deliveryLeadTimeDays: source.commercialMetadata.deliveryLeadTimeDays,
-          leadTimeText: source.commercialMetadata.leadTimeText,
-          hsCode: source.commercialMetadata.hsCode,
-          incoterms: source.commercialMetadata.incoterms,
+          manufacturerPartNumber: source.commercialMetadata.manufacturerPartNumber ?? null,
+          uom: source.commercialMetadata.uom ?? null,
+          packQty: source.commercialMetadata.packQty ?? null,
+          deliveryLeadTimeDays: source.commercialMetadata.deliveryLeadTimeDays ?? null,
+          leadTimeText: source.commercialMetadata.leadTimeText ?? null,
+          hsCode: source.commercialMetadata.hsCode ?? null,
+          incoterms: source.commercialMetadata.incoterms ?? null,
         }
       : null,
     slug: source.slug,
@@ -130,20 +143,44 @@ export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" |
     origin: source.origin,
     weight: source.weight,
     moq: source.moq,
-    images: reviewedImage
-      ? [{ url: reviewedImage.url, altEn: reviewedImage.altEn, altAr: reviewedImage.altAr, isPrimary: true, sortOrder: 0 }]
-      : trustedCatalogImages(source.images, source.brand?.nameEn).map(({ url, altEn, altAr, isPrimary, sortOrder }) => ({
-        url, altEn, altAr, isPrimary, sortOrder,
-      })),
-    prices: source.prices.filter((price) => price.type === channel).map(({ type, currency, minQty, maxQty, price, vatRate }) => ({
-      type, currency, minQty, maxQty, price, vatRate,
+    images: catalogImagesForProduct(
+      source.images,
+      {
+        nameEn: source.brand?.nameEn,
+        nameAr: source.brand?.nameAr,
+        manufacturerPartNumber: source.commercialMetadata?.manufacturerPartNumber,
+        sourceSystem: source.commercialMetadata?.sourceSystem,
+      },
+      source.brand?.nameEn,
+    ).map(({ url, altEn, altAr, isPrimary, sortOrder }) => ({
+      url,
+      altEn,
+      altAr,
+      isPrimary,
+      sortOrder,
     })),
-    inventory: [{
-      inStock: availableFor(null) >= source.moq,
-      availableQty: availableFor(null),
-      status: source.inventory.length === 0 ? "UNCONFIRMED" as const
-        : availableFor(null) >= source.moq ? "IN_STOCK" as const : "OUT_OF_STOCK" as const,
-    }],
+    prices: source.prices
+      .filter((price) => price.type === channel)
+      .map(({ type, currency, minQty, maxQty, price, vatRate }) => ({
+        type,
+        currency,
+        minQty,
+        maxQty,
+        price,
+        vatRate,
+      })),
+    inventory: [
+      {
+        inStock: availableFor(null) >= source.moq,
+        availableQty: availableFor(null),
+        status:
+          source.inventory.length === 0
+            ? ("UNCONFIRMED" as const)
+            : availableFor(null) >= source.moq
+              ? ("IN_STOCK" as const)
+              : ("OUT_OF_STOCK" as const),
+      },
+    ],
     variants: source.variants
       .filter((variant) => variant.isActive)
       .map((variant) => ({
@@ -152,21 +189,35 @@ export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" |
         nameEn: variant.nameEn,
         nameAr: variant.nameAr,
         attributes: variant.attributes,
-        prices: variant.prices.filter((price) => price.type === channel).map(({ type, currency, minQty, maxQty, price, vatRate }) => ({
-          type, currency, minQty, maxQty, price, vatRate,
-        })),
+        prices: variant.prices
+          .filter((price) => price.type === channel)
+          .map(({ type, currency, minQty, maxQty, price, vatRate }) => ({
+            type,
+            currency,
+            minQty,
+            maxQty,
+            price,
+            vatRate,
+          })),
         inStock: availableFor(variant.id) >= source.moq,
         availableQty: availableFor(variant.id),
         availabilityStatus: source.inventory.some((stock) => stock.variantId === variant.id)
-          ? availableFor(variant.id) >= source.moq ? "IN_STOCK" as const : "OUT_OF_STOCK" as const
-          : "UNCONFIRMED" as const,
+          ? availableFor(variant.id) >= source.moq
+            ? ("IN_STOCK" as const)
+            : ("OUT_OF_STOCK" as const)
+          : ("UNCONFIRMED" as const),
       })),
     brand: source.brand ? { nameEn: source.brand.nameEn, nameAr: source.brand.nameAr } : null,
     // For the breadcrumb. An inactive category has no page to link to, so it is
     // not sent; the id, parent and imagery never were needed by the page.
-    category: source.category && source.category.isActive !== false
-      ? { slug: source.category.slug, nameEn: source.category.nameEn, nameAr: source.category.nameAr }
-      : null,
+    category:
+      source.category && source.category.isActive !== false
+        ? {
+            slug: source.category.slug,
+            nameEn: source.category.nameEn,
+            nameAr: source.category.nameAr,
+          }
+        : null,
     // Field by field, like every other relation here. Passing the service's
     // seller object through whole meant anything later added to its select —
     // the document relation behind the verification mark, for one — would reach
@@ -180,11 +231,20 @@ export function toCatalogDetailDto(source: CatalogDetailSource, channel: "B2C" |
       country: source.seller.country,
       reviewSummary: source.seller.reviewSummary,
       verification: source.seller.verification
-        ? { type: source.seller.verification.type, reviewedAt: source.seller.verification.reviewedAt }
+        ? {
+            type: source.seller.verification.type,
+            reviewedAt: source.seller.verification.reviewedAt,
+          }
         : null,
     },
     reviews: source.reviews.map(({ id, rating, title, body, isVerified, createdAt, user }) => ({
-      id, rating, title, body, isVerified, createdAt, user,
+      id,
+      rating,
+      title,
+      body,
+      isVerified,
+      createdAt,
+      user,
     })),
     documents: (source.compliance ?? []).map(({ id, type, fileName, issuingBody, validUntil }) => ({
       id,

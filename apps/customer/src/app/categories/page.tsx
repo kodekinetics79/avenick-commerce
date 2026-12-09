@@ -2,10 +2,12 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
-import { ArrowRight, Boxes, ChevronRight, FileText, Layers3, ScanLine, Tag } from "lucide-react";
+import { ArrowRight, Boxes, ChevronRight, FileText, Layers3, Tag } from "lucide-react";
 import { Button, Eyebrow } from "@avenick/ui";
 import { MainLayout } from "@/components/layout/main-layout";
 import { CategoryExplorer } from "@/components/categories/category-explorer";
+import { ScrollTransitions } from "@/components/home/scroll-transitions";
+import { CategoryScrollStory } from "@/components/categories/category-scroll-story";
 import { CategoryScene } from "@/components/categories/category-scene";
 import { readCategoryTreeOnce } from "@/components/seo/category-breadcrumb";
 import { canonicalFor } from "@/lib/page-metadata";
@@ -22,6 +24,7 @@ export default async function CategoriesPage() {
   const locale = cookieStore.get("AVENICK_LOCALE")?.value === "ar" ? "ar" : "en";
   return (
     <MainLayout>
+      <ScrollTransitions>
       <div className="category-landing mx-auto max-w-shell px-gutter">
         <section className="category-discovery-hero" aria-labelledby="category-title">
           <div className="category-hero-copy">
@@ -42,25 +45,26 @@ export default async function CategoriesPage() {
 
         <section id="explore-categories" className="category-browse-section"><CategoryExplorer nodes={nodes} locale={locale} /></section>
 
-        <section className="category-journey" aria-labelledby="category-journey-title">
-          <div className="category-journey-heading"><Eyebrow>{t("journeyEyebrow")}</Eyebrow><h2 id="category-journey-title" className="u-h2 mt-3">{t("journeyTitle")}</h2><p className="u-body mt-4 text-ink-2">{t("journeyBody")}</p></div>
-          <div className="category-journey-steps">
-            <article><Layers3 aria-hidden="true" /><h3>{t("stepOne")}</h3><p>{t("stepOneBody")}</p></article>
-            <article><ScanLine aria-hidden="true" /><h3>{t("stepTwo")}</h3><p>{t("stepTwoBody")}</p></article>
-            <article><Boxes aria-hidden="true" /><h3>{t("stepThree")}</h3><p>{t("stepThreeBody")}</p></article>
-          </div>
-        </section>
+        <CategoryScrollStory
+          eyebrow={t("journeyEyebrow")} title={t("journeyTitle")} description={t("journeyBody")}
+          steps={[
+            { title: t("stepOne"), body: t("stepOneBody") },
+            { title: t("stepTwo"), body: t("stepTwoBody") },
+            { title: t("stepThree"), body: t("stepThreeBody") },
+          ]}
+        />
 
-        <div className="category-shortcuts">
+        <div data-scroll-reveal className="category-shortcuts">
           <Link href="/brands" className="category-shortcut u-focus"><Tag aria-hidden="true" /><div><h2>{t("brands")}</h2><p>{t("brandsBody")}</p></div><ArrowRight className="shrink-0 rtl:rotate-180" aria-hidden="true" /></Link>
           <Link href="/products" className="category-shortcut u-focus"><Boxes aria-hidden="true" /><div><h2>{t("allProducts")}</h2><p>{t("productsBody")}</p></div><ArrowRight className="shrink-0 rtl:rotate-180" aria-hidden="true" /></Link>
         </div>
 
-        <section className="category-rfq" aria-labelledby="category-rfq-title">
+        <section data-scroll-reveal className="category-rfq" aria-labelledby="category-rfq-title">
           <div><Eyebrow>{t("rfqEyebrow")}</Eyebrow><h2 id="category-rfq-title">{t("rfqTitle")}</h2><p>{t("rfqBody")}</p></div>
           <div className="category-rfq-action"><ul><li>{t("partNumber")}</li><li>{t("quantity")}</li><li>{t("requirements")}</li></ul><Button asChild size="lg"><Link href="/b2b/rfq/new"><FileText aria-hidden="true" size={17} />{t("requestQuote")}</Link></Button></div>
         </section>
       </div>
+      </ScrollTransitions>
     </MainLayout>
   );
 }

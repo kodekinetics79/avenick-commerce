@@ -169,6 +169,13 @@ def main():
 
         brand = clean(get(row, "Brand"))
         manufacturer = clean(get(row, "Manufacturer"))
+        hs_code = clean(get(row, "HS Code"))
+        # A customs classification is not a brand. Seven Plymouth source rows
+        # contain 39199000 in the Brand column and again in the dedicated HS
+        # Code column; the Manufacturer column still says Plymouth. Preserve
+        # the real manufacturer instead of publishing a numeric taxonomy row.
+        if brand and hs_code and brand == hs_code:
+            brand = manufacturer or sheet
         if seller_key == "bg-nexus":
             brand = "BG Nexus"
         elif not brand:

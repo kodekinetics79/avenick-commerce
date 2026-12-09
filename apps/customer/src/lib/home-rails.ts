@@ -1,11 +1,10 @@
 import {
-  getStorefrontProductsBySkus,
+  getReviewedManufacturerProducts,
   getStorefrontSections,
   getTrendingProducts,
   listBrandsWithLogos,
 } from "@avenick/database";
 import { toCatalogListDto } from "@/lib/catalog-list-dto";
-import { REVIEWED_MANUFACTURER_IMAGE_SKUS } from "@/lib/catalog-image-integrity";
 
 type Row = Record<string, any>;
 
@@ -37,7 +36,7 @@ export interface HomeRailReaders {
   sections: typeof getStorefrontSections;
   brands: typeof listBrandsWithLogos;
   trending: typeof getTrendingProducts;
-  verifiedMedia: typeof getStorefrontProductsBySkus;
+  verifiedMedia: typeof getReviewedManufacturerProducts;
   onError?: (source: string, error: unknown) => void;
 }
 
@@ -45,7 +44,7 @@ const DEFAULT_READERS: HomeRailReaders = {
   sections: getStorefrontSections,
   brands: listBrandsWithLogos,
   trending: getTrendingProducts,
-  verifiedMedia: getStorefrontProductsBySkus,
+  verifiedMedia: getReviewedManufacturerProducts,
 };
 
 /**
@@ -93,9 +92,7 @@ export async function loadHomeRails(readers: Partial<HomeRailReaders> = {}): Pro
     // treats that as the normal case and shows the block only when it has rows
     // — nothing here invents a trend from an empty table.
     optional("trending", () => trending({ limit: 6 })),
-    optional("verified manufacturer media", () =>
-      verifiedMedia(REVIEWED_MANUFACTURER_IMAGE_SKUS, { limit: 24 }),
-    ),
+    optional("verified manufacturer media", () => verifiedMedia({ limit: 24 })),
   ]);
 
   if (!sectionRows) {

@@ -221,7 +221,9 @@ function definedAnd(
   column: "manufacturerPartNumber" | "externalItemNumber" | "erpCode" | "supplierPartNumber",
   match: Prisma.StringFilter,
 ): Prisma.ProductCommercialMetadataWhereInput {
-  return { AND: [{ [column]: { not: null } }, { [column]: match }] } as Prisma.ProductCommercialMetadataWhereInput;
+  return {
+    AND: [{ [column]: { not: null } }, { [column]: match }],
+  } as Prisma.ProductCommercialMetadataWhereInput;
 }
 
 function exactIdentifierWhere(term: string): Prisma.ProductWhereInput {
@@ -229,11 +231,17 @@ function exactIdentifierWhere(term: string): Prisma.ProductWhereInput {
   return {
     OR: [
       { sku: { in: values } },
-      { commercialMetadata: { is: { OR: [
-        definedAnd("manufacturerPartNumber", { in: values }),
-        definedAnd("externalItemNumber", { in: values }),
-        definedAnd("erpCode", { in: values }),
-      ] } } },
+      {
+        commercialMetadata: {
+          is: {
+            OR: [
+              definedAnd("manufacturerPartNumber", { in: values }),
+              definedAnd("externalItemNumber", { in: values }),
+              definedAnd("erpCode", { in: values }),
+            ],
+          },
+        },
+      },
     ],
   };
 }
@@ -253,14 +261,20 @@ function prefixIdentifierWhere(term: string): Prisma.ProductWhereInput {
   return {
     OR: [
       ...prefixes.map((value) => ({ sku: { startsWith: value } })),
-      { commercialMetadata: { is: { OR: prefixes.flatMap((value) => [
-        // Guarded for the same reason as the exact tier: this predicate is
-        // subtracted from every tier below it, and an unguarded comparison
-        // against a NULL column poisons that subtraction.
-        definedAnd("manufacturerPartNumber", { startsWith: value }),
-        definedAnd("externalItemNumber", { startsWith: value }),
-        definedAnd("erpCode", { startsWith: value }),
-      ]) } } },
+      {
+        commercialMetadata: {
+          is: {
+            OR: prefixes.flatMap((value) => [
+              // Guarded for the same reason as the exact tier: this predicate is
+              // subtracted from every tier below it, and an unguarded comparison
+              // against a NULL column poisons that subtraction.
+              definedAnd("manufacturerPartNumber", { startsWith: value }),
+              definedAnd("externalItemNumber", { startsWith: value }),
+              definedAnd("erpCode", { startsWith: value }),
+            ]),
+          },
+        },
+      },
     ],
   };
 }
@@ -285,9 +299,12 @@ function prefixIdentifierWhere(term: string): Prisma.ProductWhereInput {
  */
 function brandIdentifierWhere(term: string): Prisma.ProductWhereInput {
   const values = identifierCandidates(term);
-  const prefixes = term.length >= MIN_IDENTIFIER_PREFIX_LENGTH
-    ? Array.from(new Set([term, term.toLowerCase()])).map((value) => ({ slug: { startsWith: value } }))
-    : [];
+  const prefixes =
+    term.length >= MIN_IDENTIFIER_PREFIX_LENGTH
+      ? Array.from(new Set([term, term.toLowerCase()])).map((value) => ({
+          slug: { startsWith: value },
+        }))
+      : [];
   // Slug AND name. The tier exists because "3M" is a two-character query with
   // unmistakable intent — the comment above says exactly that — but it matched
   // Brand.slug alone, and this catalogue's slugs came out of the import as
@@ -325,12 +342,18 @@ function freeTextWhere(term: string): Prisma.ProductWhereInput {
       // products carry a metadata row whose externalItemNumber is NULL, so
       // without the guard a brand-only match is discarded for almost the whole
       // catalogue.
-      { commercialMetadata: { is: { OR: [
-        definedAnd("manufacturerPartNumber", { contains: term, mode: "insensitive" }),
-        definedAnd("supplierPartNumber", { contains: term, mode: "insensitive" }),
-        definedAnd("externalItemNumber", { contains: term, mode: "insensitive" }),
-        definedAnd("erpCode", { contains: term, mode: "insensitive" }),
-      ] } } },
+      {
+        commercialMetadata: {
+          is: {
+            OR: [
+              definedAnd("manufacturerPartNumber", { contains: term, mode: "insensitive" }),
+              definedAnd("supplierPartNumber", { contains: term, mode: "insensitive" }),
+              definedAnd("externalItemNumber", { contains: term, mode: "insensitive" }),
+              definedAnd("erpCode", { contains: term, mode: "insensitive" }),
+            ],
+          },
+        },
+      },
     ],
   };
 }
@@ -363,7 +386,17 @@ export const PUBLIC_CATALOG_SELLER: Prisma.SellerProfileRelationFilter = {
  * would show up as a tile that renders on one row of the page and not another.
  */
 export const PRODUCT_LIST_INCLUDE = {
-  images: { where: { isPrimary: true }, take: 1 },
+  images: {
+    where: { isPrimary: true },
+    take: 1,
+    select: {
+      url: true,
+      altEn: true,
+      altAr: true,
+      manufacturerPartNumber: true,
+      sourcePage: true,
+    },
+  },
   prices: { where: { isActive: true } },
   inventory: { select: { variantId: true, qty: true, reservedQty: true } },
   variants: {
@@ -442,7 +475,10 @@ export const PUBLIC_PRODUCT_REVIEW_WHERE = {
  * A non-finite average with a positive count is a data fault, not a rating —
  * it is refused for the same reason, rather than printed as NaN stars.
  */
-export function shapeProductRating(average: number | null | undefined, count: number): ProductRating | null {
+export function shapeProductRating(
+  average: number | null | undefined,
+  count: number,
+): ProductRating | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   if (average == null || !Number.isFinite(average)) return null;
   return { average: Math.round(average * 100) / 100, count };
@@ -474,7 +510,10 @@ export async function attachProductRatings<T extends { id: string }>(
   const byProduct = new Map(groups.map((group) => [group.productId, group]));
   return rows.map((row) => {
     const group = byProduct.get(row.id);
-    return { ...row, rating: group ? shapeProductRating(group._avg.rating, group._count.rating) : null };
+    return {
+      ...row,
+      rating: group ? shapeProductRating(group._avg.rating, group._count.rating) : null,
+    };
   });
 }
 
@@ -490,7 +529,8 @@ function searchTiers(outcome: CatalogSearchOutcome): Prisma.ProductWhereInput[] 
   const tiers: Prisma.ProductWhereInput[] = [];
   if (outcome.strategy !== "text") {
     tiers.push(exactIdentifierWhere(outcome.term));
-    if (outcome.term.length >= MIN_IDENTIFIER_PREFIX_LENGTH) tiers.push(prefixIdentifierWhere(outcome.term));
+    if (outcome.term.length >= MIN_IDENTIFIER_PREFIX_LENGTH)
+      tiers.push(prefixIdentifierWhere(outcome.term));
   }
   if (outcome.strategy !== "identifier") tiers.push(freeTextWhere(outcome.term));
   // Brand goes last — see brandIdentifierWhere for why its nullable FK must
@@ -500,7 +540,24 @@ function searchTiers(outcome: CatalogSearchOutcome): Prisma.ProductWhereInput[] 
 }
 
 export async function listProducts(params: ProductListParams) {
-  const { page = 1, limit = 20, search, categoryId, categorySlug, sellerId, status, b2c, b2b, publiclyDiscoverable, inStock, brandSlug, minRating, moqMin, moqMax, sort } = params;
+  const {
+    page = 1,
+    limit = 20,
+    search,
+    categoryId,
+    categorySlug,
+    sellerId,
+    status,
+    b2c,
+    b2b,
+    publiclyDiscoverable,
+    inStock,
+    brandSlug,
+    minRating,
+    moqMin,
+    moqMax,
+    sort,
+  } = params;
   const skip = (page - 1) * limit;
   const searchOutcome = classifyCatalogSearch(search);
 
@@ -509,7 +566,14 @@ export async function listProducts(params: ProductListParams) {
   // to an unfiltered query here is what made a failed search look like a
   // successful one — the entire catalog under a confident result count.
   if (searchOutcome.status === "too_short") {
-    return { products: [] as ProductListRow[], total: 0, page, limit, totalPages: 0, search: searchOutcome };
+    return {
+      products: [] as ProductListRow[],
+      total: 0,
+      page,
+      limit,
+      totalPages: 0,
+      search: searchOutcome,
+    };
   }
 
   const categoryIds = categorySlug
@@ -543,23 +607,28 @@ export async function listProducts(params: ProductListParams) {
    * so the un-floored call is "has an average at all" and the query shape stays
    * identical either way.
    */
-  const ratingRanked = minRating != null || sort === "rating"
-    ? await db.productReview
-        .groupBy({
-          by: ["productId"],
-          // Soft-deleted products are excluded from every listing below, so
-          // ranking them would spend the cap on rows that can never be returned.
-          where: { product: { deletedAt: null }, ...PUBLIC_PRODUCT_REVIEW_WHERE },
-          _avg: { rating: true },
-          _count: { rating: true },
-          having: { rating: { _avg: { gte: minRating ?? 1 } } },
-          // Ties break on review count then id, so the ranking is stable between
-          // requests and a page boundary lands in the same place each time.
-          orderBy: [{ _avg: { rating: "desc" } }, { _count: { rating: "desc" } }, { productId: "asc" }],
-          take: MAX_RATING_RANKED_PRODUCTS,
-        })
-        .then((groups) => groups.map((group) => group.productId))
-    : undefined;
+  const ratingRanked =
+    minRating != null || sort === "rating"
+      ? await db.productReview
+          .groupBy({
+            by: ["productId"],
+            // Soft-deleted products are excluded from every listing below, so
+            // ranking them would spend the cap on rows that can never be returned.
+            where: { product: { deletedAt: null }, ...PUBLIC_PRODUCT_REVIEW_WHERE },
+            _avg: { rating: true },
+            _count: { rating: true },
+            having: { rating: { _avg: { gte: minRating ?? 1 } } },
+            // Ties break on review count then id, so the ranking is stable between
+            // requests and a page boundary lands in the same place each time.
+            orderBy: [
+              { _avg: { rating: "desc" } },
+              { _count: { rating: "desc" } },
+              { productId: "asc" },
+            ],
+            take: MAX_RATING_RANKED_PRODUCTS,
+          })
+          .then((groups) => groups.map((group) => group.productId))
+      : undefined;
 
   const baseWhere: Prisma.ProductWhereInput = {
     deletedAt: null,
@@ -600,12 +669,13 @@ export async function listProducts(params: ProductListParams) {
   // reading them in order gives a stable global ranking that pagination can
   // walk. Without a search there is one tier and this is the original query.
   const tiers = searchTiers(searchOutcome);
-  const tierWheres: Prisma.ProductWhereInput[] = tiers.length === 0
-    ? [baseWhere]
-    : tiers.map((tier, index) => ({
-        ...baseWhere,
-        AND: index === 0 ? [tier] : [tier, { NOT: { OR: tiers.slice(0, index) } }],
-      }));
+  const tierWheres: Prisma.ProductWhereInput[] =
+    tiers.length === 0
+      ? [baseWhere]
+      : tiers.map((tier, index) => ({
+          ...baseWhere,
+          AND: index === 0 ? [tier] : [tier, { NOT: { OR: tiers.slice(0, index) } }],
+        }));
 
   // The caller's sort is the tiebreak WITHIN a tier, so "Newest" and "Name A–Z"
   // keep working; they just no longer outrank an exact part-number match.
@@ -619,7 +689,11 @@ export async function listProducts(params: ProductListParams) {
   // all (see the ranked branch below), so it falls through to the default and is
   // then overridden.
   const orderBy: Prisma.ProductOrderByWithRelationInput[] = [
-    sort === "name_asc" ? { nameEn: "asc" } : sort === "moq_asc" ? { moq: "asc" } : { createdAt: "desc" },
+    sort === "name_asc"
+      ? { nameEn: "asc" }
+      : sort === "moq_asc"
+        ? { moq: "asc" }
+        : { createdAt: "desc" },
     { id: "asc" },
   ];
 
@@ -672,10 +746,19 @@ export async function listProducts(params: ProductListParams) {
           where: tierWheres.length === 1 ? tierWheres[0] : { OR: tierWheres },
           select: { id: true },
         });
-        const { total, ids } = pageRankedIds(ratingRanked, matched.map((row) => row.id), skip, limit);
-        const rows = ids.length === 0
-          ? []
-          : await db.product.findMany({ where: { id: { in: ids } }, include: PRODUCT_LIST_INCLUDE });
+        const { total, ids } = pageRankedIds(
+          ratingRanked,
+          matched.map((row) => row.id),
+          skip,
+          limit,
+        );
+        const rows =
+          ids.length === 0
+            ? []
+            : await db.product.findMany({
+                where: { id: { in: ids } },
+                include: PRODUCT_LIST_INCLUDE,
+              });
         // findMany returns the database's order, not the ranking's.
         const byId = new Map(rows.map((row) => [row.id, row]));
         const ordered = ids.flatMap((id) => {
@@ -683,7 +766,14 @@ export async function listProducts(params: ProductListParams) {
           return row ? [row] : [];
         });
         const products = await attachProductRatings(ordered);
-        return { products, total, page, limit, totalPages: Math.ceil(total / limit), search: searchOutcome };
+        return {
+          products,
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+          search: searchOutcome,
+        };
       }
 
       // With one tier — the un-searched catalog listing, the hottest read on the
@@ -702,7 +792,14 @@ export async function listProducts(params: ProductListParams) {
       const total = counts.reduce((sum, count) => sum + count, 0);
       if (singleTierRows) {
         const products = await attachProductRatings(singleTierRows);
-        return { products, total, page, limit, totalPages: Math.ceil(total / limit), search: searchOutcome };
+        return {
+          products,
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+          search: searchOutcome,
+        };
       }
 
       // Walk the tiers in rank order, consuming `skip` against each tier's size
@@ -727,7 +824,14 @@ export async function listProducts(params: ProductListParams) {
       // One aggregate for the whole page, after the tiers have been assembled —
       // not one per tier, which would put a query inside the loop.
       const products = await attachProductRatings(collected);
-      return { products, total, page, limit, totalPages: Math.ceil(total / limit), search: searchOutcome };
+      return {
+        products,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+        search: searchOutcome,
+      };
     },
     { name: "products.list", cache: { key: cacheKey, ttlMs: 0 } },
   );
@@ -749,7 +853,7 @@ export async function getProductBySlug(
     // the listing and lands on an item checkout will refuse.
     where: { slug, deletedAt: null, seller: PUBLIC_CATALOG_SELLER },
     include: {
-      images: { orderBy: { sortOrder: "asc" } },
+      images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }] },
       prices: { where: { isActive: true }, orderBy: [{ type: "asc" }, { minQty: "asc" }] },
       inventory: { include: { location: { include: { warehouse: true } } } },
       category: true,
@@ -759,6 +863,7 @@ export async function getProductBySlug(
       commercialMetadata: {
         select: {
           manufacturerPartNumber: true,
+          sourceSystem: true,
           uom: true,
           packQty: true,
           deliveryLeadTimeDays: true,
@@ -837,7 +942,9 @@ export async function getProductBySlug(
       ...sellerProfile,
       // null, not a guess, when no approved document stands: the page then
       // renders no verification mark at all rather than an unsupported one.
-      verification: reviewed?.reviewedAt ? { type: reviewed.type, reviewedAt: reviewed.reviewedAt } : null,
+      verification: reviewed?.reviewedAt
+        ? { type: reviewed.type, reviewedAt: reviewed.reviewedAt }
+        : null,
       reviewSummary: {
         // null, not 0, when there is nothing to average: the page then shows
         // no rating at all rather than a zero-star seller.
@@ -846,14 +953,18 @@ export async function getProductBySlug(
       },
     },
     reviewTotal: _count.reviews,
-    prices: prices.filter((price) => price.type === channel && (!currency || price.currency === currency)),
+    prices: prices.filter(
+      (price) => price.type === channel && (!currency || price.currency === currency),
+    ),
     inventory: inventory.map((stock) => ({
       variantId: stock.variantId,
       available: Math.max(0, stock.qty - stock.reservedQty),
     })),
     variants: variants.map((variant) => ({
       ...variant,
-      prices: variant.prices.filter((price) => price.type === channel && (!currency || price.currency === currency)),
+      prices: variant.prices.filter(
+        (price) => price.type === channel && (!currency || price.currency === currency),
+      ),
     })),
   };
 }
@@ -902,7 +1013,11 @@ export async function getSellerDashboard(sellerId: string) {
     db.orderItem.count({ where: { sellerId, order: { createdAt: { gte: today } } } }),
     db.orderItem.count({ where: { sellerId, status: "PROCESSING" } }),
     // Count low-stock items using raw SQL for cross-column comparison
-    db.$queryRaw<[{ count: bigint }]>`SELECT COUNT(*)::bigint as count FROM "InventoryStock" WHERE "productId" IN (SELECT id FROM "Product" WHERE "sellerId" = ${sellerId}) AND qty <= "reorderPoint"`.then((r) => Number(r[0]?.count ?? 0)),
+    db.$queryRaw<
+      [{ count: bigint }]
+    >`SELECT COUNT(*)::bigint as count FROM "InventoryStock" WHERE "productId" IN (SELECT id FROM "Product" WHERE "sellerId" = ${sellerId}) AND qty <= "reorderPoint"`.then(
+      (r) => Number(r[0]?.count ?? 0),
+    ),
     db.productIssue.count({ where: { product: { sellerId }, resolvedAt: null } }),
     db.sellerDocument.count({ where: { sellerId, status: "PENDING_REVIEW" } }),
     db.sellerPayout.aggregate({ where: { sellerId, status: "PENDING" }, _sum: { amount: true } }),
@@ -912,7 +1027,12 @@ export async function getSellerDashboard(sellerId: string) {
       take: 10,
       orderBy: { createdAt: "desc" },
       select: {
-        id: true, orderNumber: true, status: true, currency: true, createdAt: true, type: true,
+        id: true,
+        orderNumber: true,
+        status: true,
+        currency: true,
+        createdAt: true,
+        type: true,
         items: { where: { sellerId }, select: { total: true } },
       },
     }),

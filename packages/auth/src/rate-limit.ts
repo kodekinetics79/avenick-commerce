@@ -37,11 +37,17 @@ export {
 export interface RateLimitStore {
   /** Increment `key` and return the new count plus the window's reset time. */
   incr(key: string, windowMs: number): Promise<{ count: number; resetAt: number }>;
+  /** Remove a reservation that did not result in the action it was gating. */
+  release?(key: string): Promise<void>;
 }
 
 class MemoryStore implements RateLimitStore {
   private buckets = new Map<string, { count: number; resetAt: number }>();
   private lastSweep = Date.now();
+
+  async release(key: string) {
+    this.buckets.delete(key);
+  }
 
   async incr(key: string, windowMs: number) {
     const now = Date.now();
@@ -159,9 +165,33 @@ export const RATE_LIMITS = {
   supportTicket: { name: "support-ticket", limit: 10, windowMs: 60 * 60_000 },
 } satisfies Record<string, RateLimitRule>;
 
+function storeKey(rule: RateLimitRule, identifier: string) {
+  return `${rule.name}:${identifier}`;
+}
+
 export async function checkRateLimit(rule: RateLimitRule, identifier: string): Promise<RateLimitResult> {
-  const { count, resetAt } = await store.incr(`${rule.name}:${identifier}`, rule.windowMs);
+  const { count, resetAt } = await store.incr(storeKey(rule, identifier), rule.windowMs);
   return { ok: count <= rule.limit, count, limit: rule.limit, resetAt };
+}
+
+/**
+ * Reserve one slot for work that may still fail. The caller MUST either keep
+ * the reservation when the gated action succeeds or release it when validation
+ * or storage fails. This is used by the public view beacon so an unknown id
+ * cannot poison the deduplication fence for that id.
+ */
+export async function reserveRateLimit(
+  rule: RateLimitRule,
+  identifier: string,
+): Promise<RateLimitResult & { release: () => Promise<void> }> {
+  const key = storeKey(rule, identifier);
+  const result = await checkRateLimit(rule, identifier);
+  return {
+    ...result,
+    release: async () => {
+      if (store.release) await store.release(key);
+    },
+  };
 }
 
 /**

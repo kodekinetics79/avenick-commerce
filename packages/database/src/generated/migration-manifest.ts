@@ -49,4 +49,8 @@ export const EXPECTED_MIGRATIONS: readonly string[] = [
   "20261205210000_payout_beneficiary_hardening",
   "20261205220000_reconcile_tax_invoice_updated_at_default",
   "20261205230000_product_datasheet_document_type",
+  "20261206033000_product_image_provenance",
+  "20261206060000_remove_persisted_demo_content",
+  "20261206080000_repair_plymouth_source_taxonomy",
+  "20261206090000_finish_plymouth_brand_repair",
 ];

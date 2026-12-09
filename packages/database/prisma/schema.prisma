@@ -959,17 +959,23 @@ model Product {
 }
 
 model ProductImage {
-  id        String  @id @default(cuid())
-  productId String
-  url       String
-  altEn     String?
-  altAr     String?
-  isPrimary Boolean @default(false)
-  sortOrder Int     @default(0)
+  id                     String  @id @default(cuid())
+  productId              String
+  url                    String
+  altEn                  String?
+  altAr                  String?
+  isPrimary              Boolean @default(false)
+  sortOrder              Int     @default(0)
+
+  // Reviewed manufacturer provenance. An image without these fields can still
+  // belong to a seller upload, but it cannot claim an exact manufacturer match.
+  manufacturerPartNumber String?
+  sourcePage             String?
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
+  @@index([manufacturerPartNumber])
 }
 
 model ProductVariant {

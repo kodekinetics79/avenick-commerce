@@ -448,10 +448,6 @@
     "back": "Back to business workspace",
     "showViewer": "Show 3D viewer",
     "hideViewer": "Hide 3D viewer",
-    "fixture": {
-      "title": "Development fixture.",
-      "description": "These synthetic SKUs and prices are not saleable catalog records and cannot be submitted to checkout or quote workflows."
-    },
     "viewer": {
       "eyebrow": "Assembly view",
       "title": "Mechanical assembly",

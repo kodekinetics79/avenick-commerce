@@ -23,7 +23,8 @@ import { loadHomeRails } from "@/lib/home-rails";
 import { categoryRailRows } from "@/components/hero/category-rail-rows";
 import { ProcurementHero } from "@/components/home/procurement-hero";
 import { MarketPulse, type MarketPulseItem } from "@/components/home/market-pulse";
-import { ThreeBrandMark } from "@/components/home/three-brand-mark";
+import { CategoryScrollStory } from "@/components/categories/category-scroll-story";
+import { ScrollTransitions } from "@/components/home/scroll-transitions";
 import type { Metadata } from "next";
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
@@ -122,6 +123,32 @@ export default async function HomePage() {
     verifiedMedia: rails.verifiedMedia.map(toCard),
   };
 
+  const hotPromoItems = (() => {
+    const seen = new Set<string>();
+    const add = (rows: Array<Record<string, any>>, label: string, limit = 1) => {
+      let added = 0;
+      for (const item of rows) {
+        const name = locale === "ar" ? item.nameAr || item.nameEn : item.nameEn;
+        if (!name || seen.has(name) || added >= limit) continue;
+        seen.add(name);
+        added += 1;
+        hotPromo.push({
+          id: `${label.toLowerCase()}:${item.id}`,
+          slug: item.slug,
+          name,
+          detail: [item.category, item.sku].filter(Boolean).join(" · ") || null,
+          imageUrl: item.imageUrl ?? null,
+          label,
+        });
+      }
+    };
+    const hotPromo: Array<Record<string, any>> = [];
+    add(railFor.trending, "Trending now");
+    add(railFor.bestSellers, "Frequently ordered");
+    if (hotPromo.length < 3) add(railFor.newArrivals, "New in catalogue", 3 - hotPromo.length);
+    return hotPromo;
+  })();
+
   // One moving commercial signal, grounded in three catalogue facts. The
   // labels deliberately stop short of "deal", "sale" or "hot": no promotion
   // or discount feed exists yet, so urgency comes from real activity, paid
@@ -159,6 +186,7 @@ export default async function HomePage() {
 
   return (
     <MainLayout discoveryTrending={railFor.trending}>
+      <ScrollTransitions>
       {/*
         No <AmbientField> here. The single permitted ambient gradient in the
         product is a fixed, full-viewport layer mounted exactly once in
@@ -188,7 +216,7 @@ export default async function HomePage() {
 
       <MarketPulse items={pulseItems} />
 
-      <section className="marketplace-operations-section">
+      <section data-scroll-reveal className="marketplace-operations-section">
         <div className="mx-auto grid w-full max-w-shell gap-7 px-gutter lg:grid-cols-[17rem_minmax(0,1fr)]">
           <CategoryRail
             categories={categories}
@@ -227,7 +255,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <ProcurementFlow />
+      <ProcurementFlow hotPromoItems={hotPromoItems} />
 
       {rails.brands.length > 0 && <MarketplaceBrandStrip brands={rails.brands} locale={locale} />}
 
@@ -500,6 +528,7 @@ export default async function HomePage() {
           </div>
         </Surface>
       </section>
+      </ScrollTransitions>
     </MainLayout>
   );
 }
@@ -635,7 +664,11 @@ function OperationsShelf({
   );
 }
 
-async function ProcurementFlow() {
+async function ProcurementFlow({
+  hotPromoItems,
+}: {
+  hotPromoItems: Array<Record<string, any>>;
+}) {
   const t = await getTranslations("home");
   const steps = [
     { icon: FileText, title: t("flowSpecifyTitle"), body: t("flowSpecifyBody") },
@@ -645,32 +678,15 @@ async function ProcurementFlow() {
   ];
 
   return (
-    <section className="marketplace-flow-section">
-      <div className="mx-auto grid max-w-shell gap-7 px-gutter lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <div className="marketplace-flow-intro">
-          <ThreeBrandMark />
-          <p>{t("flowEyebrow")}</p>
-          <h2>{t("flowTitle")}</h2>
-        </div>
-        <ol className="marketplace-flow-steps">
-          {steps.map(({ icon: Icon, title, body }, index) => (
-            <Reveal
-              as="li"
-              index={index}
-              key={title}
-              className="max-md:[&[data-reveal][data-reveal-state=hidden]]:opacity-100 max-md:[&[data-reveal][data-reveal-state=hidden]]:[transform:none]"
-            >
-              <span className="marketplace-step-number">{index + 1}</span>
-              <Icon aria-hidden="true" className="marketplace-step-icon" />
-              <div>
-                <strong>{title}</strong>
-                <p>{body}</p>
-              </div>
-            </Reveal>
-          ))}
-        </ol>
-      </div>
-    </section>
+    <div className="mx-auto max-w-shell px-gutter">
+      <CategoryScrollStory
+        eyebrow={t("flowEyebrow")}
+        title={t("flowTitle")}
+        description=""
+        steps={steps.map(({ title, body }) => ({ title, body }))}
+        adItems={hotPromoItems as any}
+      />
+    </div>
   );
 }
 

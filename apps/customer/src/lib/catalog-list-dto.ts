@@ -1,30 +1,49 @@
 import { defaultStorefrontCurrency } from "./market-context";
-import { reviewedManufacturerImage, trustedCatalogImages } from "./catalog-image-integrity";
+import { catalogImagesForProduct } from "./catalog-image-integrity";
 
 type CatalogPrice = {
-  type: string; currency: string; minQty: number; maxQty: number | null;
-  price: unknown; vatRate: unknown;
+  type: string;
+  currency: string;
+  minQty: number;
+  maxQty: number | null;
+  price: unknown;
+  vatRate: unknown;
 };
 
 export type CatalogListSource = {
-  id: string; sellerId: string; sku: string; slug: string; nameEn: string; nameAr: string;
-  descriptionEn: string | null; descriptionAr: string | null; origin: string | null;
-  tags: string[]; moq: number; isB2CEnabled: boolean; isB2BEnabled: boolean;
+  id: string;
+  sellerId: string;
+  sku: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  descriptionEn: string | null;
+  descriptionAr: string | null;
+  origin: string | null;
+  tags: string[];
+  moq: number;
+  isB2CEnabled: boolean;
+  isB2BEnabled: boolean;
   isPubliclyDiscoverable: boolean;
   images: Array<{
     url: string;
-    /** Prisma ProductImage fields; altText remains accepted for legacy fixtures. */
+    /** Prisma ProductImage fields; altText remains accepted for legacy callers. */
     altEn?: string | null;
     altAr?: string | null;
     altText?: string | null;
+    manufacturerPartNumber?: string | null;
+    sourcePage?: string | null;
   }>;
+  commercialMetadata?: {
+    manufacturerPartNumber?: string | null;
+    sourceSystem?: string | null;
+  } | null;
   prices: CatalogPrice[];
   inventory: Array<{ variantId: string | null; qty: number; reservedQty: number }>;
   variants: Array<{ id: string; prices: CatalogPrice[] }>;
   category: { nameEn: string; nameAr: string; slug: string };
   brand: { nameEn: string; nameAr: string | null } | null;
   seller: { businessNameEn: string; businessNameAr: string | null; tier: string; rating: unknown };
-  commercialMetadata?: { manufacturerPartNumber: string | null } | null;
   /**
    * The buyer-review aggregate listProducts attaches. Null means NOT YET
    * REVIEWED, which the tile renders differently from a zero score — five empty
@@ -34,37 +53,58 @@ export type CatalogListSource = {
 };
 
 /** Explicit storefront projection: no operational inventory, issues, health, or internal timestamps. */
-export function toCatalogListDto(source: CatalogListSource, channel: "B2C" | "B2B", currency?: string) {
-  const reviewedImage = reviewedManufacturerImage(source.sku);
-  const applicableAtMoq = (price: CatalogPrice) => price.type === channel
-    && price.minQty <= source.moq
-    && (price.maxQty == null || source.moq <= price.maxQty);
+export function toCatalogListDto(
+  source: CatalogListSource,
+  channel: "B2C" | "B2B",
+  currency?: string,
+) {
+  const applicableAtMoq = (price: CatalogPrice) =>
+    price.type === channel &&
+    price.minQty <= source.moq &&
+    (price.maxQty == null || source.moq <= price.maxQty);
   const allBasePrices = source.prices.filter(applicableAtMoq);
-  const allVariantPrices = source.variants.flatMap((variant) => variant.prices.filter(applicableAtMoq));
-  const availableCurrencies = [...new Set([...allBasePrices, ...allVariantPrices].map((price) => price.currency))].sort();
+  const allVariantPrices = source.variants.flatMap((variant) =>
+    variant.prices.filter(applicableAtMoq),
+  );
+  const availableCurrencies = [
+    ...new Set([...allBasePrices, ...allVariantPrices].map((price) => price.currency)),
+  ].sort();
   const preferredCurrency = defaultStorefrontCurrency();
-  const cardCurrency = currency ?? (availableCurrencies.includes(preferredCurrency) ? preferredCurrency : availableCurrencies[0]);
+  const cardCurrency =
+    currency ??
+    (availableCurrencies.includes(preferredCurrency) ? preferredCurrency : availableCurrencies[0]);
   const basePrices = allBasePrices.filter((price) => price.currency === cardCurrency);
   const availableByIdentity = new Map<string | null, number>();
   for (const stock of source.inventory) {
-    availableByIdentity.set(stock.variantId, (availableByIdentity.get(stock.variantId) ?? 0) + stock.qty - stock.reservedQty);
+    availableByIdentity.set(
+      stock.variantId,
+      (availableByIdentity.get(stock.variantId) ?? 0) + stock.qty - stock.reservedQty,
+    );
   }
-  const availableVariantIds = new Set(source.variants
-    .filter((variant) => (availableByIdentity.get(variant.id) ?? 0) >= source.moq)
-    .map((variant) => variant.id));
-  const variantPrices = source.variants
-    .flatMap((variant) => {
-      const own = variant.prices.filter((price) => applicableAtMoq(price) && price.currency === cardCurrency);
-      return own.length > 0 ? own : basePrices;
-    });
+  const availableVariantIds = new Set(
+    source.variants
+      .filter((variant) => (availableByIdentity.get(variant.id) ?? 0) >= source.moq)
+      .map((variant) => variant.id),
+  );
+  const variantPrices = source.variants.flatMap((variant) => {
+    const own = variant.prices.filter(
+      (price) => applicableAtMoq(price) && price.currency === cardCurrency,
+    );
+    return own.length > 0 ? own : basePrices;
+  });
   const hasVariants = source.variants.length > 0;
   const hasInventoryEvidence = source.inventory.length > 0;
   const baseInStock = (availableByIdentity.get(null) ?? 0) >= source.moq;
   const cardCandidates = hasVariants ? variantPrices : basePrices;
-  const cardPrice = cardCandidates
-    .map((price) => ({ amount: Number(price.price), currency: price.currency, vatRate: Number(price.vatRate) }))
-    .filter((price) => Number.isFinite(price.amount) && Number.isFinite(price.vatRate))
-    .sort((a, b) => a.amount - b.amount)[0] ?? null;
+  const cardPrice =
+    cardCandidates
+      .map((price) => ({
+        amount: Number(price.price),
+        currency: price.currency,
+        vatRate: Number(price.vatRate),
+      }))
+      .filter((price) => Number.isFinite(price.amount) && Number.isFinite(price.vatRate))
+      .sort((a, b) => a.amount - b.amount)[0] ?? null;
   // More than one price band in the card currency means the unit price depends
   // on the quantity — the same test the product page applies to the selected
   // variant together with its base-price fallback. The list card and the
@@ -74,7 +114,9 @@ export function toCatalogListDto(source: CatalogListSource, channel: "B2C" | "B2
   const bandsInCardCurrency = (prices: CatalogPrice[]) =>
     prices.filter((price) => price.type === channel && price.currency === cardCurrency).length;
   const priceTiered = hasVariants
-    ? source.variants.some((variant) => bandsInCardCurrency([...variant.prices, ...source.prices]) > 1)
+    ? source.variants.some(
+        (variant) => bandsInCardCurrency([...variant.prices, ...source.prices]) > 1,
+      )
     : bandsInCardCurrency(source.prices) > 1;
   return {
     id: source.id,
@@ -97,21 +139,36 @@ export function toCatalogListDto(source: CatalogListSource, channel: "B2C" | "B2
     isB2CEnabled: source.isB2CEnabled,
     isB2BEnabled: source.isB2BEnabled,
     isPubliclyDiscoverable: source.isPubliclyDiscoverable,
-    images: reviewedImage
-      ? [{ url: reviewedImage.url, altText: reviewedImage.altEn }]
-      : trustedCatalogImages(source.images, source.brand?.nameEn)
-        .map(({ url, altText, altEn }) => ({ url, altText: altText ?? altEn ?? null })),
+    images: catalogImagesForProduct(
+      source.images,
+      {
+        nameEn: source.brand?.nameEn,
+        nameAr: source.brand?.nameAr,
+        manufacturerPartNumber: source.commercialMetadata?.manufacturerPartNumber,
+        sourceSystem: source.commercialMetadata?.sourceSystem,
+      },
+      source.brand?.nameEn,
+    ).map(({ url, altText, altEn }) => ({ url, altText: altText ?? altEn ?? null })),
     prices: source.prices
       .filter((price) => price.type === channel && (!currency || price.currency === currency))
       .map(({ type, currency: priceCurrency, minQty, maxQty, price, vatRate }) => ({
-        type, currency: priceCurrency, minQty, maxQty, price, vatRate,
+        type,
+        currency: priceCurrency,
+        minQty,
+        maxQty,
+        price,
+        vatRate,
       })),
-    inventory: [{
-      inStock: hasVariants ? availableVariantIds.size > 0 : baseInStock,
-      status: !hasInventoryEvidence ? "UNCONFIRMED" as const
-        : (hasVariants ? availableVariantIds.size > 0 : baseInStock) ? "IN_STOCK" as const
-        : "OUT_OF_STOCK" as const,
-    }],
+    inventory: [
+      {
+        inStock: hasVariants ? availableVariantIds.size > 0 : baseInStock,
+        status: !hasInventoryEvidence
+          ? ("UNCONFIRMED" as const)
+          : (hasVariants ? availableVariantIds.size > 0 : baseInStock)
+            ? ("IN_STOCK" as const)
+            : ("OUT_OF_STOCK" as const),
+      },
+    ],
     hasVariants,
     cardPrice: cardPrice && { ...cardPrice, isFrom: hasVariants },
     priceTiered,

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, Cuboid, FileText, Inbox, Users } from "lucide-react";
+import { Building2, ChevronRight, Cuboid, FileText, Inbox, RefreshCw, Users } from "lucide-react";
 import {
   Button,
   CellGrid,
@@ -19,6 +19,7 @@ import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import type { B2BKey } from "@/components/b2b/messages";
 import { toneRule } from "@/components/b2b/rules";
 import { fetchB2BJson } from "@/lib/b2b";
+import { getServerB2BContext } from "@/lib/b2b-server";
 import { getSpatialCommerceRuntime, SPATIAL_COMMERCE_ROUTE } from "@/lib/spatial-commerce-flag";
 
 export async function generateMetadata() {
@@ -57,8 +58,33 @@ export default async function B2BDashboardPage() {
   let data: DashboardData;
   try {
     data = await fetchB2BJson<DashboardData>("/api/b2b/dashboard");
-  } catch {
-    redirect("/b2b/register");
+  } catch (error) {
+    // A failed server-side read is not a missing membership. Redirecting it to
+    // registration made an active member bounce between two pages that each
+    // recognised the same valid account.
+    const { t } = await getB2B();
+    const context = await getServerB2BContext();
+    if (!context) redirect("/b2b/register");
+    const authorizationFailure =
+      error instanceof Error && /company account required|status 401|status 403/i.test(error.message);
+    return (
+      <B2BShell title={t("shell.workspace")}>
+        <EmptyState
+          variant="certificate"
+          glyph={authorizationFailure ? <Building2 /> : <RefreshCw />}
+          eyebrow={t(authorizationFailure ? "common.noCompany.eyebrow" : "common.readFailure.eyebrow")}
+          headline={t(authorizationFailure ? "common.noCompany.headline" : "common.readFailure.headline")}
+          body={t(authorizationFailure ? "common.noCompany.body" : "common.readFailure.body")}
+          action={
+            <Button asChild variant="secondary">
+              <Link href={authorizationFailure ? "/b2b/register" : "/b2b"}>
+                {t(authorizationFailure ? "common.noCompany.action" : "common.readFailure.retry")}
+              </Link>
+            </Button>
+          }
+        />
+      </B2BShell>
+    );
   }
 
   const { t, f } = await getB2B();
@@ -174,7 +200,7 @@ export default async function B2BDashboardPage() {
         )}
         </section>
 
-        {spatialRuntime.fixtureMode ? (
+        {spatialRuntime.enabled ? (
           <section aria-labelledby="spatial-explorer-heading">
             <Surface rung={1} className="overflow-hidden">
               <div className="u-drawn w-14" data-on="true" aria-hidden="true" />
@@ -194,7 +220,6 @@ export default async function B2BDashboardPage() {
                     <p className="u-body mt-1 max-w-3xl text-ink-2">
                       {t("dash.spatial.body")}
                     </p>
-                    <Dateline className="mt-2">{t("dash.spatial.fixture")}</Dateline>
                   </div>
                 </div>
                 <Button asChild variant="secondary" className="shrink-0 self-start md:self-auto">

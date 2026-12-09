@@ -49,5 +49,8 @@ export async function readPublicBrands(): Promise<PublicBrand[]> {
     include: { _count: { select: { products: { where: PUBLICLY_VISIBLE } } } },
     orderBy: { nameEn: "asc" },
   });
-  return rows as unknown as PublicBrand[];
+  return rows.map((brand) => ({
+    ...brand,
+    logoUrl: brand.logoUrl?.startsWith("/brands/demo-") ? null : brand.logoUrl,
+  })) as unknown as PublicBrand[];
 }

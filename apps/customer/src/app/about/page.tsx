@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { MainLayout } from "@/components/layout/main-layout";
 import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell";
-import { OFFICE_AR, companyHeadquarters, formatAddress, gccOffices } from "@/lib/company";
+import { companyHeadquarters, formatAddress, gccOffices } from "@/lib/company";
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
@@ -144,10 +144,14 @@ export default async function AboutPage() {
       titleAr: "الشركة",
       contentEn: (
         <>
-          <p>Headquarters: {formatAddress(hq)}.</p>
+          <p>
+            Headquarters: {hq ? `${formatAddress(hq)}.` : "not configured for this deployment."}
+          </p>
           <p>
             Gulf offices:{" "}
-            {offices.map((o) => `${o.city}, ${o.country}`).join(" · ")}.
+            {offices.length > 0
+              ? offices.map((office) => `${office.city}, ${office.country}`).join(" · ")
+              : "not configured for this deployment."}
           </p>
           <p>
             An office is where the platform works, not who your order is with. The registered entity
@@ -159,15 +163,12 @@ export default async function AboutPage() {
       ),
       contentAr: (
         <>
-          <p>المقر الرئيسي: {formatAddress(hq)}.</p>
+          <p>المقر الرئيسي: {hq ? formatAddress(hq) : "غير مهيأ لهذا النشر"}.</p>
           <p>
             مكاتب الخليج:{" "}
-            {offices
-              .map((o) => {
-                const t = OFFICE_AR[o.city];
-                return `${t?.city ?? o.city}، ${t?.country ?? o.country}`;
-              })
-              .join(" · ")}
+            {offices.length > 0
+              ? offices.map((office) => `${office.cityAr ?? office.city}، ${office.countryAr ?? office.country}`).join(" · ")
+              : "غير مهيأة لهذا النشر"}
             .
           </p>
           <p>

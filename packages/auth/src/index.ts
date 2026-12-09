@@ -7,3 +7,4 @@ export * from "./rate-limit";
 export * from "./password-reset-token";
 export * from "./request-body";
 export { installRedisRateLimitStore } from "./redis-rate-limit-store";
+export { reserveRateLimit } from "./rate-limit";

@@ -129,6 +129,7 @@ export default function ThreeBrandMarkScene({
   const animate = !reducedMotion && intersecting && documentVisible;
   return (
     <Canvas
+      resize={{ offsetSize: true }}
       camera={{ position: [0, 0, 6.5], fov: 34 }}
       dpr={[1, 1.5]}
       fallback={

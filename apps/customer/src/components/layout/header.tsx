@@ -607,56 +607,13 @@ export function Header() {
         </div>
       </aside>
 
-      {/*
-        THE CHROME THAT SETTLES. The bar no longer snaps between two states at a
-        threshold: across the first 96px of scroll it continuously gains weight —
-        the glass fill deepens from .55 to .92, the vertical padding tightens
-        from 18px to 8px (an 80px bar becoming a 60px one, Apple's nav shrink),
-        and a cast shadow fades up beneath it. Zero JS and zero scroll
-        listeners; it is a CSS scroll-driven animation on the compositor. The
-        blur RADIUS never animates, only the alpha behind it. The search field
-        is never hidden at any scroll position: it is the centre of a storefront
-        header, and the bar compresses AROUND it.
-
-        WHERE SCROLL TIMELINES DO NOT EXIST (Firefox), the bar stays at its
-        uncompressed 18px at every scroll position and only the alpha and the
-        shadow flip on the IntersectionObserver fallback. A padding change with
-        no timeline to spread it over is a layout jolt at the first pixel of
-        scroll, and the owner reviews in Firefox — a settle for some visitors
-        and a snap for the rest is two designs, so the padding half is timeline
-        or nothing.
-
-        `progress` draws the brass reading hairline along the bar's bottom edge,
-        under the glass: the same <ScrollProgress> rule the layout mounts at the
-        viewport's top edge, in a different posture, and CSS keeps it to one per
-        document. Absent (scaleX(0)) without scroll timelines and under reduced
-        motion.
-
-        THE VERTICAL PADDING IS DELIBERATELY NOT A UTILITY HERE. `.u-chrome` sets
-        `padding-block: var(--chrome-pad)` and that is the half of the settle that
-        moves; a `py-*` class on this row out-ranks it and the bar would tighten
-        by nothing at all. Horizontal padding only.
-
-        THE .90 ALPHA PIN THIS BAR USED TO CARRY IS GONE. It existed because the
-        round-one bar was glass at EVERY scroll position, so its contrast had to
-        hold over whatever imagery happened to be underneath. The settle removes
-        that case: the low-alpha frames only exist in the first 96px of scroll,
-        when almost nothing has passed under the bar yet, and the floor is now
-        .55 precisely because the foundation derived it from the WORST frame of
-        the animation rather than the resting state. Re-measure it here if a
-        full-bleed gallery is ever put directly under this bar.
-
-        This is the ONE blurred surface in the storefront chrome; the mega-menu
-        and the account panel below are opaque rung-4 plates precisely because
-        they carry body text. With JS off, before hydration, or with no
-        scroll-timeline support, the bar is simply always glass.
-      */}
+      {/* Floating, consistently opaque glass keeps navigation readable over imagery. */}
       {/* print:hidden, here and on the utility strip above: a buyer who prints
           a product or policy page into a procurement file wants the page, and
           the printout used to open with the delivery strip, the bar and a
           search field. */}
-      <StickyGlassBar as="header" progress className="marketplace-main-header print:hidden">
-        <div className="mx-auto flex max-w-shell items-center gap-2 px-gutter sm:gap-3">
+      <StickyGlassBar as="header" offset={8} progress className="marketplace-main-header print:hidden">
+        <div className="marketplace-header-inner mx-auto flex max-w-shell items-center gap-2 sm:gap-3">
           <Link
             href="/"
             aria-label={brand}

@@ -8,7 +8,6 @@ import { MainLayout } from "@/components/layout/main-layout";
 import { getB2BContext } from "@/lib/b2b";
 import { getSpatialCommerceRuntime } from "@/lib/spatial-commerce-flag";
 import { SpatialCommerceShell } from "@/features/spatial-commerce/components/spatial-commerce-shell";
-import { getDevelopmentMechanicalFixture } from "@/features/spatial-commerce/fixtures/development-mechanical-skus";
 import { hasLiveSpatialCommerceRole } from "@/lib/spatial-commerce-access";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +37,6 @@ export default async function SpatialCommercePage() {
   ) notFound();
 
   const t = await getTranslations("spatialCommerce");
-  const fixture = runtime.fixtureMode ? getDevelopmentMechanicalFixture() : null;
 
   return (
     <MainLayout>
@@ -66,11 +64,7 @@ export default async function SpatialCommercePage() {
           actions={<StatusPill>{t("phase")}</StatusPill>}
           linkComponent={Link}
         />
-        {runtime.fixtureMode && fixture ? (
-          <SpatialCommerceShell fixtureMode items={fixture.skus} bindings={fixture.bindings} />
-        ) : (
-          <SpatialCommerceShell items={[]} bindings={[]} />
-        )}
+        <SpatialCommerceShell items={[]} bindings={[]} />
       </div>
     </MainLayout>
   );

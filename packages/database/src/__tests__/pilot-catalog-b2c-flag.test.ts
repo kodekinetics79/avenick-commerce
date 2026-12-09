@@ -197,6 +197,33 @@ describe("pilot catalog consumer-channel flag", () => {
     expect(tx.productUpserts[0]?.update).toMatchObject({ isB2CEnabled: false });
     expect(tx.products.get("MEN-1000")?.isB2CEnabled).toBe(false);
   });
+
+  it("publishes a sourced quote-only product without inventing a price", async () => {
+    const { result, tx } = await runImport([
+      row({ unitPriceSAR: null, stockAvailable: 12, description: "Industrial plug with source-backed specification" }),
+    ], { publishQuoteOnly: true });
+
+    expect(tx.productUpserts[0]?.create).toMatchObject({
+      status: "ACTIVE",
+      isPubliclyDiscoverable: true,
+      isB2BEnabled: true,
+      isB2CEnabled: false,
+    });
+    expect(result).toMatchObject({
+      activeWithVerifiedPrice: 0,
+      quoteOnlyWithoutPrice: 1,
+      draftUnpublishable: 0,
+      rowsWithSourceStock: 1,
+    });
+  });
+
+  it("allows quote-only discovery when the manufacturer sheet has no separate description", async () => {
+    const { result, tx } = await runImport([row({ unitPriceSAR: null, description: null })], { publishQuoteOnly: true });
+
+    expect(tx.productUpserts[0]?.create).toMatchObject({ status: "ACTIVE", isPubliclyDiscoverable: true });
+    expect(result).toMatchObject({ quoteOnlyWithoutPrice: 1, draftUnpublishable: 0 });
+  });
+
 });
 
 describe("resolvePilotB2CEnabled", () => {
@@ -230,12 +257,12 @@ describe("pilot catalog validation of the consumer-channel flag", () => {
     ]);
   });
 
-  it("warns when a flagged row has no verified price, because it stays DRAFT", () => {
+  it("warns when a flagged consumer row has no verified price, because it remains quote-only", () => {
     const validation = validatePilotCatalog(file([row({ isB2CEnabled: true, unitPriceSAR: null })]));
 
     expect(validation.errors).toEqual([]);
     expect(validation.warnings).toContain(
-      "MEN-1000: flagged consumer-sellable but has no verified SAR price; it stays DRAFT and cannot be ordered",
+      "MEN-1000: flagged consumer-sellable but has no verified SAR price; it is quote-only and cannot be ordered",
     );
   });
 });

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CheckSquare, Clock, CheckCircle, XCircle, FileText, ShieldCheck } from "lucide-react";
+import { CheckSquare, Clock, CheckCircle, XCircle, FileText, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   Button,
   CellGrid,
@@ -16,6 +16,7 @@ import { Money } from "@/components/b2b/money";
 import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import { toneRule } from "@/components/b2b/rules";
 import { fetchB2BJson } from "@/lib/b2b";
+import { getServerB2BContext } from "@/lib/b2b-server";
 import { approvePO, rejectPO } from "../purchase-orders/actions";
 import { ActionBanner } from "@/components/b2b/action-banner";
 
@@ -49,8 +50,35 @@ export default async function ApprovalsPage(props: {
   let data: ApprovalData;
   try {
     data = await fetchB2BJson<ApprovalData>("/api/b2b/purchase-orders");
-  } catch {
-    redirect("/b2b/register");
+  } catch (error) {
+    // A server-side read can fail while the signed-in membership is perfectly
+    // valid (for example when the configured backend origin is unavailable).
+    // Redirecting here sent that member to registration; registration then
+    // recognised the live membership and sent them back to /b2b, producing an
+    // endless loop. A read failure is its own outcome: say so and offer a retry.
+    const { t } = await getB2B();
+    const context = await getServerB2BContext();
+    if (!context) redirect("/b2b/register");
+    const authorizationFailure =
+      error instanceof Error && /company account required|status 401|status 403/i.test(error.message);
+    return (
+      <B2BShell title={t("approvals.title")}>
+        <EmptyState
+          variant="certificate"
+          glyph={authorizationFailure ? <ShieldCheck /> : <RefreshCw />}
+          eyebrow={t(authorizationFailure ? "common.noCompany.eyebrow" : "common.readFailure.eyebrow")}
+          headline={t(authorizationFailure ? "common.noCompany.headline" : "common.readFailure.headline")}
+          body={t(authorizationFailure ? "common.noCompany.body" : "common.readFailure.body")}
+          action={
+            <Button asChild variant="secondary">
+              <Link href={authorizationFailure ? "/b2b/register" : "/b2b/approvals"}>
+                {t(authorizationFailure ? "common.noCompany.action" : "common.readFailure.retry")}
+              </Link>
+            </Button>
+          }
+        />
+      </B2BShell>
+    );
   }
 
   const { t, f } = await getB2B();

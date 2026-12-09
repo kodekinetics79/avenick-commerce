@@ -1361,6 +1361,8 @@
         "title": "Upload normalized pilot catalog",
         "dateline": "Accepted: version-1 JSON or JSON.gz · maximum 8 MB",
         "fileLabel": "Pilot catalog file",
+    "quoteOnlyLabel": "Publish priced and unpriced sourced products",
+    "quoteOnlyHint": "Unpriced products remain quote-only: they are visible and searchable, but cannot be ordered until a verified price exists.",
         "selected": "Selected: {name} · {size} KB",
         "validate": "Validate only",
         "apply": "Apply to pilot database",
@@ -1378,10 +1380,11 @@
         "errorsTitle": "Validation errors ({count} shown)",
         "rows": "Rows",
         "verified": "Verified price",
-        "draft": "Draft / no price",
+    "quoteOnly": "Quote-only / no price",
         "sourceStock": "Source stock",
         "sellerRows": "Seller rows: {rows}",
-        "validationOnly": "This deployment is validation-only. Pilot write gates are not enabled.",
+    "draftUnpublishable": "{count, plural, one {# row remains DRAFT because it has no usable product identity.} other {# rows remain DRAFT because they have no usable product identity.}}",
+    "validationOnly": "This deployment is validation-only. Pilot write gates are not enabled.",
         "warningsTitle": "Warnings ({count} shown)"
       }
     },

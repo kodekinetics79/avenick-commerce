@@ -42,11 +42,11 @@ export function CategoryExplorer({ nodes, locale }: { nodes: CategoryNode[]; loc
       <p role="status" className="sr-only">{query ? t("searchResults", { count: matches.length }) : t("browseTitle")}</p>
       {matches.length > 0 ? (
         <div className="category-card-grid">
-          {matches.map(({ node, ancestors }) => {
+          {matches.map(({ node, ancestors }, index) => {
             const Icon = iconFor(node.nameEn);
             const name = discoveryLabel(node, locale);
             return (
-              <Link key={node.id} href={`/categories/${encodeURIComponent(node.slug)}`} className="category-discovery-card u-focus group">
+              <Link key={node.id} data-scroll-reveal={index % 4} href={`/categories/${encodeURIComponent(node.slug)}`} className="category-discovery-card u-focus group">
                 <div className="category-card-art" aria-hidden="true">
                   <div className="category-card-orbit" />
                   <Icon strokeWidth={1.2} className="category-card-glyph" />
