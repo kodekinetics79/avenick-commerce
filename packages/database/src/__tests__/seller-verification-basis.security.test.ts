@@ -45,7 +45,15 @@ const row = (documents: Array<{ type: string; reviewedAt: Date | null }>) => ({
   variants: [],
   prices: [],
   _count: { reviews: 0 },
-  seller: { id: "s1", businessNameEn: "Seller", businessNameAr: null, tier: "VERIFIED", city: "Riyadh", country: "SA", documents },
+  seller: {
+    id: "s1",
+    businessNameEn: "Seller",
+    businessNameAr: null,
+    tier: "VERIFIED",
+    city: "Riyadh",
+    country: "SA",
+    documents,
+  },
 });
 
 describe("getProductBySlug seller verification basis", () => {
@@ -68,6 +76,7 @@ describe("getProductBySlug seller verification basis", () => {
     await getProductBySlug("p1");
     expect(mocks.findFirst.mock.calls[0]![0].include.commercialMetadata.select).toEqual({
       manufacturerPartNumber: true,
+      sourceSystem: true,
       uom: true,
       packQty: true,
       deliveryLeadTimeDays: true,
