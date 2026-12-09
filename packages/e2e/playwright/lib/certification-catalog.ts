@@ -58,6 +58,9 @@ export async function ensureApprovedQuoteProduct(
   try {
     await page.goto(url("seller", "/products/new"), { waitUntil: "domcontentloaded" });
     await page.getByLabel("Product name (English)").fill(name);
+    await page
+      .getByLabel(/Product name \(Arabic\)/)
+      .fill(`منتج عرض سعر للاختبار ${sellerSuffix} ${token}`);
     await page.getByLabel("SKU").fill(sku);
     await page.getByLabel("Minimum order quantity").fill("1");
     await selectCategory(page);
