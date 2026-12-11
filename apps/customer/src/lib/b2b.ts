@@ -3,6 +3,7 @@ import { db } from "@avenick/database";
 import { cookies } from "next/headers";
 import { cookieHeaderFromStore, fetchBackendJsonWithCookies } from "@/lib/backend";
 import { isDurableB2BMember } from "./b2b-access";
+import { isSessionRevoked, sessionIssuedAtSeconds } from "@avenick/auth/session-revocation";
 
 /** Return shape for B2B form server actions (used with useActionState). */
 export type B2BActionState = { error?: string; ok?: boolean; message?: string };
@@ -23,8 +24,13 @@ export async function getB2BContext() {
 
   const member = await db.companyMember.findUnique({
     where: { userId },
-    include: { company: true, user: { select: { role: true, status: true, deletedAt: true } } },
+    include: {
+      company: true,
+      user: { select: { role: true, status: true, deletedAt: true, sessionsValidAfter: true } },
+    },
   });
+  if (isSessionRevoked(sessionIssuedAtSeconds(session), member?.user.sessionsValidAfter))
+    return null;
   // `member &&` does the null-narrowing the guard used to do as a type predicate.
   if (!member || !isDurableB2BMember(member)) return null;
 

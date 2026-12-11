@@ -1033,6 +1033,7 @@ model ProductComplianceDocument {
   rejectionReason String?
   createdAt       DateTime       @default(now())
   reviewedAt      DateTime?
+  reviewedFileUrl String?
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 

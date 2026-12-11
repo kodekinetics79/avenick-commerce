@@ -34,6 +34,7 @@ describe("public product document eligibility", () => {
       fileUrl: true,
       fileName: true,
       type: true,
+      reviewedFileUrl: true,
     });
     expect(query.where).toMatchObject({
       id: "document-1",
@@ -51,6 +52,34 @@ describe("public product document eligibility", () => {
     expect(cutoff).toBeInstanceOf(Date);
     expect(cutoff.getTime()).toBeGreaterThanOrEqual(startedAt.getTime());
     expect(cutoff.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("refuses to mint a URL after the approved object key is replaced", async () => {
+    mocks.findFirst.mockResolvedValue({
+      id: "document-1",
+      sellerId: "seller-1",
+      fileUrl: "private/sellers/seller-1/product-documents/replacement-aaaaaaaaaaaa.pdf",
+      reviewedFileUrl: "private/sellers/seller-1/product-documents/reviewed-bbbbbbbbbbbb.pdf",
+      fileName: "datasheet.pdf",
+      type: "DATASHEET",
+    });
+
+    await expect(getApprovedPublicProductDocument("helmet", "document-1")).resolves.toBeNull();
+  });
+
+  it("returns an approved object while the reviewed key is still current", async () => {
+    const approved = {
+      id: "document-1",
+      sellerId: "seller-1",
+      fileUrl: "private/sellers/seller-1/product-documents/reviewed-bbbbbbbbbbbb.pdf",
+      reviewedFileUrl: "private/sellers/seller-1/product-documents/reviewed-bbbbbbbbbbbb.pdf",
+      fileName: "datasheet.pdf",
+      type: "DATASHEET",
+    };
+    mocks.findFirst.mockResolvedValue(approved);
+
+    const document = await getApprovedPublicProductDocument("helmet", "document-1");
+    expect(document).toEqual(approved);
   });
 
   it("defaults to the public B2C boundary", async () => {

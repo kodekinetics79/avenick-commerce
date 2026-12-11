@@ -812,7 +812,7 @@ export async function reviewProductCompliance(docId: string, status: DocumentSta
 
     const decided = await tx.productComplianceDocument.updateMany({
       where: { id: docId, status: "PENDING_REVIEW" },
-      data: { status, reviewedAt: new Date(), rejectionReason },
+      data: { status, reviewedAt: new Date(), rejectionReason, reviewedFileUrl: current.fileUrl },
     });
     if (decided.count !== 1) {
       // The row read a moment ago is no longer pending, or was decided

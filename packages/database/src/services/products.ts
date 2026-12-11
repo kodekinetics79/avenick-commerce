@@ -974,7 +974,7 @@ export async function getApprovedPublicProductDocument(
   documentId: string,
   channel: "B2C" | "B2B" = "B2C",
 ) {
-  return db.productComplianceDocument.findFirst({
+  const document = await db.productComplianceDocument.findFirst({
     where: {
       id: documentId,
       status: "APPROVED",
@@ -989,8 +989,18 @@ export async function getApprovedPublicProductDocument(
           : { isPubliclyDiscoverable: true, isB2CEnabled: true }),
       },
     },
-    select: { id: true, sellerId: true, fileUrl: true, fileName: true, type: true },
+    select: {
+      id: true,
+      sellerId: true,
+      fileUrl: true,
+      fileName: true,
+      type: true,
+      reviewedFileUrl: true,
+    },
   });
+  // Approval binds the exact object key shown to the reviewer. A later row
+  // edit must not make public access follow a different, unreviewed object.
+  return document?.reviewedFileUrl === document?.fileUrl ? document : null;
 }
 
 export async function getSellerDashboard(sellerId: string) {
