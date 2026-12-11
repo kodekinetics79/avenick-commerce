@@ -305,6 +305,7 @@ export async function updateGovernedCompanyMember(input: {
         })
       : [];
 
+    const now = new Date();
     const member = await tx.companyMember.update({
       where: { id: current.id },
       data: {
@@ -313,6 +314,15 @@ export async function updateGovernedCompanyMember(input: {
         ...(input.isActive == null ? {} : { isActive: input.isActive }),
       },
     });
+    // Governance changes and deactivation revoke the target member's existing
+    // portal sessions. The next authenticated read compares the JWT's pinned
+    // authAt with this cutoff before trusting the membership row.
+    if (roleChanged || activeChanged) {
+      await tx.user.update({
+        where: { id: current.userId },
+        data: { sessionsValidAfter: now },
+      });
+    }
     const reason = "Company member approval authority or spend limit changed; reapproval required";
     if (affected.length) {
       await tx.purchaseOrder.updateMany({

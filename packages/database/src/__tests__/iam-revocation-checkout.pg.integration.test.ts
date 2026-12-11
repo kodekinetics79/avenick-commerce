@@ -160,6 +160,15 @@ run("IAM revocation and order serialization", () => {
     expect(await db.order.count({ where: { purchaseOrderId: po.id } })).toBe(0);
   });
 
+  it("stamps the revoked member's session cutoff when deactivation wins", async () => {
+    const f = await fixture("member-session-cutoff", true);
+    const startedAt = Date.now();
+    await updateGovernedCompanyMember({ memberId: f.member!.id, companyId: f.company!.id, actorId: f.admin.id, role: "COMPANY_BUYER", spendLimit: null, isActive: false });
+    const revoked = await db.user.findUniqueOrThrow({ where: { id: f.member!.userId }, select: { sessionsValidAfter: true } });
+    expect(revoked.sessionsValidAfter).toBeInstanceOf(Date);
+    expect(revoked.sessionsValidAfter!.getTime()).toBeGreaterThanOrEqual(startedAt);
+  });
+
   it("lets an earlier governed placement commit before membership deactivation", async () => {
     const f = await fixture("placement-first", true);
     const po = await createGovernedPurchaseOrder({ companyId: f.company!.id, requesterId: f.buyer.id, currency: "AED", items: [{ productId: f.product.id, quantity: 1 }] });

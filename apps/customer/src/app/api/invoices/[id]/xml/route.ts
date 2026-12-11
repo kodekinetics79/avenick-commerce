@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth-instance";
 import { getB2BContext } from "@/lib/b2b";
+import { readableOrderScope } from "@/lib/order-access";
 import { db } from "@avenick/database";
 
 export const dynamic = "force-dynamic";
@@ -14,9 +15,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     where: {
       id,
       submissionStatus: { in: ["REPORTED", "CLEARED"] },
-      order: {
-        OR: [{ userId }, ...(company ? [{ companyId: company.companyId }] : [])],
-      },
+      order: readableOrderScope(userId, company?.companyId),
     },
     select: { invoiceNo: true, signedXml: true },
   });
