@@ -36,8 +36,23 @@ test("seller creates and updates shipment details on an isolated order", async (
     await shipment.getByLabel("Tracking number (optional)").fill(`EDIT-${stamp}`);
     await shipment.getByRole("button", { name: "Save details" }).click();
     await expect(shipment).toContainText(`EDIT-${stamp}`);
+    // A second edit must use the version refreshed by the first save.
+    await shipment.getByLabel("Tracking number (optional)").fill(`SECOND-${stamp}`);
+    await shipment.getByRole("button", { name: "Save details" }).click();
+    await expect(shipment).toContainText(`SECOND-${stamp}`);
     const stored = await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } });
-    expect(stored).toMatchObject({ status: "PENDING", trackingNumber: `EDIT-${stamp}` });
+    expect(stored).toMatchObject({ status: "PENDING", trackingNumber: `SECOND-${stamp}` });
+    // Simulate another operator editing after this page's version was loaded.
+    await db.shipment.update({ where: { id: stored.id }, data: {
+      trackingNumber: `OTHER-${stamp}`,
+      updatedAt: new Date(stored.updatedAt.getTime() + 1000),
+    } });
+    const trackingInput = shipment.getByLabel("Tracking number (optional)");
+    await trackingInput.fill(`UNSAVED-${stamp}`);
+    await shipment.getByRole("button", { name: "Save details" }).click();
+    await expect(shipment.getByRole("alert")).toHaveText("This shipment has changed. Refresh the page and try again.");
+    await expect(trackingInput).toHaveValue(`UNSAVED-${stamp}`);
+    expect((await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).trackingNumber).toBe(`OTHER-${stamp}`);
     expect(await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).toMatchObject({ status: "CONFIRMED" });
   } finally {
     if (orderId) {
