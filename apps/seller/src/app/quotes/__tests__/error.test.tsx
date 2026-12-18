@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createElement } from "react";
+import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import QuoteError from "../error";
@@ -13,9 +13,9 @@ describe("quote page recovery", () => {
   ] as const)("renders a localized retry and a safe reference in %s", (locale, messages, title, retry) => {
     const error = Object.assign(new Error("secret backend configuration"), { digest: "abc123" });
     const html = renderToStaticMarkup(
-      createElement(NextIntlClientProvider, { locale, messages, timeZone: "UTC", children:
-        createElement(QuoteError, { error, reset: () => {} }),
-      }),
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+        <QuoteError error={error} reset={() => {}} />
+      </NextIntlClientProvider>,
     );
     expect(html).toContain(title.replace("'", "&#x27;"));
     expect(html).toContain(retry);

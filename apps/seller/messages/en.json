@@ -730,7 +730,16 @@
         "submit": "Create shipment",
         "advanceBlocked": "Update your order fulfilment first before recording the next shipment event.",
         "edit": "Edit carrier and tracking before pickup",
-        "save": "Save details"
+        "save": "Save details",
+        "saving": "Saving…",
+        "saved": "Shipment updated.",
+        "errors": {
+          "changed": "This shipment has changed. Refresh the page and try again.",
+          "ineligible": "This shipment or order is no longer eligible for this action. Refresh and check its status.",
+          "permission": "Your permission to manage this shipment has changed. Contact your account administrator.",
+          "invalid": "Check the shipment details and try again.",
+          "unknown": "We couldn't save this shipment. Try again or contact support if the problem continues."
+        }
       },
       "metaTitle": "Shipments",
       "eyebrow": "Fulfilment",

@@ -1,0 +1,51 @@
+import { expect, test } from "@playwright/test";
+import { db } from "../../../database/src/index";
+import { PERSONAS, SEED_PASSWORD } from "../../personas.mjs";
+import { url } from "../../targets.mjs";
+import { signIn } from "../lib/login";
+
+// This test creates and deletes a real order. It must never target a remote DB.
+test("seller creates and updates shipment details on an isolated order", async ({ page }) => {
+  test.setTimeout(120_000);
+  const target = new URL(process.env.DATABASE_URL || "postgresql://invalid");
+  if (process.env.E2E_ALLOW_CERTIFICATION_WRITES !== "1" || !["localhost", "127.0.0.1", "::1", "[::1]"].includes(target.hostname)) {
+    throw new Error("Shipment certification requires explicit writes and a local disposable database");
+  }
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+  const seller = await db.sellerProfile.findFirstOrThrow({ where: { user: { email: PERSONAS.sellerOwner.email } } });
+  const buyer = await db.user.findUniqueOrThrow({ where: { email: PERSONAS.buyer.email } });
+  const category = await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: `e2e-ship-${stamp}` } });
+  let productId = "";
+  let orderId = "";
+  try {
+    const product = await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: `E2ESHIP-${stamp}`, slug: `e2e-ship-${stamp}`, nameEn: "Shipment fixture", nameAr: "Shipment fixture", status: "ACTIVE" } });
+    productId = product.id;
+    const order = await db.order.create({ data: { orderNumber: `E2ESHIP-${stamp}`, userId: buyer.id, type: "B2C", status: "CONFIRMED", currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {}, items: { create: { productId, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr, quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED" } } } });
+    orderId = order.id;
+    await signIn(page, PERSONAS.sellerOwner, SEED_PASSWORD);
+    await page.goto(url("seller", `/orders/${orderId}`));
+    // In development the initial HTML can arrive before the form is hydrated.
+    await page.waitForLoadState("networkidle", { timeout: 30_000 });
+    await page.getByLabel("Carrier (optional)").fill("Test Carrier");
+    await page.getByLabel("Tracking number (optional)").fill(`TRACK-${stamp}`);
+    await page.getByRole("button", { name: "Create shipment" }).click();
+    await expect(page).toHaveURL(/\/shipments/, { timeout: 30_000 });
+    const shipment = page.locator("li").filter({ hasText: order.orderNumber });
+    await expect(shipment).toContainText(`TRACK-${stamp}`);
+    await shipment.getByText("Edit carrier and tracking before pickup").click();
+    await shipment.getByLabel("Tracking number (optional)").fill(`EDIT-${stamp}`);
+    await shipment.getByRole("button", { name: "Save details" }).click();
+    await expect(shipment).toContainText(`EDIT-${stamp}`);
+    const stored = await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } });
+    expect(stored).toMatchObject({ status: "PENDING", trackingNumber: `EDIT-${stamp}` });
+    expect(await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).toMatchObject({ status: "CONFIRMED" });
+  } finally {
+    if (orderId) {
+      const shipments = await db.shipment.findMany({ where: { orderId }, select: { id: true } });
+      await db.auditLog.deleteMany({ where: { entityType: "Shipment", entityId: { in: shipments.map((s) => s.id) } } });
+      await db.order.deleteMany({ where: { id: orderId } });
+    }
+    if (productId) await db.product.deleteMany({ where: { id: productId } });
+    await db.category.deleteMany({ where: { id: category.id } });
+  }
+});

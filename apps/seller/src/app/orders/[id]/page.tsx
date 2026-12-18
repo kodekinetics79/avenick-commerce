@@ -20,6 +20,7 @@ import { SellerLayout } from "@/components/layout/seller-layout";
 import { requireSellerAnyPermission } from "@/lib/auth";
 import { ORDER_PRE_RELEASE, ORDER_STAGES, orderStatusMeta } from "@/components/orders/status-meta";
 import { createShipment } from "@/app/shipments/actions";
+import { ShipmentDetailsForm } from "@/app/shipments/shipment-forms";
 
 // generateMetadata rather than a static object: a document title is a
 // user-visible string — tab, history entry, bookmark, share card — and a literal
@@ -183,15 +184,7 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
           <Surface rung={1} className="p-4">
             <Eyebrow>{t("shipments.create.heading")}</Eyebrow>
             <p className="u-body mt-2 text-ink-2">{t("shipments.create.description")}</p>
-            <form action={createShipment.bind(null, params.id)} className="mt-3 flex flex-wrap items-end gap-3">
-              <label className="u-meta flex flex-col gap-1">{t("shipments.create.carrier")}
-                <input name="carrier" maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
-              </label>
-              <label className="u-meta flex flex-col gap-1">{t("shipments.create.tracking")}
-                <input name="trackingNumber" maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
-              </label>
-              <Button type="submit" variant="secondary" size="sm">{t("shipments.create.submit")}</Button>
-            </form>
+            <ShipmentDetailsForm action={createShipment.bind(null, params.id)} />
           </Surface>
         )}
 

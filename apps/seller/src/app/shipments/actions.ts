@@ -5,31 +5,52 @@ import { requireSellerActionPermission as requireSellerPermission } from "@/lib/
 import { advanceSellerShipment, createSellerShipment, updateSellerShipmentDetails } from "@avenick/database";
 import { isRecordId } from "@avenick/utils";
 import { redirect } from "next/navigation";
+import { shipmentFormError, type ShipmentFormState } from "./form-state";
 
-export async function createShipment(orderId: string, formData: FormData) {
-  const { seller, userId } = await requireSellerPermission("shipments.manage");
-  if (!isRecordId(orderId)) throw new Error("Invalid order");
+async function currentSeller() {
+  try { return await requireSellerPermission("shipments.manage"); }
+  catch (error) {
+    if (error instanceof Error && error.message.startsWith("Seller permission required:")) return null;
+    throw error; // preserve authentication redirects and unexpected failures
+  }
+}
+
+export async function createShipment(orderId: string, _state: ShipmentFormState, formData: FormData): Promise<ShipmentFormState> {
+  const context = await currentSeller();
+  if (!context) return { error: "permission" };
+  const { seller, userId } = context;
+  if (!isRecordId(orderId)) return { error: "invalid" };
   const carrier = formData.get("carrier");
   const trackingNumber = formData.get("trackingNumber");
-  if (typeof carrier !== "string" || typeof trackingNumber !== "string") throw new Error("Invalid shipment details");
-  await createSellerShipment({ orderId, sellerId: seller.id, actorId: userId, carrier, trackingNumber });
+  if (typeof carrier !== "string" || typeof trackingNumber !== "string") return { error: "invalid" };
+  try {
+    await createSellerShipment({ orderId, sellerId: seller.id, actorId: userId, carrier, trackingNumber });
+  } catch (error) { return { error: shipmentFormError(error) }; }
   revalidatePath("/shipments");
   revalidatePath(`/orders/${orderId}`);
   redirect("/shipments");
 }
 
-export async function advanceShipment(id: string, expectedStatus: string) {
-  const { seller, userId } = await requireSellerPermission("shipments.manage");
-  await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus });
+export async function advanceShipment(id: string, expectedStatus: string, _state: ShipmentFormState): Promise<ShipmentFormState> {
+  const context = await currentSeller();
+  if (!context) return { error: "permission" };
+  const { seller, userId } = context;
+  try { await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus }); }
+  catch (error) { return { error: shipmentFormError(error) }; }
   revalidatePath("/shipments");
+  return { saved: true };
 }
 
-export async function updateShipmentDetails(id: string, expectedCarrier: string | null, expectedTrackingNumber: string | null, expectedUpdatedAt: string, formData: FormData) {
-  const { seller, userId } = await requireSellerPermission("shipments.manage");
-  if (!isRecordId(id)) throw new Error("Invalid shipment");
+export async function updateShipmentDetails(id: string, expectedCarrier: string | null, expectedTrackingNumber: string | null, expectedUpdatedAt: string, _state: ShipmentFormState, formData: FormData): Promise<ShipmentFormState> {
+  const context = await currentSeller();
+  if (!context) return { error: "permission" };
+  const { seller, userId } = context;
+  if (!isRecordId(id)) return { error: "invalid" };
   const carrier = formData.get("carrier");
   const trackingNumber = formData.get("trackingNumber");
-  if (typeof carrier !== "string" || typeof trackingNumber !== "string") throw new Error("Invalid shipment details");
-  await updateSellerShipmentDetails({ id, sellerId: seller.id, actorId: userId, carrier, trackingNumber, expectedCarrier, expectedTrackingNumber, expectedUpdatedAt });
+  if (typeof carrier !== "string" || typeof trackingNumber !== "string") return { error: "invalid" };
+  try { await updateSellerShipmentDetails({ id, sellerId: seller.id, actorId: userId, carrier, trackingNumber, expectedCarrier, expectedTrackingNumber, expectedUpdatedAt }); }
+  catch (error) { return { error: shipmentFormError(error) }; }
   revalidatePath("/shipments");
+  return { saved: true };
 }
