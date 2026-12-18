@@ -17,9 +17,13 @@ test("seller creates and updates shipment details on an isolated order", async (
   const category = await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: `e2e-ship-${stamp}` } });
   let productId = "";
   let orderId = "";
+  let warehouseId = "", locationId = "", stockId = "";
   try {
     const product = await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: `E2ESHIP-${stamp}`, slug: `e2e-ship-${stamp}`, nameEn: "Shipment fixture", nameAr: "Shipment fixture", status: "ACTIVE" } });
     productId = product.id;
+    warehouseId = (await db.warehouse.create({ data: { sellerId: seller.id, nameEn: stamp, type: "SELLER", country: "AE", city: "Dubai" } })).id;
+    locationId = (await db.inventoryLocation.create({ data: { warehouseId, code: "MAIN" } })).id;
+    stockId = (await db.inventoryStock.create({ data: { productId, locationId, qty: 2, reservedQty: 1 } })).id;
     const order = await db.order.create({ data: { orderNumber: `E2ESHIP-${stamp}`, userId: buyer.id, type: "B2C", status: "CONFIRMED", createdAt: new Date(Date.now() - 60_000), currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {}, items: { create: { productId, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr, quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED" } } } });
     orderId = order.id;
     await signIn(page, PERSONAS.sellerOwner, SEED_PASSWORD);
@@ -55,9 +59,6 @@ test("seller creates and updates shipment details on an isolated order", async (
     expect((await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).trackingNumber).toBe(`OTHER-${stamp}`);
     expect(await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).toMatchObject({ status: "CONFIRMED" });
 
-    // Set the seller line's fulfillment milestone as a fixture. These direct DB
-    // updates isolate the carrier-event UI; inventory transitions are tested elsewhere.
-    await db.orderItem.updateMany({ where: { orderId, sellerId: seller.id }, data: { status: "DELIVERED" } });
     await page.reload();
     await page.waitForLoadState("networkidle", { timeout: 30_000 });
     const pickupTime = new Date(Date.now() - 30_000).toISOString().slice(0, 19);
@@ -75,12 +76,19 @@ test("seller creates and updates shipment details on an isolated order", async (
     const completed = await db.shipment.findUniqueOrThrow({ where: { id: stored.id } });
     expect(completed.shippedAt?.toISOString()).toBe(`${pickupTime}.000Z`);
     expect(completed.deliveredAt?.toISOString()).toBe(`${deliveryTime}.000Z`);
+    expect((await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).status).toBe("DELIVERED");
+    expect(await db.inventoryStock.findUniqueOrThrow({ where: { id: stockId } })).toMatchObject({ qty: 1, reservedQty: 0 });
   } finally {
     if (orderId) {
       const shipments = await db.shipment.findMany({ where: { orderId }, select: { id: true } });
       await db.auditLog.deleteMany({ where: { entityType: "Shipment", entityId: { in: shipments.map((s) => s.id) } } });
+      await db.auditLog.deleteMany({ where: { entityType: "OrderSellerFulfillment", entityId: orderId } });
       await db.order.deleteMany({ where: { id: orderId } });
     }
+    if (stockId) await db.inventoryMovement.deleteMany({ where: { stockId } });
+    if (stockId) await db.inventoryStock.deleteMany({ where: { id: stockId } });
+    if (locationId) await db.inventoryLocation.deleteMany({ where: { id: locationId } });
+    if (warehouseId) await db.warehouse.deleteMany({ where: { id: warehouseId } });
     if (productId) await db.product.deleteMany({ where: { id: productId } });
     await db.category.deleteMany({ where: { id: category.id } });
   }

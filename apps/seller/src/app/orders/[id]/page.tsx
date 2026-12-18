@@ -139,7 +139,7 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   const canCreateShipment = (membership.permissions.includes("*") || membership.permissions.includes("shipments.manage")) &&
     order.shipments.length === 0 && order.items.length > 0 &&
     ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) &&
-    order.items.every((item) => ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status));
+    order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
 
   return (
     <SellerLayout

@@ -6,6 +6,7 @@ import { getTranslations } from "next-intl/server";
 import { requireAdminSession } from "@/lib/auth";
 import {
   ADMIN_ADVANCE_TARGETS,
+  ShipmentFulfillmentRequiredError,
   OrderStatus,
   type AdminAdvanceTarget,
   addOrderInternalNote,
@@ -88,6 +89,7 @@ export async function advanceOrderAction(input: { orderId: string; to: string; e
       message: data.message,
     }));
   } catch (error) {
+    if (error instanceof ShipmentFulfillmentRequiredError) return { ok: false, error: t("shipmentBlocked") };
     log.error("admin advance order failed", error, { scope: "orders.advance", orderId: data.orderId, to: data.to });
     return { ok: false, error: describeAdminFailure(error, t("advanceFailed")) };
   }

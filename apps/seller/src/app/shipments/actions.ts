@@ -37,9 +37,12 @@ export async function advanceShipment(id: string, expectedStatus: string, _state
   const { seller, userId } = context;
   const occurredAt = formData.get("occurredAt");
   if (occurredAt !== null && typeof occurredAt !== "string") return { error: "invalid" };
-  try { await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus, occurredAt: occurredAt || undefined }); }
+  let orderId: string;
+  try { orderId = await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus, occurredAt: occurredAt || undefined }); }
   catch (error) { return { error: shipmentFormError(error) }; }
   revalidatePath("/shipments");
+  revalidatePath("/orders");
+  revalidatePath(`/orders/${orderId}`);
   return { saved: true };
 }
 

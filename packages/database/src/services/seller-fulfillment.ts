@@ -1,5 +1,6 @@
 import { AuditAction, Prisma, type OrderStatus } from "@prisma/client";
 import { db } from "../index";
+import { shipmentFulfillmentRank, ShipmentFulfillmentRequiredError } from "./shipment-fulfillment-guard";
 import { inventoryStockIdentityWhere, lockInventoryStockRows, requireCurrentSellerActor } from "./checkout-invariants";
 
 const SELLER_FULFILLMENT: OrderStatus[] = [
@@ -20,17 +21,22 @@ function rank(status: OrderStatus) {
  * is derived from the least-advanced seller line, so a single seller can never
  * declare another seller's items shipped/delivered.
  */
-export async function advanceSellerOrderItems(input: {
+export type SellerFulfillmentInput = {
   orderId: string;
   sellerId: string;
   status: Extract<OrderStatus, "CONFIRMED" | "PROCESSING" | "SHIPPED" | "OUT_FOR_DELIVERY" | "DELIVERED">;
   actorId: string;
   message?: string;
   afterActorLock?: () => Promise<void>;
-}) {
-  if (!SELLER_FULFILLMENT.includes(input.status)) throw new Error("Unsupported seller fulfillment status");
+};
 
-  return db.$transaction(async (tx) => {
+export async function advanceSellerOrderItems(input: SellerFulfillmentInput) {
+  return db.$transaction((tx) => advanceSellerOrderItemsInTx(tx, input));
+}
+
+/** Caller owns the transaction; actor, order and stock fences are still enforced. */
+export async function advanceSellerOrderItemsInTx(tx: Prisma.TransactionClient, input: SellerFulfillmentInput) {
+  if (!SELLER_FULFILLMENT.includes(input.status)) throw new Error("Unsupported seller fulfillment status");
     await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "orders.fulfill");
     await input.afterActorLock?.();
     await tx.$executeRaw(
@@ -50,6 +56,11 @@ export async function advanceSellerOrderItems(input: {
     if (sellerItems.length === 0) throw new Error("Order does not contain items for this seller");
 
     const targetRank = rank(input.status);
+    const shipments = await tx.shipment.findMany({ where: { orderId: order.id, sellerId: input.sellerId }, select: { status: true } });
+    if (sellerItems.some((item) => targetRank > rank(item.status)) &&
+        shipments.some((shipment) => targetRank > shipmentFulfillmentRank(shipment.status))) {
+      throw new ShipmentFulfillmentRequiredError();
+    }
     for (const item of sellerItems) {
       const currentRank = rank(item.status);
       if (currentRank < 0) throw new Error(`Line ${item.sku} is not in a seller-fulfillment state`);
@@ -166,5 +177,4 @@ export async function advanceSellerOrderItems(input: {
     });
 
     return updatedOrder;
-  });
 }

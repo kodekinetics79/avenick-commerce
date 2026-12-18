@@ -197,6 +197,7 @@
       "noteTooLong": "Keep the note under {max} characters",
       "invalidInput": "Invalid input",
       "advanceFailed": "Could not update the order; reload and retry",
+      "shipmentBlocked": "A seller must record the shipment update before this order can advance.",
       "cancelFailed": "Could not cancel the order; reload and retry",
       "noteFailed": "Could not save the note; reload and retry",
       "advanced": "Order is now {status}",

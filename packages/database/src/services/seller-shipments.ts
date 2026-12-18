@@ -3,6 +3,7 @@ import { AuditAction, Prisma } from "@prisma/client";
 import { db } from "../index";
 import { requireCurrentSellerActor } from "./checkout-invariants";
 import { canAdvanceShipment } from "./shipment-policy";
+import { advanceSellerOrderItemsInTx } from "./seller-fulfillment";
 
 const NEXT: Record<string, "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED"> = {
   PENDING: "PICKED_UP", PICKED_UP: "IN_TRANSIT", IN_TRANSIT: "OUT_FOR_DELIVERY", OUT_FOR_DELIVERY: "DELIVERED",
@@ -54,7 +55,7 @@ export async function updateSellerShipmentDetails(input: {
 
 export async function advanceSellerShipment(input: { id: string; sellerId: string; actorId: string; expectedStatus: string; occurredAt?: string }) {
   return db.$transaction(async (tx) => {
-    await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "shipments.manage");
+    await requireCurrentSellerActor(tx, input.actorId, input.sellerId, input.expectedStatus === "PICKED_UP" ? "shipments.manage" : ["shipments.manage", "orders.fulfill"]);
     const identity = await tx.shipment.findFirst({ where: { id: input.id, sellerId: input.sellerId }, select: { orderId: true } });
     if (!identity) throw new Error("Shipment not found");
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-fulfillment:${identity.orderId}`}))`);
@@ -65,9 +66,9 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
     if (!sh) throw new Error("Shipment not found");
     if (sh.status !== input.expectedStatus) throw new Error("Shipment has changed; refresh and try again");
     const next = NEXT[sh.status];
-    if (!next) return;
+    if (!next) return identity.orderId;
     if (!canAdvanceShipment(next, sh.order.status, sh.order.items.map((item) => item.status))) {
-      throw new Error("Advance order fulfillment before recording this shipment status");
+      throw new Error("Shipment and order stages are incompatible");
     }
     let eventTime: Date | undefined;
     if (next === "PICKED_UP" || next === "DELIVERED") {
@@ -77,7 +78,7 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
       eventTime = new Date(input.occurredAt);
       if (!Number.isFinite(eventTime.getTime()) || eventTime.toISOString() !== input.occurredAt ||
           eventTime.getTime() > Date.now() || Math.floor(eventTime.getTime() / 1000) < Math.floor(sh.order.createdAt.getTime() / 1000) ||
-          (next === "DELIVERED" && (!sh.shippedAt || eventTime < sh.shippedAt))) {
+          (next === "DELIVERED" && sh.shippedAt && eventTime < sh.shippedAt)) {
         throw new Error("Invalid event time");
       }
     }
@@ -86,6 +87,10 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
       ...(next === "PICKED_UP" ? { shippedAt: eventTime } : {}),
       ...(next === "DELIVERED" ? { deliveredAt: eventTime } : {}),
     } });
+    const orderStatus = next === "PICKED_UP" ? "SHIPPED" : next === "OUT_FOR_DELIVERY" ? "OUT_FOR_DELIVERY" : next === "DELIVERED" ? "DELIVERED" : undefined;
+    if (orderStatus) {
+      await advanceSellerOrderItemsInTx(tx, { orderId: identity.orderId, sellerId: input.sellerId, actorId: input.actorId, status: orderStatus });
+    }
     await tx.shipmentEvent.create({ data: {
       shipmentId: input.id, status: next, note: `Marked ${next.replace(/_/g, " ").toLowerCase()} by seller user ${input.actorId}`,
     } });
@@ -93,6 +98,7 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
       actorId: input.actorId, sellerId: input.sellerId, entityType: "Shipment", entityId: input.id,
       action: AuditAction.STATUS_CHANGE, before: { status: sh.status }, after: { status: next, ...(eventTime ? { occurredAt: eventTime.toISOString() } : {}) },
     } });
+    return identity.orderId;
   });
 }
 
@@ -133,7 +139,7 @@ export async function createSellerShipment(input: {
       return existing;
     }
     if (!["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) ||
-        order.items.length === 0 || order.items.some((item) => !["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status))) {
+        order.items.length === 0 || order.items.some((item) => !["CONFIRMED", "PROCESSING"].includes(item.status))) {
       throw new Error("Order lines are not eligible for a new shipment");
     }
 

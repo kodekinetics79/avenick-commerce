@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { canAdvanceShipment } from "../services/shipment-policy";
 
 describe("shipment event eligibility", () => {
-  it("requires shipped seller lines before pickup or transit", () => {
-    expect(canAdvanceShipment("PICKED_UP", "CONFIRMED", ["PROCESSING"])).toBe(false);
+  it("allows pickup to atomically advance unshipped lines and requires shipped lines for transit", () => {
+    expect(canAdvanceShipment("PICKED_UP", "CONFIRMED", ["PROCESSING"])).toBe(true);
     expect(canAdvanceShipment("PICKED_UP", "CONFIRMED", ["SHIPPED"])).toBe(true);
     expect(canAdvanceShipment("IN_TRANSIT", "PROCESSING", ["SHIPPED", "PROCESSING"])).toBe(false);
   });
-  it("cannot report delivery ahead of any seller line", () => {
+  it("allows delivery only from out-for-delivery or already delivered lines", () => {
     expect(canAdvanceShipment("DELIVERED", "SHIPPED", ["DELIVERED", "SHIPPED"])).toBe(false);
     expect(canAdvanceShipment("DELIVERED", "PROCESSING", ["DELIVERED"])).toBe(true);
   });

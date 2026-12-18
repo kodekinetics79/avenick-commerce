@@ -5,7 +5,7 @@ describe("seller shipment feedback", () => {
   it("gives sellers an actionable category for stale and ineligible work", () => {
     expect(shipmentFormError(new Error("Shipment details have changed; refresh and try again"))).toBe("changed");
     expect(shipmentFormError(new Error("A shipment already exists for this seller and order"))).toBe("changed");
-    expect(shipmentFormError(new Error("Advance order fulfillment before recording this shipment status"))).toBe("ineligible");
+    expect(shipmentFormError(new Error("Shipment and order stages are incompatible"))).toBe("ineligible");
     expect(shipmentFormError(new Error("Shipment details can only be updated before pickup on an active order"))).toBe("ineligible");
     expect(shipmentFormError(new Error("Current seller permission required: shipments.manage"))).toBe("permission");
   });

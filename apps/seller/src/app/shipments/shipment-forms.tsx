@@ -35,8 +35,8 @@ export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "",
   </form>;
 }
 
-export function ShipmentAdvanceForm({ action, label, ariaLabel, detail, requireEventTime }: {
-  action: Action; label: string; ariaLabel: string; detail: string; requireEventTime: boolean;
+export function ShipmentAdvanceForm({ action, label, ariaLabel, detail, requireEventTime, missingPickupTime }: {
+  action: Action; label: string; ariaLabel: string; detail: string; requireEventTime: boolean; missingPickupTime: boolean;
 }) {
   const t = useTranslations("sellerOps.shipments.create");
   const [state, submit, pending] = useActionState(action, {});
@@ -48,6 +48,7 @@ export function ShipmentAdvanceForm({ action, label, ariaLabel, detail, requireE
     {requireEventTime && <label className="u-meta mb-2 flex flex-col gap-1">{t("eventTime")}
       <input type="datetime-local" step="1" required value={localTime} onChange={(event) => setLocalTime(event.target.value)} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
       <span>{t("eventTimeZone")}</span>
+      {missingPickupTime && <span>{t("pickupTimeUnknown")}</span>}
       <input type="hidden" name="occurredAt" value={occurredAt} />
     </label>}
     <Button type="submit" variant="secondary" size="sm" aria-label={ariaLabel} disabled={pending}>{pending ? t("saving") : label}</Button>

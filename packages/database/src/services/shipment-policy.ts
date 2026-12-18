@@ -1,8 +1,12 @@
-/** A manually recorded carrier event must never run ahead of seller fulfillment. */
+/** A carrier update may move only its matching seller fulfillment milestone. */
 export function canAdvanceShipment(next: string, orderStatus: string, itemStatuses: string[]): boolean {
-  const rank: Record<string, number> = { CONFIRMED: 0, PROCESSING: 1, SHIPPED: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
-  const required: Record<string, number> = { PICKED_UP: 2, IN_TRANSIT: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
-  const minimum = required[next];
-  return minimum !== undefined && rank[orderStatus] !== undefined && itemStatuses.length > 0 &&
-    itemStatuses.every((status) => rank[status] !== undefined && rank[status]! >= minimum);
+  const active = ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"];
+  const allowed: Record<string, string[]> = {
+    PICKED_UP: ["CONFIRMED", "PROCESSING", "SHIPPED"],
+    IN_TRANSIT: ["SHIPPED"],
+    OUT_FOR_DELIVERY: ["SHIPPED", "OUT_FOR_DELIVERY"],
+    DELIVERED: ["OUT_FOR_DELIVERY", "DELIVERED"],
+  };
+  return active.includes(orderStatus) && itemStatuses.length > 0 && !!allowed[next] &&
+    itemStatuses.every((status) => allowed[next]!.includes(status));
 }

@@ -77,6 +77,8 @@ export default async function ShipmentsPage() {
   ]);
   const canManage =
     membership.permissions.includes("*") || membership.permissions.includes("shipments.manage");
+  const canFulfill = membership.permissions.includes("*") || membership.permissions.includes("orders.fulfill");
+  const canViewOrders = canFulfill || membership.permissions.includes("orders.view");
 
   /**
    * A status arrives as a string from this page's own query. An enum nobody has
@@ -127,6 +129,7 @@ export default async function ShipmentsPage() {
             n: String(shipments.length),
           })}
         />
+        {canManage && !canViewOrders && <p className="u-meta text-ink-2">{t("shipments.create.viewOrderPermission")}</p>}
 
         <CellGrid cols={{ base: 3 }}>
           <Stat
@@ -195,11 +198,15 @@ export default async function ShipmentsPage() {
                         </p>
                       </div>
 
-                      {canManage && nextTarget && canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
+                      {canManage && nextTarget && (nextTarget === "IN_TRANSIT" || canFulfill) && canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
                         <ShipmentAdvanceForm key={`${sh.id}:${sh.status}`} action={advanceShipment.bind(null, sh.id, sh.status)} label={nextVerb}
                           ariaLabel={t("shipments.advanceAria", { verb: nextVerb, number: sh.shipmentNumber })}
                           requireEventTime={nextTarget === "PICKED_UP" || nextTarget === "DELIVERED"}
+                          missingPickupTime={nextTarget === "DELIVERED" && !sh.shippedAt}
                           detail={t("shipments.recordsEvent", { status: statusLabel(nextTarget) })} />
+                      )}
+                      {canManage && nextTarget && nextTarget !== "IN_TRANSIT" && !canFulfill && (
+                        <p className="u-meta text-ink-2">{t("shipments.create.fulfillPermission")}</p>
                       )}
                       {canManage && nextTarget && !canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
                         <p className="u-meta text-ink-2">{t("shipments.create.advanceBlocked")}</p>

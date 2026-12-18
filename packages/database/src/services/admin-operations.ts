@@ -1,5 +1,6 @@
 import { AuditAction, Prisma, type OrderStatus, type ProductStatus } from "@prisma/client";
 import { db } from "../index";
+import { shipmentFulfillmentRank, ShipmentFulfillmentRequiredError } from "./shipment-fulfillment-guard";
 import {
   inventoryStockIdentityWhere,
   lockInventoryStockRows,
@@ -495,6 +496,10 @@ export async function adminAdvanceOrder(input: {
     }
 
     const behind = order.items.filter((item) => chainRank(item.status) < targetRank);
+    const shipments = await tx.shipment.findMany({ where: { orderId: order.id }, select: { sellerId: true, status: true } });
+    if (shipments.some((shipment) => behind.some((item) => item.sellerId === shipment.sellerId) && targetRank > shipmentFulfillmentRank(shipment.status))) {
+      throw new ShipmentFulfillmentRequiredError();
+    }
     await consumeReservations(
       tx,
       behind.filter((item) => chainRank(item.status) < chainRank("SHIPPED") && targetRank >= chainRank("SHIPPED")),

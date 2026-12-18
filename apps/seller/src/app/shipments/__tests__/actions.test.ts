@@ -26,6 +26,13 @@ describe("shipment form actions", () => {
     expect(mocks.advance).toHaveBeenCalledWith({ id: "shipment-1", expectedStatus: "PENDING", sellerId: "seller-1", actorId: "user-1", occurredAt: undefined });
     expect(mocks.revalidate).not.toHaveBeenCalled();
   });
+  it("refreshes order and shipment pages after an atomic fulfillment update", async () => {
+    mocks.advance.mockResolvedValue("order-1");
+    expect(await advanceShipment("shipment-1", "PENDING", {}, new FormData())).toEqual({ saved: true });
+    expect(mocks.revalidate).toHaveBeenCalledWith("/shipments");
+    expect(mocks.revalidate).toHaveBeenCalledWith("/orders");
+    expect(mocks.revalidate).toHaveBeenCalledWith("/orders/order-1");
+  });
   it("does not leak unknown failures or swallow sign-in redirects", async () => {
     const form = new FormData(); form.set("carrier", ""); form.set("trackingNumber", "");
     mocks.create.mockRejectedValue(new Error("sensitive database details"));
