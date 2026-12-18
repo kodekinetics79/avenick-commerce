@@ -60,7 +60,7 @@ run("promotion mode mutation and checkout serialization", () => {
     stockId = stock.id;
     const promotion = await db.commercePromotion.create({ data: {
       name: stamp, type: "PERCENTAGE", status: "ACTIVE", scope: "PLATFORM", currency: "AED", value: 20,
-      eligibility: {},
+      eligibility: { productIds: [productId] },
     } });
     promotionId = promotion.id;
   });
@@ -97,7 +97,7 @@ run("promotion mode mutation and checkout serialization", () => {
     await waitForCheckoutAtInventoryFence();
     await db.$transaction(async (tx) => {
       await lockPromotionCommercialRows(tx, [promotionId]);
-      await tx.commercePromotion.update({ where: { id: promotionId }, data: { eligibility: { requiresCoupon: true } } });
+      await tx.commercePromotion.update({ where: { id: promotionId }, data: { eligibility: { productIds: [productId], requiresCoupon: true } } });
       await tx.promotionCoupon.create({ data: { promotionId, code: `CODE-${stamp}`.toUpperCase() } });
     });
     release();
