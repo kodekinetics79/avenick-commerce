@@ -107,23 +107,37 @@ export function calculatePromotionDiscount(
   return { discount: money(discount), eligibleLineKeys: eligibleLines.map((line) => line.key) };
 }
 
-function allocateDiscount(lines: PromotionLine[], eligibleKeys: string[], totalDiscount: number) {
+function allocateDiscount(lines: PromotionLine[], eligibleKeys: string[], totalDiscount: number, existing: Record<string, number>) {
   const result: Record<string, number> = {};
   if (totalDiscount <= 0 || eligibleKeys.length === 0) return result;
 
-  const eligible = lines.filter((line) => eligibleKeys.includes(line.key));
-  const basis = eligible.reduce((sum, line) => sum + line.baseUnitPrice * line.quantity, 0);
-  if (basis <= 0) return result;
+  // Work in the same two-decimal units as the promotion ledger. Each line's
+  // remaining value is a hard ceiling across all stacked promotions.
+  const eligible = lines.filter((line) => eligibleKeys.includes(line.key)).map((line, index) => ({
+    key: line.key,
+    index,
+    available: Math.max(0, Math.round(money(line.baseUnitPrice * line.quantity) * 100) - Math.round(money(existing[line.key] ?? 0) * 100)),
+  })).filter((line) => line.available > 0);
+  const basis = eligible.reduce((sum, line) => sum + line.available, 0);
+  const target = Math.min(Math.round(money(totalDiscount) * 100), basis);
+  if (!Number.isSafeInteger(basis) || !Number.isSafeInteger(target) || eligible.some((line) => !Number.isSafeInteger(line.available))) {
+    throw new Error("Promotion amount exceeds safe allocation range");
+  }
+  if (!target || !basis) return result;
 
-  let allocated = 0;
-  eligible.forEach((line, index) => {
-    const lineBasis = line.baseUnitPrice * line.quantity;
-    const share = index === eligible.length - 1
-      ? money(totalDiscount - allocated)
-      : money(totalDiscount * (lineBasis / basis));
-    result[line.key] = share;
-    allocated = money(allocated + share);
+  // Largest remainder guarantees the allocated cents sum to the recorded
+  // discount, even when many proportional shares would each round upward.
+  const shares = eligible.map((line) => {
+    const numerator = BigInt(target) * BigInt(line.available);
+    return { ...line, units: Number(numerator / BigInt(basis)), remainder: numerator % BigInt(basis) };
   });
+  let unallocated = target - shares.reduce((sum, share) => sum + share.units, 0);
+  shares.sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
+  for (const share of shares) {
+    if (unallocated <= 0) break;
+    if (share.units < share.available) { share.units += 1; unallocated -= 1; }
+  }
+  for (const share of shares) result[share.key] = share.units / 100;
   return result;
 }
 
@@ -308,9 +322,10 @@ export async function evaluateCommercePromotions(input: {
 
   for (const candidate of selectedAutomatic) {
     const remaining = money(orderSubtotal - Object.values(lineDiscounts).reduce((a, b) => a + b, 0));
-    const discount = Math.min(candidate.discount, remaining);
+    const allocation = allocateDiscount(input.lines, candidate.eligibleLineKeys, Math.min(candidate.discount, remaining), lineDiscounts);
+    const discount = money(Object.values(allocation).reduce((sum, amount) => sum + amount, 0));
     if (discount <= 0) continue;
-    mergeLineDiscounts(lineDiscounts, allocateDiscount(input.lines, candidate.eligibleLineKeys, discount));
+    mergeLineDiscounts(lineDiscounts, allocation);
     applied.push({
       promotionId: candidate.promotion.id,
       name: candidate.promotion.name,
@@ -370,8 +385,10 @@ export async function evaluateCommercePromotions(input: {
     }
 
     const remaining = money(orderSubtotal - Object.values(lineDiscounts).reduce((a, b) => a + b, 0));
-    const discount = Math.min(calculated.discount, remaining);
-    mergeLineDiscounts(lineDiscounts, allocateDiscount(input.lines, calculated.eligibleLineKeys, discount));
+    const allocation = allocateDiscount(input.lines, calculated.eligibleLineKeys, Math.min(calculated.discount, remaining), lineDiscounts);
+    const discount = money(Object.values(allocation).reduce((sum, amount) => sum + amount, 0));
+    if (discount <= 0) throw new Error("Coupon is not eligible for this order");
+    mergeLineDiscounts(lineDiscounts, allocation);
     applied.push({
       promotionId: couponPromotion.id,
       name: couponPromotion.name,
