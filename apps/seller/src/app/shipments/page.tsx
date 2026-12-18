@@ -1,10 +1,10 @@
 import { getTranslations } from "next-intl/server";
 import { requireSellerAnyPermission } from "@/lib/auth";
 import { SellerLayout } from "@/components/layout/seller-layout";
-import { db } from "@avenick/database";
+import { canAdvanceShipment, db } from "@avenick/database";
 import Link from "next/link";
 import { format } from "date-fns";
-import { advanceShipment } from "./actions";
+import { advanceShipment, updateShipmentDetails } from "./actions";
 import {
   PageHeader,
   Surface,
@@ -94,7 +94,7 @@ export default async function ShipmentsPage() {
     orderBy: { createdAt: "desc" },
     take: 100,
     include: {
-      order: { select: { orderNumber: true } },
+      order: { select: { orderNumber: true, status: true, items: { where: { sellerId: seller.id }, select: { status: true } } } },
       events: { orderBy: { createdAt: "desc" } },
     },
   });
@@ -194,9 +194,9 @@ export default async function ShipmentsPage() {
                         </p>
                       </div>
 
-                      {canManage && nextTarget && (
+                      {canManage && nextTarget && canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
                         <form
-                          action={advanceShipment.bind(null, sh.id)}
+                          action={advanceShipment.bind(null, sh.id, sh.status)}
                           className="shrink-0 text-end"
                           noValidate
                         >
@@ -230,7 +230,25 @@ export default async function ShipmentsPage() {
                           </p>
                         </form>
                       )}
+                      {canManage && nextTarget && !canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
+                        <p className="u-meta text-ink-2">{t("shipments.create.advanceBlocked")}</p>
+                      )}
                     </div>
+
+                    {canManage && sh.status === "PENDING" && ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(sh.order.status) && sh.order.items.length > 0 && sh.order.items.every((item) => ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status)) && (
+                      <details className="mt-3">
+                        <summary className="u-meta cursor-pointer text-ink-1">{t("shipments.create.edit")}</summary>
+                        <form action={updateShipmentDetails.bind(null, sh.id, sh.carrier, sh.trackingNumber, sh.updatedAt.toISOString())} className="mt-3 flex flex-wrap items-end gap-3">
+                          <label className="u-meta flex flex-col gap-1">{t("shipments.create.carrier")}
+                            <input name="carrier" defaultValue={sh.carrier ?? ""} maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
+                          </label>
+                          <label className="u-meta flex flex-col gap-1">{t("shipments.create.tracking")}
+                            <input name="trackingNumber" defaultValue={sh.trackingNumber ?? ""} maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
+                          </label>
+                          <Button type="submit" variant="secondary" size="sm">{t("shipments.create.save")}</Button>
+                        </form>
+                      </details>
+                    )}
 
                     {/* THE CARRIER STATE MACHINE, at a glance. Five nodes, no
                         labels — the pill above already names the position — so a

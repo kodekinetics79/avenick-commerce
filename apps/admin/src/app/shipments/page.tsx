@@ -18,23 +18,7 @@ export async function generateMetadata() {
 }
 export const dynamic = "force-dynamic";
 
-/**
- * This page previously rendered four invented shipments — invented carriers,
- * tracking numbers, routes and values — under two status codes (PENDING_PICKUP,
- * EXCEPTION) that do not exist in the ShipmentStatus enum. An operator could not
- * tell that no shipment has ever been recorded.
- *
- * The Shipment and ShipmentEvent models exist, but no code path in the repository
- * creates a Shipment row — not the checkout flow, not the seller portal, not the
- * seed (which only deletes). apps/seller/src/app/shipments/actions.ts advances
- * rows it finds and returns early when there are none. So the table is empty and
- * stays empty until fulfilment learns to create shipments.
- *
- * The query below is real, so this page becomes correct the moment that happens.
- * Until then the empty state names the capability gap, because "no shipments
- * today" and "shipments are never recorded" mean very different things to an
- * operator and only the second one is true.
- */
+/** Shipment records are created manually by authorized sellers; carrier status is not an integration. */
 
 /** Tone and icon per status; the label is translated from `shipments.status`. */
 const STATUS: Record<ShipmentStatus, { tone: PillTone; icon: typeof Truck }> = {

@@ -2,46 +2,34 @@
 
 import { revalidatePath } from "next/cache";
 import { requireSellerActionPermission as requireSellerPermission } from "@/lib/auth";
-import { AuditAction, db, Prisma, requireCurrentSellerActor } from "@avenick/database";
+import { advanceSellerShipment, createSellerShipment, updateSellerShipmentDetails } from "@avenick/database";
+import { isRecordId } from "@avenick/utils";
+import { redirect } from "next/navigation";
 
-const NEXT: Record<string, string> = {
-  PENDING: "PICKED_UP",
-  PICKED_UP: "IN_TRANSIT",
-  IN_TRANSIT: "OUT_FOR_DELIVERY",
-  OUT_FOR_DELIVERY: "DELIVERED",
-};
-
-export async function advanceShipment(id: string) {
+export async function createShipment(orderId: string, formData: FormData) {
   const { seller, userId } = await requireSellerPermission("shipments.manage");
-  await db.$transaction(async (tx) => {
-    await requireCurrentSellerActor(tx, userId, seller.id, "shipments.manage");
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`shipment-transition:${id}`}))`);
-    const sh = await tx.shipment.findFirst({ where: { id, sellerId: seller.id } });
-    if (!sh) return;
-    const next = NEXT[sh.status] as "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | undefined;
-    if (!next) return;
-    await tx.shipment.update({
-      where: { id },
-      data: {
-        status: next,
-        ...(sh.status === "PENDING" ? { shippedAt: new Date() } : {}),
-        ...(next === "DELIVERED" ? { deliveredAt: new Date() } : {}),
-      },
-    });
-    await tx.shipmentEvent.create({
-      data: { shipmentId: id, status: next, note: `Marked ${next.replace(/_/g, " ").toLowerCase()} by seller user ${userId}` },
-    });
-    await tx.auditLog.create({
-      data: {
-        actorId: userId,
-        sellerId: seller.id,
-        entityType: "Shipment",
-        entityId: id,
-        action: AuditAction.STATUS_CHANGE,
-        before: { status: sh.status },
-        after: { status: next },
-      },
-    });
-  });
+  if (!isRecordId(orderId)) throw new Error("Invalid order");
+  const carrier = formData.get("carrier");
+  const trackingNumber = formData.get("trackingNumber");
+  if (typeof carrier !== "string" || typeof trackingNumber !== "string") throw new Error("Invalid shipment details");
+  await createSellerShipment({ orderId, sellerId: seller.id, actorId: userId, carrier, trackingNumber });
+  revalidatePath("/shipments");
+  revalidatePath(`/orders/${orderId}`);
+  redirect("/shipments");
+}
+
+export async function advanceShipment(id: string, expectedStatus: string) {
+  const { seller, userId } = await requireSellerPermission("shipments.manage");
+  await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus });
+  revalidatePath("/shipments");
+}
+
+export async function updateShipmentDetails(id: string, expectedCarrier: string | null, expectedTrackingNumber: string | null, expectedUpdatedAt: string, formData: FormData) {
+  const { seller, userId } = await requireSellerPermission("shipments.manage");
+  if (!isRecordId(id)) throw new Error("Invalid shipment");
+  const carrier = formData.get("carrier");
+  const trackingNumber = formData.get("trackingNumber");
+  if (typeof carrier !== "string" || typeof trackingNumber !== "string") throw new Error("Invalid shipment details");
+  await updateSellerShipmentDetails({ id, sellerId: seller.id, actorId: userId, carrier, trackingNumber, expectedCarrier, expectedTrackingNumber, expectedUpdatedAt });
   revalidatePath("/shipments");
 }

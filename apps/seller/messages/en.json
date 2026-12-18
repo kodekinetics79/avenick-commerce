@@ -722,6 +722,16 @@
       }
     },
     "shipments": {
+      "create": {
+        "heading": "Create shipment record",
+        "description": "This record covers all your items in this order. Partial shipments are not supported. Creating or updating the shipment does not change order status or inventory; update order fulfilment separately.",
+        "carrier": "Carrier (optional)",
+        "tracking": "Tracking number (optional)",
+        "submit": "Create shipment",
+        "advanceBlocked": "Update your order fulfilment first before recording the next shipment event.",
+        "edit": "Edit carrier and tracking before pickup",
+        "save": "Save details"
+      },
       "metaTitle": "Shipments",
       "eyebrow": "Fulfilment",
       "title": "Shipments",
@@ -757,7 +767,7 @@
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No shipments have been created on your account.",
-        "body": "A shipment appears here once a confirmed order is released to a carrier.",
+        "body": "Create a shipment record from an eligible order. Carrier events are recorded manually.",
         "action": "Review your orders"
       }
     },
@@ -1143,7 +1153,12 @@
     "quoteErrors": {
       "rfqNotIdentified": "That RFQ could not be identified — reopen it from the RFQ list.",
       "invalidPayload": "The quote contains invalid commercial data. Review every field and submit it again.",
-      "submitFailed": "The quote could not be recorded. Your entries are still here; review them and try again."
+      "submitFailed": "The quote could not be recorded. Your entries are still here; review them and try again.",
+      "loadTitle": "We couldn't load this quote page",
+      "loadBody": "Please try again. If the problem continues, contact support.",
+      "retry": "Try again",
+      "dashboard": "Back to dashboard",
+      "reference": "Reference: {digest}"
     },
     "documents": {
       "metaTitle": "Document Center",

@@ -19,6 +19,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { requireSellerAnyPermission } from "@/lib/auth";
 import { ORDER_PRE_RELEASE, ORDER_STAGES, orderStatusMeta } from "@/components/orders/status-meta";
+import { createShipment } from "@/app/shipments/actions";
 
 // generateMetadata rather than a static object: a document title is a
 // user-visible string — tab, history entry, bookmark, share card — and a literal
@@ -65,6 +66,7 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
       currency: true,
       type: true,
       status: true,
+      shipments: { where: { sellerId: seller.id }, select: { id: true }, take: 1 },
       user: { select: { firstName: true, lastName: true } },
       company: { select: { nameEn: true } },
       items: {
@@ -133,6 +135,10 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   // The list separator is a message too: Arabic sets a series with the Arabic
   // comma (،), and joining with a Latin one leaves a foreign mark mid-sentence.
   const lineStates = lineStateLabels.join(t("listSeparator")).toLowerCase();
+  const canCreateShipment = (membership.permissions.includes("*") || membership.permissions.includes("shipments.manage")) &&
+    order.shipments.length === 0 && order.items.length > 0 &&
+    ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) &&
+    order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
 
   return (
     <SellerLayout
@@ -172,6 +178,22 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
             }
           />
         </div>
+
+        {canCreateShipment && (
+          <Surface rung={1} className="p-4">
+            <Eyebrow>{t("shipments.create.heading")}</Eyebrow>
+            <p className="u-body mt-2 text-ink-2">{t("shipments.create.description")}</p>
+            <form action={createShipment.bind(null, params.id)} className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="u-meta flex flex-col gap-1">{t("shipments.create.carrier")}
+                <input name="carrier" maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
+              </label>
+              <label className="u-meta flex flex-col gap-1">{t("shipments.create.tracking")}
+                <input name="trackingNumber" maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
+              </label>
+              <Button type="submit" variant="secondary" size="sm">{t("shipments.create.submit")}</Button>
+            </form>
+          </Surface>
+        )}
 
         {/* THE FULFILMENT TRACK.
             Recessed, because it is context rather than an action: nothing here is
