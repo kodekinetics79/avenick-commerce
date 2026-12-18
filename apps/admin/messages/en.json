@@ -197,6 +197,7 @@
       "noteTooLong": "Keep the note under {max} characters",
       "invalidInput": "Invalid input",
       "advanceFailed": "Could not update the order; reload and retry",
+      "shipmentBlocked": "A seller must record the shipment update before this order can advance.",
       "cancelFailed": "Could not cancel the order; reload and retry",
       "noteFailed": "Could not save the note; reload and retry",
       "advanced": "Order is now {status}",
@@ -941,11 +942,11 @@
       "noRecords": "No records",
       "pickpackLink": "Pick & pack queue",
       "gap": {
-        "eyebrow": "Capability gap",
-        "headline": "No shipment has ever been recorded.",
-        "body": "This is a capability gap, not a quiet day. Nothing in the platform creates a shipment record — not checkout, not order confirmation, not the seller portal — so carrier tracking, delivery dates and transit exceptions are unavailable marketplace-wide. The seller fulfilment screen can only advance a shipment that already exists.",
+        "eyebrow": "No records",
+        "headline": "No shipments recorded.",
+        "body": "Authorized sellers can create shipment records from eligible orders. Carrier events are recorded manually.",
         "action": "Open the pick & pack queue",
-        "note": "Paid orders awaiting fulfilment are real and visible in the pick & pack queue. This register will populate on its own once fulfilment begins writing shipments."
+        "note": "Orders awaiting fulfilment are visible in the pick & pack queue."
       },
       "stats": {
         "pending": "Pending pickup",

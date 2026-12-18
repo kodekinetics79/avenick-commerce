@@ -653,7 +653,8 @@
         "report": {
           "headline": "{count, plural, one {# order moved} other {# orders moved}} to {status}",
           "dateline": "Counted from {count, plural, one {the # selected order} other {the # selected orders}}, as the platform answered",
-          "partial": "{skipped} of the {selected} selected orders were not advanced. An order is skipped when its lines are not at a stage this move allows. The platform does not report which ones, so none are marked below. Reload to see the current order state."
+          "partial": "{skipped} of the {selected} selected orders were not advanced. An order is skipped when its lines are not at a stage this move allows. The platform does not report which ones, so none are marked below. Reload to see the current order state.",
+          "shipmentBlocked": "{count} order(s) need the shipment update recorded before fulfillment can advance."
         },
         "empty": {
           "account": {
@@ -722,6 +723,30 @@
       }
     },
     "shipments": {
+      "create": {
+        "heading": "Create shipment record",
+        "description": "This record covers all your items in this order. Partial shipments are not supported. Record pickup, out-for-delivery, and delivery here to update your order and inventory together.",
+        "carrier": "Carrier (optional)",
+        "tracking": "Tracking number (optional)",
+        "submit": "Create shipment",
+        "advanceBlocked": "This shipment and the order are not at compatible stages. Contact support before continuing.",
+        "fulfillPermission": "Recording this event also changes order fulfillment. Ask your account administrator for order fulfillment permission.",
+        "viewOrderPermission": "Creating a shipment also requires access to view orders. Ask your account administrator for order-view permission.",
+        "edit": "Edit carrier and tracking before pickup",
+        "save": "Save details",
+        "saving": "Saving…",
+        "eventTime": "Actual event date and time (UTC)",
+        "eventTimeZone": "Enter when the event happened in UTC, including seconds; do not enter local time.",
+        "pickupTimeUnknown": "Pickup time was not recorded; delivery time cannot be checked against it.",
+        "saved": "Shipment updated.",
+        "errors": {
+          "changed": "This shipment has changed. Refresh the page and try again.",
+          "ineligible": "This shipment or order is no longer eligible for this action. Refresh and check its status.",
+          "permission": "Your permission to manage this shipment has changed. Contact your account administrator.",
+          "invalid": "Check the shipment details and try again.",
+          "unknown": "We couldn't save this shipment. Try again or contact support if the problem continues."
+        }
+      },
       "metaTitle": "Shipments",
       "eyebrow": "Fulfilment",
       "title": "Shipments",
@@ -753,11 +778,12 @@
       "carrierNotRecorded": "Carrier not recorded",
       "railLabel": "Stage {index} of {total}: {status}",
       "offSequence": "This shipment left the carrier sequence and is recorded as {status}",
-      "eventsHeading": "Carrier events",
+      "eventsHeading": "Recorded carrier updates",
+      "recordedAt": "Recorded",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No shipments have been created on your account.",
-        "body": "A shipment appears here once a confirmed order is released to a carrier.",
+        "body": "Create a shipment record from an eligible order. Carrier events are recorded manually.",
         "action": "Review your orders"
       }
     },
@@ -1143,7 +1169,12 @@
     "quoteErrors": {
       "rfqNotIdentified": "That RFQ could not be identified — reopen it from the RFQ list.",
       "invalidPayload": "The quote contains invalid commercial data. Review every field and submit it again.",
-      "submitFailed": "The quote could not be recorded. Your entries are still here; review them and try again."
+      "submitFailed": "The quote could not be recorded. Your entries are still here; review them and try again.",
+      "loadTitle": "We couldn't load this quote page",
+      "loadBody": "Please try again. If the problem continues, contact support.",
+      "retry": "Try again",
+      "dashboard": "Back to dashboard",
+      "reference": "Reference: {digest}"
     },
     "documents": {
       "metaTitle": "Document Center",

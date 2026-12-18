@@ -1,10 +1,11 @@
 import { getTranslations } from "next-intl/server";
 import { requireSellerAnyPermission } from "@/lib/auth";
 import { SellerLayout } from "@/components/layout/seller-layout";
-import { db } from "@avenick/database";
+import { canAdvanceShipment, db } from "@avenick/database";
 import Link from "next/link";
 import { format } from "date-fns";
-import { advanceShipment } from "./actions";
+import { advanceShipment, updateShipmentDetails } from "./actions";
+import { ShipmentAdvanceForm, ShipmentDetailsForm } from "./shipment-forms";
 import {
   PageHeader,
   Surface,
@@ -18,7 +19,7 @@ import {
   Button,
   type PillTone,
 } from "@avenick/ui";
-import { Truck, Package, CheckCircle2, MapPin, ArrowRight } from "lucide-react";
+import { Truck, Package, CheckCircle2, MapPin } from "lucide-react";
 
 // generateMetadata rather than a static object: a document title is a
 // user-visible string, and a literal here read English at an Arabic desk.
@@ -76,6 +77,8 @@ export default async function ShipmentsPage() {
   ]);
   const canManage =
     membership.permissions.includes("*") || membership.permissions.includes("shipments.manage");
+  const canFulfill = membership.permissions.includes("*") || membership.permissions.includes("orders.fulfill");
+  const canViewOrders = canFulfill || membership.permissions.includes("orders.view");
 
   /**
    * A status arrives as a string from this page's own query. An enum nobody has
@@ -94,7 +97,7 @@ export default async function ShipmentsPage() {
     orderBy: { createdAt: "desc" },
     take: 100,
     include: {
-      order: { select: { orderNumber: true } },
+      order: { select: { orderNumber: true, status: true, items: { where: { sellerId: seller.id }, select: { status: true } } } },
       events: { orderBy: { createdAt: "desc" } },
     },
   });
@@ -126,6 +129,7 @@ export default async function ShipmentsPage() {
             n: String(shipments.length),
           })}
         />
+        {canManage && !canViewOrders && <p className="u-meta text-ink-2">{t("shipments.create.viewOrderPermission")}</p>}
 
         <CellGrid cols={{ base: 3 }}>
           <Stat
@@ -194,43 +198,27 @@ export default async function ShipmentsPage() {
                         </p>
                       </div>
 
-                      {canManage && nextTarget && (
-                        <form
-                          action={advanceShipment.bind(null, sh.id)}
-                          className="shrink-0 text-end"
-                          noValidate
-                        >
-                          {/* Secondary, not a primary fill. There can be a hundred
-                              of these on one screen, and the portal's budget is a
-                              single primary fill per view — but more to the point,
-                              a wall of indigo buttons invites the misfire this
-                              action must not have. Weight comes from naming the
-                              destination state and from the line beneath saying
-                              exactly what gets written. */}
-                          <Button
-                            type="submit"
-                            variant="secondary"
-                            size="sm"
-                            aria-label={t("shipments.advanceAria", {
-                              verb: nextVerb,
-                              number: sh.shipmentNumber,
-                            })}
-                          >
-                            {nextVerb}
-                            <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
-                          </Button>
-                          {/* u-meta, not u-micro: this is a sentence, and the
-                              eyebrow step would uppercase it — turning the
-                              status label it quotes into "PICKED UP", which no
-                              longer matches the pill it is naming. ink-2 for the
-                              same reason: ink-3 is reserved for labels and
-                              metadata, never for prose. */}
-                          <p className="u-meta mt-1.5 text-ink-2">
-                            {t("shipments.recordsEvent", { status: statusLabel(nextTarget) })}
-                          </p>
-                        </form>
+                      {canManage && nextTarget && (nextTarget === "IN_TRANSIT" || canFulfill) && canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
+                        <ShipmentAdvanceForm key={`${sh.id}:${sh.status}`} action={advanceShipment.bind(null, sh.id, sh.status)} label={nextVerb}
+                          ariaLabel={t("shipments.advanceAria", { verb: nextVerb, number: sh.shipmentNumber })}
+                          requireEventTime={nextTarget === "PICKED_UP" || nextTarget === "DELIVERED"}
+                          missingPickupTime={nextTarget === "DELIVERED" && !sh.shippedAt}
+                          detail={t("shipments.recordsEvent", { status: statusLabel(nextTarget) })} />
+                      )}
+                      {canManage && nextTarget && nextTarget !== "IN_TRANSIT" && !canFulfill && (
+                        <p className="u-meta text-ink-2">{t("shipments.create.fulfillPermission")}</p>
+                      )}
+                      {canManage && nextTarget && !canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
+                        <p className="u-meta text-ink-2">{t("shipments.create.advanceBlocked")}</p>
                       )}
                     </div>
+
+                    {canManage && sh.status === "PENDING" && ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(sh.order.status) && sh.order.items.length > 0 && sh.order.items.every((item) => ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status)) && (
+                      <details className="mt-3">
+                        <summary className="u-meta cursor-pointer text-ink-1">{t("shipments.create.edit")}</summary>
+                        <ShipmentDetailsForm action={updateShipmentDetails.bind(null, sh.id, sh.carrier, sh.trackingNumber, sh.updatedAt.toISOString())} carrier={sh.carrier ?? ""} trackingNumber={sh.trackingNumber ?? ""} isEdit />
+                      </details>
+                    )}
 
                     {/* THE CARRIER STATE MACHINE, at a glance. Five nodes, no
                         labels — the pill above already names the position — so a
@@ -304,7 +292,7 @@ export default async function ShipmentsPage() {
                                   {/* A machine-readable timestamp beside the human
                                       one, and formatted through date-fns rather
                                       than a hardcoded "en-US" locale literal. */}
-                                  <time dateTime={ev.createdAt.toISOString()}>
+                                  {t("shipments.recordedAt")} <time dateTime={ev.createdAt.toISOString()}>
                                     {fmt(ev.createdAt)}
                                   </time>
                                 </p>

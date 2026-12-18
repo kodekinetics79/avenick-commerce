@@ -224,7 +224,7 @@ export function OrdersTable({
             note: t("orders.table.report.partial", {
               skipped: requested.length - res.count,
               selected: requested.length,
-            }),
+            }) + (res.shipmentBlocked ? ` ${t("orders.table.report.shipmentBlocked", { count: res.shipmentBlocked })}` : ""),
           }),
     });
 
