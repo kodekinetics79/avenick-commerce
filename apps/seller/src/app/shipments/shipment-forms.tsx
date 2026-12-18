@@ -35,12 +35,21 @@ export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "",
   </form>;
 }
 
-export function ShipmentAdvanceForm({ action, label, ariaLabel, detail }: {
-  action: Action; label: string; ariaLabel: string; detail: string;
+export function ShipmentAdvanceForm({ action, label, ariaLabel, detail, requireEventTime }: {
+  action: Action; label: string; ariaLabel: string; detail: string; requireEventTime: boolean;
 }) {
   const t = useTranslations("sellerOps.shipments.create");
   const [state, submit, pending] = useActionState(action, {});
+  const [localTime, setLocalTime] = useState("");
+  // Treat the entered wall-clock as UTC, never as an ambiguous device-local time.
+  const parsed = localTime ? new Date(`${localTime}Z`) : null;
+  const occurredAt = parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : "";
   return <form action={submit} className="shrink-0 text-end">
+    {requireEventTime && <label className="u-meta mb-2 flex flex-col gap-1">{t("eventTime")}
+      <input type="datetime-local" step="1" required value={localTime} onChange={(event) => setLocalTime(event.target.value)} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
+      <span>{t("eventTimeZone")}</span>
+      <input type="hidden" name="occurredAt" value={occurredAt} />
+    </label>}
     <Button type="submit" variant="secondary" size="sm" aria-label={ariaLabel} disabled={pending}>{pending ? t("saving") : label}</Button>
     <p className="u-meta mt-1.5 text-ink-2">{detail}</p>
     <FormMessage state={state} />

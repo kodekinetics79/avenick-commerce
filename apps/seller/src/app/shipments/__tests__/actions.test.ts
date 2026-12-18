@@ -17,13 +17,13 @@ beforeEach(() => {
 describe("shipment form actions", () => {
   it("rechecks seller permission and prevents a denied mutation", async () => {
     mocks.authorize.mockRejectedValue(new Error("Seller permission required: shipments.manage"));
-    expect(await advanceShipment("shipment-1", "PENDING", {})).toEqual({ error: "permission" });
+    expect(await advanceShipment("shipment-1", "PENDING", {}, new FormData())).toEqual({ error: "permission" });
     expect(mocks.advance).not.toHaveBeenCalled();
   });
   it("reports concurrent changes without exposing details", async () => {
     mocks.advance.mockRejectedValue(new Error("Shipment has changed; refresh and try again"));
-    expect(await advanceShipment("shipment-1", "PENDING", {})).toEqual({ error: "changed" });
-    expect(mocks.advance).toHaveBeenCalledWith({ id: "shipment-1", expectedStatus: "PENDING", sellerId: "seller-1", actorId: "user-1" });
+    expect(await advanceShipment("shipment-1", "PENDING", {}, new FormData())).toEqual({ error: "changed" });
+    expect(mocks.advance).toHaveBeenCalledWith({ id: "shipment-1", expectedStatus: "PENDING", sellerId: "seller-1", actorId: "user-1", occurredAt: undefined });
     expect(mocks.revalidate).not.toHaveBeenCalled();
   });
   it("does not leak unknown failures or swallow sign-in redirects", async () => {

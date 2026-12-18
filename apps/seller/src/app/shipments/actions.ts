@@ -31,11 +31,13 @@ export async function createShipment(orderId: string, _state: ShipmentFormState,
   redirect("/shipments");
 }
 
-export async function advanceShipment(id: string, expectedStatus: string, _state: ShipmentFormState): Promise<ShipmentFormState> {
+export async function advanceShipment(id: string, expectedStatus: string, _state: ShipmentFormState, formData: FormData): Promise<ShipmentFormState> {
   const context = await currentSeller();
   if (!context) return { error: "permission" };
   const { seller, userId } = context;
-  try { await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus }); }
+  const occurredAt = formData.get("occurredAt");
+  if (occurredAt !== null && typeof occurredAt !== "string") return { error: "invalid" };
+  try { await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus, occurredAt: occurredAt || undefined }); }
   catch (error) { return { error: shipmentFormError(error) }; }
   revalidatePath("/shipments");
   return { saved: true };

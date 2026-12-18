@@ -724,7 +724,7 @@
     "shipments": {
       "create": {
         "heading": "Create shipment record",
-        "description": "This record covers all your items in this order. Partial shipments are not supported. Creating or updating the shipment does not change order status or inventory; update order fulfilment separately.",
+        "description": "This record covers all your items in this order. Partial shipments are not supported. It starts as pending, even if the order has already shipped or been delivered; record carrier updates separately. Creating or updating the shipment does not change order status or inventory.",
         "carrier": "Carrier (optional)",
         "tracking": "Tracking number (optional)",
         "submit": "Create shipment",
@@ -732,6 +732,8 @@
         "edit": "Edit carrier and tracking before pickup",
         "save": "Save details",
         "saving": "Saving…",
+        "eventTime": "Actual event date and time (UTC)",
+        "eventTimeZone": "Enter when the event happened in UTC, including seconds; do not enter local time.",
         "saved": "Shipment updated.",
         "errors": {
           "changed": "This shipment has changed. Refresh the page and try again.",
@@ -772,7 +774,8 @@
       "carrierNotRecorded": "Carrier not recorded",
       "railLabel": "Stage {index} of {total}: {status}",
       "offSequence": "This shipment left the carrier sequence and is recorded as {status}",
-      "eventsHeading": "Carrier events",
+      "eventsHeading": "Recorded carrier updates",
+      "recordedAt": "Recorded",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No shipments have been created on your account.",

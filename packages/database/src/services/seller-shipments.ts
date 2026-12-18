@@ -52,7 +52,7 @@ export async function updateSellerShipmentDetails(input: {
   });
 }
 
-export async function advanceSellerShipment(input: { id: string; sellerId: string; actorId: string; expectedStatus: string }) {
+export async function advanceSellerShipment(input: { id: string; sellerId: string; actorId: string; expectedStatus: string; occurredAt?: string }) {
   return db.$transaction(async (tx) => {
     await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "shipments.manage");
     const identity = await tx.shipment.findFirst({ where: { id: input.id, sellerId: input.sellerId }, select: { orderId: true } });
@@ -60,7 +60,7 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-fulfillment:${identity.orderId}`}))`);
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`shipment-transition:${input.id}`}))`);
     const sh = await tx.shipment.findFirst({ where: { id: input.id, sellerId: input.sellerId }, include: {
-      order: { select: { status: true, items: { where: { sellerId: input.sellerId }, select: { status: true } } } },
+      order: { select: { status: true, createdAt: true, items: { where: { sellerId: input.sellerId }, select: { status: true } } } },
     } });
     if (!sh) throw new Error("Shipment not found");
     if (sh.status !== input.expectedStatus) throw new Error("Shipment has changed; refresh and try again");
@@ -69,17 +69,29 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
     if (!canAdvanceShipment(next, sh.order.status, sh.order.items.map((item) => item.status))) {
       throw new Error("Advance order fulfillment before recording this shipment status");
     }
+    let eventTime: Date | undefined;
+    if (next === "PICKED_UP" || next === "DELIVERED") {
+      if (!input.occurredAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.occurredAt)) {
+        throw new Error("Invalid event time");
+      }
+      eventTime = new Date(input.occurredAt);
+      if (!Number.isFinite(eventTime.getTime()) || eventTime.toISOString() !== input.occurredAt ||
+          eventTime.getTime() > Date.now() || Math.floor(eventTime.getTime() / 1000) < Math.floor(sh.order.createdAt.getTime() / 1000) ||
+          (next === "DELIVERED" && (!sh.shippedAt || eventTime < sh.shippedAt))) {
+        throw new Error("Invalid event time");
+      }
+    }
     await tx.shipment.update({ where: { id: input.id }, data: {
       status: next,
-      ...(sh.status === "PENDING" ? { shippedAt: new Date() } : {}),
-      ...(next === "DELIVERED" ? { deliveredAt: new Date() } : {}),
+      ...(next === "PICKED_UP" ? { shippedAt: eventTime } : {}),
+      ...(next === "DELIVERED" ? { deliveredAt: eventTime } : {}),
     } });
     await tx.shipmentEvent.create({ data: {
       shipmentId: input.id, status: next, note: `Marked ${next.replace(/_/g, " ").toLowerCase()} by seller user ${input.actorId}`,
     } });
     await tx.auditLog.create({ data: {
       actorId: input.actorId, sellerId: input.sellerId, entityType: "Shipment", entityId: input.id,
-      action: AuditAction.STATUS_CHANGE, before: { status: sh.status }, after: { status: next },
+      action: AuditAction.STATUS_CHANGE, before: { status: sh.status }, after: { status: next, ...(eventTime ? { occurredAt: eventTime.toISOString() } : {}) },
     } });
   });
 }
@@ -121,7 +133,7 @@ export async function createSellerShipment(input: {
       return existing;
     }
     if (!["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) ||
-        order.items.length === 0 || order.items.some((item) => !["CONFIRMED", "PROCESSING"].includes(item.status))) {
+        order.items.length === 0 || order.items.some((item) => !["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status))) {
       throw new Error("Order lines are not eligible for a new shipment");
     }
 

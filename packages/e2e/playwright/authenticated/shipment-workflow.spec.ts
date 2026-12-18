@@ -20,7 +20,7 @@ test("seller creates and updates shipment details on an isolated order", async (
   try {
     const product = await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: `E2ESHIP-${stamp}`, slug: `e2e-ship-${stamp}`, nameEn: "Shipment fixture", nameAr: "Shipment fixture", status: "ACTIVE" } });
     productId = product.id;
-    const order = await db.order.create({ data: { orderNumber: `E2ESHIP-${stamp}`, userId: buyer.id, type: "B2C", status: "CONFIRMED", currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {}, items: { create: { productId, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr, quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED" } } } });
+    const order = await db.order.create({ data: { orderNumber: `E2ESHIP-${stamp}`, userId: buyer.id, type: "B2C", status: "CONFIRMED", createdAt: new Date(Date.now() - 60_000), currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {}, items: { create: { productId, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr, quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED" } } } });
     orderId = order.id;
     await signIn(page, PERSONAS.sellerOwner, SEED_PASSWORD);
     await page.goto(url("seller", `/orders/${orderId}`));
@@ -54,6 +54,27 @@ test("seller creates and updates shipment details on an isolated order", async (
     await expect(trackingInput).toHaveValue(`UNSAVED-${stamp}`);
     expect((await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).trackingNumber).toBe(`OTHER-${stamp}`);
     expect(await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).toMatchObject({ status: "CONFIRMED" });
+
+    // Set the seller line's fulfillment milestone as a fixture. These direct DB
+    // updates isolate the carrier-event UI; inventory transitions are tested elsewhere.
+    await db.orderItem.updateMany({ where: { orderId, sellerId: seller.id }, data: { status: "DELIVERED" } });
+    await page.reload();
+    await page.waitForLoadState("networkidle", { timeout: 30_000 });
+    const pickupTime = new Date(Date.now() - 30_000).toISOString().slice(0, 19);
+    const eventTime = shipment.getByLabel("Actual event date and time (UTC)");
+    await eventTime.fill(pickupTime);
+    await shipment.getByRole("button", { name: /Mark picked up for shipment/ }).click();
+    await expect(shipment).toContainText("Picked up");
+    await shipment.getByRole("button", { name: /Mark in transit for shipment/ }).click();
+    await shipment.getByRole("button", { name: /Out for delivery for shipment/ }).click();
+    await expect(eventTime).toHaveValue("");
+    const deliveryTime = new Date(Date.now() - 10_000).toISOString().slice(0, 19);
+    await eventTime.fill(deliveryTime);
+    await shipment.getByRole("button", { name: /Mark delivered for shipment/ }).click();
+    await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("DELIVERED");
+    const completed = await db.shipment.findUniqueOrThrow({ where: { id: stored.id } });
+    expect(completed.shippedAt?.toISOString()).toBe(`${pickupTime}.000Z`);
+    expect(completed.deliveredAt?.toISOString()).toBe(`${deliveryTime}.000Z`);
   } finally {
     if (orderId) {
       const shipments = await db.shipment.findMany({ where: { orderId }, select: { id: true } });

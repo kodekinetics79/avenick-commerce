@@ -196,8 +196,9 @@ export default async function ShipmentsPage() {
                       </div>
 
                       {canManage && nextTarget && canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
-                        <ShipmentAdvanceForm action={advanceShipment.bind(null, sh.id, sh.status)} label={nextVerb}
+                        <ShipmentAdvanceForm key={`${sh.id}:${sh.status}`} action={advanceShipment.bind(null, sh.id, sh.status)} label={nextVerb}
                           ariaLabel={t("shipments.advanceAria", { verb: nextVerb, number: sh.shipmentNumber })}
+                          requireEventTime={nextTarget === "PICKED_UP" || nextTarget === "DELIVERED"}
                           detail={t("shipments.recordsEvent", { status: statusLabel(nextTarget) })} />
                       )}
                       {canManage && nextTarget && !canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
@@ -284,7 +285,7 @@ export default async function ShipmentsPage() {
                                   {/* A machine-readable timestamp beside the human
                                       one, and formatted through date-fns rather
                                       than a hardcoded "en-US" locale literal. */}
-                                  <time dateTime={ev.createdAt.toISOString()}>
+                                  {t("shipments.recordedAt")} <time dateTime={ev.createdAt.toISOString()}>
                                     {fmt(ev.createdAt)}
                                   </time>
                                 </p>
