@@ -69,7 +69,10 @@ const NEXT_TARGET: Record<string, string> = {
 
 const fmt = (d: Date | null) => (d ? format(d, "MMM d · HH:mm") : "—");
 
-export default async function ShipmentsPage() {
+export default async function ShipmentsPage({ searchParams }: {
+  searchParams: Promise<{ editShipment?: string | string[] }>;
+}) {
+  const { editShipment } = await searchParams;
   const t = await getTranslations("sellerOps");
   const { seller, membership } = await requireSellerAnyPermission([
     "shipments.view",
@@ -214,9 +217,9 @@ export default async function ShipmentsPage() {
                     </div>
 
                     {canManage && sh.status === "PENDING" && ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(sh.order.status) && sh.order.items.length > 0 && sh.order.items.every((item) => ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status)) && (
-                      <details className="mt-3">
+                      <details className="mt-3" open={editShipment === sh.id ? true : undefined}>
                         <summary className="u-meta cursor-pointer text-ink-1">{t("shipments.create.edit")}</summary>
-                        <ShipmentDetailsForm action={updateShipmentDetails.bind(null, sh.id, sh.carrier, sh.trackingNumber, sh.updatedAt.toISOString())} carrier={sh.carrier ?? ""} trackingNumber={sh.trackingNumber ?? ""} isEdit />
+                        <ShipmentDetailsForm key={sh.updatedAt.toISOString()} action={updateShipmentDetails.bind(null, sh.id, sh.carrier, sh.trackingNumber, sh.updatedAt.toISOString())} carrier={sh.carrier ?? ""} trackingNumber={sh.trackingNumber ?? ""} isEdit successHref={`/shipments?editShipment=${encodeURIComponent(sh.id)}`} />
                       </details>
                     )}
 

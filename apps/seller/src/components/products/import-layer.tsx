@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Button, Dateline, Eyebrow, FieldWell, Layer } from "@avenick/ui";
 import { SELLER_BULK_STATUSES } from "@/lib/product-status-transitions";
 import { importProductsCsv } from "@/app/products/actions";
-import { PRODUCT_CSV_HEADERS, parseCsv, splitImportIssue, toImportRows } from "./csv";
+import { buildProductCsvTemplate, downloadCsv, PRODUCT_CSV_HEADERS, parseCsv, splitImportIssue, toImportRows } from "./csv";
 import type { ActionReportData } from "./action-report";
 
 /**
@@ -50,10 +50,19 @@ export function ImportLayer({
         setProblem(
           parsed.error.code === "NO_DATA_ROWS"
             ? { title: t("import.problem.noDataRows.title"), detail: t("import.problem.noDataRows.detail") }
-            : {
-                title: t("import.problem.noSkuColumn.title"),
-                detail: t("import.problem.noSkuColumn.detail", { header: parsed.error.expectedHeader }),
-              },
+            : parsed.error.code === "INVALID_ROW"
+              ? {
+                  title: t("import.problem.invalidRow.title", { row: parsed.error.row }),
+                  detail: t("import.problem.invalidRow.detail", {
+                    row: parsed.error.row,
+                    field: parsed.error.field,
+                    detail: parsed.error.detail,
+                  }),
+                }
+              : {
+                  title: t("import.problem.noSkuColumn.title"),
+                  detail: t("import.problem.noSkuColumn.detail", { header: parsed.error.expectedHeader }),
+                },
         );
         return;
       }
@@ -70,16 +79,19 @@ export function ImportLayer({
       }
       // Derived from the answer rather than from a copy of the server's batch
       // ceiling: rows the platform neither updated nor skipped were never seen.
-      const unprocessed = parsed.rows.length - (result.updated + result.skipped);
+      const accepted = result.created + result.updated;
+      const unprocessed = parsed.rows.length - (accepted + result.skipped);
       if (unprocessed > 0) {
         notes.push(t("import.notes.unprocessed", { count: unprocessed, n: String(unprocessed) }));
       }
 
       onComplete({
-        tone: result.updated > 0 ? (result.errors.length > 0 ? "warning" : "success") : "danger",
+        tone: accepted > 0 ? (result.errors.length > 0 ? "warning" : "success") : "danger",
         headline: t("import.report.headline", {
-          count: result.updated,
-          n: String(result.updated),
+          created: result.created,
+          updated: result.updated,
+          createdN: String(result.created),
+          updatedN: String(result.updated),
           file: file.name,
         }),
         dateline: t("import.report.dateline", {
@@ -231,7 +243,18 @@ export function ImportLayer({
               {t("import.columns.statusTail")}
             </li>
           </ul>
-          <Dateline>{t("import.exportFirst")}</Dateline>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => downloadCsv(buildProductCsvTemplate(), "avenick-products-template.csv")}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("import.downloadTemplate")}
+            </Button>
+            <Dateline>{t("import.exportFirst")}</Dateline>
+          </div>
         </FieldWell>
       </div>
     </Layer>

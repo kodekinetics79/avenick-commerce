@@ -15,3 +15,13 @@ export async function auth() {
   }
   return resolveRemotePortalSession("customer", (await headers()).get("cookie"));
 }
+
+/**
+ * Resolve a session with an explicit request cookie rather than the ambient
+ * request store. Route handlers already have the cookie in-hand; calling the
+ * ambient `headers()` after NextAuth catches an exception can produce a 500
+ * outside a component request scope.
+ */
+export async function authFromCookie(cookieHeader: string | null) {
+  return resolveRemotePortalSession("customer", cookieHeader);
+}

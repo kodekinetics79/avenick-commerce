@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@avenick/ui";
 import type { ShipmentFormState } from "./form-state";
@@ -14,13 +14,16 @@ function FormMessage({ state }: { state: ShipmentFormState }) {
   return null;
 }
 
-export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "", isEdit = false }: {
-  action: Action; carrier?: string; trackingNumber?: string; isEdit?: boolean;
+export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "", isEdit = false, successHref }: {
+  action: Action; carrier?: string; trackingNumber?: string; isEdit?: boolean; successHref?: string;
 }) {
   const t = useTranslations("sellerOps.shipments.create");
   const [state, submit, pending] = useActionState(action, {});
   const [carrierValue, setCarrierValue] = useState(carrier);
   const [trackingValue, setTrackingValue] = useState(trackingNumber);
+  useEffect(() => {
+    if (state.saved && successHref) window.location.assign(successHref);
+  }, [state.saved, successHref]);
   return <form action={submit} className="mt-3">
     <div className="flex flex-wrap items-end gap-3">
       <label className="u-meta flex flex-col gap-1">{t("carrier")}
@@ -29,7 +32,7 @@ export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "",
       <label className="u-meta flex flex-col gap-1">{t("tracking")}
         <input name="trackingNumber" value={trackingValue} onChange={(event) => setTrackingValue(event.target.value)} maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
       </label>
-      <Button type="submit" variant="secondary" size="sm" disabled={pending}>{pending ? t("saving") : t(isEdit ? "save" : "submit")}</Button>
+      <Button type="submit" variant="secondary" size="sm" disabled={pending || state.saved}>{pending || state.saved ? t("saving") : t(isEdit ? "save" : "submit")}</Button>
     </div>
     <FormMessage state={state} />
   </form>;
@@ -41,6 +44,9 @@ export function ShipmentAdvanceForm({ action, label, ariaLabel, detail, requireE
   const t = useTranslations("sellerOps.shipments.create");
   const [state, submit, pending] = useActionState(action, {});
   const [localTime, setLocalTime] = useState("");
+  useEffect(() => {
+    if (state.saved) window.location.assign("/shipments");
+  }, [state.saved]);
   // Treat the entered wall-clock as UTC, never as an ambiguous device-local time.
   const parsed = localTime ? new Date(`${localTime}Z`) : null;
   const occurredAt = parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : "";
@@ -51,7 +57,7 @@ export function ShipmentAdvanceForm({ action, label, ariaLabel, detail, requireE
       {missingPickupTime && <span>{t("pickupTimeUnknown")}</span>}
       <input type="hidden" name="occurredAt" value={occurredAt} />
     </label>}
-    <Button type="submit" variant="secondary" size="sm" aria-label={ariaLabel} disabled={pending}>{pending ? t("saving") : label}</Button>
+    <Button type="submit" variant="secondary" size="sm" aria-label={ariaLabel} disabled={pending || state.saved}>{pending || state.saved ? t("saving") : label}</Button>
     <p className="u-meta mt-1.5 text-ink-2">{detail}</p>
     <FormMessage state={state} />
   </form>;

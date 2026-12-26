@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { db } from "../../../database/src/index";
 import { PERSONAS, SEED_PASSWORD } from "../../personas.mjs";
 import { url } from "../../targets.mjs";
@@ -27,22 +27,43 @@ test("seller creates and updates shipment details on an isolated order", async (
     const order = await db.order.create({ data: { orderNumber: `E2ESHIP-${stamp}`, userId: buyer.id, type: "B2C", status: "CONFIRMED", createdAt: new Date(Date.now() - 60_000), currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {}, items: { create: { productId, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr, quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED" } } } });
     orderId = order.id;
     await signIn(page, PERSONAS.sellerOwner, SEED_PASSWORD);
-    await page.goto(url("seller", `/orders/${orderId}`));
-    // In development the initial HTML can arrive before the form is hydrated.
+    // The login helper confirms the cookie and first redirect, not completion
+    // of the dashboard's client navigation. Let that navigation finish before
+    // opening the order, so it cannot overwrite the test's destination.
+    await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/);
+    await expect(page.getByRole("heading", { name: seller.businessNameEn, exact: true })).toBeVisible();
     await page.waitForLoadState("networkidle", { timeout: 30_000 });
-    await page.getByLabel("Carrier (optional)").fill("Test Carrier");
-    await page.getByLabel("Tracking number (optional)").fill(`TRACK-${stamp}`);
+    await page.goto(url("seller", `/orders/${orderId}`));
+    // Wait until the order form has hydrated before typing.
+    const shipmentForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Create shipment" }) });
+    await expect(shipmentForm).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`/orders/${orderId}$`));
+    await page.waitForLoadState("networkidle", { timeout: 30_000 });
+    await shipmentForm.getByLabel("Carrier (optional)").fill("Test Carrier");
+    await shipmentForm.getByLabel("Tracking number (optional)").fill(`TRACK-${stamp}`);
     await page.getByRole("button", { name: "Create shipment" }).click();
     await expect(page).toHaveURL(/\/shipments/, { timeout: 30_000 });
     const shipment = page.locator("li").filter({ hasText: order.orderNumber });
+    // Successful edits and carrier transitions perform a full navigation.
+    // Wait for the fresh document before interacting with its next form.
+    async function submitAndWaitForReload(button: Locator) {
+      await Promise.all([
+        page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame(), timeout: 30_000 }),
+        button.click(),
+      ]);
+      await page.waitForLoadState("networkidle", { timeout: 30_000 });
+      await expect(shipment).toHaveCount(1);
+    }
     await expect(shipment).toContainText(`TRACK-${stamp}`);
     await shipment.getByText("Edit carrier and tracking before pickup").click();
     await shipment.getByLabel("Tracking number (optional)").fill(`EDIT-${stamp}`);
-    await shipment.getByRole("button", { name: "Save details" }).click();
+    await submitAndWaitForReload(shipment.getByRole("button", { name: "Save details" }));
+    await expect.poll(async () => (await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).trackingNumber).toBe(`EDIT-${stamp}`);
     await expect(shipment).toContainText(`EDIT-${stamp}`);
     // A second edit must use the version refreshed by the first save.
     await shipment.getByLabel("Tracking number (optional)").fill(`SECOND-${stamp}`);
-    await shipment.getByRole("button", { name: "Save details" }).click();
+    await submitAndWaitForReload(shipment.getByRole("button", { name: "Save details" }));
+    await expect.poll(async () => (await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).trackingNumber).toBe(`SECOND-${stamp}`);
     await expect(shipment).toContainText(`SECOND-${stamp}`);
     const stored = await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } });
     expect(stored).toMatchObject({ status: "PENDING", trackingNumber: `SECOND-${stamp}` });
@@ -64,15 +85,18 @@ test("seller creates and updates shipment details on an isolated order", async (
     const pickupTime = new Date(Date.now() - 30_000).toISOString().slice(0, 19);
     const eventTime = shipment.getByLabel("Actual event date and time (UTC)");
     await eventTime.fill(pickupTime);
-    await shipment.getByRole("button", { name: /Mark picked up for shipment/ }).click();
-    await expect(shipment).toContainText("Picked up");
-    await shipment.getByRole("button", { name: /Mark in transit for shipment/ }).click();
-    await shipment.getByRole("button", { name: /Out for delivery for shipment/ }).click();
+    await submitAndWaitForReload(shipment.getByRole("button", { name: /Mark picked up for shipment/ }));
+    await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("PICKED_UP");
+    await submitAndWaitForReload(shipment.getByRole("button", { name: /Mark in transit for shipment/ }));
+    await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("IN_TRANSIT");
+    await submitAndWaitForReload(shipment.getByRole("button", { name: /Out for delivery for shipment/ }));
+    await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("OUT_FOR_DELIVERY");
     await expect(eventTime).toHaveValue("");
     const deliveryTime = new Date(Date.now() - 10_000).toISOString().slice(0, 19);
     await eventTime.fill(deliveryTime);
-    await shipment.getByRole("button", { name: /Mark delivered for shipment/ }).click();
+    await submitAndWaitForReload(shipment.getByRole("button", { name: /Mark delivered for shipment/ }));
     await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("DELIVERED");
+    await expect(shipment).toContainText("Delivered");
     const completed = await db.shipment.findUniqueOrThrow({ where: { id: stored.id } });
     expect(completed.shippedAt?.toISOString()).toBe(`${pickupTime}.000Z`);
     expect(completed.deliveredAt?.toISOString()).toBe(`${deliveryTime}.000Z`);

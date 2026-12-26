@@ -215,9 +215,10 @@
     },
     "import": {
       "title": "Import a product CSV",
-      "description": "Existing listings are matched by SKU and updated. A SKU that is not already in your catalog is reported back, never created.",
+      "description": "A SKU already in your catalog is updated. A new SKU is created as a draft or sent to review; it can never be activated from a spreadsheet.",
       "cancel": "Cancel",
-      "exportFirst": "Export the table first to get a file already in this shape.",
+      "exportFirst": "Export these rows for a file in this shape, or download a blank template with an example row.",
+      "downloadTemplate": "Download blank template",
       "dropzone": {
         "applying": "Applying the file…",
         "drop": "Drop the file to import it",
@@ -228,6 +229,10 @@
         "noDataRows": {
           "title": "Nothing to import",
           "detail": "The file has a header row but no data rows under it."
+        },
+        "invalidRow": {
+          "title": "Invalid CSV row {row}",
+          "detail": "{field} on row {row}: {detail}. Nothing in this row was imported."
         },
         "noSkuColumn": {
           "title": "No “sku” column",
@@ -247,7 +252,7 @@
         "unprocessed": "{count, plural, one {{n} row was not processed — an import is applied in a bounded batch. Split the file and import the remainder.} other {{n} rows were not processed — an import is applied in a bounded batch. Split the file and import the remainder.}}"
       },
       "report": {
-        "headline": "{count, plural, one {{n} listing updated from {file}} other {{n} listings updated from {file}}}",
+        "headline": "Imported {file}: {created, plural, one {# new listing} other {# new listings}} and {updated, plural, one {# update} other {# updates}}",
         "dateline": "{count, plural, one {Rows matched to your catalog by SKU · {n} data row read from the file} other {Rows matched to your catalog by SKU · {n} data rows read from the file}}",
         "linesTitle": "What the platform refused",
         "rowLabel": "Row"
@@ -527,8 +532,20 @@
         "ISO_CERTIFICATE": "ISO certificate",
         "OTHER": "Other product document"
       },
-      "countries": { "AE": "UAE", "SA": "Saudi Arabia", "QA": "Qatar", "KW": "Kuwait", "OM": "Oman", "BH": "Bahrain" },
-      "status": { "PENDING_REVIEW": "Pending review", "APPROVED": "Approved", "REJECTED": "Rejected", "EXPIRED": "Expired" },
+      "countries": {
+        "AE": "UAE",
+        "SA": "Saudi Arabia",
+        "QA": "Qatar",
+        "KW": "Kuwait",
+        "OM": "Oman",
+        "BH": "Bahrain"
+      },
+      "status": {
+        "PENDING_REVIEW": "Pending review",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "EXPIRED": "Expired"
+      },
       "errors": {
         "chooseFile": "Choose a file to upload.",
         "uploadsDisabled": "File storage is not configured, so this document cannot be recorded.",

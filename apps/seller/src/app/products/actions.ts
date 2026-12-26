@@ -21,6 +21,7 @@ import {
 } from "@avenick/database";
 import { getTranslations } from "next-intl/server";
 import { log } from "@avenick/observability";
+import { RATE_LIMITS, checkRateLimit } from "@avenick/auth/rate-limit";
 import { RECORD_ID, slugify } from "@avenick/utils";
 import { platformName } from "@avenick/utils/portal-config";
 import { isKeyInUploadNamespace } from "@avenick/utils/browser-upload-policy";
@@ -30,7 +31,8 @@ import {
   requireSellerActionPermission as requireSellerPermission,
   requireSellerSession,
 } from "@/lib/auth";
-import { assertProductImportPermissions } from "@/lib/product-import-policy";
+import { assertProductImportPermissions, requiredProductImportPermissions } from "@/lib/product-import-policy";
+import { csvCreateStatus, importBooleanCell } from "@/lib/product-csv-create-policy";
 import {
   materialListingChanges,
   statusAfterSellerEdit,
@@ -1132,12 +1134,23 @@ export type ImportRow = {
   sku: string;
   nameEn?: string;
   nameAr?: string;
+  descriptionEn?: string;
+  descriptionAr?: string;
+  categorySlug?: string;
+  brandSlug?: string;
+  origin?: string;
+  isB2CEnabled?: string;
+  isB2BEnabled?: string;
+  moq?: string;
   status?: string;
   price?: string;
+  currency?: string;
   stock?: string;
+  imageUrl?: string;
 };
 
 export type ImportResult = {
+  created: number;
   updated: number;
   skipped: number;
   errors: string[];
@@ -1176,6 +1189,7 @@ function echoCell(cell: string): string {
  */
 const ImportNameEnCell = z.string().trim().min(2, "must be at least 2 characters").max(200, "must be 200 characters or fewer");
 const ImportNameArCell = z.string().trim().max(200, "must be 200 characters or fewer");
+const ImportDescriptionCell = z.string().trim().max(5000, "must be 5000 characters or fewer");
 const ImportPriceCell = z
   .string()
   .trim()
@@ -1253,13 +1267,31 @@ export async function importProductsCsv(rows: ImportRow[], options: {
   afterActorLock?: () => Promise<void>;
 } = {}): Promise<ImportResult> {
   const { seller, userId, membership } = await requireSellerSession();
-  const result: ImportResult = { updated: 0, skipped: 0, errors: [] };
+  const result: ImportResult = { created: 0, updated: 0, skipped: 0, errors: [] };
   const touchedProductIds: string[] = [];
+  // Repeating a SKU must not create one row and update the same logical listing
+  // later in the batch. Keep the first occurrence and refuse subsequent rows;
+  // the seller can correct the skipped rows and retry.
+  const seenSkus = new Set<string>();
 
-  // Limit to a sane batch to keep the request bounded.
-  const batch = rows.slice(0, 1000);
-  assertProductImportPermissions(membership.permissions ?? [], batch);
+  // A bulk import may write 1,000 listing rows. Bound repeated calls per seller
+  // before doing any database work, using the shared limiter table.
+  const importLimit = await checkRateLimit(RATE_LIMITS.productCsvImport, seller.id);
+  if (!importLimit.ok) {
+    throw new Error("Product CSV import rate limit exceeded; try again after the window resets");
+  }
+
+  // Limit to a sane batch to keep the request bounded. An import whose file is
+  // over the ceiling is refused as a whole; silently applying a prefix would
+  // let the seller believe the remainder had been handled. Permissions are
+  // checked against EVERY submitted row, including any row a malformed file
+  // puts beyond the accepted prefix.
+  if (rows.length > 1000) {
+    throw new Error("Product CSV import is limited to 1,000 data rows; split the file and retry");
+  }
+  assertProductImportPermissions(membership.permissions ?? [], rows);
   await options.afterSessionCheck?.();
+  const batch = rows;
 
   for (const row of batch) {
     const sku = (row.sku ?? "").trim();
@@ -1267,6 +1299,12 @@ export async function importProductsCsv(rows: ImportRow[], options: {
       result.skipped++;
       continue;
     }
+    if (seenSkus.has(sku)) {
+      result.skipped++;
+      result.errors.push(`SKU "${sku}": appears more than once in this import; nothing on this row was changed`);
+      continue;
+    }
+    seenSkus.add(sku);
 
     const product = await db.product.findFirst({
       where: { sku, sellerId: seller.id, deletedAt: null },
@@ -1274,8 +1312,214 @@ export async function importProductsCsv(rows: ImportRow[], options: {
     });
 
     if (!product) {
-      result.skipped++;
-      result.errors.push(`SKU "${sku}" not found in your catalog`);
+      // New rows enter through the same governed identity, taxonomy, price,
+      // stock and audit rules as the product form. The only difference is the
+      // source marker; a CSV still cannot activate a listing.
+      try {
+        const nameEnCell = row.nameEn?.trim() ?? "";
+        const nameArCell = row.nameAr?.trim() ?? "";
+        const descriptionEnCell = row.descriptionEn?.trim() ?? "";
+        const descriptionArCell = row.descriptionAr?.trim() ?? "";
+        const categoryCell = row.categorySlug?.trim() ?? "";
+        const brandCell = row.brandSlug?.trim() ?? "";
+        const originCell = row.origin?.trim().toUpperCase() ?? "";
+        const priceCell = row.price?.trim() ?? "";
+        const currencyCell = row.currency?.trim().toUpperCase() ?? "";
+        const stockCell = row.stock?.trim() ?? "";
+        const moqCell = row.moq?.trim() ?? "";
+
+        const nameEn = ImportNameEnCell.safeParse(nameEnCell);
+        const nameAr = ImportNameArCell.safeParse(nameArCell);
+        const descriptionEn = ImportDescriptionCell.safeParse(descriptionEnCell);
+        const descriptionAr = ImportDescriptionCell.safeParse(descriptionArCell);
+        const price = priceCell ? ImportPriceCell.safeParse(priceCell) : null;
+        const stock = stockCell ? ImportStockCell.safeParse(stockCell) : null;
+        const moq = moqCell ? z.coerce.number().int().min(1).max(1_000_000).safeParse(moqCell) : null;
+        const origin = originCell ? z.enum(["AE", "SA", "QA", "KW", "OM", "BH"]).safeParse(originCell) : null;
+        const createRefusals: string[] = [];
+        for (const [field, cell, parsed] of [
+          ["English name", nameEnCell, nameEn],
+          ["Arabic name", nameArCell, nameAr],
+          ["English description", descriptionEnCell, descriptionEn],
+          ["Arabic description", descriptionArCell, descriptionAr],
+          ["MOQ", moqCell, moq],
+          ["origin", originCell, origin],
+          ["price", priceCell, price],
+          ["stock", stockCell, stock],
+        ] as const) {
+          const refusal = parsed ? cellRefusal(field, cell, parsed) : null;
+          if (refusal) createRefusals.push(refusal);
+        }
+        if (!nameEnCell) createRefusals.push("English name not supplied: a new row requires nameEn");
+        if (!categoryCell) createRefusals.push("categorySlug not supplied: a new row requires an active category");
+        if (!row.isB2CEnabled?.trim() && !row.isB2BEnabled?.trim()) createRefusals.push("channel not supplied: a new row requires isB2CEnabled or isB2BEnabled");
+        if (priceCell && !currencyCell) createRefusals.push("currency not supplied: a new row with a price requires currency");
+        if (currencyCell && !priceCell) createRefusals.push("price not supplied: a new row with a currency requires price");
+        if (createRefusals.length > 0) {
+          result.skipped++;
+          for (const refusal of createRefusals) result.errors.push(`SKU "${sku}": ${refusal}`);
+          continue;
+        }
+
+        const isB2CEnabled = importBooleanCell(row.isB2CEnabled, false);
+        const isB2BEnabled = importBooleanCell(row.isB2BEnabled, true);
+        if (!isB2CEnabled && !isB2BEnabled) {
+          result.skipped++;
+          result.errors.push(`SKU "${sku}": enable at least one sales channel`);
+          continue;
+        }
+        const status = csvCreateStatus(row.status);
+        if (status === "PENDING_REVIEW" && !price?.success) {
+          result.skipped++;
+          result.errors.push(`SKU "${sku}": a new listing needs a price and currency before it can enter review`);
+          continue;
+        }
+        const imageUrl = row.imageUrl?.trim() ?? "";
+        if (status === "PENDING_REVIEW" && !imageUrl) {
+          result.skipped++;
+          result.errors.push(`SKU "${sku}": a new listing needs a primary imageUrl before it can enter review`);
+          continue;
+        }
+        const resolvedOrigin = origin?.success ? origin.data : null;
+        const moqValue = moq?.success ? moq.data : 1;
+        const required = requiredProductImportPermissions([row]);
+
+        const created = await db.$transaction(async (tx) => {
+          await requireCurrentSellerActor(tx, userId, seller.id, required);
+          await options.afterActorLock?.();
+          const category = await tx.category.findFirst({
+            where: {
+              isActive: true,
+              OR: [{ slug: categoryCell }, { nameEn: { equals: categoryCell, mode: "insensitive" } }],
+            },
+            select: { id: true },
+          });
+          if (!category) throw new ProductFieldError("categorySlug", `No active category matches "${categoryCell}"`);
+          const brand = brandCell
+            ? await tx.brand.findFirst({
+                where: {
+                  isActive: true,
+                  OR: [{ slug: brandCell }, { nameEn: { equals: brandCell, mode: "insensitive" } }],
+                },
+                select: { id: true },
+              })
+            : null;
+          if (brandCell && !brand) throw new ProductFieldError("brandSlug", `No active brand matches "${brandCell}"`);
+
+          const baseSlug = baseProductSlug(nameEnCell, sku);
+          let row = null;
+          for (let attempt = 0; attempt < 4 && row === null; attempt++) {
+            try {
+              row = await tx.product.create({
+                data: {
+                  sellerId: seller.id,
+                  categoryId: category.id,
+                  brandId: brand?.id ?? null,
+                  sku,
+                  slug: attempt === 0 ? baseSlug : `${baseSlug}-${slugSuffix()}`,
+                  nameEn: nameEnCell,
+                  nameAr: nameArCell,
+                  descriptionEn: descriptionEnCell || null,
+                  descriptionAr: descriptionArCell || null,
+                  origin: resolvedOrigin,
+                  moq: moqValue,
+                  tags: [],
+                  status,
+                  isB2CEnabled,
+                  isB2BEnabled,
+                },
+                select: { id: true, slug: true },
+              });
+            } catch (error) {
+              if (uniqueViolationTargets(error).includes("slug")) continue;
+              throw error;
+            }
+          }
+          if (!row) throw new ProductConflictError("Could not allocate a unique product URL; try the row again");
+
+          if (price?.success) {
+            const jurisdiction = statutoryVatFor(currencyCell);
+            const priceTypes = [
+              ...(isB2BEnabled ? ["B2B" as const] : []),
+              ...(isB2CEnabled ? ["B2C" as const] : []),
+            ];
+            await tx.productPrice.createMany({
+              data: priceTypes.map((type) => ({
+                productId: row.id,
+                type,
+                currency: currencyCell as Currency,
+                minQty: moqValue,
+                price: new Prisma.Decimal(price.data),
+                vatRate: new Prisma.Decimal(jurisdiction.rate),
+                isActive: true,
+              })),
+            });
+          }
+          if (imageUrl) {
+            assertNewImageUrl(imageUrl, 0, seller.id);
+            await tx.productImage.create({
+              data: { productId: row.id, url: imageUrl, altEn: nameEnCell, altAr: nameArCell || null, isPrimary: true },
+            });
+          }
+          if (stock?.success) {
+            const locationId = await ensureSellerStockLocation(tx, seller);
+            const stockRow = await tx.inventoryStock.create({
+              data: { productId: row.id, locationId, qty: stock.data },
+              select: { id: true },
+            });
+            await tx.inventoryMovement.create({
+              data: {
+                stockId: stockRow.id,
+                type: "IN",
+                qty: stock.data,
+                reference: `CSV_CREATE:${sku}`,
+                notes: "Opening stock imported from seller CSV",
+                createdBy: userId,
+              },
+            });
+          }
+          await tx.auditLog.create({
+            data: {
+              actorId: userId,
+              sellerId: seller.id,
+              entityType: "Product",
+              entityId: row.id,
+              action: AuditAction.CREATE,
+              after: {
+                source: "SELLER_CSV_IMPORT",
+                sku,
+                slug: row.slug,
+                status,
+                categoryId: category.id,
+                brandId: brand?.id ?? null,
+                isB2CEnabled,
+                isB2BEnabled,
+                moq: moqValue,
+                openingStock: stock?.success ? stock.data : null,
+                price: price?.success ? price.data : null,
+                currency: price?.success ? currencyCell : null,
+              },
+            },
+          });
+          return row;
+        });
+        result.created++;
+        touchedProductIds.push(created.id);
+      } catch (error) {
+        result.skipped++;
+        result.errors.push(
+          `SKU "${sku}": ${error instanceof Error && (
+            error instanceof ProductFieldError ||
+            error instanceof ProductConflictError ||
+            error.message.startsWith("Current seller") ||
+            error.message.startsWith("Seller permission required:") ||
+            error.message.includes("administrator review") ||
+            error.message.startsWith("channel cells") ||
+            error.message.startsWith("No active category") ||
+            error.message.startsWith("No active brand")
+          ) ? error.message : importRowFailure(error, `new-${sku}`)}`,
+        );
+      }
       continue;
     }
 
@@ -1286,6 +1530,7 @@ export async function importProductsCsv(rows: ImportRow[], options: {
     const nameEnCell = row.nameEn?.trim() ?? "";
     const nameArCell = row.nameAr?.trim() ?? "";
     const priceCell = row.price?.trim() ?? "";
+    const currencyCell = row.currency?.trim().toUpperCase() ?? "";
     const stockCell = row.stock?.trim() ?? "";
     const nameEn = nameEnCell ? ImportNameEnCell.safeParse(nameEnCell) : null;
     const nameAr = nameArCell ? ImportNameArCell.safeParse(nameArCell) : null;
@@ -1304,15 +1549,17 @@ export async function importProductsCsv(rows: ImportRow[], options: {
 
     try {
       const outcome = await db.$transaction(async (tx) => {
-        const required = ["catalog.manage"];
-        if (priceCell) required.push("pricing.manage");
-        if (stockCell) required.push("inventory.manage");
+        const required = requiredProductImportPermissions([row]);
         await requireCurrentSellerActor(tx, userId, seller.id, required);
         await options.afterActorLock?.();
         await lockProductCommercialRows(tx, [product.id]);
         const currentProduct = await tx.product.findFirstOrThrow({
           where: { id: product.id, sellerId: seller.id, deletedAt: null },
-          include: { prices: { where: { isActive: true } }, inventory: true },
+          include: {
+            prices: { where: { isActive: true, variantId: null } },
+            inventory: true,
+            images: { select: { id: true, url: true, altEn: true } },
+          },
         });
 
         // The status cell is judged against the row read under the fence, so
@@ -1321,19 +1568,107 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         const data: {
           nameEn?: string;
           nameAr?: string;
+          descriptionEn?: string | null;
+          descriptionAr?: string | null;
+          categoryId?: string;
+          brandId?: string | null;
+          origin?: Country | null;
+          isB2CEnabled?: boolean;
+          isB2BEnabled?: boolean;
+          moq?: number;
           status?: ProductStatus;
           publishedAt?: Date | null;
           isPubliclyDiscoverable?: boolean;
         } = {};
         if (nameEn?.success) data.nameEn = nameEn.data;
         if (nameAr?.success) data.nameAr = nameAr.data;
+        const descriptionEn = row.descriptionEn?.trim() ?? "";
+        const descriptionAr = row.descriptionAr?.trim() ?? "";
+        const descriptionEnCell = descriptionEn ? ImportDescriptionCell.safeParse(descriptionEn) : null;
+        const descriptionArCell = descriptionAr ? ImportDescriptionCell.safeParse(descriptionAr) : null;
+        if (descriptionEnCell?.success) data.descriptionEn = descriptionEn;
+        if (descriptionArCell?.success) data.descriptionAr = descriptionAr;
+        const categoryCell = row.categorySlug?.trim() ?? "";
+        if (categoryCell) {
+          const category = await tx.category.findFirst({
+            where: { isActive: true, OR: [{ slug: categoryCell }, { nameEn: { equals: categoryCell, mode: "insensitive" } }] },
+            select: { id: true },
+          });
+          if (!category) throw new ProductFieldError("categorySlug", `No active category matches "${categoryCell}"`);
+          data.categoryId = category.id;
+        }
+        const brandCell = row.brandSlug?.trim() ?? "";
+        if (brandCell) {
+          const brand = await tx.brand.findFirst({
+            where: { isActive: true, OR: [{ slug: brandCell }, { nameEn: { equals: brandCell, mode: "insensitive" } }] },
+            select: { id: true },
+          });
+          if (!brand) throw new ProductFieldError("brandSlug", `No active brand matches "${brandCell}"`);
+          data.brandId = brand.id;
+        }
+        const originCell = row.origin?.trim().toUpperCase() ?? "";
+        if (originCell) {
+          const parsedOrigin = z.enum(["AE", "SA", "QA", "KW", "OM", "BH"]).safeParse(originCell);
+          if (!parsedOrigin.success) refusals.push(cellRefusal("origin", originCell, parsedOrigin) ?? "origin not changed: unsupported country");
+          else data.origin = parsedOrigin.data;
+        }
+        const b2cCell = row.isB2CEnabled?.trim() ?? "";
+        const b2bCell = row.isB2BEnabled?.trim() ?? "";
+        if (b2cCell) {
+          try { data.isB2CEnabled = importBooleanCell(b2cCell, false); }
+          catch { refusals.push(`channel not changed: "${echoCell(b2cCell)}" — channel cells must be true or false`); }
+        }
+        if (b2bCell) {
+          try { data.isB2BEnabled = importBooleanCell(b2bCell, true); }
+          catch { refusals.push(`channel not changed: "${echoCell(b2bCell)}" — channel cells must be true or false`); }
+        }
+        if ((data.isB2CEnabled ?? currentProduct.isB2CEnabled) === false && (data.isB2BEnabled ?? currentProduct.isB2BEnabled) === false) {
+          refusals.push("channels not changed: enable at least one sales channel");
+          delete data.isB2CEnabled;
+          delete data.isB2BEnabled;
+        }
+        const moqCell = row.moq?.trim() ?? "";
+        if (moqCell) {
+          const parsedMoq = z.coerce.number().int().min(1).max(1_000_000).safeParse(moqCell);
+          if (parsedMoq.success) data.moq = parsedMoq.data;
+          else refusals.push(cellRefusal("MOQ", moqCell, parsedMoq) ?? "MOQ not changed: enter a whole number of 1 or more");
+        }
         const decision = importStatusDecision(requestedStatus, currentProduct);
         if (decision.status) data.status = decision.status;
         if (decision.refusal) refusals.push(decision.refusal);
 
-        const materialChanges = [] as Array<"NAME_EN" | "NAME_AR">;
-        if (nameEn?.success && nameEn.data !== currentProduct.nameEn) materialChanges.push("NAME_EN");
-        if (nameAr?.success && nameAr.data !== currentProduct.nameAr) materialChanges.push("NAME_AR");
+        const materialChanges = materialListingChanges(
+          {
+            sku: currentProduct.sku,
+            nameEn: currentProduct.nameEn,
+            nameAr: currentProduct.nameAr,
+            descriptionEn: currentProduct.descriptionEn,
+            descriptionAr: currentProduct.descriptionAr,
+            categoryId: currentProduct.categoryId,
+            brandId: currentProduct.brandId,
+            origin: currentProduct.origin,
+            isB2CEnabled: currentProduct.isB2CEnabled,
+            isB2BEnabled: currentProduct.isB2BEnabled,
+            moq: currentProduct.moq,
+            tags: currentProduct.tags,
+            images: currentProduct.images,
+          },
+          {
+            sku: currentProduct.sku,
+            nameEn: data.nameEn ?? currentProduct.nameEn,
+            nameAr: data.nameAr ?? currentProduct.nameAr,
+            descriptionEn: data.descriptionEn === undefined ? currentProduct.descriptionEn : data.descriptionEn,
+            descriptionAr: data.descriptionAr === undefined ? currentProduct.descriptionAr : data.descriptionAr,
+            categoryId: data.categoryId ?? currentProduct.categoryId,
+            brandId: data.brandId === undefined ? currentProduct.brandId : data.brandId,
+            origin: data.origin === undefined ? currentProduct.origin : data.origin,
+            isB2CEnabled: data.isB2CEnabled ?? currentProduct.isB2CEnabled,
+            isB2BEnabled: data.isB2BEnabled ?? currentProduct.isB2BEnabled,
+            moq: data.moq ?? currentProduct.moq,
+            tags: currentProduct.tags,
+            images: currentProduct.images,
+          },
+        );
         const reviewDecision = statusAfterSellerEdit(
           { status: currentProduct.status, publishedAt: currentProduct.publishedAt },
           materialChanges,
@@ -1364,20 +1699,87 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         let priceApplied = false;
         let stockApplied = false;
         if (price?.success) {
-          if (currentProduct.prices.length > 1) {
-            throw new ProductConflictError("Price import is ambiguous across multiple active price identities");
+          const currencies = new Set(currentProduct.prices.map((candidate) => candidate.currency));
+          if (!currencyCell && currencies.size > 1) {
+            throw new ProductConflictError("Price import is ambiguous across currencies; specify currency or use the product editor");
           }
-          const existing = currentProduct.prices[0];
+          const existing = currentProduct.prices.find((candidate) => candidate.currency === currencyCell) ?? currentProduct.prices[0];
           if (!existing) {
-            // The CSV carries an amount but no currency or price type. Creating
-            // a price row by assuming "B2C in AED" (what this branch used to do)
-            // published a currency the seller never stated; refuse instead and
-            // let the seller create the first price, with its currency, in the
-            // product editor.
             throw new ProductConflictError("Price import requires an existing active price; set the first price and its currency in the product editor");
           }
-          await tx.productPrice.update({ where: { id: existing.id }, data: { price: new Prisma.Decimal(price.data) } });
+          if (currencyCell && existing.currency !== currencyCell) {
+            throw new ProductConflictError(`Price import cannot change ${existing.currency} to ${currencyCell}; remove the old price in the product editor first`);
+          }
+          const jurisdiction = statutoryVatFor(existing.currency);
+          const nextB2C = data.isB2CEnabled ?? currentProduct.isB2CEnabled;
+          const nextB2B = data.isB2BEnabled ?? currentProduct.isB2BEnabled;
+          for (const [type, enabled] of [["B2B", nextB2B], ["B2C", nextB2C]] as const) {
+            if (!enabled) continue;
+            const matching = currentProduct.prices.filter((candidate) => candidate.type === type && candidate.currency === existing.currency);
+            if (matching.length > 1) {
+              throw new ProductConflictError("Price import is ambiguous across quantity tiers; use the product editor");
+            }
+            const current = matching[0];
+            if (current) {
+              if (data.moq !== undefined && current.maxQty !== null && data.moq > current.maxQty) {
+                throw new ProductConflictError("MOQ exceeds the existing price tier maximum; use the product editor");
+              }
+              await tx.productPrice.update({
+                where: { id: current.id },
+                data: {
+                  price: new Prisma.Decimal(price.data),
+                  minQty: data.moq ?? current.minQty,
+                  vatRate: new Prisma.Decimal(jurisdiction.rate),
+                  isActive: true,
+                },
+              });
+            } else {
+              await tx.productPrice.create({
+                data: {
+                  productId: currentProduct.id,
+                  type,
+                  currency: existing.currency,
+                  minQty: data.moq ?? currentProduct.moq,
+                  price: new Prisma.Decimal(price.data),
+                  vatRate: new Prisma.Decimal(jurisdiction.rate),
+                  isActive: true,
+                },
+              });
+            }
+          }
           priceApplied = true;
+        }
+
+        if (!price?.success && currentProduct.prices.length > 0 && (data.isB2CEnabled !== undefined || data.isB2BEnabled !== undefined)) {
+          const base = currentProduct.prices[0]!;
+          const nextB2C = data.isB2CEnabled ?? currentProduct.isB2CEnabled;
+          const nextB2B = data.isB2BEnabled ?? currentProduct.isB2BEnabled;
+          const currentTypes = new Set(currentProduct.prices.map((row) => row.type));
+          const missingTypes = [
+            ...(nextB2B && !currentTypes.has("B2B") ? ["B2B" as const] : []),
+            ...(nextB2C && !currentTypes.has("B2C") ? ["B2C" as const] : []),
+          ];
+          if (missingTypes.length > 0) {
+            // Channel changes can synthesize a commercial price even when the
+            // CSV price cell is blank. Require the independent permission under
+            // the same transaction fence before writing any price identity.
+            await requireCurrentSellerActor(tx, userId, seller.id, "pricing.manage");
+            if (currentProduct.prices.length !== 1) {
+              throw new ProductConflictError("New channel price is ambiguous across price identities; use the product editor");
+            }
+            await tx.productPrice.createMany({
+              data: missingTypes.map((type) => ({
+                productId: currentProduct.id,
+                type,
+                currency: base.currency,
+                minQty: data.moq ?? currentProduct.moq,
+                price: base.price,
+                vatRate: base.vatRate,
+                isActive: true,
+              })),
+            });
+            priceApplied = true;
+          }
         }
 
         if (stock?.success) {

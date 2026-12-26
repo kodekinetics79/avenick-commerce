@@ -1,4 +1,6 @@
 import type { ImportRow } from "@/app/products/actions";
+import { slugify } from "@avenick/utils";
+export { downloadCsv } from "./csv-download";
 
 /**
  * The CSV contract, in one place.
@@ -9,39 +11,122 @@ import type { ImportRow } from "@/app/products/actions";
  * import reader share this module rather than each carrying their own copy of
  * the column names.
  */
-export const PRODUCT_CSV_HEADERS = ["sku", "nameEn", "nameAr", "status", "price", "stock"] as const;
+export const PRODUCT_CSV_HEADERS = [
+  "sku",
+  "nameEn",
+  "nameAr",
+  "descriptionEn",
+  "descriptionAr",
+  "categorySlug",
+  "brandSlug",
+  "origin",
+  "isB2CEnabled",
+  "isB2BEnabled",
+  "moq",
+  "status",
+  "price",
+  "currency",
+  "stock",
+  "imageUrl",
+] as const;
+
+const IMPORT_STATUSES = [
+  "DRAFT",
+  "PENDING_REVIEW",
+  "SUBMIT_FOR_REVIEW",
+  "ACTIVE",
+  "INACTIVE",
+  "SUPPRESSED",
+  "SUSPENDED",
+  "REJECTED",
+] as const;
 
 /** The minimum a row needs to be exportable; ProductRow satisfies it structurally. */
 export interface ProductCsvSource {
   sku: string;
   nameEn: string;
   nameAr: string;
+  descriptionEn: string | null;
+  descriptionAr: string | null;
+  categorySlug: string;
+  categoryLabel: string;
+  brandSlug: string | null;
+  brandLabel: string | null;
+  origin: string | null;
+  isB2CEnabled: boolean;
+  isB2BEnabled: boolean;
+  moq: number;
   status: string;
   price: number | null;
+  currency: string | null;
   available: number;
+  stockRecorded: boolean;
+  imageUrl: string | null;
 }
 
-function csvCell(value: unknown) {
+/**
+ * Spreadsheet applications execute cells beginning with these characters even
+ * when the CSV quotes them. Prefixing an apostrophe keeps the exported value
+ * inert while displaying the seller's original text.
+ */
+export function spreadsheetSafeCell(value: unknown): string {
   const text = String(value ?? "");
+  return /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
+}
+
+export function csvCell(value: unknown) {
+  const text = spreadsheetSafeCell(value);
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function buildProductCsv(rows: readonly ProductCsvSource[]): string {
   const lines = [PRODUCT_CSV_HEADERS.join(",")];
   for (const row of rows) {
-    lines.push([row.sku, row.nameEn, row.nameAr, row.status, row.price ?? "", row.available].map(csvCell).join(","));
+    lines.push([
+      row.sku,
+      row.nameEn,
+      row.nameAr,
+      row.descriptionEn ?? "",
+      row.descriptionAr ?? "",
+      row.categorySlug || row.categoryLabel,
+      row.brandSlug || row.brandLabel || "",
+      row.origin ?? "",
+      String(row.isB2CEnabled),
+      String(row.isB2BEnabled),
+      row.moq,
+      row.status,
+      row.price ?? "",
+      row.price == null ? "" : row.currency,
+      row.stockRecorded ? String(row.available) : "",
+      row.imageUrl ?? "",
+    ].map(csvCell).join(","));
   }
   return lines.join("\n");
 }
 
-export function downloadCsv(contents: string, filename: string) {
-  const blob = new Blob([contents], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+/** A downloadable create-ready example. Review-ready rows require an image URL. */
+export function buildProductCsvTemplate(): string {
+  // The image must be uploaded through the seller image control first. This
+  // example follows that object key shape and is not a hotlink.
+  const example = [
+    "DEMO-100",
+    "Industrial pressure transmitter",
+    "ناقل ضغط صناعي",
+    "Source-backed product description",
+    "وصف المنتج",
+    "instrumentation-and-sensors",
+    "wika",
+    "SA",
+    "false",
+    "true",
+    "1",
+    "SUBMIT_FOR_REVIEW",
+    "99.50",
+    "SAR",
+    "10",
+    "https://storage.example.test/public/sellers/example-seller/products/example-0123456789ab.webp",
+  ] as const;
+  return [PRODUCT_CSV_HEADERS.join(","), example.map(csvCell).join(",")].join("\n");
 }
 
 /** Minimal RFC-4180-ish CSV parser: handles quoted fields, escaped quotes, CRLF. */
@@ -75,7 +160,8 @@ export function parseCsv(text: string): string[][] {
 export type ImportRowsProblem =
   | { code: "NO_DATA_ROWS" }
   /** Carries the header the file was expected to have, for the sentence. */
-  | { code: "NO_SKU_COLUMN"; expectedHeader: string };
+  | { code: "NO_SKU_COLUMN"; expectedHeader: string }
+  | { code: "INVALID_ROW"; row: number; field: string; detail: string };
 
 /**
  * Turn a parsed grid into the rows the server action accepts, or say why it
@@ -95,20 +181,67 @@ export function toImportRows(grid: string[][]): { rows: ImportRow[] } | { error:
   const cols = {
     nameEn: indexOf("nameen"),
     nameAr: indexOf("namear"),
+    descriptionEn: indexOf("descriptionen"),
+    descriptionAr: indexOf("descriptionar"),
+    categorySlug: indexOf("categoryslug"),
+    brandSlug: indexOf("brandslug"),
+    origin: indexOf("origin"),
+    isB2CEnabled: indexOf("isb2cenabled"),
+    isB2BEnabled: indexOf("isb2benabled"),
+    moq: indexOf("moq"),
     status: indexOf("status"),
     price: indexOf("price"),
+    currency: indexOf("currency"),
     stock: indexOf("stock"),
+    imageUrl: indexOf("imageurl"),
   };
-  return {
-    rows: grid.slice(1).map((row) => ({
+  const cell = (row: string[], index: number) => index >= 0 ? row[index] : undefined;
+
+  const rows: ImportRow[] = [];
+  for (let index = 1; index < grid.length; index++) {
+    const row = grid[index]!;
+    const invalid = (field: string, detail: string): { error: ImportRowsProblem } => ({
+      error: { code: "INVALID_ROW", row: index + 1, field, detail },
+    });
+    const isB2CEnabled = cell(row, cols.isB2CEnabled)?.trim().toLowerCase();
+    const isB2BEnabled = cell(row, cols.isB2BEnabled)?.trim().toLowerCase();
+    const moq = cell(row, cols.moq)?.trim();
+    const categorySlug = cell(row, cols.categorySlug)?.trim();
+    const brandSlug = cell(row, cols.brandSlug)?.trim();
+    const status = cell(row, cols.status)?.trim().toUpperCase();
+    const currency = cell(row, cols.currency)?.trim().toUpperCase();
+    for (const [field, value] of [["isB2CEnabled", isB2CEnabled], ["isB2BEnabled", isB2BEnabled]] as const) {
+      if (value && value !== "true" && value !== "false") return invalid(field, "must be true or false");
+    }
+    if (moq && (!/^\d+$/.test(moq) || Number(moq) < 1)) return invalid("moq", "must be a whole number of 1 or more");
+    if (status && !(IMPORT_STATUSES as readonly string[]).includes(status)) {
+      return invalid("status", `must be one of ${IMPORT_STATUSES.join(", ")}`);
+    }
+    if (currency && !/^[A-Z]{3}$/.test(currency)) return invalid("currency", "must be a three-letter currency code");
+    rows.push({
       sku: row[skuIndex] ?? "",
-      nameEn: cols.nameEn >= 0 ? row[cols.nameEn] : undefined,
-      nameAr: cols.nameAr >= 0 ? row[cols.nameAr] : undefined,
-      status: cols.status >= 0 ? row[cols.status] : undefined,
-      price: cols.price >= 0 ? row[cols.price] : undefined,
-      stock: cols.stock >= 0 ? row[cols.stock] : undefined,
-    })),
-  };
+      nameEn: cell(row, cols.nameEn),
+      nameAr: cell(row, cols.nameAr),
+      descriptionEn: cell(row, cols.descriptionEn),
+      descriptionAr: cell(row, cols.descriptionAr),
+      categorySlug: categorySlug?.includes(" ") || categorySlug?.includes("&")
+        ? slugify(categorySlug.replace(/&/g, " and "))
+        : categorySlug,
+      brandSlug: brandSlug && (/[A-Z]/.test(brandSlug) || brandSlug.includes(" ") || brandSlug.includes("&"))
+        ? slugify(brandSlug.normalize("NFKD").replace(/&/g, " and "))
+        : brandSlug,
+      origin: cell(row, cols.origin)?.trim().toUpperCase(),
+      isB2CEnabled,
+      isB2BEnabled,
+      moq,
+      status,
+      price: cell(row, cols.price),
+      currency,
+      stock: cell(row, cols.stock),
+      imageUrl: cell(row, cols.imageUrl),
+    });
+  }
+  return { rows };
 }
 
 /**
