@@ -14,6 +14,9 @@ export * from "./services/checkout-invariants";
 export * from "./services/payments";
 export * from "./services/zatca-invoices";
 export * from "./services/seller-fulfillment";
+export { ShipmentFulfillmentRequiredError } from "./services/shipment-fulfillment-guard";
+export * from "./services/seller-shipments";
+export * from "./services/shipment-policy";
 export * from "./services/b2b-purchase-orders";
 export * from "./services/promotions";
 // Node-only pilot catalog ingestion is intentionally NOT re-exported here.

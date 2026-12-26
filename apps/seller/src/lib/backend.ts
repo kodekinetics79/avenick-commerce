@@ -4,9 +4,8 @@ import { selfOrigin } from "@avenick/utils/portal-config";
 type BackendJson<T> = { success?: boolean; data?: T; error?: string };
 
 /**
- * Thrown when the seller API cannot be addressed at all. It carries a sentence
- * a seller can act on, because the pages that call this render it: `/quotes`
- * and `/quotes/submit` have no other content to fall back to.
+ * Thrown when the seller API cannot be addressed safely. Quote pages show a
+ * localized recovery boundary without exposing configuration details.
  */
 export class SellerBackendUnreachableError extends Error {
   constructor() {
@@ -42,8 +41,22 @@ export interface SellerBackendOrigin {
  */
 export function resolveSellerBackendUrl(path: string, origin: SellerBackendOrigin): string {
   const base = (origin.configuredBase ?? "").trim().replace(/\/$/, "");
-  if (base) return new URL(path, `${base}/`).toString();
-  throw new SellerBackendUnreachableError();
+  try {
+    const trusted = new URL(base);
+    if (
+      !["http:", "https:"].includes(trusted.protocol) ||
+      trusted.username || trusted.password ||
+      trusted.pathname !== "/" || trusted.search || trusted.hash ||
+      !path.startsWith("/") || path.startsWith("//")
+    ) throw new SellerBackendUnreachableError();
+    const resolved = new URL(path, trusted);
+    // Backslashes and other URL parsing quirks can turn an apparent path into
+    // an external host. Never forward the session cookie across origins.
+    if (resolved.origin !== trusted.origin) throw new SellerBackendUnreachableError();
+    return resolved.toString();
+  } catch {
+    throw new SellerBackendUnreachableError();
+  }
 }
 
 function backendUrl(path: string) {

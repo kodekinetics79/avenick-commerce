@@ -19,6 +19,8 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { requireSellerAnyPermission } from "@/lib/auth";
 import { ORDER_PRE_RELEASE, ORDER_STAGES, orderStatusMeta } from "@/components/orders/status-meta";
+import { createShipment } from "@/app/shipments/actions";
+import { ShipmentDetailsForm } from "@/app/shipments/shipment-forms";
 
 // generateMetadata rather than a static object: a document title is a
 // user-visible string — tab, history entry, bookmark, share card — and a literal
@@ -65,6 +67,7 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
       currency: true,
       type: true,
       status: true,
+      shipments: { where: { sellerId: seller.id }, select: { id: true }, take: 1 },
       user: { select: { firstName: true, lastName: true } },
       company: { select: { nameEn: true } },
       items: {
@@ -133,6 +136,10 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   // The list separator is a message too: Arabic sets a series with the Arabic
   // comma (،), and joining with a Latin one leaves a foreign mark mid-sentence.
   const lineStates = lineStateLabels.join(t("listSeparator")).toLowerCase();
+  const canCreateShipment = (membership.permissions.includes("*") || membership.permissions.includes("shipments.manage")) &&
+    order.shipments.length === 0 && order.items.length > 0 &&
+    ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) &&
+    order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
 
   return (
     <SellerLayout
@@ -172,6 +179,14 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
             }
           />
         </div>
+
+        {canCreateShipment && (
+          <Surface rung={1} className="p-4">
+            <Eyebrow>{t("shipments.create.heading")}</Eyebrow>
+            <p className="u-body mt-2 text-ink-2">{t("shipments.create.description")}</p>
+            <ShipmentDetailsForm action={createShipment.bind(null, params.id)} />
+          </Surface>
+        )}
 
         {/* THE FULFILMENT TRACK.
             Recessed, because it is context rather than an action: nothing here is

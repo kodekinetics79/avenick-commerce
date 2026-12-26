@@ -123,7 +123,15 @@ for (const journey of JOURNEYS) {
         const label = `${persona.label} at ${persona.portal} ${stop.path}`;
         const watch = watchPage(page);
         try {
-          const response = await page.goto(url(persona.portal, stop.path), { waitUntil: "load" });
+          const target = url(persona.portal, stop.path);
+          let response = await page.goto(target, { waitUntil: "load" });
+          // Sign-in can already have navigated to this exact stop. Playwright
+          // may return null when another navigation to that URL is finishing.
+          // Reload only at the intended URL to obtain a real HTTP response;
+          // retain the status and page-health assertions below.
+          if (!response && page.url() === target) {
+            response = await page.reload({ waitUntil: "load" });
+          }
           await settle(page);
           await attachWatch(testInfo, `${journey.persona}${stop.path.replace(/[/?=&]/g, "-")}.json`, watch);
 

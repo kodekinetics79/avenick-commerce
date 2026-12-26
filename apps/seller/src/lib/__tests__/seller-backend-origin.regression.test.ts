@@ -30,4 +30,20 @@ describe("seller backend origin", () => {
       SellerBackendUnreachableError,
     );
   });
+
+  it.each(["//attacker.example/path", "/\\attacker.example/path", "https://attacker.example/path"])(
+    "refuses an API path that could forward cookies to another host: %s",
+    (path) => {
+      expect(() => resolveSellerBackendUrl(path, { configuredBase: "https://seller.example" }))
+        .toThrow(SellerBackendUnreachableError);
+    },
+  );
+
+  it.each(["javascript:alert(1)", "https://user:password@seller.example", "https://seller.example/base"])(
+    "refuses an unsafe configured origin: %s",
+    (configuredBase) => {
+      expect(() => resolveSellerBackendUrl("/api/seller/rfqs", { configuredBase }))
+        .toThrow(SellerBackendUnreachableError);
+    },
+  );
 });
