@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/lib/auth-instance";
+import { authFromCookie } from "@/lib/auth-instance";
 import { db, getReviewEligibility, type ReviewEligibility } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { catalogThrottle } from "@/lib/catalog-throttle";
@@ -49,8 +49,10 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
         { status: 404, headers: NO_STORE },
       );
 
-    const session = await auth();
-    const userId = session?.user?.id as string | undefined;
+    // This route is public. Resolve only the cookie the request actually sent;
+    // never touch the ambient request store from a route handler.
+    const session = await authFromCookie(req.headers.get("cookie"));
+    const userId = typeof session?.user?.id === "string" ? session.user.id : undefined;
     if (!userId) return respond({ eligible: false, reason: "anonymous" });
 
     // The session is a claim about who is asking; the account's current

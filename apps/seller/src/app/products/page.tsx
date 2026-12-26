@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireSellerAnyPermission } from "@/lib/auth";
+import { slugify } from "@avenick/utils";
 import { db } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { Plus } from "lucide-react";
@@ -37,7 +38,8 @@ export default async function ProductsPage(props: {
       images: { where: { isPrimary: true }, take: 1 },
       prices: { where: { isActive: true }, take: 1 },
       inventory: { select: { qty: true, reservedQty: true }, take: 1 },
-      category: { select: { nameEn: true } },
+      category: { select: { nameEn: true, slug: true } },
+      brand: { select: { nameEn: true, slug: true } },
       issues: { where: { resolvedAt: null } },
     },
   });
@@ -56,9 +58,18 @@ export default async function ProductsPage(props: {
       price: price ? Number(price.price) : null,
       currency: price?.currency ?? null,
       issueCount: p.issues.length,
-      imageUrl: p.images[0]?.url?.startsWith("/")
-        ? portalUrl("customer", p.images[0].url)
-        : (p.images[0]?.url ?? null),
+      imageUrl: p.images[0]?.url ?? null,
+      descriptionEn: p.descriptionEn,
+      descriptionAr: p.descriptionAr,
+      categorySlug: p.category.slug || slugify(p.category.nameEn),
+      categoryLabel: p.category.nameEn,
+      brandSlug: p.brand?.slug ?? null,
+      brandLabel: p.brand?.nameEn ?? null,
+      origin: p.origin,
+      isB2CEnabled: p.isB2CEnabled,
+      isB2BEnabled: p.isB2BEnabled,
+      moq: p.moq,
+      stockRecorded: p.inventory.length > 0,
     };
   });
 

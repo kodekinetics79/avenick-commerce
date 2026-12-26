@@ -50,6 +50,17 @@ export type ProductRow = {
   currency: string | null;
   issueCount: number;
   imageUrl: string | null;
+  descriptionEn: string | null;
+  descriptionAr: string | null;
+  categorySlug: string;
+  categoryLabel: string;
+  brandSlug: string | null;
+  brandLabel: string | null;
+  origin: string | null;
+  isB2CEnabled: boolean;
+  isB2BEnabled: boolean;
+  moq: number;
+  stockRecorded: boolean;
 };
 
 /**

@@ -14,7 +14,7 @@ describe("seller product import field authorization", () => {
   });
 
   it("requires independent pricing and inventory capabilities", () => {
-    const row = { price: "12.50", stock: "8" };
+    const row = { price: "12.50", currency: "SAR", stock: "8" };
     expect(requiredProductImportPermissions([row]))
       .toEqual(["catalog.manage", "pricing.manage", "inventory.manage"]);
     expect(() => assertProductImportPermissions(["catalog.manage"], [row]))
@@ -23,6 +23,13 @@ describe("seller product import field authorization", () => {
       ["catalog.manage", "pricing.manage", "inventory.manage"],
       [row],
     )).not.toThrow();
+  });
+
+  it("treats a new row's currency and stock as commercial input, even when no price is present", () => {
+    expect(requiredProductImportPermissions([{ currency: "SAR" }]))
+      .toEqual(["catalog.manage", "pricing.manage"]);
+    expect(requiredProductImportPermissions([{ stock: "0" }]))
+      .toEqual(["catalog.manage", "inventory.manage"]);
   });
 
   it("never permits on-hand quantity below already reserved units", () => {

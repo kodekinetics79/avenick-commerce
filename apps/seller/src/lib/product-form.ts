@@ -1,23 +1,10 @@
 import { z } from "zod";
 import type { Currency } from "@avenick/database";
+import { isTrustedProductImageUrl } from "./product-image-policy";
 
 export const PRODUCT_CURRENCIES = ["AED", "SAR", "QAR", "KWD", "OMR", "BHD", "USD"] as const satisfies readonly Currency[];
 export const PRODUCT_ORIGINS = ["AE", "SA", "QA", "KW", "OM", "BH"] as const;
 export const SELLER_MUTABLE_PRODUCT_STATUSES = ["DRAFT", "PENDING_REVIEW", "SUPPRESSED", "INACTIVE"] as const;
-
-function isTrustedProductImageUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && (
-      url.hostname === "placehold.co"
-      || url.hostname === "www.mennekes.org"
-      || url.hostname === "avenick.com"
-      || url.hostname.endsWith(".avenick.com")
-    );
-  } catch {
-    return false;
-  }
-}
 
 const optionalText = (limit: number) => z.preprocess(
   (value) => value == null || value === "" ? undefined : value,

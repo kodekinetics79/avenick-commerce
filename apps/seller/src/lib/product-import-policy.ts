@@ -3,6 +3,7 @@ export type ProductImportField = {
   nameAr?: string;
   status?: string;
   price?: string;
+  currency?: string;
   stock?: string;
 };
 
@@ -12,7 +13,7 @@ export type ProductImportField = {
  */
 export function requiredProductImportPermissions(rows: readonly ProductImportField[]) {
   const required = new Set<string>(["catalog.manage"]);
-  if (rows.some((row) => Boolean(row.price?.trim()))) required.add("pricing.manage");
+  if (rows.some((row) => Boolean(row.price?.trim()) || Boolean(row.currency?.trim()))) required.add("pricing.manage");
   if (rows.some((row) => Boolean(row.stock?.trim()))) required.add("inventory.manage");
   return [...required];
 }

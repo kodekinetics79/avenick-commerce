@@ -161,6 +161,8 @@ export const RATE_LIMITS = {
   messageReply: { name: "message-reply", limit: 60, windowMs: 60 * 60_000 },
   /** Seller compliance document registrations per seller. */
   sellerDocumentUpload: { name: "seller-document-upload", limit: 30, windowMs: 60 * 60_000 },
+  /** Product-sheet imports per seller. Each call may write up to 1,000 listings. */
+  productCsvImport: { name: "product-csv-import", limit: 10, windowMs: 60 * 60_000 },
   /** Support ticket submissions per user: each one is a row an agent has to read, so a stuck retry loop or a script must not flood the queue. */
   supportTicket: { name: "support-ticket", limit: 10, windowMs: 60 * 60_000 },
 } satisfies Record<string, RateLimitRule>;

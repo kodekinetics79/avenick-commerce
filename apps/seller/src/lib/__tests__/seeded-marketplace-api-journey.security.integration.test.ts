@@ -348,7 +348,7 @@ integrationSuite()("seeded-role marketplace API journey", () => {
     await runCsvCheckoutStockRace("checkout");
   });
 
-  it("fails closed when a CSV price cannot identify one active tier", async () => {
+  it("updates every active tier only on enabled channels from one priced CSV row", async () => {
     const product = await db.product.findUniqueOrThrow({ where: { sku: productASku } });
     const prices = await Promise.all([
       db.productPrice.create({ data: {
@@ -362,14 +362,15 @@ integrationSuite()("seeded-role marketplace API journey", () => {
     try {
       sessionFor(sellerAOwnerId);
       const result = await importProductsCsv([{ sku: productASku, price: "1" }]);
-      expect(result).toMatchObject({ updated: 0, skipped: 1 });
-      expect(result.errors[0]).toMatch(/price import is ambiguous/i);
+      expect(result).toMatchObject({ updated: 1, skipped: 0 });
 
-      const unchanged = await db.productPrice.findMany({
+      const updated = await db.productPrice.findMany({
         where: { id: { in: prices.map((price) => price.id) } },
         orderBy: { minQty: "asc" },
       });
-      expect(unchanged.map((price) => Number(price.price))).toEqual([100, 80]);
+      // Product A enables B2C only. The B2B row is inactive as a commercial
+      // identity for this listing, so it must not acquire the B2C price.
+      expect(updated.map((price) => Number(price.price))).toEqual([1, 80]);
     } finally {
       await db.productPrice.deleteMany({ where: { id: { in: prices.map((price) => price.id) } } });
     }
