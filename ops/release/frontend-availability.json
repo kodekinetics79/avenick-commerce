@@ -123,6 +123,30 @@
         "/guides/[slug]": {
           "availability": "operational",
           "evidence": "Server-rendered guide with sources, checklists and product/RFQ navigation."
+        },
+        "/quotes/new": {
+          "availability": "operational",
+          "evidence": "Authenticated personal RFQ creation with a server-resolved catalogue line."
+        },
+        "/quotes": {
+          "availability": "operational",
+          "evidence": "Authenticated personal RFQ register."
+        },
+        "/quotes/[id]": {
+          "availability": "operational",
+          "evidence": "Owner-scoped personal RFQ detail and quote decision."
+        },
+        "/b2b/register": {
+          "availability": "operational",
+          "evidence": "Public company registration and signed-in company attachment flow; submitted companies await platform review."
+        },
+        "/b2b/join": {
+          "availability": "limited",
+          "limitation": "Existing-company colleague application works only when email delivery is configured."
+        },
+        "/b2b/company/complete": {
+          "availability": "limited",
+          "limitation": "Owner-scoped information-request completion; the page does not provide a separate completion receipt."
         }
       }
     },
@@ -157,11 +181,11 @@
         },
         "/inventory": {
           "availability": "operational",
-          "evidence": "Permission-gated seller inventory management."
+          "evidence": "Permission-gated seller inventory adjustment with audited stock movements."
         },
         "/issues": {
           "availability": "limited",
-          "limitation": "Existing-SKU CSV updates only; bulk product creation is unavailable."
+          "limitation": "Existing-SKU and create-or-update CSV imports; new rows enter review and cannot self-activate."
         },
         "/orders": {
           "availability": "operational",
@@ -212,8 +236,8 @@
           "limitation": "Database-derived onboarding progress only; document upload and review submission are unavailable."
         },
         "/support/tickets": {
-          "availability": "read_only",
-          "limitation": "Existing seller tickets are visible; new-ticket submission is unavailable."
+          "availability": "limited",
+          "limitation": "Seller-scoped ticket creation and conversation; platform replies are handled in the admin portal, with no notification delivery guarantee."
         },
         "/support/contact": {
           "availability": "unavailable",
@@ -222,6 +246,10 @@
         "/settings": {
           "availability": "read_only",
           "limitation": "Seller profile and security state are visible; self-service changes and two-factor enrollment are unavailable."
+        },
+        "/reports": {
+          "availability": "read_only",
+          "limitation": "Seller-scoped reporting with inline CSV export; scheduled delivery is unavailable."
         }
       }
     },

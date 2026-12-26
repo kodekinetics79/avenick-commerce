@@ -201,7 +201,7 @@ export function HomeSearchDock({ categories }: { categories: HomeSearchCategory[
           {t("searchAction")}
         </button>
 
-        <Link href="/b2b/rfq/new" className="marketplace-search-rfq u-shine">
+        <Link href="/quotes/new" className="marketplace-search-rfq u-shine">
           <FileText aria-hidden="true" className="h-4 w-4" />
           {t("createRfq")}
         </Link>

@@ -5,6 +5,7 @@ import { getSellerInventory } from "@avenick/database";
 import { cn } from "@avenick/utils";
 import { portalUrl } from "@avenick/utils/portal-config";
 import { SellerLayout } from "@/components/layout/seller-layout";
+import { AdjustStock } from "./adjust-stock";
 import {
   AvailabilityDot,
   CellGrid,
@@ -24,13 +25,17 @@ const PAGE_LIMIT = 100;
 
 type StockRow = Awaited<ReturnType<typeof getSellerInventory>>[number];
 
-export default async function InventoryPage() {
+export default async function InventoryPage(props: { searchParams?: Promise<{ product?: string; stockDone?: string; stockError?: string }> }) {
   const t = await getTranslations("sellerCatalog");
+  const searchParams = await props.searchParams;
   const { seller, membership } = await requireSellerAnyPermission([
     "inventory.view",
     "inventory.manage",
   ]);
-  const stocks = await getSellerInventory(seller.id, { limit: PAGE_LIMIT });
+  const permissions = membership.permissions ?? [];
+  const canManage = permissions.includes("*") || permissions.includes("inventory.manage");
+  const allStocks = await getSellerInventory(seller.id, { limit: PAGE_LIMIT });
+  const stocks = searchParams?.product ? allStocks.filter((stock) => stock.product?.id === searchParams.product) : allStocks;
 
   const outCount = stocks.filter((s) => s.isOut).length;
   // isLow is inclusive of isOut, so the two figures below are made disjoint —
@@ -124,6 +129,12 @@ export default async function InventoryPage() {
       hideOnMobile: true,
       render: (row) => <span className="text-ink-3">{row.reorderPoint}</span>,
     },
+    ...(canManage ? [{
+      key: "adjust",
+      label: t("inventory.columns.adjust"),
+      align: "end" as const,
+      render: (row: StockRow) => <AdjustStock stockId={row.id} currentQty={row.qty} reservedQty={row.reservedQty} />,
+    }] : []),
     {
       key: "status",
       label: t("inventory.columns.status"),
@@ -147,6 +158,11 @@ export default async function InventoryPage() {
       permissions={membership.permissions}
     >
       <div className="space-y-4">
+        {(searchParams?.stockDone || searchParams?.stockError) && (
+          <Surface rung={1} tone={searchParams?.stockError ? "danger" : "success"} role="status" className="p-4">
+            <p className="u-ui text-ink-1">{searchParams?.stockError ?? t("inventory.adjust.saved")}</p>
+          </Surface>
+        )}
         <PageHeader
           eyebrow={t("inventory.eyebrow")}
           // The Arabic gloss this title used to carry was decoration, not

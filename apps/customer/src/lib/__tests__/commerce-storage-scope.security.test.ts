@@ -27,12 +27,21 @@ describe("commerce browser-storage ownership", () => {
     expect(clear).not.toHaveBeenCalled();
   });
 
-  it("clears state when switching users or crossing the guest boundary", () => {
+  it("adopts a guest basket once on sign-in and still clears between users", () => {
+    const storage = memoryStorage("guest");
+    const clear = vi.fn();
+    claimCommerceStorage(storage, "user:a", clear);
+    expect(clear).not.toHaveBeenCalled();
+    expect(storage.value()).toBe("user:a");
+    claimCommerceStorage(storage, "user:b", clear);
+    expect(clear).toHaveBeenCalledOnce();
+    expect(storage.value()).toBe("user:b");
+  });
+
+  it("clears when a signed-in owner returns to guest", () => {
     const storage = memoryStorage("user:a");
     const clear = vi.fn();
     claimCommerceStorage(storage, "guest", clear);
-    claimCommerceStorage(storage, "user:b", clear);
-    expect(clear).toHaveBeenCalledTimes(2);
-    expect(storage.value()).toBe("user:b");
+    expect(clear).toHaveBeenCalledOnce();
   });
 });

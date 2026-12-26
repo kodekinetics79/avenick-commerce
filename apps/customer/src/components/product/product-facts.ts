@@ -251,16 +251,21 @@ export function rfqHrefForProduct({
   productId,
   variantId,
   quantity,
+  companyQuote = false,
 }: {
   sellerId: string;
   productId: string;
   variantId?: string;
   quantity?: number;
+  companyQuote?: boolean;
 }): string {
-  const query = new URLSearchParams({ supplier: sellerId, product: productId });
+  const query = new URLSearchParams({ product: productId });
+  // Keep the supplier id only when the destination is the company RFQ flow.
+  // The personal quote route resolves the seller from the catalogue product.
+  if (companyQuote) query.set("supplier", sellerId);
   if (variantId) query.set("variant", variantId);
   if (quantity && Number.isInteger(quantity) && quantity > 0) query.set("qty", String(quantity));
-  return `/b2b/rfq/new?${query.toString()}`;
+  return `${companyQuote ? "/b2b/rfq/new" : "/quotes/new"}?${query.toString()}`;
 }
 
 /**

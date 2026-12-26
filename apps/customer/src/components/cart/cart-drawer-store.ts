@@ -20,15 +20,16 @@ import type { CartCompletionRow } from "./completions";
  */
 
 /**
- * The cart store's own line identity, restated. `addItem` keys a line on
- * `${productId}-${variantId ?? ""}` and uses that as the line id when the
- * caller supplies none; the drawer needs the same key to find the line it was
- * just told about. `completions.test.ts` pins the two against each other.
+ * The cart store's complete line identity. B2C and B2B copies of one SKU are
+ * intentionally separate lines, so the channel is part of the key rather than
+ * context inferred from whichever channel happens to be active in another tab.
+ * `addItem` writes this same key as the line id.
  */
-export const cartLineKey = (productId: string, variantId?: string | null) =>
-  `${productId}-${variantId ?? ""}`;
+export const cartDrawerLineKey = (channel: "B2C" | "B2B", productId: string, variantId?: string | null) =>
+  `${channel}-${productId}-${variantId ?? ""}`;
 
 export interface CartDrawerLastAdded {
+  channel: "B2C" | "B2B";
   productId: string;
   variantId?: string;
   /**
@@ -49,7 +50,7 @@ interface CartDrawerState {
    * a row that is about to unmount the place focus returns to.
    */
   returnFocusTo: HTMLElement | null;
-  /** `cartLineKey` of the line the drawer is featuring, or null before any add. */
+  /** Full cart line key the drawer is featuring, or null before any add. */
   lastAddedKey: string | null;
   lastAddedBands: ProductCardPriceBand[] | null;
   /**
@@ -79,11 +80,11 @@ export const useCartDrawerStore = create<CartDrawerState>()((set) => ({
   lastAddedBands: null,
   completions: [],
 
-  openFor: ({ productId, variantId, priceBands }) =>
+  openFor: ({ channel, productId, variantId, priceBands }) =>
     set((state) => ({
       open: true,
       returnFocusTo: state.open ? state.returnFocusTo : activeControl(),
-      lastAddedKey: cartLineKey(productId, variantId),
+      lastAddedKey: cartDrawerLineKey(channel, productId, variantId),
       lastAddedBands: priceBands && priceBands.length > 1 ? priceBands : null,
     })),
 

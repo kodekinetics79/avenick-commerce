@@ -277,7 +277,8 @@
         "reserved": "Reserved",
         "available": "Available",
         "reorderAt": "Reorder at",
-        "status": "Status"
+        "status": "Status",
+        "adjust": "Adjust"
       },
       "state": {
         "out": "Out of stock",
@@ -310,7 +311,21 @@
         "body": "A stock row appears here once a product is stocked at a warehouse location."
       },
       "footerCapped": "{limit} rows shown — this page reads a bounded batch, so rows beyond it are not listed.",
-      "footerCount": "{count, plural, one {{n} stock row} other {{n} stock rows}}"
+      "footerCount": "{count, plural, one {{n} stock row} other {{n} stock rows}}",
+      "adjust": {
+        "open": "Adjust stock",
+        "type": "Movement",
+        "setOnHand": "Set on hand",
+        "receive": "Receive stock",
+        "writeOff": "Write off",
+        "quantity": "Quantity",
+        "reservedNote": "Reserved units remain committed: {n}",
+        "reference": "Reference (optional)",
+        "notes": "Note (optional)",
+        "save": "Record movement",
+        "cancel": "Cancel",
+        "saved": "Stock movement recorded"
+      }
     },
     "new": {
       "metaTitle": "Add product",
@@ -854,7 +869,11 @@
         "notOnAccount": "That return is not available on your account.",
         "updateFailed": "The return could not be updated. Please retry.",
         "done": "Return {status}."
-      }
+      },
+      "inTransit": "Mark in transit",
+      "received": "Mark received",
+      "refundReference": "Refund reference",
+      "refund": "Record refund"
     },
     "payouts": {
       "metaTitle": "Payouts",
@@ -906,6 +925,81 @@
           "action": "Review your orders"
         }
       }
+    },
+    "support": {
+      "create": "Open support ticket",
+      "subject": "Subject",
+      "description": "What happened?",
+      "category": "Category",
+      "priority": "Priority",
+      "orderRef": "Order number (optional)",
+      "submit": "Submit ticket",
+      "cancel": "Cancel",
+      "reply": "Reply to support",
+      "replyPlaceholder": "Add more detail or answer the platform team…",
+      "sendReply": "Send reply",
+      "categoryOptions": {
+        "ORDER": "Order",
+        "DELIVERY": "Delivery",
+        "PAYMENT": "Payment",
+        "PRODUCT": "Product",
+        "ACCOUNT": "Account",
+        "OTHER": "Other"
+      },
+      "priorityOptions": {
+        "LOW": "Low",
+        "NORMAL": "Normal",
+        "HIGH": "High",
+        "URGENT": "Urgent"
+      }
+    },
+    "reports": {
+      "eyebrow": "Reporting",
+      "title": "Reports",
+      "description": "Seller-scoped sales, inventory, returns, tax invoice and payout records.",
+      "dateline": "Computed from this seller organization only · downloads are the rows available to this account",
+      "kpi": {
+        "sales": "Seller-line sales",
+        "salesNote": "{rows} non-cancelled order lines",
+        "returns": "Recorded refunds",
+        "returnsNote": "{rows} return records",
+        "commission": "Commission recorded",
+        "commissionNote": "{rows} ledger entries",
+        "payouts": "Pending payouts",
+        "payoutsNote": "{rows} payout records"
+      },
+      "reports": {
+        "sales": "Sales report",
+        "salesBody": "Order lines, buyer, quantity, currency and seller share.",
+        "inventory": "Inventory report",
+        "inventoryBody": "On-hand, reserved and available stock by warehouse.",
+        "returns": "Returns report",
+        "returnsBody": "Returns with refund values and current lifecycle state.",
+        "invoices": "Tax invoice report",
+        "invoicesBody": "ZATCA invoice records and submission states.",
+        "payouts": "Payout report",
+        "payoutsBody": "Settlement periods, gross, commission and net payout."
+      },
+      "columns": {
+        "order": "Order",
+        "date": "Date",
+        "sku": "SKU",
+        "product": "Product",
+        "buyer": "Buyer",
+        "quantity": "Quantity",
+        "currency": "Currency",
+        "total": "Total",
+        "warehouse": "Warehouse",
+        "onHand": "On hand",
+        "reserved": "Reserved",
+        "available": "Available"
+      },
+      "export": "Export CSV",
+      "open": "Open register",
+      "rows": "{count, plural, one {{n} row} other {{n} rows}}",
+      "empty": "No report data is available yet.",
+      "emptyBody": "Reports appear when this seller has order, stock or finance records.",
+      "exportNote": "Exports are bounded to the records available on this page. Amounts retain their recorded currency."
     }
   },
   "sellerRelations": {
@@ -1646,7 +1740,8 @@
         "onboarding": "Onboarding",
         "compliance": "Compliance",
         "tickets": "Tickets",
-        "contactAdmin": "Contact Admin"
+        "contactAdmin": "Contact Admin",
+        "reports": "Reports"
       }
     },
     "tier": {

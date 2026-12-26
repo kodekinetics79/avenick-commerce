@@ -52,6 +52,7 @@ export * from "./services/product-compliance";
 export * from "./services/messaging";
 export * from "./services/product-reviews";
 export * from "./services/admin-operations";
+export * from "./services/support";
 
 // Resilience layer: circuit breaker, timeouts/retries, and cache fallback that
 // keep reads available and writes fail-fast when Postgres is degraded.

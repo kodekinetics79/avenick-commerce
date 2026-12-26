@@ -61,8 +61,8 @@ export function completionsNotInCart<T extends { id: string }>(
   });
 }
 
-export const rfqHref = (sellerId: string, productId: string) =>
-  `/b2b/rfq/new?supplier=${encodeURIComponent(sellerId)}&product=${encodeURIComponent(productId)}`;
+export const rfqHref = (_sellerId: string, productId: string) =>
+  `/quotes/new?product=${encodeURIComponent(productId)}`;
 
 export type CompletionAction =
   | { kind: "ADD_TO_CART" }

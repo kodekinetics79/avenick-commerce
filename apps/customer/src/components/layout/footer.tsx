@@ -55,7 +55,7 @@ export function Footer() {
       title: t("forBusiness"),
       links: [
         { label: t("b2bPortal"), href: "/b2b" },
-        { label: t("requestQuote"), href: "/b2b/rfq/new" },
+        { label: t("requestQuote"), href: "/quotes/new" },
         { label: t("sourcingGuides"), href: "/guides" },
         { label: t("quotes"), href: "/b2b/quotes" },
         // Seller sign-up is in the seller portal. This app's /register creates a
@@ -135,7 +135,7 @@ export function Footer() {
               </Link>
             </Button>
             <Button asChild variant="primary" size="md">
-              <Link href="/b2b/rfq/new">
+              <Link href="/quotes/new">
                 <FileText aria-hidden="true" className="h-4 w-4" /> {t("requestQuote")}
                 <ArrowRight aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />
               </Link>

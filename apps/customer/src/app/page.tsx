@@ -246,7 +246,7 @@ export default async function HomePage() {
                 body={t("catalogEmptyBody")}
                 action={
                   <Button variant="primary" size="md" asChild>
-                    <Link href="/b2b/rfq/new">{t("requestQuote")}</Link>
+                    <Link href="/quotes/new">{t("requestQuote")}</Link>
                   </Button>
                 }
               />
@@ -505,7 +505,7 @@ export default async function HomePage() {
               <p className="u-body mt-3 max-w-desc text-ink-2">{t("b2bDesc")}</p>
               {/* ONE NAME FOR ONE DESTINATION. This button said "Submit an RFQ"
                 while the hero, the empty catalogue and the footer said
-                "Request a quote" for the same /b2b/rfq/new, so it now uses the
+                "Request a quote" for the same /quotes/new, so it now uses the
                 same key. The header keeps its shorter "Get a quote" as chrome.
 
                 The note says out loud what the click does. The form sits behind
@@ -516,7 +516,7 @@ export default async function HomePage() {
             </div>
             <div className="shrink-0 lg:text-end">
               <Button variant="primary" size="lg" asChild>
-                <Link href="/b2b/rfq/new">
+                <Link href="/quotes/new">
                   {t("requestQuote")}{" "}
                   <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
                 </Link>

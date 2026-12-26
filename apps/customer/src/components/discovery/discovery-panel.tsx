@@ -294,7 +294,7 @@ export function DiscoveryPanel({ trending = NO_TRENDING }: DiscoveryPanelProps) 
                     size="xs"
                     className="h-auto min-h-12 flex-col gap-1 px-1.5 py-2"
                   >
-                    <Link href="/b2b/rfq/new">
+                    <Link href="/quotes/new">
                       <FileText className="h-4 w-4" aria-hidden="true" />
                       <span>{t("assistantRfq")}</span>
                     </Link>

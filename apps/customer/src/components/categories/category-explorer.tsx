@@ -67,7 +67,7 @@ export function CategoryExplorer({ nodes, locale }: { nodes: CategoryNode[]; loc
           <FolderTree size={32} aria-hidden="true" className="mx-auto mb-4 text-ink-3" />
           <h3 className="u-h3">{query ? t("noMatchTitle") : t("emptyTitle")}</h3>
           <p className="u-body mx-auto mt-3 max-w-prose text-ink-2">{query ? t("noMatchBody") : t("emptyBody")}</p>
-          {query ? <button type="button" className="u-focus mt-5 min-h-11 rounded-nested px-4 font-medium text-primary-ink" onClick={() => setQuery("")}>{t("clearSearch")}</button> : <Link className="u-focus mt-5 inline-flex min-h-11 items-center rounded-nested px-4 font-medium text-primary-ink" href="/b2b/rfq/new">{t("requestQuote")}</Link>}
+          {query ? <button type="button" className="u-focus mt-5 min-h-11 rounded-nested px-4 font-medium text-primary-ink" onClick={() => setQuery("")}>{t("clearSearch")}</button> : <Link className="u-focus mt-5 inline-flex min-h-11 items-center rounded-nested px-4 font-medium text-primary-ink" href="/quotes/new">{t("requestQuote")}</Link>}
         </div>
       )}
     </div>

@@ -8,7 +8,7 @@ import { db, setReturnStatus as applyReturnStatus } from "@avenick/database";
 
 const STATUSES = ["REQUESTED", "APPROVED", "REJECTED", "IN_TRANSIT", "RECEIVED", "REFUNDED"] as const;
 
-export async function setReturnStatus(id: string, status: (typeof STATUSES)[number]) {
+export async function setReturnStatus(id: string, status: (typeof STATUSES)[number], formData?: FormData) {
   // The permission gate stays the first thing this action does. Nothing — not
   // even loading the message tree — runs ahead of it.
   const { seller, userId } = await requireSellerPermission("returns.manage");
@@ -34,7 +34,15 @@ export async function setReturnStatus(id: string, status: (typeof STATUSES)[numb
   // user, never SellerProfile.userId (which always identifies the owner).
   let failure = "";
   try {
-    await applyReturnStatus({ returnId: id, status, actorId: userId });
+    const refundReference = formData?.get("refundReference");
+    const resolution = formData?.get("resolution");
+    await applyReturnStatus({
+      returnId: id,
+      status,
+      actorId: userId,
+      ...(typeof refundReference === "string" && refundReference.trim() ? { refundReference: refundReference.trim() } : {}),
+      ...(typeof resolution === "string" && resolution.trim() ? { resolution: resolution.trim() } : {}),
+    });
   } catch (error) {
     // Surface the workflow's own reason — the RETURN_TRANSITIONS state machine
     // rejects illegal moves with a message worth showing. That reason is written

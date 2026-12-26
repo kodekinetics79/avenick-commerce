@@ -28,7 +28,7 @@ import {
   useCartStore,
   type CartItem,
 } from "@/stores/cart";
-import { cartLineKey, useCartDrawerStore } from "./cart-drawer-store";
+import { cartDrawerLineKey, useCartDrawerStore } from "./cart-drawer-store";
 import { CompletionRow } from "./completion-row";
 import {
   cartLineName,
@@ -113,14 +113,22 @@ export function CartDrawer({ completions, loadCompletions }: CartDrawerProps) {
 
   const allItems = useCartStore((s) => s.items);
   const activeChannel = useCartStore((s) => s.activeChannel);
+  const lastAddedKey = useCartDrawerStore((s) => s.lastAddedKey);
+  // A drawer opened for a line must render that line's basket. `activeChannel`
+  // is a persisted preference and may already describe the B2B basket after an
+  // earlier add, while the user is opening a B2C line (or the reverse).
+  const displayChannel: "B2C" | "B2B" = lastAddedKey?.startsWith("B2B-")
+    ? "B2B"
+    : lastAddedKey?.startsWith("B2C-")
+      ? "B2C"
+      : activeChannel;
   const items = React.useMemo(
-    () => cartItemsForChannel(allItems, activeChannel),
-    [allItems, activeChannel],
+    () => cartItemsForChannel(allItems, displayChannel),
+    [allItems, displayChannel],
   );
   const setQty = useCartStore((s) => s.setQty);
   const open = useCartDrawerStore((s) => s.open);
   const setOpen = useCartDrawerStore((s) => s.setOpen);
-  const lastAddedKey = useCartDrawerStore((s) => s.lastAddedKey);
   const lastAddedBands = useCartDrawerStore((s) => s.lastAddedBands);
   const storedCompletions = useCartDrawerStore((s) => s.completions);
 
@@ -161,7 +169,7 @@ export function CartDrawer({ completions, loadCompletions }: CartDrawerProps) {
   const close = React.useCallback(() => setOpen(false), [setOpen]);
 
   const line = React.useMemo(
-    () => items.find((item) => cartLineKey(item.productId, item.variantId) === lastAddedKey) ?? null,
+    () => items.find((item) => cartDrawerLineKey(item.channel ?? "B2C", item.productId, item.variantId) === lastAddedKey) ?? null,
     [items, lastAddedKey],
   );
   const summary = summarizeCartCommercial(items);

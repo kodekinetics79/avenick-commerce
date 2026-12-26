@@ -62,6 +62,13 @@ const ITEMS: Item[] = [
   },
   {
     group: "goTo",
+    labelKey: "nav.items.reports",
+    href: "/reports",
+    icon: BarChart3,
+    permissions: ["analytics.view"],
+  },
+  {
+    group: "goTo",
     labelKey: "nav.items.products",
     href: "/products",
     icon: Package,

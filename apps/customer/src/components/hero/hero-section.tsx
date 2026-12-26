@@ -127,7 +127,7 @@ export async function HeroSection({
               </Link>
             </Button>
             <Button variant="ghost" size="lg" className="text-white hover:bg-white/10 hover:text-white" asChild>
-              <Link href="/b2b/rfq/new">{t("requestQuote")}</Link>
+              <Link href="/quotes/new">{t("requestQuote")}</Link>
             </Button>
           </div>
         </Reveal>

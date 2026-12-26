@@ -65,7 +65,7 @@ describe("quote-only products have a live control", () => {
     const action = completionAction(row as never, "B2B");
     expect(action.kind).toBe("REQUEST_QUOTE");
     // Both request actions keep the one RFQ contract.
-    expect(action).toMatchObject({ href: "/b2b/rfq/new?supplier=s1&product=p1" });
+    expect(action).toMatchObject({ href: "/quotes/new?product=p1" });
   });
 
   it("keeps variants ahead of price: a variant row navigates rather than quoting", () => {

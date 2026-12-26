@@ -1,0 +1,34 @@
+"use client";
+
+import * as React from "react";
+import { useTranslations } from "next-intl";
+import { Button, Input } from "@avenick/ui";
+import { adjustSellerStockAction } from "./actions";
+
+export function AdjustStock({ stockId, currentQty, reservedQty }: { stockId: string; currentQty: number; reservedQty: number }) {
+  const t = useTranslations("sellerCatalog.inventory.adjust");
+  const [open, setOpen] = React.useState(false);
+  const action = adjustSellerStockAction.bind(null, stockId);
+  if (!open) return <Button variant="link" size="xs" onClick={() => setOpen(true)}>{t("open")}</Button>;
+  return (
+    <form action={action} className="min-w-64 space-y-3 p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="u-meta flex flex-col gap-1 text-ink-2">{t("type")}
+          <select name="type" className="u-focus min-h-9 rounded-nested border border-input bg-surface-1 px-2 text-ink-1" defaultValue="ADJUSTMENT">
+            <option value="ADJUSTMENT">{t("setOnHand")}</option>
+            <option value="IN">{t("receive")}</option>
+            <option value="OUT">{t("writeOff")}</option>
+          </select>
+        </label>
+        <Input name="quantity" type="number" min="0" max="10000000" step="1" defaultValue={currentQty} label={t("quantity")} required />
+      </div>
+      <p className="u-meta text-ink-3">{t("reservedNote", { n: String(reservedQty) })}</p>
+      <Input name="reference" label={t("reference")} maxLength={100} />
+      <Input name="notes" label={t("notes")} maxLength={500} />
+      <div className="flex gap-2">
+        <Button type="submit" variant="secondary" size="xs">{t("save")}</Button>
+        <Button type="button" variant="ghost" size="xs" onClick={() => setOpen(false)}>{t("cancel")}</Button>
+      </div>
+    </form>
+  );
+}

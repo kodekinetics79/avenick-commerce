@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { decideRFQ, getBuyerRFQDealLedger } from "@avenick/database";
 import { z } from "zod";
 import { getServerB2BContext } from "@/lib/b2b-server";
-import { readJsonBodyResult } from "@avenick/auth/rate-limit";
+import { checkRateLimit, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +37,17 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
     return NextResponse.json(
       { success: false, error: "Company account required" },
       { status: 401 },
+    );
+  }
+
+  const limit = await checkRateLimit(RATE_LIMITS.companyRfqWrite, ctx.userId);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { success: false, error: "Too many quote updates. Try again later." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000))) },
+      },
     );
   }
 

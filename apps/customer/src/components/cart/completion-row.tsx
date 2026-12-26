@@ -69,7 +69,7 @@ export function CompletionRow({ row, channel, locale, onNavigate }: CompletionRo
     if (!line) return;
     addItem(line);
     // The card only forwards bands on a B2B tile; the row keeps the same gate.
-    openFor({ productId: row.id, priceBands: channel === "B2B" ? row.priceBands : undefined });
+    openFor({ channel, productId: row.id, priceBands: channel === "B2B" ? row.priceBands : undefined });
     clearTimeout(timer.current);
     setCommitted(true);
     timer.current = setTimeout(() => setCommitted(false), 1800);

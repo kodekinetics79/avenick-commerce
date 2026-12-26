@@ -81,6 +81,7 @@ export default async function ShipmentsPage({ searchParams }: {
   const canManage =
     membership.permissions.includes("*") || membership.permissions.includes("shipments.manage");
   const canFulfill = membership.permissions.includes("*") || membership.permissions.includes("orders.fulfill");
+  const canAdvance = membership.permissions.includes("*") || membership.permissions.includes("shipments.manage");
   const canViewOrders = canFulfill || membership.permissions.includes("orders.view");
 
   /**
@@ -201,17 +202,17 @@ export default async function ShipmentsPage({ searchParams }: {
                         </p>
                       </div>
 
-                      {canManage && nextTarget && (nextTarget === "IN_TRANSIT" || canFulfill) && canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
+                      {canManage && canAdvance && nextTarget && (nextTarget === "IN_TRANSIT" || canFulfill) && canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
                         <ShipmentAdvanceForm key={`${sh.id}:${sh.status}`} action={advanceShipment.bind(null, sh.id, sh.status)} label={nextVerb}
                           ariaLabel={t("shipments.advanceAria", { verb: nextVerb, number: sh.shipmentNumber })}
                           requireEventTime={nextTarget === "PICKED_UP" || nextTarget === "DELIVERED"}
                           missingPickupTime={nextTarget === "DELIVERED" && !sh.shippedAt}
                           detail={t("shipments.recordsEvent", { status: statusLabel(nextTarget) })} />
                       )}
-                      {canManage && nextTarget && nextTarget !== "IN_TRANSIT" && !canFulfill && (
+                      {canManage && canAdvance && nextTarget && nextTarget !== "IN_TRANSIT" && !canFulfill && (
                         <p className="u-meta text-ink-2">{t("shipments.create.fulfillPermission")}</p>
                       )}
-                      {canManage && nextTarget && !canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
+                      {canManage && canAdvance && nextTarget && !canAdvanceShipment(nextTarget, sh.order.status, sh.order.items.map((item) => item.status)) && (
                         <p className="u-meta text-ink-2">{t("shipments.create.advanceBlocked")}</p>
                       )}
                     </div>

@@ -159,7 +159,18 @@ export default async function SupportPage() {
   const supportEmail = platformContacts().support;
 
   const tickets = userId
-    ? await fetchBackendJsonWithCookies<any[]>("/api/support", undefined, cookieHeaderFromStore(cookieStore))
+    ? await fetchBackendJsonWithCookies<
+        Array<{
+          id: string;
+          ticketNumber: string;
+          subject: string;
+          category: string;
+          status: string;
+          description: string;
+          createdAt: string;
+          replies?: Array<{ id: string; authorRole: "SELLER" | "PLATFORM"; body: string; createdAt: string }>;
+        }>
+      >("/api/support", undefined, cookieHeaderFromStore(cookieStore))
     : [];
 
   return (
@@ -360,6 +371,20 @@ export default async function SupportPage() {
                                 </StatusPill>
                               </div>
                               <p className="u-body mt-1.5 line-clamp-2 text-ink-2">{t.description}</p>
+                              {(t.replies?.length ?? 0) > 0 && (
+                                <ol className="mt-2 space-y-1.5 border-s border-hairline ps-3">
+                                  {t.replies!.map((reply) => (
+                                    <li key={reply.id} className="u-meta whitespace-pre-wrap text-ink-2">
+                                      <span className="font-medium text-ink-1">
+                                        {reply.authorRole === "PLATFORM"
+                                          ? isAr ? "فريق المنصة" : "Platform"
+                                          : isAr ? "المورّد" : "Seller"}:
+                                      </span>{" "}
+                                      {reply.body}
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
                               <p className="u-meta mt-1.5 text-ink-3">
                                 {categoryLabel(t.category, locale)} ·{" "}
                                 {isAr ? "تم الإنشاء في" : "opened"} {fmt(t.createdAt, locale)}
@@ -387,10 +412,9 @@ export default async function SupportPage() {
                     ? "ترتبط تذاكر الدعم بالحساب الذي فتحها."
                     : "A support ticket belongs to the account that opened it."
                 }
-                // A SupportTicket row has a subject, a category, a description
-                // and a status. There is no reply, message or response column in
-                // schema.prisma and none is rendered below, so this may not
-                // offer to show replies.
+                // Replies are now a separate SupportMessage relation. A signed-in
+                // owner sees them beneath the ticket; the anonymous state still
+                // carries the same one action: sign in.
                 body={
                   isAr
                     ? "سجّل الدخول لفتح تذكرة ومتابعة الحالة المسجّلة عليها."

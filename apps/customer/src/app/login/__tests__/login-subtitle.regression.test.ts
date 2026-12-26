@@ -21,6 +21,7 @@ describe("the sign-in subtitle follows the validated destination", () => {
   it("names the quote request when the visitor is headed to one", () => {
     expect(pick("/b2b/rfq/new?supplier=s1&product=p1")).toBe(en.subtitleQuote);
     expect(pick("/b2b/rfq/new")).toBe(en.subtitleQuote);
+    expect(pick("/quotes/new?product=p1")).toBe(en.subtitleQuote);
     expect(en.subtitleQuote).toMatch(/quote request/i);
     expect(ar.subtitleQuote).toMatch(/[؀-ۿ]/);
   });

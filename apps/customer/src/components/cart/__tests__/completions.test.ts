@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { useCartStore } from "@/stores/cart";
-import { cartLineKey, useCartDrawerStore } from "../cart-drawer-store";
+import { cartDrawerLineKey, useCartDrawerStore } from "../cart-drawer-store";
 import {
   cartLineFromCompletion,
   completionAction,
@@ -48,7 +48,7 @@ describe("cart completions", () => {
     // Out of stock: availability is requested, never carted.
     expect(completionAction(row({ inStock: false }), "B2C")).toEqual({
       kind: "REQUEST_AVAILABILITY",
-      href: "/b2b/rfq/new?supplier=seller-1&product=p1",
+      href: "/quotes/new?product=p1",
     });
     // Variants: the product page makes the selection, and the link keeps the channel.
     expect(completionAction(row({ hasVariants: true }), "B2B")).toEqual({
@@ -58,7 +58,7 @@ describe("cart completions", () => {
     // No price in this channel: the quote path goes to RFQ, not into the drawer.
     expect(completionAction(row({ price: undefined, currency: undefined, vatRate: undefined }), "B2B")).toEqual({
       kind: "REQUEST_QUOTE",
-      href: "/b2b/rfq/new?supplier=seller-1&product=p1",
+      href: "/quotes/new?product=p1",
     });
     expect(completionAction(row(), "B2C")).toEqual({ kind: "ADD_TO_CART" });
   });
@@ -91,16 +91,17 @@ describe("cart completions", () => {
     store.addItem(cartLineFromCompletion(row(), "B2C")!);
     store.addItem({ ...cartLineFromCompletion(row({ id: "p2" }), "B2C")!, variantId: "v9" });
     const [plain, variant] = useCartStore.getState().items;
-    expect(plain!.id).toBe(`B2C-${cartLineKey("p1")}`);
-    expect(variant!.id).toBe(`B2C-${cartLineKey("p2", "v9")}`);
+    expect(plain!.id).toBe(cartDrawerLineKey("B2C", "p1"));
+    expect(variant!.id).toBe(cartDrawerLineKey("B2C", "p2", "v9"));
   });
 
   it("opens only through openFor, keeps the featured line across a close, and is never persisted", () => {
     const drawer = useCartDrawerStore.getState();
     expect(drawer.open).toBe(false);
-    drawer.openFor({ productId: "p1", priceBands: [{ minQty: 1, maxQty: 9, amount: 120 }] });
-    expect(useCartDrawerStore.getState()).toMatchObject({ open: true, lastAddedKey: "p1-", lastAddedBands: null });
+    drawer.openFor({ channel: "B2C", productId: "p1", priceBands: [{ minQty: 1, maxQty: 9, amount: 120 }] });
+    expect(useCartDrawerStore.getState()).toMatchObject({ open: true, lastAddedKey: "B2C-p1-", lastAddedBands: null });
     drawer.openFor({
+      channel: "B2B",
       productId: "p2",
       variantId: "v9",
       priceBands: [
@@ -110,7 +111,7 @@ describe("cart completions", () => {
     });
     expect(useCartDrawerStore.getState().lastAddedBands).toHaveLength(2);
     drawer.setOpen(false);
-    expect(useCartDrawerStore.getState()).toMatchObject({ open: false, lastAddedKey: "p2-v9" });
+    expect(useCartDrawerStore.getState()).toMatchObject({ open: false, lastAddedKey: "B2B-p2-v9" });
     // The cart store is wrapped in zustand's persist middleware; the drawer
     // store must never be, or the open flag would come back on the next page
     // load and the drawer would open itself. Pinned at the source: the

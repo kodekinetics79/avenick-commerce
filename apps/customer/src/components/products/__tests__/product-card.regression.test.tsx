@@ -56,7 +56,7 @@ describe("ProductCard on a quote-only catalogue", () => {
 
     fireEvent.click(button);
     // The RFQ contract is unchanged: only the words moved.
-    expect(push).toHaveBeenCalledWith("/b2b/rfq/new?supplier=seller-1&product=p1");
+    expect(push).toHaveBeenCalledWith("/quotes/new?product=p1");
   });
 
   it("keeps asking about availability for a priced product whose stock is unknown, and never carts it", () => {

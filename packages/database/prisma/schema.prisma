@@ -363,6 +363,11 @@ enum SupportPriority {
   URGENT
 }
 
+enum SupportMessageRole {
+  SELLER
+  PLATFORM
+}
+
 enum ShipmentStatus {
   PENDING
   PICKED_UP
@@ -455,6 +460,7 @@ model User {
   customerActivities      CustomerActivity[]
   reviews                 ProductReview[]
   supportTickets          SupportTicket[]
+  supportMessages         SupportMessage[] @relation("SupportTicketRequester")
   sellerMemberships       SellerMembership[]
   rfqInvitationsSent      RFQSupplierInvitation[] @relation("RFQInvitationInviter")
   rfqQuotesSubmitted      RFQQuote[]              @relation("RFQQuoteSubmitter")
@@ -738,6 +744,7 @@ model SellerProfile {
   returnRequests       ReturnRequest[]
   savedViews           SavedView[]
   sellerMemberships    SellerMembership[]
+  supportTickets       SupportTicket[]
   financialAdjustments SellerFinancialAdjustment[]
   purchaseOrderItems   PurchaseOrderItem[]
   taxInvoices          TaxInvoice[]
@@ -1755,6 +1762,8 @@ model SupportTicket {
   id           String          @id @default(cuid())
   ticketNumber String          @unique
   userId       String
+  /// Seller support belongs to the organization, not one employee's inbox.
+  sellerId     String?
   subject      String
   category     String          @default("OTHER")
   priority     SupportPriority @default(NORMAL)
@@ -1764,10 +1773,29 @@ model SupportTicket {
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
-  user User @relation(fields: [userId], references: [id])
+  user   User           @relation(fields: [userId], references: [id])
+  seller SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  replies SupportMessage[]
 
   @@index([userId])
+  @@index([sellerId, status, createdAt])
   @@index([status])
+}
+
+/// Append-only seller/platform support conversation.
+model SupportMessage {
+  id        String          @id @default(cuid())
+  ticketId  String
+  authorId  String?
+  authorRole SupportMessageRole
+  body      String          @db.Text
+  createdAt DateTime        @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User?         @relation("SupportTicketRequester", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@index([authorId])
 }
 
 // ─── FULFILMENT: SHIPMENTS & RETURNS ──────────────────────────────────────────

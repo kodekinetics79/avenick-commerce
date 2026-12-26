@@ -285,9 +285,7 @@ export function ProductCard({
     // because the buyer's reason differs — no stock is not no price — and the
     // label has to say which one they are answering.
     if (action === "REQUEST_AVAILABILITY" || action === "REQUEST_QUOTE") {
-      router.push(
-        `/b2b/rfq/new?supplier=${encodeURIComponent(sellerId)}&product=${encodeURIComponent(id)}`,
-      );
+      router.push(`/quotes/new?product=${encodeURIComponent(id)}`);
       return;
     }
     if (action === "SELECT_VARIANT") {
@@ -327,7 +325,7 @@ export function ProductCard({
      * consumer's drawer must never carry wholesale breaks.
      */
     event.currentTarget.focus({ preventScroll: true });
-    openCartDrawerFor({ productId: id, priceBands: isB2B ? priceBands : undefined });
+    openCartDrawerFor({ channel: isB2B ? "B2B" : "B2C", productId: id, priceBands: isB2B ? priceBands : undefined });
     clearTimeout(commitTimer.current);
     setCommitted(true);
     commitTimer.current = setTimeout(() => setCommitted(false), 1800);

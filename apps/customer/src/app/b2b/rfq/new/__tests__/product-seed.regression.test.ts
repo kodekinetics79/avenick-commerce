@@ -152,10 +152,10 @@ describe("readRfqProductSeed", () => {
 
 describe("rfqHrefForProduct", () => {
   it("carries ids and the quantity, never text a URL could forge", () => {
-    expect(rfqHrefForProduct({ sellerId: "s1", productId: "p1" })).toBe("/b2b/rfq/new?supplier=s1&product=p1");
+    expect(rfqHrefForProduct({ sellerId: "s1", productId: "p1" })).toBe("/quotes/new?product=p1");
     expect(rfqHrefForProduct({ sellerId: "s1", productId: "p1", variantId: "v1", quantity: 144 }))
-      .toBe("/b2b/rfq/new?supplier=s1&product=p1&variant=v1&qty=144");
+      .toBe("/quotes/new?product=p1&variant=v1&qty=144");
     expect(rfqHrefForProduct({ sellerId: "s 1", productId: "p&1", quantity: 0 }))
-      .toBe("/b2b/rfq/new?supplier=s+1&product=p%261");
+      .toBe("/quotes/new?product=p%261");
   });
 });

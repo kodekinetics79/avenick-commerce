@@ -64,7 +64,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  act(() => useCartStore.getState().clearAllCarts());
+});
 
 describe("CartDrawer", () => {
   it("does not open on load, opens as a modal dialog on openFor, and never navigates", () => {
@@ -73,7 +76,7 @@ describe("CartDrawer", () => {
 
     act(() => {
       useCartStore.getState().addItem(line);
-      useCartDrawerStore.getState().openFor({ productId: "p1" });
+      useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
     });
 
     const dialog = screen.getByRole("dialog");
@@ -99,7 +102,7 @@ describe("CartDrawer", () => {
     trigger.focus();
     act(() => {
       useCartStore.getState().addItem(line);
-      useCartDrawerStore.getState().openFor({ productId: "p1" });
+      useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
     });
     const dialog = screen.getByRole("dialog");
     // Focus is trapped inside the layer while it is open.
@@ -115,7 +118,7 @@ describe("CartDrawer", () => {
     render(<CartDrawer />);
     act(() => {
       useCartStore.getState().addItem(line);
-      useCartDrawerStore.getState().openFor({ productId: "p1" });
+      useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
     });
     const dialog = screen.getByRole("dialog");
     const decrease = within(dialog).getByRole("button", { name: "drawer.decrease" });
@@ -134,6 +137,7 @@ describe("CartDrawer", () => {
     act(() => {
       useCartStore.getState().addItem({ ...line, channel: "B2B", qty: 10, moq: 10, unitPrice: 100 });
       useCartDrawerStore.getState().openFor({
+        channel: "B2B",
         productId: "p1",
         priceBands: [
           { minQty: 10, maxQty: 49, amount: 100 },
@@ -156,6 +160,41 @@ describe("CartDrawer", () => {
     );
   });
 
+  it("features the requested channel when the same product variant exists in both carts", () => {
+    render(<CartDrawer />);
+    act(() => {
+      useCartStore.getState().addItem({
+        ...line,
+        variantId: "v1",
+        channel: "B2C",
+        nameEn: "Consumer Busbar 400 A",
+      });
+      useCartStore.getState().addItem({
+        ...line,
+        variantId: "v1",
+        channel: "B2B",
+        nameEn: "Company Busbar 400 A",
+        qty: 10,
+        moq: 10,
+      });
+
+      // The cart store uses this complete identity. The drawer must preserve
+      // it instead of guessing from whichever channel happened to be active.
+      (
+        useCartDrawerStore.getState().openFor as unknown as (line: {
+          productId: string;
+          variantId?: string;
+          channel: "B2C" | "B2B";
+        }) => void
+      )({ productId: "p1", variantId: "v1", channel: "B2C" });
+    });
+
+    expect(useCartDrawerStore.getState().lastAddedKey).toBe("B2C-p1-v1");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Consumer Busbar 400 A");
+    expect(dialog.textContent).not.toContain("Company Busbar 400 A");
+  });
+
   it("renders passed completions minus what is in the cart, routes the quote path to RFQ, and adds in place", () => {
     const rows = [
       completion({ id: "p1", slug: "busbar-400a" }), // already in the cart: dropped
@@ -165,7 +204,7 @@ describe("CartDrawer", () => {
     render(<CartDrawer completions={rows} />);
     act(() => {
       useCartStore.getState().addItem(line);
-      useCartDrawerStore.getState().openFor({ productId: "p1" });
+      useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
     });
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("drawer.alsoNeed");
@@ -173,13 +212,13 @@ describe("CartDrawer", () => {
     expect(within(rail).getAllByRole("listitem")).toHaveLength(2);
 
     const quote = within(rail).getByRole("link", { name: /requestQuote/ });
-    expect(quote.getAttribute("href")).toBe("/b2b/rfq/new?supplier=seller-1&product=c2");
+    expect(quote.getAttribute("href")).toBe("/quotes/new?product=c2");
 
     fireEvent.click(within(rail).getByRole("button", { name: /addToCart/ }));
     expect(useCartStore.getState().items.map((i) => i.productId)).toEqual(["p1", "c1"]);
     // The drawer stays open, features the new line, and stops suggesting it.
     expect(screen.getByRole("dialog").textContent).toContain("Cable lug 400");
-    expect(useCartDrawerStore.getState()).toMatchObject({ open: true, lastAddedKey: "c1-" });
+    expect(useCartDrawerStore.getState()).toMatchObject({ open: true, lastAddedKey: "B2C-c1-" });
     expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(1);
     expect(push).not.toHaveBeenCalled();
   });
@@ -195,7 +234,7 @@ describe("CartDrawer", () => {
     render(<CartDrawer completions={[completion({ basis: "related" })]} />);
     act(() => {
       useCartStore.getState().addItem(line);
-      useCartDrawerStore.getState().openFor({ productId: "p1" });
+      useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
     });
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain("drawer.alsoRelated");
@@ -206,7 +245,7 @@ describe("CartDrawer", () => {
     const { unmount } = render(<CartDrawer completions={[completion({ basis: "co-purchase" })]} />);
     act(() => {
       useCartStore.getState().addItem(line);
-      useCartDrawerStore.getState().openFor({ productId: "p1" });
+      useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
     });
     expect(screen.getByRole("dialog").textContent).toContain("drawer.alsoNeed");
     unmount();
@@ -214,7 +253,7 @@ describe("CartDrawer", () => {
 
     render(<CartDrawer completions={[completion()]} />);
     act(() => {
-      useCartDrawerStore.getState().openFor({ productId: "p1" });
+      useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
     });
     expect(screen.getByRole("dialog").textContent).toContain("drawer.alsoNeed");
   });

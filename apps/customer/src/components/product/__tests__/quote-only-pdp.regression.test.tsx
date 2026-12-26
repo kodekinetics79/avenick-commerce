@@ -137,14 +137,14 @@ const buyProps = {
   addedToken: 0,
   onQty: () => {},
   onAdd: () => {},
-  requestAvailabilityHref: "/b2b/rfq/new?supplier=s1&product=p1",
+  requestAvailabilityHref: "/quotes/new?product=p1",
 };
 
 describe("BuyActions in the quote-only state", () => {
   it("offers ONE live primary request and no disabled stepper or cart button", () => {
-    render(<BuyActions {...buyProps} request={{ href: "/b2b/rfq/new?supplier=s1&product=p1", action: "REQUEST_QUOTE" }} />);
+    render(<BuyActions {...buyProps} request={{ href: "/quotes/new?product=p1", action: "REQUEST_QUOTE" }} />);
     const link = screen.getByRole("link", { name: /pdp\.seller\.requestQuote/ });
-    expect(link.getAttribute("href")).toBe("/b2b/rfq/new?supplier=s1&product=p1");
+    expect(link.getAttribute("href")).toBe("/quotes/new?product=p1");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.queryByText("pdp.buy.addToCart")).toBeNull();
     // The MOQ survives as a fact, without the stepper's "cannot go below it".
@@ -153,7 +153,7 @@ describe("BuyActions in the quote-only state", () => {
   });
 
   it("labels an availability request as one, exactly as the tile does", () => {
-    render(<BuyActions {...buyProps} request={{ href: "/b2b/rfq/new?supplier=s1&product=p1", action: "REQUEST_AVAILABILITY" }} />);
+    render(<BuyActions {...buyProps} request={{ href: "/quotes/new?product=p1", action: "REQUEST_AVAILABILITY" }} />);
     expect(screen.getByRole("link", { name: /pdp\.buy\.requestAvailability/ })).toBeTruthy();
   });
 

@@ -231,7 +231,7 @@ describe("catalog empty-result recovery", () => {
     expect(screen.getByText(en.catalogue.empty.category.headline)).toBeTruthy();
     expect(
       screen.getByRole("link", { name: en.catalogue.empty.requestQuote }).getAttribute("href"),
-    ).toBe("/b2b/rfq/new");
+    ).toBe("/quotes/new");
     expect(screen.getByRole("combobox")).toBeTruthy();
   });
 });

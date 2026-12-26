@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
+import { isDurableB2BMember } from "@/lib/b2b-access";
 import { log } from "@avenick/observability";
 // Narrow subpath on purpose: the package barrel pulls in next-auth, which is
 // unnecessary here and breaks tests that never touch authentication.
@@ -34,7 +35,16 @@ export async function GET() {
     const userId = session?.user?.id as string | undefined;
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
-    const tickets = await db.supportTicket.findMany({ where: { userId }, orderBy: { createdAt: "desc" } });
+    const tickets = await db.supportTicket.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      include: {
+        replies: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, authorRole: true, body: true, createdAt: true },
+        },
+      },
+    });
     return NextResponse.json({ success: true, data: tickets });
   } catch (error) {
     log.error("support ticket failed", error, { path: "/api/support" });
@@ -67,7 +77,10 @@ export async function POST(req: NextRequest) {
     // suspended or deleted account must not be able to keep filing tickets
     // for agents to read on the strength of a cookie issued before the
     // suspension.
-    const user = await db.user.findUnique({ where: { id: userId }, select: { status: true, deletedAt: true } });
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: { role: true, status: true, deletedAt: true },
+    });
     if (!user || user.status !== "ACTIVE" || user.deletedAt) {
       return NextResponse.json({ success: false, error: "An active account is required to open a ticket." }, { status: 403 });
     }
@@ -82,8 +95,44 @@ export async function POST(req: NextRequest) {
     }
     const { subject, description, category, orderRef } = parsed.data;
 
+    // If the requester names an order, the ticket can be placed in the
+    // seller's support workspace. Trust is relational: the order must belong
+    // to this buyer (or their durable company) and must contain that seller's
+    // line. An unrecognised reference stays a customer/admin ticket; it must
+    // not expose a seller's queue through a guessed order number.
+    let sellerId: string | null = null;
+    if (orderRef) {
+      const member = await db.companyMember.findUnique({
+        where: { userId },
+        select: {
+          companyId: true,
+          role: true,
+          isActive: true,
+          company: { select: { status: true, deletedAt: true } },
+        },
+      });
+      const durableCompany = member && isDurableB2BMember({
+        role: member.role,
+        isActive: member.isActive,
+        company: member.company,
+        user: { role: user.role, status: user.status, deletedAt: user.deletedAt },
+      }) ? member : null;
+      const order = await db.order.findFirst({
+        where: {
+          orderNumber: orderRef,
+          OR: [
+            { userId },
+            ...(durableCompany?.companyId ? [{ companyId: durableCompany.companyId }] : []),
+          ],
+          items: { some: {} },
+        },
+        select: { items: { select: { sellerId: true }, take: 1 } },
+      });
+      sellerId = order?.items[0]?.sellerId ?? null;
+    }
+
     const ticket = await db.supportTicket.create({
-      data: { ticketNumber: ticketNumber(), userId, subject, description, category, orderRef },
+      data: { ticketNumber: ticketNumber(), userId, sellerId, subject, description, category, orderRef },
     });
 
     // No response-time promise in the message: nothing measures or enforces one.

@@ -120,7 +120,7 @@ describe("SellerCard request on a phone", () => {
       <SellerCard
         seller={{ businessNameEn: "Seller", city: "Riyadh", country: "SA" }}
         locale="en"
-        quoteHref="/b2b/rfq/new?supplier=s1&product=p1"
+        quoteHref="/quotes/new?product=p1"
         labels={{
           eyebrow: "Sold by",
           requestQuote: "Request a quote",
