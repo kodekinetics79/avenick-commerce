@@ -98,6 +98,7 @@ const SELLERS: Record<string, { name: string; city: string }> = {
   eaton: { name: "Pilot Catalog — Eaton", city: "Riyadh" },
   "bg-nexus": { name: "Pilot Catalog — BG Nexus", city: "Riyadh" },
   "3m": { name: "Pilot Catalog — 3M", city: "Riyadh" },
+  "bid-source-demo": { name: "Avenick Quote Desk — Demo", city: "Riyadh" },
 };
 
 type CatalogClient = Prisma.TransactionClient;
@@ -274,12 +275,14 @@ async function ensureSeller(client: CatalogClient, sellerKey: string, testPasswo
       businessNameEn: config.name,
       // No Arabic trading name exists for these synthetic pilot sellers, and
       // the English one is not a translation of itself.
-      businessNameAr: null,
+      businessNameAr: sellerKey === "bid-source-demo" ? "مكتب عروض فينيك — عرض تجريبي" : null,
       crNumber: `PILOT-CATALOG-${sellerKey.toUpperCase()}`,
       type: SellerType.DISTRIBUTOR,
       country: "SA",
       city: config.city,
-      description: "Pilot seller created from client-supplied industrial catalog data. This is test data and is not a claim of manufacturer authorization.",
+      description: sellerKey === "bid-source-demo"
+        ? "Demo supplier for a reviewed subset of the client's quoted products. Listings are quote-only; no current price, stock or consumer checkout is claimed."
+        : "Pilot seller created from client-supplied industrial catalog data. This is test data and is not a claim of manufacturer authorization.",
       tier: SellerTier.STANDARD,
       status: SellerStatus.ACTIVE,
       commissionRate: 5,
