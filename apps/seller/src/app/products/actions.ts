@@ -31,7 +31,7 @@ import {
   requireSellerActionPermission as requireSellerPermission,
   requireSellerSession,
 } from "@/lib/auth";
-import { assertProductImportPermissions } from "@/lib/product-import-policy";
+import { assertProductImportPermissions, requiredProductImportPermissions } from "@/lib/product-import-policy";
 import { csvCreateStatus, importBooleanCell } from "@/lib/product-csv-create-policy";
 import {
   materialListingChanges,
@@ -1270,8 +1270,8 @@ export async function importProductsCsv(rows: ImportRow[], options: {
   const result: ImportResult = { created: 0, updated: 0, skipped: 0, errors: [] };
   const touchedProductIds: string[] = [];
   // Repeating a SKU must not create one row and update the same logical listing
-  // later in the batch. Reject the duplicate before either row is attempted;
-  // the seller can correct the sheet and retry with one unambiguous row.
+  // later in the batch. Keep the first occurrence and refuse subsequent rows;
+  // the seller can correct the skipped rows and retry.
   const seenSkus = new Set<string>();
 
   // A bulk import may write 1,000 listing rows. Bound repeated calls per seller
@@ -1382,9 +1382,7 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         }
         const resolvedOrigin = origin?.success ? origin.data : null;
         const moqValue = moq?.success ? moq.data : 1;
-        const required = ["catalog.manage"];
-        if (priceCell) required.push("pricing.manage");
-        if (stockCell) required.push("inventory.manage");
+        const required = requiredProductImportPermissions([row]);
 
         const created = await db.$transaction(async (tx) => {
           await requireCurrentSellerActor(tx, userId, seller.id, required);
@@ -1551,16 +1549,14 @@ export async function importProductsCsv(rows: ImportRow[], options: {
 
     try {
       const outcome = await db.$transaction(async (tx) => {
-        const required = ["catalog.manage"];
-        if (priceCell) required.push("pricing.manage");
-        if (stockCell) required.push("inventory.manage");
+        const required = requiredProductImportPermissions([row]);
         await requireCurrentSellerActor(tx, userId, seller.id, required);
         await options.afterActorLock?.();
         await lockProductCommercialRows(tx, [product.id]);
         const currentProduct = await tx.product.findFirstOrThrow({
           where: { id: product.id, sellerId: seller.id, deletedAt: null },
           include: {
-            prices: { where: { isActive: true } },
+            prices: { where: { isActive: true, variantId: null } },
             inventory: true,
             images: { select: { id: true, url: true, altEn: true } },
           },
@@ -1703,6 +1699,10 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         let priceApplied = false;
         let stockApplied = false;
         if (price?.success) {
+          const currencies = new Set(currentProduct.prices.map((candidate) => candidate.currency));
+          if (!currencyCell && currencies.size > 1) {
+            throw new ProductConflictError("Price import is ambiguous across currencies; specify currency or use the product editor");
+          }
           const existing = currentProduct.prices.find((candidate) => candidate.currency === currencyCell) ?? currentProduct.prices[0];
           if (!existing) {
             throw new ProductConflictError("Price import requires an existing active price; set the first price and its currency in the product editor");
@@ -1715,13 +1715,20 @@ export async function importProductsCsv(rows: ImportRow[], options: {
           const nextB2B = data.isB2BEnabled ?? currentProduct.isB2BEnabled;
           for (const [type, enabled] of [["B2B", nextB2B], ["B2C", nextB2C]] as const) {
             if (!enabled) continue;
-            const current = currentProduct.prices.find((candidate) => candidate.type === type && candidate.currency === existing.currency);
+            const matching = currentProduct.prices.filter((candidate) => candidate.type === type && candidate.currency === existing.currency);
+            if (matching.length > 1) {
+              throw new ProductConflictError("Price import is ambiguous across quantity tiers; use the product editor");
+            }
+            const current = matching[0];
             if (current) {
+              if (data.moq !== undefined && current.maxQty !== null && data.moq > current.maxQty) {
+                throw new ProductConflictError("MOQ exceeds the existing price tier maximum; use the product editor");
+              }
               await tx.productPrice.update({
                 where: { id: current.id },
                 data: {
                   price: new Prisma.Decimal(price.data),
-                  minQty: data.moq ?? currentProduct.moq,
+                  minQty: data.moq ?? current.minQty,
                   vatRate: new Prisma.Decimal(jurisdiction.rate),
                   isActive: true,
                 },
@@ -1753,6 +1760,13 @@ export async function importProductsCsv(rows: ImportRow[], options: {
             ...(nextB2C && !currentTypes.has("B2C") ? ["B2C" as const] : []),
           ];
           if (missingTypes.length > 0) {
+            // Channel changes can synthesize a commercial price even when the
+            // CSV price cell is blank. Require the independent permission under
+            // the same transaction fence before writing any price identity.
+            await requireCurrentSellerActor(tx, userId, seller.id, "pricing.manage");
+            if (currentProduct.prices.length !== 1) {
+              throw new ProductConflictError("New channel price is ambiguous across price identities; use the product editor");
+            }
             await tx.productPrice.createMany({
               data: missingTypes.map((type) => ({
                 productId: currentProduct.id,

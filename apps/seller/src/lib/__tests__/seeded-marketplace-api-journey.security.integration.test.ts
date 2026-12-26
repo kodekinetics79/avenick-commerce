@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { setRateLimitStore } from "@avenick/auth/rate-limit";
 import { NextRequest } from "next/server";
 import { db, lockUserCommerceRows, Prisma, secureCreateOrder } from "@avenick/database";
 
@@ -102,6 +103,23 @@ afterAll(async () => {
 });
 
 integrationSuite()("seeded-role marketplace API journey", () => {
+  beforeEach(() => {
+    const buckets = new Map<string, { count: number; resetAt: number }>();
+    setRateLimitStore({
+      async incr(key, windowMs) {
+        const now = Date.now();
+        const bucket = buckets.get(key);
+        if (!bucket || bucket.resetAt <= now) {
+          const fresh = { count: 1, resetAt: now + windowMs };
+          buckets.set(key, fresh);
+          return fresh;
+        }
+        bucket.count++;
+        return bucket;
+      },
+    });
+  });
+
   function productEditPayload(overrides: Record<string, unknown> = {}) {
     return {
       sku: productASku,
@@ -338,6 +356,63 @@ integrationSuite()("seeded-role marketplace API journey", () => {
     await db.product.update({ where: { id: productAId }, data: { nameEn: "Seller A line", status: "ACTIVE" } });
     await db.inventoryStock.update({ where: { id: stockId }, data: { qty: 10 } });
     await db.productPrice.delete({ where: { id: price.id } });
+  });
+
+  it("requires pricing permission when enabling a channel would create a price", async () => {
+    const sku = `API-CSV-CHANNEL-${stamp}`;
+    const listing = await db.product.create({
+      data: {
+        sellerId: sellerAId, categoryId, sku, slug: sku.toLowerCase(),
+        nameEn: "Channel authorization", nameAr: "Channel authorization",
+        status: "DRAFT", isB2CEnabled: true, isB2BEnabled: false,
+        prices: { create: { type: "B2C", currency: "AED", price: 100 } },
+      },
+    });
+    try {
+      await setCatalogPermissions(["catalog.view", "catalog.manage"]);
+      sessionFor(catalogStaffId);
+      const refused = await importProductsCsv([{ sku, isB2BEnabled: "true" }]);
+      expect(refused).toMatchObject({ updated: 0, skipped: 1 });
+      expect(refused.errors[0]).toMatch(/pricing\.manage/);
+      expect(await db.product.findUniqueOrThrow({ where: { id: listing.id } }))
+        .toMatchObject({ isB2BEnabled: false });
+      expect(await db.productPrice.count({ where: { productId: listing.id } })).toBe(1);
+
+      await setCatalogPermissions(["catalog.view", "catalog.manage", "pricing.manage"]);
+      const allowed = await importProductsCsv([{ sku, isB2BEnabled: "true" }]);
+      expect(allowed).toMatchObject({ updated: 1, skipped: 0 });
+      expect(await db.product.findUniqueOrThrow({ where: { id: listing.id } }))
+        .toMatchObject({ isB2BEnabled: true });
+      expect(await db.productPrice.count({ where: { productId: listing.id } })).toBe(2);
+    } finally {
+      await setCatalogPermissions(["catalog.view", "catalog.manage"]);
+      await db.product.delete({ where: { id: listing.id } });
+    }
+  });
+
+  it("refuses ambiguous quantity tiers instead of modifying an arbitrary price", async () => {
+    const sku = `API-CSV-TIERS-${stamp}`;
+    const listing = await db.product.create({
+      data: {
+        sellerId: sellerAId, categoryId, sku, slug: sku.toLowerCase(),
+        nameEn: "Tier authorization", nameAr: "Tier authorization",
+        status: "DRAFT", isB2CEnabled: true, isB2BEnabled: false,
+        prices: { create: [
+          { type: "B2C", currency: "AED", minQty: 1, maxQty: 9, price: 100 },
+          { type: "B2C", currency: "AED", minQty: 10, price: 80 },
+        ] },
+      },
+    });
+    try {
+      sessionFor(sellerAOwnerId);
+      const refused = await importProductsCsv([{ sku, price: "50", currency: "AED" }]);
+      expect(refused).toMatchObject({ updated: 0, skipped: 1 });
+      expect(refused.errors[0]).toMatch(/quantity tiers/);
+      const prices = await db.productPrice.findMany({ where: { productId: listing.id }, orderBy: { minQty: "asc" } });
+      expect(prices.map((row) => Number(row.price))).toEqual([100, 80]);
+    } finally {
+      await db.product.delete({ where: { id: listing.id } });
+    }
   });
 
   it("serializes CSV first against checkout without violating reserved stock", async () => {
