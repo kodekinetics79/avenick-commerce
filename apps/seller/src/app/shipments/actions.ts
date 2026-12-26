@@ -37,16 +37,13 @@ export async function advanceShipment(id: string, expectedStatus: string, _state
   const { seller, userId } = context;
   const occurredAt = formData.get("occurredAt");
   if (occurredAt !== null && typeof occurredAt !== "string") return { error: "invalid" };
-  let orderId: string;
-  try { orderId = await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus, occurredAt: occurredAt || undefined }); }
+  try { await advanceSellerShipment({ id, sellerId: seller.id, actorId: userId, expectedStatus, occurredAt: occurredAt || undefined }); }
   catch (error) { return { error: shipmentFormError(error) }; }
-  revalidatePath("/shipments");
-  revalidatePath("/orders");
-  revalidatePath(`/orders/${orderId}`);
-  // A successful transition replaces the status-keyed form. Navigate to the
-  // freshly rendered shipment list instead of returning action state to the
-  // form that is being removed; otherwise the old form can remain pending.
-  redirect("/shipments");
+  // Shipment and order pages are authenticated, dynamic database reads.
+  // A successful client-side full navigation discards the router cache.
+  // Return the committed result without an in-action RSC revalidation, which
+  // can suspend the transitioning React form indefinitely.
+  return { saved: true };
 }
 
 export async function updateShipmentDetails(id: string, expectedCarrier: string | null, expectedTrackingNumber: string | null, expectedUpdatedAt: string, _state: ShipmentFormState, formData: FormData): Promise<ShipmentFormState> {
@@ -59,6 +56,6 @@ export async function updateShipmentDetails(id: string, expectedCarrier: string 
   if (typeof carrier !== "string" || typeof trackingNumber !== "string") return { error: "invalid" };
   try { await updateSellerShipmentDetails({ id, sellerId: seller.id, actorId: userId, carrier, trackingNumber, expectedCarrier, expectedTrackingNumber, expectedUpdatedAt }); }
   catch (error) { return { error: shipmentFormError(error) }; }
-  revalidatePath("/shipments");
+  // The edit form reloads the dynamic page with fresh version-bound props.
   return { saved: true };
 }

@@ -26,15 +26,18 @@ describe("shipment form actions", () => {
     expect(mocks.advance).toHaveBeenCalledWith({ id: "shipment-1", expectedStatus: "PENDING", sellerId: "seller-1", actorId: "user-1", occurredAt: undefined });
     expect(mocks.revalidate).not.toHaveBeenCalled();
   });
-  it("refreshes order and shipment pages then navigates away from the completed status form", async () => {
+  it("returns only after an atomic fulfillment update without suspending the active form", async () => {
     mocks.advance.mockResolvedValue("order-1");
-    const redirected = new Error("NEXT_REDIRECT");
-    mocks.redirect.mockImplementation(() => { throw redirected; });
-    await expect(advanceShipment("shipment-1", "PENDING", {}, new FormData())).rejects.toBe(redirected);
-    expect(mocks.redirect).toHaveBeenCalledWith("/shipments");
-    expect(mocks.revalidate).toHaveBeenCalledWith("/shipments");
-    expect(mocks.revalidate).toHaveBeenCalledWith("/orders");
-    expect(mocks.revalidate).toHaveBeenCalledWith("/orders/order-1");
+    expect(await advanceShipment("shipment-1", "PENDING", {}, new FormData())).toEqual({ saved: true });
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+  it("returns a committed edit result for the client to reload version-bound data", async () => {
+    mocks.update.mockResolvedValue(undefined);
+    const form = new FormData(); form.set("carrier", "Carrier"); form.set("trackingNumber", "Updated");
+    expect(await updateShipmentDetails("shipment-1", null, null, "date", {}, form)).toEqual({ saved: true });
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
   });
   it("does not leak unknown failures or swallow sign-in redirects", async () => {
     const form = new FormData(); form.set("carrier", ""); form.set("trackingNumber", "");
