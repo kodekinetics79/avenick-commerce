@@ -35,6 +35,7 @@ export function logAudit(input: LogAuditInput, tx?: Prisma.TransactionClient) {
 export interface AuditLogFilters {
   page: number;
   limit: number;
+  sellerId?: string;
   entityType?: string;
   action?: AuditAction;
   actorId?: string;
@@ -43,6 +44,7 @@ export interface AuditLogFilters {
 
 export async function getAuditLogs(filters: AuditLogFilters) {
   const where: Prisma.AuditLogWhereInput = {
+    ...(filters.sellerId ? { sellerId: filters.sellerId } : {}),
     ...(filters.entityType ? { entityType: filters.entityType } : {}),
     ...(filters.action ? { action: filters.action } : {}),
     ...(filters.actorId ? { actorId: filters.actorId } : {}),

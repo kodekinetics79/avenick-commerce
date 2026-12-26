@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@avenick/database";
 import { getServerB2BContext } from "@/lib/b2b-server";
+import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 const RESULT_LIMIT = 20;
@@ -8,6 +9,17 @@ const RESULT_LIMIT = 20;
 export async function GET(request: Request) {
   const ctx = await getServerB2BContext();
   if (!ctx) return NextResponse.json({ success: false, error: "Active company account required" }, { status: 401 });
+
+  const limit = await checkRateLimit(RATE_LIMITS.companySupplierSearch, ctx.userId);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { success: false, error: "Too many supplier searches. Try again later." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000))) },
+      },
+    );
+  }
 
   const query = new URL(request.url).searchParams.get("q")?.trim().slice(0, 80) ?? "";
   if (query.length < 2) return NextResponse.json({ success: true, data: { suppliers: [] } });

@@ -106,6 +106,12 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
         labelKey: "performance",
         permissions: ["analytics.view"],
       },
+      {
+        href: "/reports",
+        icon: FileText,
+        labelKey: "reports",
+        permissions: ["analytics.view"],
+      },
     ],
   },
   {

@@ -270,7 +270,7 @@ export function searchHref(query: string): string {
  * lands on a blank form; the parameter is the contract for when it does.
  */
 export function rfqHref(query: string): string {
-  return `/b2b/rfq/new?query=${encodeURIComponent(query)}`;
+  return `/quotes/new?query=${encodeURIComponent(query)}`;
 }
 
 // ─── PLAN → VERIFY → ASSEMBLE ────────────────────────────────────────────────

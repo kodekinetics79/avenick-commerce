@@ -610,6 +610,7 @@ export default function ProductPage({
     // page's own "Added" readout below is kept — it confirms the click on the
     // control the buyer is looking at; the drawer is where they go next.
     useCartDrawerStore.getState().openFor({
+      channel: isB2B ? "B2B" : "B2C",
       productId: String(p.id),
       ...(selection?.variantId ? { variantId: selection.variantId } : {}),
     });

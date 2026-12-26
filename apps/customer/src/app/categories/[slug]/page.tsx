@@ -181,7 +181,7 @@ export default async function CategoryPage(props: Props) {
             body={t("category.empty.body")}
             action={
               <Button variant="secondary" size="md" asChild>
-                <Link href="/b2b/rfq/new">{t("empty.requestQuote")}</Link>
+                <Link href="/quotes/new">{t("empty.requestQuote")}</Link>
               </Button>
             }
           />

@@ -47,7 +47,7 @@ export async function ProcurementHero({
           </h1>
           <p className="marketplace-hero-description">{t("heroDesc")}</p>
           <div className="marketplace-hero-actions">
-            <Link href="/b2b/rfq/new" className="marketplace-hero-rfq u-focus u-shine">
+            <Link href="/quotes/new" className="marketplace-hero-rfq u-focus u-shine">
               <FileText aria-hidden="true" className="h-5 w-5" />
               {t("createRfq")}
               <ArrowRight aria-hidden="true" className="h-5 w-5 rtl:rotate-180" />
@@ -62,13 +62,13 @@ export async function ProcurementHero({
         </div>
 
         {rows.length > 0 && (
-          <aside className="marketplace-rfq-example" aria-label={t("liveRfqExample")}>
+          <aside className="marketplace-rfq-example" aria-label={t("specimenAriaLabel")}>
             <div className="marketplace-rfq-heading">
               <div>
                 <p>{t("liveRfqExample")}</p>
                 <strong>{t("openForQuotes")}</strong>
               </div>
-              <Link className="u-focus" href="/b2b/rfq/new">
+              <Link className="u-focus" href="/quotes/new">
                 {t("viewAllRfqs")}
               </Link>
             </div>
@@ -76,7 +76,7 @@ export async function ProcurementHero({
               <span>{t("requiredBy")}</span>
               <span>{t("rfqItemCount", { count: rows.length })}</span>
             </div>
-            <ul className="marketplace-rfq-table" aria-label={t("liveRfqExample")}>
+            <ul className="marketplace-rfq-table" aria-label={t("specimenAriaLabel")}>
               {rows.map((item) => (
                 <li className="marketplace-rfq-row" key={item.id}>
                   <div className="marketplace-rfq-product">

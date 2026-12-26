@@ -69,7 +69,8 @@ describe("seller hardening boundaries", () => {
     expect(ordersPage).toContain("canFulfill={canFulfill}");
     expect(ordersTable).toContain("canFulfill: boolean");
     expect(ordersTable).toContain("canFulfill && (");
-    expect(shipments).toContain("canManage && nextTarget");
+    expect(shipments).toContain("canManage && canAdvance && nextTarget");
+    expect(shipments).toContain('permissions.includes("shipments.manage")');
     expect(returns).toContain('canManage && r.status === "REQUESTED"');
   });
 

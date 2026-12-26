@@ -35,7 +35,7 @@ export default async function GuidesPage() {
     </div>
     <div className="mt-10 flex flex-wrap gap-6 text-primary-ink">
       <Link className="u-focus rounded-nested underline" href="/categories">{ar ? "استكشف الفئات" : "Explore product categories"}</Link>
-      <Link className="u-focus rounded-nested underline" href="/b2b/rfq/new">{ar ? "ابدأ طلب عرض سعر" : "Start a request for quotation"}</Link>
+      <Link className="u-focus rounded-nested underline" href="/quotes/new">{ar ? "ابدأ طلب عرض سعر" : "Start a request for quotation"}</Link>
       <a className="u-focus flex items-center gap-2 rounded-nested underline" href="/guides/feed.xml"><Rss size={16} aria-hidden="true" />{ar ? "خلاصة الأدلة بالإنجليزية (RSS)" : "English guide feed (RSS)"}</a>
     </div>
   </div></MainLayout>;

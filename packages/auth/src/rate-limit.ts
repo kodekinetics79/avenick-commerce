@@ -159,6 +159,14 @@ export const RATE_LIMITS = {
   reviewSubmit: { name: "review-submit", limit: 10, windowMs: 60 * 60_000 },
   /** Thread replies per user (seller or buyer side). */
   messageReply: { name: "message-reply", limit: 60, windowMs: 60 * 60_000 },
+  /** Company buyer RFQ creation per account. One RFQ messages up to 20 suppliers. */
+  companyRfqCreate: { name: "company-rfq-create", limit: 10, windowMs: 60_000 },
+  /** Company buyer quote decisions and other RFQ writes per account. */
+  companyRfqWrite: { name: "company-rfq-write", limit: 20, windowMs: 60_000 },
+  /** Supplier search runs indexed text search; 60/minute supports deliberate sourcing. */
+  companySupplierSearch: { name: "company-supplier-search", limit: 60, windowMs: 60_000 },
+  /** Seller-scoped support conversation writes per account. */
+  sellerSupportWrite: { name: "seller-support-write", limit: 20, windowMs: 60_000 },
   /** Seller compliance document registrations per seller. */
   sellerDocumentUpload: { name: "seller-document-upload", limit: 30, windowMs: 60 * 60_000 },
   /** Product-sheet imports per seller. Each call may write up to 1,000 listings. */

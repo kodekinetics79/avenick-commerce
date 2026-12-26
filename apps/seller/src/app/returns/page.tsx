@@ -262,8 +262,27 @@ export default async function SellerReturnsPage(props: {
                       </Button>
                     </form>
                   </div>
-                ) : r.status === "APPROVED" || r.status === "RECEIVED" ? (
-                  <span className="u-meta text-ink-3">{t("returns.awaitingRefund")}</span>
+                ) : canManage && r.status === "APPROVED" ? (
+                  <div className="flex items-center justify-end gap-2">
+                    <form action={setReturnStatus.bind(null, r.id, "IN_TRANSIT")} noValidate>
+                      <Button type="submit" variant="secondary" size="xs">{t("returns.inTransit")}</Button>
+                    </form>
+                    <form action={setReturnStatus.bind(null, r.id, "RECEIVED")} noValidate>
+                      <Button type="submit" variant="secondary" size="xs">{t("returns.received")}</Button>
+                    </form>
+                  </div>
+                ) : canManage && r.status === "IN_TRANSIT" ? (
+                  <form action={setReturnStatus.bind(null, r.id, "RECEIVED")} noValidate>
+                    <Button type="submit" variant="secondary" size="xs">{t("returns.received")}</Button>
+                  </form>
+                ) : canManage && r.status === "RECEIVED" ? (
+                  <form action={setReturnStatus.bind(null, r.id, "REFUNDED")} noValidate className="flex flex-col items-end gap-2">
+                    <label className="u-meta flex flex-col gap-1 text-ink-2">
+                      {t("returns.refundReference")}
+                      <input name="refundReference" required maxLength={200} className="u-focus min-h-9 rounded-nested border border-input bg-surface-1 px-2" />
+                    </label>
+                    <Button type="submit" variant="primary" size="xs">{t("returns.refund")}</Button>
+                  </form>
                 ) : (
                   <span className="u-meta text-ink-3">—</span>
                 ),

@@ -61,7 +61,7 @@ export default async function CategoriesPage() {
 
         <section data-scroll-reveal className="category-rfq" aria-labelledby="category-rfq-title">
           <div><Eyebrow>{t("rfqEyebrow")}</Eyebrow><h2 id="category-rfq-title">{t("rfqTitle")}</h2><p>{t("rfqBody")}</p></div>
-          <div className="category-rfq-action"><ul><li>{t("partNumber")}</li><li>{t("quantity")}</li><li>{t("requirements")}</li></ul><Button asChild size="lg"><Link href="/b2b/rfq/new"><FileText aria-hidden="true" size={17} />{t("requestQuote")}</Link></Button></div>
+          <div className="category-rfq-action"><ul><li>{t("partNumber")}</li><li>{t("quantity")}</li><li>{t("requirements")}</li></ul><Button asChild size="lg"><Link href="/quotes/new"><FileText aria-hidden="true" size={17} />{t("requestQuote")}</Link></Button></div>
         </section>
       </div>
       </ScrollTransitions>

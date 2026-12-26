@@ -17,12 +17,15 @@ describe("seller hardening batch 2", () => {
     expect(actions).toContain("savedViewPermissionForEntity(view.entity)");
   });
 
-  it("shows each seller user only support tickets owned by that authenticated user", () => {
+  it("shows seller support tickets by seller organization, not by employee login", async () => {
     const page = source("apps/seller/src/app/support/tickets/page.tsx");
+    const service = source("packages/database/src/services/support.ts");
 
-    expect(page).toContain("seller, membership, userId");
-    expect(page).toContain("where: { userId }");
-    expect(page).not.toContain("where: { userId: seller.userId }");
+    expect(page).toContain("listSellerSupportTickets(seller.id");
+    expect(page).not.toContain("where: { userId }");
+    expect(service).toContain("where: { sellerId }");
+    expect(service).toContain('requireCurrentSellerActor(tx, input.actorId, input.sellerId, "support.manage")');
+    expect(service).toContain("items: { some: { sellerId: input.sellerId } }");
   });
 
   it("redirects expected page permission denials to a non-sensitive forbidden state", () => {

@@ -543,6 +543,7 @@
     "popularSafety": "Safety equipment",
     "popularElectrical": "Electrical components",
     "liveRfqExample": "Illustrative RFQ",
+    "specimenAriaLabel": "Illustrative quote request using products from the catalogue",
     "viewAllRfqs": "Build your RFQ",
     "openForQuotes": "Example requirement",
     "requiredBy": "Add products, part numbers, specifications, or drawings",
@@ -625,7 +626,7 @@
     "brandsTitle": "Brands in the catalogue",
     "brandsSub": "Manufacturers whose products are listed by sellers on this marketplace",
     "brandsAll": "Browse brands",
-    "quoteSignInNote": "Quote requests are sent from a business account. You'll be asked to sign in first if you aren't already.",
+    "quoteSignInNote": "Sign in to send one personal quote request, or open the company RFQ workspace for an active business account.",
     "protectCta": "Read the buyer protection terms",
     "metaTitle": "B2B sourcing marketplace for the GCC"
   },

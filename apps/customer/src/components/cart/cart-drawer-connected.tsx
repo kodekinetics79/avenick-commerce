@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import { useLocale } from "next-intl";
-import { cartItemsForChannel, useCartStore } from "@/stores/cart";
+import { useCartStore } from "@/stores/cart";
 import { toCardRow } from "@/lib/product-card-row";
 import { CartDrawer } from "./cart-drawer";
 import type { CartCompletionRow, CartCompletionsLoader } from "./completions";
@@ -30,7 +30,6 @@ export function CartDrawerConnected() {
   const locale = useLocale() as "en" | "ar";
   const allItems = useCartStore((s) => s.items);
   const activeChannel = useCartStore((s) => s.activeChannel);
-  const items = useMemo(() => cartItemsForChannel(allItems, activeChannel), [allItems, activeChannel]);
   const currency = useCartStore((s) => s.currency);
   const b2b = activeChannel === "B2B";
 

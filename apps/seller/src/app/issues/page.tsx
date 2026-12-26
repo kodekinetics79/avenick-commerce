@@ -81,6 +81,10 @@ export default async function IssuesPage() {
     "catalog.view",
     "catalog.manage",
   ]);
+  const permissions = membership.permissions ?? [];
+  const canManageCatalog = permissions.includes("*") || permissions.includes("catalog.manage");
+  const canManageInventory = permissions.includes("*") || permissions.includes("inventory.manage");
+  const canManageDocuments = permissions.includes("*") || permissions.includes("documents.manage");
 
   const issues = await db.productIssue.findMany({
     where: { product: { sellerId: seller.id }, resolvedAt: null },
@@ -223,6 +227,11 @@ export default async function IssuesPage() {
                       const SeverityIcon = view.icon;
                       const action = ISSUE_ACTION[issue.issueType];
                       const product = issue.product;
+                      const allowed =
+                        action?.path === "edit" ? canManageCatalog
+                          : action?.path === "inventory" ? canManageInventory
+                            : action?.path === "compliance" ? canManageDocuments
+                              : false;
                       const href =
                         action?.path === "inventory"
                           ? `/inventory?product=${encodeURIComponent(product.id)}`
@@ -305,17 +314,23 @@ export default async function IssuesPage() {
                           </div>
 
                           {action && (
-                            <Button variant="secondary" size="sm" asChild className="shrink-0">
-                              <Link href={href}>
-                                {action.label}
-                                <span className="sr-only"> for {product.nameEn}</span>
-                                {/* A direction-implying icon must flip. */}
-                                <ArrowRight
-                                  className="h-3.5 w-3.5 rtl:rotate-180"
-                                  aria-hidden="true"
-                                />
-                              </Link>
-                            </Button>
+                            allowed ? (
+                              <Button variant="secondary" size="sm" asChild className="shrink-0">
+                                <Link href={href}>
+                                  {action.label}
+                                  <span className="sr-only"> for {product.nameEn}</span>
+                                  {/* A direction-implying icon must flip. */}
+                                  <ArrowRight
+                                    className="h-3.5 w-3.5 rtl:rotate-180"
+                                    aria-hidden="true"
+                                  />
+                                </Link>
+                              </Button>
+                            ) : (
+                              <span className="u-meta shrink-0 text-ink-3">
+                                Needs a role permitted to fix this issue
+                              </span>
+                            )
                           )}
                         </li>
                       );

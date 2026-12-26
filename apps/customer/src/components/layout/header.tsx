@@ -39,6 +39,10 @@ import { useSearchSuggest } from "@/lib/search-suggest-client";
 import { useBrandMenu } from "@/lib/brand-menu-client";
 import { useCategoryMenu } from "@/lib/category-menu-client";
 import { claimCommerceStorage, COMMERCE_OWNER_KEY } from "@/lib/commerce-storage-scope";
+import {
+  isAccountWorkspaceProjection,
+  type AccountWorkspaceProjection,
+} from "@/lib/account-workspace-state";
 import { useDiscoveryLauncher } from "@/components/discovery/discovery-context";
 import { useSession, signOut } from "next-auth/react";
 import { useLocale, useTranslations } from "next-intl";
@@ -91,6 +95,35 @@ const COARSE_HIT_44_FROM_38 =
 const COARSE_HIT_44_FROM_32 =
   "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1.5 [@media(pointer:coarse)]:after:content-['']";
 
+/*
+ * This copy lives beside the stateful menu because its wording is a direct
+ * consequence of the authenticated API response. The message catalogue is not
+ * in this change's write scope; keeping both locales here preserves a complete
+ * and accessible account-state announcement without leaving Arabic behind.
+ */
+const WORKSPACE_COPY = {
+  en: {
+    checking: "Checking company access",
+    open: (company: string) => `Open ${company} workspace`,
+    companyCart: "Company cart",
+    pending: "Company account pending review",
+    informationRequested: "Provide requested company information",
+    unavailable: "Company account unavailable",
+    setup: "Set up a company",
+    join: "Join a company",
+  },
+  ar: {
+    checking: "جارٍ التحقق من صلاحية حساب الشركة",
+    open: (company: string) => `فتح مساحة عمل ${company}`,
+    companyCart: "سلة الشركة",
+    pending: "حساب الشركة قيد المراجعة",
+    informationRequested: "قدّم معلومات الشركة المطلوبة",
+    unavailable: "حساب الشركة غير متاح",
+    setup: "إعداد شركة",
+    join: "الانضمام إلى شركة",
+  },
+} as const;
+
 interface NavEntry {
   href: string;
   /** Key in messages/{en,ar}.json → nav. */
@@ -140,6 +173,44 @@ export function Header() {
    * the sheet) is closed at first paint, so the swap is never seen happening.
    */
   const anonymous = status === "unauthenticated";
+  const authenticated = status === "authenticated" && Boolean(session?.user);
+  const [workspace, setWorkspace] = React.useState<AccountWorkspaceProjection | null>(null);
+  const workspaceCopy = locale === "ar" ? WORKSPACE_COPY.ar : WORKSPACE_COPY.en;
+
+  /*
+   * Account menus may never infer company authority from NextAuth's session
+   * role. Fetch the current membership projection only after authentication;
+   * clear the previous identity's result before each read so account switching
+   * cannot show a stale company's workspace while the next request resolves.
+   */
+  React.useEffect(() => {
+    let cancelled = false;
+    setWorkspace(null);
+    if (!authenticated)
+      return () => {
+        cancelled = true;
+      };
+
+    void fetch("/api/account/workspace", { cache: "no-store", credentials: "same-origin" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("workspace state unavailable");
+        return response.json() as Promise<{ success?: unknown; data?: unknown }>;
+      })
+      .then((body) => {
+        if (!cancelled && body.success === true && isAccountWorkspaceProjection(body.data)) {
+          setWorkspace(body.data);
+        }
+      })
+      .catch(() => {
+        // A failed read must never become an optimistic workspace claim. The
+        // neutral checking link remains available and the server protects B2B
+        // routes independently of this presentation enhancement.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, session?.user?.id]);
   const storeCount = useCartStore((s) => s.itemCount());
   const activeCartChannel = useCartStore((s) => s.activeChannel);
   const clearAllCarts = useCartStore((s) => s.clearAllCarts);
@@ -156,10 +227,21 @@ export function Header() {
       ? "guest"
       : null;
 
+  /**
+   * Preserve the guest's basket through the first authenticated claim.
+   *
+   * Signing in to finish checkout is not a request to discard the line that
+   * prompted sign-in. The immutable owner marker still prevents a later
+   * account from inheriting another person's state: only the unclaimed guest
+   * basket is adopted once. A user-to-user switch continues to clear.
+   */
   React.useEffect(() => {
     if (!commerceIdentity) return;
     try {
+      const previous = window.localStorage.getItem(COMMERCE_OWNER_KEY);
+      const adoptGuestBasket = previous === "guest" && commerceIdentity.startsWith("user:");
       claimCommerceStorage(window.localStorage, commerceIdentity, () => {
+        if (adoptGuestBasket) return;
         clearAllCarts();
         clearWishlist();
       });
@@ -328,43 +410,85 @@ export function Header() {
    * company, so that is the panel they get. /b2b is the registration door for
    * them; it redirects a visitor it cannot place to /b2b/register.
    */
+  const workspaceName = workspace?.company
+    ? locale === "ar" && workspace.company.nameAr
+      ? workspace.company.nameAr
+      : workspace.company.nameEn
+    : null;
+  const workspaceMenuItems: MobileNavItem[] = !authenticated
+    ? [{ href: "/b2b", label: t("registerCompany"), icon: Briefcase }]
+    : workspace === null
+      ? [{ href: "/b2b/register", label: workspaceCopy.checking, icon: Briefcase }]
+      : workspace.state === "active"
+        ? [
+            {
+              href: "/b2b",
+              label: workspaceCopy.open(workspaceName ?? t("businessWorkspace")),
+              icon: Briefcase,
+            },
+            { href: "/cart?channel=B2B", label: workspaceCopy.companyCart, icon: ShoppingCart },
+          ]
+        : workspace.state === "pending"
+          ? [{ href: "/b2b/register", label: workspaceCopy.pending, icon: Briefcase }]
+          : workspace.state === "info_requested"
+            ? [
+                {
+                  href: "/b2b/company/complete",
+                  label: workspaceCopy.informationRequested,
+                  icon: Briefcase,
+                },
+              ]
+            : workspace.state === "rejected_or_suspended"
+              ? [{ href: "/b2b/register", label: workspaceCopy.unavailable, icon: Briefcase }]
+              : [
+                  { href: "/b2b/register", label: workspaceCopy.setup, icon: Briefcase },
+                  { href: "/b2b/join", label: workspaceCopy.join, icon: Briefcase },
+                ];
+
   const BUSINESS_COLUMNS: MegaMenuColumn[] = anonymous
     ? [
         {
           title: t("sourcing"),
-          links: [{ href: "/b2b/rfq/new", label: t("getQuote") }],
+          links: [{ href: "/quotes/new", label: t("getQuote") }],
         },
         {
           title: t("company"),
           links: [{ href: "/b2b", label: t("registerCompany") }],
         },
       ]
-    : [
-        {
-          title: t("sourcing"),
-          links: [
-            { href: "/b2b/rfq/new", label: t("getQuote") },
-            { href: "/b2b/quotes", label: t("quotes") },
-            { href: "/b2b/lists", label: t("lists") },
-          ],
-        },
-        {
-          title: t("ordering"),
-          links: [
-            { href: "/b2b/purchase-orders", label: t("purchaseOrders") },
-            { href: "/b2b/approvals", label: t("approvals") },
-          ],
-        },
-        {
-          title: t("company"),
-          links: [
-            { href: "/b2b", label: t("dashboard") },
-            { href: "/b2b/company", label: t("companyProfile") },
-            { href: "/b2b/team", label: t("team") },
-            { href: "/b2b/addresses", label: t("deliveryAddresses") },
-          ],
-        },
-      ];
+    : workspace?.state === "active"
+      ? [
+          {
+            title: t("sourcing"),
+            links: [
+              { href: "/quotes/new", label: t("getQuote") },
+              { href: "/b2b/quotes", label: t("quotes") },
+              { href: "/b2b/lists", label: t("lists") },
+            ],
+          },
+          {
+            title: t("ordering"),
+            links: [
+              { href: "/b2b/purchase-orders", label: t("purchaseOrders") },
+              { href: "/b2b/approvals", label: t("approvals") },
+            ],
+          },
+          {
+            title: t("company"),
+            links: [
+              { href: "/b2b", label: t("dashboard") },
+              { href: "/b2b/company", label: t("companyProfile") },
+              { href: "/b2b/team", label: t("team") },
+              { href: "/b2b/addresses", label: t("deliveryAddresses") },
+            ],
+          },
+        ]
+      : [
+          {
+            title: t("businessWorkspace"),
+            links: workspaceMenuItems.map(({ href, label }) => ({ href, label })),
+          },
+        ];
 
   const mobileItems: MobileNavItem[] = NAV.map((entry) => ({
     href: entry.href,
@@ -406,27 +530,14 @@ export function Header() {
         { href: "/cart?channel=B2C", label: t("cart"), icon: ShoppingCart },
       ];
 
-  const mobileBusinessItems: MobileNavItem[] = [
-    {
-      href: "/b2b",
-      label: anonymous ? t("registerCompany") : t("businessAccess"),
-      icon: Briefcase,
-    },
-    { href: "/cart?channel=B2B", label: t("companyCart"), icon: ShoppingCart },
-  ];
+  const mobileBusinessItems = workspaceMenuItems;
 
   const personalAccountLinks = [
     { href: "/account", label: t("accountDetails") },
     { href: "/account/orders", label: t("personalOrders") },
     { href: "/cart?channel=B2C", label: t("personalCart") },
   ];
-  const businessAccountLinks = [
-    {
-      href: "/b2b",
-      label: t("businessAccess"),
-    },
-    { href: "/cart?channel=B2B", label: t("companyCart") },
-  ];
+  const businessAccountLinks = workspaceMenuItems.map(({ href, label }) => ({ href, label }));
 
   // Live-suggest state. `searchValue` is the input's own text; the hook
   // debounces, aborts superseded requests, and reports "too short" as its own
@@ -866,7 +977,7 @@ export function Header() {
               size="md"
               className="marketplace-rfq-cta ms-1 hidden lg:inline-flex"
             >
-              <Link href="/b2b/rfq/new">
+              <Link href="/quotes/new">
                 <FileText aria-hidden="true" className="h-3.5 w-3.5" />
                 {t("getQuote")}
               </Link>
@@ -933,7 +1044,7 @@ export function Header() {
               }
             : null
         }
-        action={{ href: "/b2b/rfq/new", label: t("getQuote"), icon: FileText }}
+        action={{ href: "/quotes/new", label: t("getQuote"), icon: FileText }}
         themeLabels={themeLabels}
         isActive={isActive}
       />

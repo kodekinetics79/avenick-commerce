@@ -208,7 +208,7 @@ describe("assembleRecoveryLadder", () => {
     );
     expect(rungs.map((r) => r.kind)).toEqual(["categories", "brands", "identifier", "relaxed"]);
     expect(rungs[1]).toMatchObject({ kind: "brands", items: [{ slug: "bosch", total: 7 }] });
-    expect(rungs[2]).toEqual({ kind: "identifier", term: "X-1", href: "/b2b/rfq/new?query=X-1" });
+    expect(rungs[2]).toEqual({ kind: "identifier", term: "X-1", href: "/quotes/new?query=X-1" });
     expect(rungs[3]).toEqual({ kind: "relaxed", term: "bosch drill", total: 3, href: "/search?q=bosch%20drill" });
   });
 
@@ -234,7 +234,7 @@ describe("hrefs and labels", () => {
     expect(categoryBrowseHref("power tools/x")).toBe("/products?category=power%20tools%2Fx");
     expect(brandBrowseHref("3m&co")).toBe("/products?brand=3m%26co");
     expect(searchHref("bosch drill")).toBe("/search?q=bosch%20drill");
-    expect(rfqHref("X-1145A/B")).toBe("/b2b/rfq/new?query=X-1145A%2FB");
+    expect(rfqHref("X-1145A/B")).toBe("/quotes/new?query=X-1145A%2FB");
   });
 
   it("labels a brand in the visitor's language and falls back to English", () => {

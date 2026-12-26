@@ -608,7 +608,7 @@ async function ProductGridSection({ searchParams }: { searchParams: SearchParams
               </Button>
             ) : !refused && searchParams.category ? (
               <Button variant="secondary" size="md" asChild>
-                <Link href="/b2b/rfq/new">{t("empty.requestQuote")}</Link>
+                <Link href="/quotes/new">{t("empty.requestQuote")}</Link>
               </Button>
             ) : (
               <Button variant="secondary" size="md" asChild>

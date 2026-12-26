@@ -3,7 +3,7 @@ import { createInvitedRFQ, getRFQsForBuyer } from "@avenick/database";
 import { z } from "zod";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
-import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
+import { checkRateLimit, RATE_LIMITS, readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +36,17 @@ export async function POST(request: Request) {
   const ctx = await getServerB2BContext();
   if (!ctx) {
     return NextResponse.json({ success: false, error: "Company account required" }, { status: 401 });
+  }
+
+  const limit = await checkRateLimit(RATE_LIMITS.companyRfqCreate, ctx.userId);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { success: false, error: "Too many quote requests. Try again later." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000))) },
+      },
+    );
   }
 
   let body: unknown;

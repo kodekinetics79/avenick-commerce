@@ -1,10 +1,11 @@
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getSupportTicket } from "@avenick/database";
-import { setTicketStatus } from "../actions";
+import { replyToSupportTicket, setTicketStatus } from "../actions";
 import { User, Tag, Package } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 import { notFound } from "next/navigation";
+import { Textarea } from "@avenick/ui";
 import Link from "next/link";
 import {
   Button,
@@ -130,6 +131,33 @@ export default async function TicketDetailPage(props: { params: Promise<{ id: st
           <FieldWell className="mt-2 p-4">
             <p className="u-body whitespace-pre-wrap text-ink-1">{ticket.description}</p>
           </FieldWell>
+        </Surface>
+
+        <Surface rung={2} className="p-4">
+          <Eyebrow>Conversation</Eyebrow>
+          {ticket.replies.length === 0 ? (
+            <Dateline className="mt-2">No reply has been recorded yet.</Dateline>
+          ) : (
+            <ol className="mt-3 space-y-2">
+              {ticket.replies.map((reply) => (
+                <li key={reply.id} className="rounded-nested bg-neutral-soft p-3">
+                  <p className="u-meta text-ink-3">
+                    {reply.authorRole === "PLATFORM" ? "Platform team" : "Seller"}
+                    {" · "}
+                    {format(reply.createdAt, "d MMM yyyy 'at' HH:mm")}
+                  </p>
+                  <p className="u-body mt-1 whitespace-pre-wrap text-ink-1">{reply.body}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+          {ticket.status !== "CLOSED" && (
+            <form action={replyToSupportTicket.bind(null, ticket.id)} className="mt-4 border-t border-hairline pt-4">
+              <label htmlFor="support-reply" className="u-ui font-medium text-ink-1">Reply to the seller</label>
+              <Textarea id="support-reply" name="body" required rows={4} maxLength={5000} className="mt-2" />
+              <Button type="submit" variant="secondary" size="sm" className="mt-2">Send reply</Button>
+            </form>
+          )}
         </Surface>
 
         <Surface rung={2} className="flex flex-wrap items-center gap-2 p-4">

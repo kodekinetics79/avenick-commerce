@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireSellerPermission } from "@/lib/auth";
-import { db } from "@avenick/database";
+import { listSellerSupportTickets } from "@avenick/database";
 import { format } from "date-fns";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { cn } from "@avenick/utils";
@@ -16,7 +16,8 @@ import {
   Surface,
   type PillTone,
 } from "@avenick/ui";
-import { AlertCircle, CheckCircle, CircleOff, Clock, LifeBuoy } from "lucide-react";
+import { AlertCircle, CheckCircle, Clock, LifeBuoy } from "lucide-react";
+import { SupportReplyForm, SupportTicketForm } from "./support-form";
 
 export const metadata = { title: "Support tickets" };
 
@@ -60,17 +61,11 @@ const PRIORITY_LABEL: Record<string, string> = {
 
 const TICKET_LIMIT = 50;
 
-export default async function TicketsPage() {
-  const { seller, membership, userId } = await requireSellerPermission("support.view");
-
-  const [tickets, total] = await Promise.all([
-    db.supportTicket.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: TICKET_LIMIT,
-    }),
-    db.supportTicket.count({ where: { userId } }),
-  ]);
+export default async function TicketsPage(props: { searchParams?: Promise<{ ticket?: string; supportDone?: string; supportError?: string }> }) {
+  const searchParams = await props.searchParams;
+  const { seller, membership } = await requireSellerPermission("support.view");
+  const canManage = membership.permissions.includes("*") || membership.permissions.includes("support.manage");
+  const { tickets, total, open: openTicketCount } = await listSellerSupportTickets(seller.id, TICKET_LIMIT);
 
   const openTickets = tickets.filter((ticket) => statusView(ticket.status).open);
   const settledTickets = tickets.filter((ticket) => !statusView(ticket.status).open);
@@ -84,6 +79,13 @@ export default async function TicketsPage() {
   return (
     <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} permissions={membership.permissions}>
       <div className="space-y-block">
+        {(searchParams?.ticket || searchParams?.supportDone || searchParams?.supportError) && (
+          <Surface rung={1} tone={searchParams?.supportError ? "danger" : "success"} role="status" className="p-4">
+            <p className="u-ui text-ink-1">
+              {searchParams?.supportError ?? (searchParams?.ticket ? `Support ticket ${searchParams.ticket} created.` : "Your support reply was recorded.")}
+            </p>
+          </Surface>
+        )}
         <PageHeader
           className="mb-0"
           eyebrow="Support"
@@ -94,14 +96,7 @@ export default async function TicketsPage() {
               ? `The ${tickets.length} most recent of ${total} tickets on this account · counts describe the rows listed here`
               : "Read from your own support records · a ticket appears here as soon as it exists"
           }
-          actions={
-            // The disabled-control problem, solved by not rendering a control.
-            // Ticket creation is not connected, so this states the fact once
-            // rather than showing a button that cannot do anything.
-            <StatusPill tone="neutral">
-              <CircleOff className="h-3 w-3" aria-hidden="true" /> Ticket creation unavailable
-            </StatusPill>
-          }
+          actions={canManage ? <SupportTicketForm /> : undefined}
         />
 
         {/* Open leads at section rank. A row of four identically-weighted counts
@@ -110,11 +105,11 @@ export default async function TicketsPage() {
         <CellGrid cols={{ base: 2, lg: 4 }}>
           <Stat
             label="Waiting on the platform"
-            value={openTickets.length}
+            value={openTicketCount}
             rank="section"
             icon={AlertCircle}
-            chip={openTickets.length > 0 ? "warning" : "neutral"}
-            note="Open or in progress."
+            chip={openTicketCount > 0 ? "warning" : "neutral"}
+            note="Open or in progress across this seller organization."
           />
           <Stat
             label="Resolved"
@@ -136,13 +131,9 @@ export default async function TicketsPage() {
             variant="certificate"
             glyph={<LifeBuoy />}
             eyebrow="Nothing recorded"
-            headline="No support ticket has been raised on this account."
-            body="Ticket creation is deliberately not connected here: a form that cannot persist and audit what it submits is a promise, not a feature. Existing tickets appear on this page the moment the platform records one."
-            action={
-              <Button variant="secondary" size="sm" asChild>
-                <Link href="/support/contact">How to reach the platform</Link>
-              </Button>
-            }
+            headline="No support ticket has been raised for this seller."
+            body="Open a ticket with the platform when an order, payment, listing or compliance issue needs investigation. A staff member with support write access can add replies; every ticket and reply is seller-scoped and audit logged."
+            action={canManage ? <SupportTicketForm /> : undefined}
           />
         ) : (
           <div className="space-y-block">
@@ -181,8 +172,19 @@ export default async function TicketsPage() {
                             </StatusPill>
                           </div>
                           {ticket.description && (
-                            <p className="u-meta mt-1 line-clamp-2 max-w-prose text-ink-2">{ticket.description}</p>
+                            <p className="u-meta mt-1 max-w-prose whitespace-pre-wrap text-ink-2">{ticket.description}</p>
                           )}
+                          {ticket.replies.length > 1 && (
+                            <ol className="mt-2 space-y-1.5 border-s border-hairline ps-3" aria-label="Support conversation">
+                              {ticket.replies.slice(1).map((reply) => (
+                                <li key={reply.id} className="u-meta text-ink-2">
+                                  <span className="font-medium text-ink-1">{reply.authorRole === "PLATFORM" ? "Platform" : "Seller"}:</span>{" "}
+                                  <span className="whitespace-pre-wrap">{reply.body}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          {canManage && ticket.status !== "CLOSED" && <SupportReplyForm ticketId={ticket.id} />}
                           <Dateline className="mt-1.5">
                             {PRIORITY_LABEL[ticket.priority] ?? ticket.priority.toLowerCase()} · raised{" "}
                             {/* The portal's own date shape, not a raw ISO

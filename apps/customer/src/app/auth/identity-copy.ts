@@ -766,6 +766,12 @@ export function loginSubtitle(
   { justRegistered, returnTo }: { justRegistered: boolean; returnTo: string },
 ): string {
   if (justRegistered) return t.subtitleRegistered;
-  if (returnTo === "/b2b/rfq/new" || returnTo.startsWith("/b2b/rfq/new?")) return t.subtitleQuote;
+  if (
+    returnTo === "/b2b/rfq/new" ||
+    returnTo.startsWith("/b2b/rfq/new?") ||
+    returnTo === "/quotes/new" ||
+    returnTo.startsWith("/quotes/new?")
+  )
+    return t.subtitleQuote;
   return t.subtitle;
 }

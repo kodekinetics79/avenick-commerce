@@ -1,5 +1,6 @@
 import { AuditAction, db } from "../index";
 import { lockInventoryStockRows, requireCurrentSellerActor } from "./checkout-invariants";
+import { generateProductIssues, refreshProductHealth } from "./listing-health";
 
 export async function getSellerInventory(sellerId: string, params: { page?: number; limit?: number; lowStock?: boolean }) {
   const { page = 1, limit = 50, lowStock } = params;
@@ -46,8 +47,8 @@ export async function adjustInventory(
     const stock = await tx.inventoryStock.findUnique({
       where: { id: stockId },
       include: {
-        product: { select: { sellerId: true } },
-        variant: { select: { product: { select: { sellerId: true } } } },
+        product: { select: { id: true, sellerId: true } },
+        variant: { select: { product: { select: { id: true, sellerId: true } } } },
       },
     });
     if (!stock) throw new Error("Stock record not found");
@@ -77,6 +78,20 @@ export async function adjustInventory(
         after: { qty: newQty, movementType: type, quantity: qty, reference },
       },
     });
-    return newQty;
+    return {
+      newQty,
+      productId: stock.product?.id ?? stock.variant?.product.id ?? null,
+    };
+  }).then(async (result) => {
+    // Derived listing health and the seller's Fix Your Products queue must not
+    // keep saying "No stock" after a committed replenishment. These refresh
+    // helpers open their own transactions, so they run after the adjustment
+    // transaction releases the stock lock. A refresh failure is observable in
+    // the page's product signal on the next write and never reverses the stock.
+    if (result.productId) {
+      await refreshProductHealth(result.productId);
+      await generateProductIssues(result.productId);
+    }
+    return result.newQty;
   });
 }

@@ -9,7 +9,7 @@
  */
 export { CartDrawer, type CartDrawerProps } from "./cart-drawer";
 export { CartCompletionsRail, type CartCompletionsRailProps } from "./cart-completions-rail";
-export { useCartDrawerStore, cartLineKey, type CartDrawerLastAdded } from "./cart-drawer-store";
+export { useCartDrawerStore, cartDrawerLineKey, type CartDrawerLastAdded } from "./cart-drawer-store";
 export {
   completionsNotInCart,
   completionAction,
