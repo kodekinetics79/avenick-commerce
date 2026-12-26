@@ -6,6 +6,7 @@ import {
   validatePilotCatalog,
   type PilotCatalogFile,
 } from "../src/services/pilot-catalog";
+import { DEMO_BID_SOURCE_QUOTE_PRODUCTS } from "../src/services/demo-quote-supplier-selection";
 
 const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024;
@@ -29,10 +30,19 @@ async function main() {
   const args = process.argv.slice(2);
   const apply = args.includes("--apply");
   const publishQuoteOnly = args.includes("--publish-quote-only");
+  const demoQuoteSupplier = args.includes("--demo-quote-supplier");
   const fileArg = args.find((arg) => !arg.startsWith("--"));
-  if (!fileArg) throw new Error("Usage: pnpm db:import-pilot <catalog.json|catalog.json.gz> [--apply]");
+  if (!fileArg && !demoQuoteSupplier) throw new Error("Usage: pnpm db:import-pilot <catalog.json|catalog.json.gz> [--apply] [--publish-quote-only] [--demo-quote-supplier]");
 
-  const file = await load(resolve(process.cwd(), fileArg));
+  const file: PilotCatalogFile = demoQuoteSupplier
+    ? {
+        version: 1,
+        generatedFrom: "Reviewed client quoted-products shortlist",
+        purpose: "Quote-only demo supplier",
+        sellerKeys: ["bid-source-demo"],
+        records: DEMO_BID_SOURCE_QUOTE_PRODUCTS.map((row) => ({ ...row })),
+      }
+    : await load(resolve(process.cwd(), fileArg!));
   const validation = validatePilotCatalog(file);
   const quoteOnlyRows = file.records.filter((row) => !(Number(row.unitPriceSAR) > 0) && Boolean(row.name?.trim())).length;
   console.log(JSON.stringify({
