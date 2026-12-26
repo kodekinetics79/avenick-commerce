@@ -81,8 +81,8 @@ export async function claimIntegrationOutbox(input: {
         SELECT "id"
         FROM "IntegrationOutbox"
         WHERE (
-          ("status" IN ('PENDING', 'RETRY') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW()))
-          OR ("status" = 'PROCESSING' AND "leaseExpiresAt" <= NOW())
+          ("status" IN ('PENDING', 'RETRY') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= (NOW() AT TIME ZONE 'UTC')))
+          OR ("status" = 'PROCESSING' AND "leaseExpiresAt" <= (NOW() AT TIME ZONE 'UTC'))
         )
         ${destination}
         ORDER BY "createdAt" ASC
@@ -94,7 +94,7 @@ export async function claimIntegrationOutbox(input: {
           "attempts" = outbox."attempts" + 1,
           "nextAttemptAt" = NULL,
           "leaseOwner" = ${workerId},
-          "leaseExpiresAt" = ${leaseUntil},
+          "leaseExpiresAt" = (${leaseUntil}::timestamptz AT TIME ZONE 'UTC'),
           "fencingToken" = outbox."fencingToken" + 1,
           "lastError" = NULL
       FROM candidates
@@ -345,12 +345,12 @@ export async function claimIntegrationInbox(input: {
   return db.$transaction((tx) => tx.$queryRaw<IntegrationInbox[]>(Prisma.sql`
     WITH candidates AS (
       SELECT "id" FROM "IntegrationInbox"
-      WHERE (("status" IN ('RECEIVED','RETRY') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW()))
-        OR ("status" = 'PROCESSING' AND "leaseExpiresAt" <= NOW()))
+      WHERE (("status" IN ('RECEIVED','RETRY') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= (NOW() AT TIME ZONE 'UTC')))
+        OR ("status" = 'PROCESSING' AND "leaseExpiresAt" <= (NOW() AT TIME ZONE 'UTC')))
       ${source}
       ORDER BY "receivedAt" FOR UPDATE SKIP LOCKED LIMIT ${boundedLimit(options.limit ?? 20)}
     ) UPDATE "IntegrationInbox" AS inbox SET "status"='PROCESSING', "attempts"=inbox."attempts"+1,
-      "nextAttemptAt"=NULL, "leaseOwner"=${workerId}, "leaseExpiresAt"=${leaseUntil},
+      "nextAttemptAt"=NULL, "leaseOwner"=${workerId}, "leaseExpiresAt"=(${leaseUntil}::timestamptz AT TIME ZONE 'UTC'),
       "fencingToken"=inbox."fencingToken"+1, "lastError"=NULL
     FROM candidates WHERE inbox."id"=candidates."id" RETURNING inbox.*`));
 }
