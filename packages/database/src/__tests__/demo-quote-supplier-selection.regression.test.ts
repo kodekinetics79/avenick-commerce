@@ -19,6 +19,7 @@ describe("demo supplier selection", () => {
   it("keeps every row quote-only with no invented price, stock or consumer channel", () => {
     for (const row of DEMO_BID_SOURCE_QUOTE_PRODUCTS) {
       expect(row.description.length).toBeGreaterThan(30);
+      expect(row.nameAr.trim().length).toBeGreaterThan(0);
       expect(row.unitPriceSAR).toBeNull();
       expect(row.stockAvailable).toBeNull();
       expect(row.isB2CEnabled).toBe(false);
