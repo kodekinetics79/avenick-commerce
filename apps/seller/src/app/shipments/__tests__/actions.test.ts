@@ -26,9 +26,12 @@ describe("shipment form actions", () => {
     expect(mocks.advance).toHaveBeenCalledWith({ id: "shipment-1", expectedStatus: "PENDING", sellerId: "seller-1", actorId: "user-1", occurredAt: undefined });
     expect(mocks.revalidate).not.toHaveBeenCalled();
   });
-  it("refreshes order and shipment pages after an atomic fulfillment update", async () => {
+  it("refreshes order and shipment pages then navigates away from the completed status form", async () => {
     mocks.advance.mockResolvedValue("order-1");
-    expect(await advanceShipment("shipment-1", "PENDING", {}, new FormData())).toEqual({ saved: true });
+    const redirected = new Error("NEXT_REDIRECT");
+    mocks.redirect.mockImplementation(() => { throw redirected; });
+    await expect(advanceShipment("shipment-1", "PENDING", {}, new FormData())).rejects.toBe(redirected);
+    expect(mocks.redirect).toHaveBeenCalledWith("/shipments");
     expect(mocks.revalidate).toHaveBeenCalledWith("/shipments");
     expect(mocks.revalidate).toHaveBeenCalledWith("/orders");
     expect(mocks.revalidate).toHaveBeenCalledWith("/orders/order-1");

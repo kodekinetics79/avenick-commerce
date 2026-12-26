@@ -43,7 +43,10 @@ export async function advanceShipment(id: string, expectedStatus: string, _state
   revalidatePath("/shipments");
   revalidatePath("/orders");
   revalidatePath(`/orders/${orderId}`);
-  return { saved: true };
+  // A successful transition replaces the status-keyed form. Navigate to the
+  // freshly rendered shipment list instead of returning action state to the
+  // form that is being removed; otherwise the old form can remain pending.
+  redirect("/shipments");
 }
 
 export async function updateShipmentDetails(id: string, expectedCarrier: string | null, expectedTrackingNumber: string | null, expectedUpdatedAt: string, _state: ShipmentFormState, formData: FormData): Promise<ShipmentFormState> {
