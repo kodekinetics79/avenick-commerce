@@ -28,10 +28,13 @@ test("seller creates and updates shipment details on an isolated order", async (
     orderId = order.id;
     await signIn(page, PERSONAS.sellerOwner, SEED_PASSWORD);
     await page.goto(url("seller", `/orders/${orderId}`));
-    // In development the initial HTML can arrive before the form is hydrated.
-    await page.waitForLoadState("networkidle", { timeout: 30_000 });
-    await page.getByLabel("Carrier (optional)").fill("Test Carrier");
-    await page.getByLabel("Tracking number (optional)").fill(`TRACK-${stamp}`);
+    // The auth layout may make one client-side transition after goto. Wait for
+    // the order itself to remain mounted before filling its hydrated form.
+    const shipmentForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Create shipment" }) });
+    await expect(shipmentForm).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`/orders/${orderId}$`));
+    await shipmentForm.getByLabel("Carrier (optional)").fill("Test Carrier");
+    await shipmentForm.getByLabel("Tracking number (optional)").fill(`TRACK-${stamp}`);
     await page.getByRole("button", { name: "Create shipment" }).click();
     await expect(page).toHaveURL(/\/shipments/, { timeout: 30_000 });
     const shipment = page.locator("li").filter({ hasText: order.orderNumber });
@@ -39,10 +42,12 @@ test("seller creates and updates shipment details on an isolated order", async (
     await shipment.getByText("Edit carrier and tracking before pickup").click();
     await shipment.getByLabel("Tracking number (optional)").fill(`EDIT-${stamp}`);
     await shipment.getByRole("button", { name: "Save details" }).click();
+    await expect.poll(async () => (await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).trackingNumber).toBe(`EDIT-${stamp}`);
     await expect(shipment).toContainText(`EDIT-${stamp}`);
     // A second edit must use the version refreshed by the first save.
     await shipment.getByLabel("Tracking number (optional)").fill(`SECOND-${stamp}`);
     await shipment.getByRole("button", { name: "Save details" }).click();
+    await expect.poll(async () => (await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } })).trackingNumber).toBe(`SECOND-${stamp}`);
     await expect(shipment).toContainText(`SECOND-${stamp}`);
     const stored = await db.shipment.findFirstOrThrow({ where: { orderId, sellerId: seller.id } });
     expect(stored).toMatchObject({ status: "PENDING", trackingNumber: `SECOND-${stamp}` });
@@ -65,9 +70,11 @@ test("seller creates and updates shipment details on an isolated order", async (
     const eventTime = shipment.getByLabel("Actual event date and time (UTC)");
     await eventTime.fill(pickupTime);
     await shipment.getByRole("button", { name: /Mark picked up for shipment/ }).click();
-    await expect(shipment).toContainText("Picked up");
+    await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("PICKED_UP");
     await shipment.getByRole("button", { name: /Mark in transit for shipment/ }).click();
+    await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("IN_TRANSIT");
     await shipment.getByRole("button", { name: /Out for delivery for shipment/ }).click();
+    await expect.poll(async () => (await db.shipment.findUniqueOrThrow({ where: { id: stored.id } })).status).toBe("OUT_FOR_DELIVERY");
     await expect(eventTime).toHaveValue("");
     const deliveryTime = new Date(Date.now() - 10_000).toISOString().slice(0, 19);
     await eventTime.fill(deliveryTime);
