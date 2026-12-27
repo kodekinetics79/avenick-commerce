@@ -232,3 +232,26 @@ The 2026-12-06 audit is historical evidence, not a current verdict.
 5. Are user-scoped notifications guaranteed to contain no cross-seller organization data, or should Seller notification reads also enforce an organization capability/context?
 6. Which PostgreSQL suites are authoritative for RFQ idempotency, shipment creation/replay, support conversation scope, document supersession, finance currency truth, and audit atomicity? They should be named and run by the owning follow-up tasks.
 7. Browser coverage still needs an exact current-route map for `/issues`, `/messages/[id]`, `/compliance`, `/onboarding`, `/performance`, `/commission`, return mutations, document upload/view/renewal, Settings mutations, and recovery states.
+## Final audit disposition
+
+This section supersedes the baseline wording above where the two differ. The completed candidate is branch `fix/seller-module-audit-20261226`, starting from `25d61a48e329cba6dc619dd19167486f5c7c36fa`. Findings and RED/GREEN evidence are recorded in the task reports under `.superpowers/sdd/2026-12-26-seller-module-audit/reports/`; the audit workspace is local evidence and is not part of the source commits.
+
+### Coverage completed
+
+- All 31 Seller pages, 12 server-action modules and 14 route-handler files were assigned to a module and audited. The later tasks closed the original source-only and environment-gated gaps with focused unit, server-render, real PostgreSQL and Chromium evidence.
+- The audit fixed confirmed defects across access and registration; onboarding evidence; catalog, CSV and stock; orders, shipments and returns; RFQs, quotes, messaging and support; documents and settings; finance, analytics and performance; navigation, localization and release declarations; and customer/admin cross-portal boundaries.
+- The final independent review identified two Important and two Minor findings. Both Important findings and both Minor findings were fixed and re-verified. It also identified an unchanged inventory error-redaction defect; the inventory action now returns a bounded error code instead of copying exception text into the URL.
+- PostgreSQL was authoritative for persistence, transaction, lock, idempotency, aggregate and cross-tenant behavior. The final Seller run executed 397 tests with PostgreSQL and no skipped tests. The full database suite passed 715/715.
+- Customer and admin cross-portal tests passed 1,295 and 74 tests respectively. Seller, database, customer, admin and E2E TypeScript checks passed. Seller, customer and admin lint passed. Frontend contracts passed with 156 Seller destinations checked. Seller, customer and admin production builds passed.
+- The final Chromium suite passed seven tests covering English and Arabic top-level route censuses, keyboard and mobile behavior, RTL layout, accessibility checks, restricted-staff recovery, pending-owner document recovery and the native no-JavaScript login POST contract.
+
+### Residual limitations
+
+These are explicit limits of the reviewed implementation, not open findings in the completed fixes:
+
+- Object storage configuration, object existence, immutable bytes, bucket policy, malware scanning, upload receipts and signed-link revocation were not exercised. The application validates namespaces and metadata; external storage must enforce its own controls.
+- External payout transfer, carrier tracking, ZATCA clearance, notification delivery and AI provider operation were not activated or certified. Their UI remains read-only or limited where appropriate.
+- Authentication, populated detail routes, seeded support/order/RFQ conversations and storage-enabled document journeys were not all exercised in a live multi-portal browser deployment. Local browser coverage used synthetic personas and an isolated local database.
+- Historical records with missing organization metadata or malformed legacy evidence were not reconstructed or migrated. Current producers fail closed; stored historical data requires separate migration and review.
+- Quantity comparison prevents ordinary stale retries but is not a universal exactly-once operation ledger. Existing malformed stock identities and historical refunds were not rewritten.
+- This audit does not certify a production deployment, remote database state, external provider acceptance, customer data or live acceptance. Those remain release actions after review of this local candidate.
