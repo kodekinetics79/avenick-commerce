@@ -97,7 +97,7 @@ export default async function CommissionPage() {
     }),
   ]);
 
-  const yearStart = new Date(new Date().getFullYear(), 0, 1);
+  const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
 
   // Money stays in Prisma.Decimal until the moment it is formatted, and is never
   // added across currencies: a seller can accrue in AED and SAR on one account,
@@ -123,7 +123,7 @@ export default async function CommissionPage() {
     totals.rows += 1;
     totalsByCurrency.set(c.currency, totals);
 
-    const monthStart = new Date(c.createdAt.getFullYear(), c.createdAt.getMonth(), 1);
+    const monthStart = new Date(Date.UTC(c.createdAt.getUTCFullYear(), c.createdAt.getUTCMonth(), 1));
     const key = `${monthStart.getTime()}:${c.currency}`;
     const month = months.get(key) ?? {
       key,

@@ -423,12 +423,12 @@ export async function loadSellerPerformanceSignals(sellerId: string, now = new D
     // approvals have already been marked REJECTED by the review service.
     db.sellerDocument.findMany({
       where: { sellerId },
-      select: { type: true, status: true, expiryDate: true, reviewedBy: true },
+      select: { type: true, status: true, expiryDate: true, reviewedBy: true, reviewedAt: true },
     }),
   ]);
 
   const approvedTypes = new Set(currentDocuments.filter(
-    document => document.status === "APPROVED" && document.reviewedBy !== null
+    document => document.status === "APPROVED" && document.reviewedBy !== null && document.reviewedAt !== null
       && (document.expiryDate === null || document.expiryDate.getTime() > now.getTime()),
   ).map(document => document.type));
 

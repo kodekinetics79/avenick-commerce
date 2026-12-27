@@ -183,6 +183,7 @@ run("Task 7 real PostgreSQL aggregate truth", () => {
           fileUrl: "old.pdf",
           status: "APPROVED",
           reviewedBy: a.owner.id,
+          reviewedAt: new Date("2026-01-02"),
           uploadedAt: new Date("2026-01-01"),
         },
         {
@@ -220,6 +221,19 @@ run("Task 7 real PostgreSQL aggregate truth", () => {
       },
     });
     await db.sellerDocument.deleteMany({ where: { sellerId: a.seller.id, type: "TRADE_LICENSE" } });
+    expect((await loadSellerPerformanceSignals(a.seller.id)).compliance).toEqual({
+      good: 0,
+      total: 1,
+    });
+
+    const approvedWithoutReviewTime = await db.sellerDocument.findFirstOrThrow({
+      where: { sellerId: a.seller.id, type: "VAT_CERTIFICATE", status: "APPROVED" },
+      select: { id: true },
+    });
+    await db.sellerDocument.update({
+      where: { id: approvedWithoutReviewTime.id },
+      data: { reviewedBy: a.owner.id, reviewedAt: null },
+    });
     expect((await loadSellerPerformanceSignals(a.seller.id)).compliance).toEqual({
       good: 0,
       total: 1,
