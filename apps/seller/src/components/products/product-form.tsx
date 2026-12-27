@@ -83,6 +83,7 @@ export type ProductFormValues = {
 export interface ProductFormProps {
   mode: "create" | "edit";
   productId?: string;
+  updatedAtAsLoaded?: string;
   initial: ProductFormValues;
   categories: ProductFormOption[];
   brands: ProductFormOption[];
@@ -209,6 +210,7 @@ function emptyPriceRow(type: "B2C" | "B2B", currency: string): ProductFormPriceV
 export function ProductForm({
   mode,
   productId,
+  updatedAtAsLoaded,
   initial,
   categories,
   brands,
@@ -482,6 +484,7 @@ export function ProductForm({
 
     return {
       payload: {
+        ...(mode === "edit" ? { updatedAtAsLoaded } : {}),
         sku: values.sku.trim(),
         nameEn: values.nameEn.trim(),
         nameAr: values.nameAr.trim(),

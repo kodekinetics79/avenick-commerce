@@ -39,7 +39,10 @@ describe("seller catalogue create-or-update CSV", () => {
       status: "DRAFT",
       price: null,
       currency: null,
+      csvPrice: null,
+      csvCurrency: null,
       available: 0,
+      onHand: 0,
       stockRecorded: true,
       imageUrl: null,
     }]);
@@ -113,4 +116,10 @@ describe("seller catalogue create-or-update CSV", () => {
     expect(spreadsheetSafeCell("  +1+1")).toBe("'  +1+1");
     expect(spreadsheetSafeCell("Product name")).toBe("Product name");
     expect(csvCell("@SUM(A1:A2)")).toBe("'@SUM(A1:A2)");
+  });
+
+  it("quotes carriage returns so a cell cannot become a new spreadsheet record", () => {
+    const cell = csvCell("Name\r=1+1");
+    expect(cell).toBe('"Name\r=1+1"');
+    expect(parseCsv(`sku,nameEn\nSKU-100,${cell}`)[1]).toEqual(["SKU-100", "Name\r=1+1"]);
   });

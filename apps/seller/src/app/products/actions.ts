@@ -307,6 +307,7 @@ const ProductInputSchema = z
      * moved the stock is refused instead of quietly restoring the older figure.
      */
     stockQtyAsLoaded: z.number().int().min(0).max(10_000_000).nullable().optional(),
+    updatedAtAsLoaded: z.string().datetime().optional(),
   })
   .superRefine((value, ctx) => {
     if (!value.isB2CEnabled && !value.isB2BEnabled) {
@@ -804,6 +805,9 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
         },
       });
       if (!current) throw new ProductConflictError("That product is not in your catalog.");
+      if (!data.updatedAtAsLoaded || current.updatedAt.toISOString() !== data.updatedAtAsLoaded) {
+        throw new ProductConflictError("This product changed or its edit version is missing. Reload the page and try again.");
+      }
 
       const currentImagesById = new Map(current.images.map((image) => [image.id, image]));
       const beforeModerated: ModeratedListingSnapshot = {
@@ -1316,6 +1320,8 @@ export async function importProductsCsv(rows: ImportRow[], options: {
       // stock and audit rules as the product form. The only difference is the
       // source marker; a CSV still cannot activate a listing.
       try {
+        const skuCheck = ProductInputSchema.shape.sku.safeParse(sku);
+        if (!skuCheck.success) throw new ProductFieldError("sku", skuCheck.error.issues[0]!.message);
         const nameEnCell = row.nameEn?.trim() ?? "";
         const nameArCell = row.nameAr?.trim() ?? "";
         const descriptionEnCell = row.descriptionEn?.trim() ?? "";
@@ -1384,33 +1390,35 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         const moqValue = moq?.success ? moq.data : 1;
         const required = requiredProductImportPermissions([row]);
 
-        const created = await db.$transaction(async (tx) => {
-          await requireCurrentSellerActor(tx, userId, seller.id, required);
-          await options.afterActorLock?.();
-          const category = await tx.category.findFirst({
-            where: {
-              isActive: true,
-              OR: [{ slug: categoryCell }, { nameEn: { equals: categoryCell, mode: "insensitive" } }],
-            },
-            select: { id: true },
-          });
-          if (!category) throw new ProductFieldError("categorySlug", `No active category matches "${categoryCell}"`);
-          const brand = brandCell
-            ? await tx.brand.findFirst({
+        let created: { id: string; slug: string } | null = null;
+        // A unique violation aborts PostgreSQL's transaction. Retry the whole
+        // row, including authorization, rather than querying an aborted tx.
+        for (let attempt = 0; attempt < 4 && created === null; attempt++) {
+          try {
+            created = await db.$transaction(async (tx) => {
+              await requireCurrentSellerActor(tx, userId, seller.id, required);
+              await options.afterActorLock?.();
+              const category = await tx.category.findFirst({
                 where: {
                   isActive: true,
-                  OR: [{ slug: brandCell }, { nameEn: { equals: brandCell, mode: "insensitive" } }],
+                  OR: [{ slug: categoryCell }, { nameEn: { equals: categoryCell, mode: "insensitive" } }],
                 },
                 select: { id: true },
-              })
-            : null;
-          if (brandCell && !brand) throw new ProductFieldError("brandSlug", `No active brand matches "${brandCell}"`);
+              });
+              if (!category) throw new ProductFieldError("categorySlug", `No active category matches "${categoryCell}"`);
+              const brand = brandCell
+                ? await tx.brand.findFirst({
+                    where: {
+                      isActive: true,
+                      OR: [{ slug: brandCell }, { nameEn: { equals: brandCell, mode: "insensitive" } }],
+                    },
+                    select: { id: true },
+                  })
+                : null;
+              if (brandCell && !brand) throw new ProductFieldError("brandSlug", `No active brand matches "${brandCell}"`);
 
-          const baseSlug = baseProductSlug(nameEnCell, sku);
-          let row = null;
-          for (let attempt = 0; attempt < 4 && row === null; attempt++) {
-            try {
-              row = await tx.product.create({
+              const baseSlug = baseProductSlug(nameEnCell, sku);
+              const row = await tx.product.create({
                 data: {
                   sellerId: seller.id,
                   categoryId: category.id,
@@ -1430,79 +1438,79 @@ export async function importProductsCsv(rows: ImportRow[], options: {
                 },
                 select: { id: true, slug: true },
               });
-            } catch (error) {
-              if (uniqueViolationTargets(error).includes("slug")) continue;
-              throw error;
-            }
-          }
-          if (!row) throw new ProductConflictError("Could not allocate a unique product URL; try the row again");
 
-          if (price?.success) {
-            const jurisdiction = statutoryVatFor(currencyCell);
-            const priceTypes = [
-              ...(isB2BEnabled ? ["B2B" as const] : []),
-              ...(isB2CEnabled ? ["B2C" as const] : []),
-            ];
-            await tx.productPrice.createMany({
-              data: priceTypes.map((type) => ({
-                productId: row.id,
-                type,
-                currency: currencyCell as Currency,
-                minQty: moqValue,
-                price: new Prisma.Decimal(price.data),
-                vatRate: new Prisma.Decimal(jurisdiction.rate),
-                isActive: true,
-              })),
+              if (price?.success) {
+                const jurisdiction = statutoryVatFor(currencyCell);
+                const priceTypes = [
+                  ...(isB2BEnabled ? ["B2B" as const] : []),
+                  ...(isB2CEnabled ? ["B2C" as const] : []),
+                ];
+                await tx.productPrice.createMany({
+                  data: priceTypes.map((type) => ({
+                    productId: row.id,
+                    type,
+                    currency: currencyCell as Currency,
+                    minQty: moqValue,
+                    price: new Prisma.Decimal(price.data),
+                    vatRate: new Prisma.Decimal(jurisdiction.rate),
+                    isActive: true,
+                  })),
+                });
+              }
+              if (imageUrl) {
+                assertNewImageUrl(imageUrl, 0, seller.id);
+                await tx.productImage.create({
+                  data: { productId: row.id, url: imageUrl, altEn: nameEnCell, altAr: nameArCell || null, isPrimary: true },
+                });
+              }
+              if (stock?.success) {
+                const locationId = await ensureSellerStockLocation(tx, seller);
+                const stockRow = await tx.inventoryStock.create({
+                  data: { productId: row.id, locationId, qty: stock.data },
+                  select: { id: true },
+                });
+                await tx.inventoryMovement.create({
+                  data: {
+                    stockId: stockRow.id,
+                    type: "IN",
+                    qty: stock.data,
+                    reference: `CSV_CREATE:${sku}`,
+                    notes: "Opening stock imported from seller CSV",
+                    createdBy: userId,
+                  },
+                });
+              }
+              await tx.auditLog.create({
+                data: {
+                  actorId: userId,
+                  sellerId: seller.id,
+                  entityType: "Product",
+                  entityId: row.id,
+                  action: AuditAction.CREATE,
+                  after: {
+                    source: "SELLER_CSV_IMPORT",
+                    sku,
+                    slug: row.slug,
+                    status,
+                    categoryId: category.id,
+                    brandId: brand?.id ?? null,
+                    isB2CEnabled,
+                    isB2BEnabled,
+                    moq: moqValue,
+                    openingStock: stock?.success ? stock.data : null,
+                    price: price?.success ? price.data : null,
+                    currency: price?.success ? currencyCell : null,
+                  },
+                },
+              });
+              return row;
             });
+          } catch (error) {
+            if (uniqueViolationTargets(error).includes("slug")) continue;
+            throw error;
           }
-          if (imageUrl) {
-            assertNewImageUrl(imageUrl, 0, seller.id);
-            await tx.productImage.create({
-              data: { productId: row.id, url: imageUrl, altEn: nameEnCell, altAr: nameArCell || null, isPrimary: true },
-            });
-          }
-          if (stock?.success) {
-            const locationId = await ensureSellerStockLocation(tx, seller);
-            const stockRow = await tx.inventoryStock.create({
-              data: { productId: row.id, locationId, qty: stock.data },
-              select: { id: true },
-            });
-            await tx.inventoryMovement.create({
-              data: {
-                stockId: stockRow.id,
-                type: "IN",
-                qty: stock.data,
-                reference: `CSV_CREATE:${sku}`,
-                notes: "Opening stock imported from seller CSV",
-                createdBy: userId,
-              },
-            });
-          }
-          await tx.auditLog.create({
-            data: {
-              actorId: userId,
-              sellerId: seller.id,
-              entityType: "Product",
-              entityId: row.id,
-              action: AuditAction.CREATE,
-              after: {
-                source: "SELLER_CSV_IMPORT",
-                sku,
-                slug: row.slug,
-                status,
-                categoryId: category.id,
-                brandId: brand?.id ?? null,
-                isB2CEnabled,
-                isB2BEnabled,
-                moq: moqValue,
-                openingStock: stock?.success ? stock.data : null,
-                price: price?.success ? price.data : null,
-                currency: price?.success ? currencyCell : null,
-              },
-            },
-          });
-          return row;
-        });
+        }
+        if (!created) throw new ProductConflictError("Could not allocate a unique product URL; try the row again");
         result.created++;
         touchedProductIds.push(created.id);
       } catch (error) {
@@ -1586,6 +1594,13 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         const descriptionAr = row.descriptionAr?.trim() ?? "";
         const descriptionEnCell = descriptionEn ? ImportDescriptionCell.safeParse(descriptionEn) : null;
         const descriptionArCell = descriptionAr ? ImportDescriptionCell.safeParse(descriptionAr) : null;
+        for (const [field, cell, parsed] of [
+          ["English description", descriptionEn, descriptionEnCell],
+          ["Arabic description", descriptionAr, descriptionArCell],
+        ] as const) {
+          const refusal = parsed ? cellRefusal(field, cell, parsed) : null;
+          if (refusal) refusals.push(refusal);
+        }
         if (descriptionEnCell?.success) data.descriptionEn = descriptionEn;
         if (descriptionArCell?.success) data.descriptionAr = descriptionAr;
         const categoryCell = row.categorySlug?.trim() ?? "";
@@ -1636,6 +1651,14 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         const decision = importStatusDecision(requestedStatus, currentProduct);
         if (decision.status) data.status = decision.status;
         if (decision.refusal) refusals.push(decision.refusal);
+
+        const imageCell = row.imageUrl?.trim() ?? "";
+        if (imageCell && !currentProduct.images.some((image) => image.url === imageCell)) {
+          refusals.push("image not changed: replace existing listing images in the product editor");
+        }
+        if (currencyCell && !priceCell && !currentProduct.prices.some((price) => price.currency === currencyCell)) {
+          refusals.push("currency not changed: supply a price with its currency or use the product editor");
+        }
 
         const materialChanges = materialListingChanges(
           {
@@ -1795,16 +1818,28 @@ export async function importProductsCsv(rows: ImportRow[], options: {
           const currentStock = await tx.inventoryStock.findUniqueOrThrow({ where: { id: inv.id } });
           // The conditional write closes the race with checkout reservations:
           // a CSV can never lower on-hand stock below the current reservation.
-          const changed = await tx.inventoryStock.updateMany({
-            where: {
-              id: currentStock.id,
-              qty: currentStock.qty,
-              reservedQty: { lte: stock.data },
-            },
-            data: { qty: stock.data },
-          });
-          if (changed.count !== 1) throw new ProductConflictError("Stock quantity cannot be below reserved quantity");
-          stockApplied = true;
+          if (currentStock.qty !== stock.data) {
+            const changed = await tx.inventoryStock.updateMany({
+              where: {
+                id: currentStock.id,
+                qty: currentStock.qty,
+                reservedQty: { lte: stock.data },
+              },
+              data: { qty: stock.data },
+            });
+            if (changed.count !== 1) throw new ProductConflictError("Stock quantity cannot be below reserved quantity");
+            await tx.inventoryMovement.create({
+              data: {
+                stockId: currentStock.id,
+                type: "ADJUSTMENT",
+                qty: stock.data,
+                reference: `CSV_UPDATE:${sku}`,
+                notes: `On-hand quantity imported from seller CSV (was ${currentStock.qty})`,
+                createdBy: userId,
+              },
+            });
+            stockApplied = true;
+          }
         }
 
         const applied = Object.keys(data).length > 0 || priceApplied || stockApplied;
@@ -1864,7 +1899,7 @@ export async function importProductsCsv(rows: ImportRow[], options: {
     for (const refusal of refusals) result.errors.push(`SKU "${sku}": ${refusal}`);
   }
 
-  if (result.updated > 0) {
+  if (result.created > 0 || result.updated > 0) {
     // Health and the "Fix Your Products" queue are derived from the committed
     // rows, so they are recomputed once the whole import has landed.
     await refreshListingHealth(touchedProductIds);

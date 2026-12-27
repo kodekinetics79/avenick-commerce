@@ -839,6 +839,15 @@ export async function listProducts(params: ProductListParams) {
   return data;
 }
 
+/** Approval alone does not make future-dated evidence currently valid. */
+function currentApprovedProductDocuments(now = new Date()): Prisma.ProductComplianceDocumentWhereInput {
+  return {
+    status: "APPROVED",
+    AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }],
+    OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+  };
+}
+
 export async function getProductBySlug(
   slug: string,
   channel: "B2C" | "B2B" = "B2C",
@@ -904,10 +913,7 @@ export async function getProductBySlug(
         },
       },
       compliance: {
-        where: {
-          status: "APPROVED",
-          OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
-        },
+        where: currentApprovedProductDocuments(),
         orderBy: [{ type: "asc" }, { fileName: "asc" }],
       },
       variants: { include: { prices: { where: { isActive: true } } } },
@@ -977,8 +983,7 @@ export async function getApprovedPublicProductDocument(
   const document = await db.productComplianceDocument.findFirst({
     where: {
       id: documentId,
-      status: "APPROVED",
-      OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
+      ...currentApprovedProductDocuments(),
       product: {
         slug,
         status: "ACTIVE",
@@ -1025,12 +1030,12 @@ export async function getSellerDashboard(sellerId: string) {
     // Count low-stock items using raw SQL for cross-column comparison
     db.$queryRaw<
       [{ count: bigint }]
-    >`SELECT COUNT(*)::bigint as count FROM "InventoryStock" WHERE "productId" IN (SELECT id FROM "Product" WHERE "sellerId" = ${sellerId}) AND qty <= "reorderPoint"`.then(
+    >`SELECT COUNT(*)::bigint as count FROM "InventoryStock" WHERE "productId" IN (SELECT id FROM "Product" WHERE "sellerId" = ${sellerId} AND "deletedAt" IS NULL) AND qty - "reservedQty" <= "reorderPoint"`.then(
       (r) => Number(r[0]?.count ?? 0),
     ),
-    db.productIssue.count({ where: { product: { sellerId }, resolvedAt: null } }),
+    db.productIssue.count({ where: { product: { sellerId, deletedAt: null }, resolvedAt: null } }),
     db.sellerDocument.count({ where: { sellerId, status: "PENDING_REVIEW" } }),
-    db.sellerPayout.aggregate({ where: { sellerId, status: "PENDING" }, _sum: { amount: true } }),
+    db.sellerPayout.groupBy({ by: ["currency"], where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } }, _sum: { amount: true }, orderBy: { currency: "asc" } }),
     db.product.count({ where: { sellerId, status: "ACTIVE", deletedAt: null } }),
     db.order.findMany({
       where: { items: { some: { sellerId } } },
@@ -1057,10 +1062,15 @@ export async function getSellerDashboard(sellerId: string) {
     db.rFQRequest.count({ where: SELLER_RFQ_INBOX_WHERE(sellerId) }),
   ]);
 
-  const monthRevenue = await db.orderItem.aggregate({
-    where: { sellerId, order: { createdAt: { gte: monthStart }, paymentStatus: "PAID" } },
-    _sum: { total: true },
-  });
+  // Currency belongs to the order; aggregate seller lines through that join.
+  const monthRevenueByCurrency = await db.$queryRaw<Array<{ currency: Currency; amount: Prisma.Decimal }>>`
+    SELECT o.currency::text AS currency, SUM(i.total) AS amount
+    FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
+    WHERE i."sellerId" = ${sellerId} AND i.status <> 'CANCELLED'
+      AND o.status <> 'CANCELLED' AND o."paymentStatus" = 'PAID'
+      AND o."createdAt" >= ${monthStart}
+    GROUP BY o.currency ORDER BY o.currency::text`;
+  const pendingPayoutByCurrency = pendingPayout.map(row => ({ currency: row.currency, amount: row._sum.amount ?? 0 }));
 
   return {
     todayOrderCount,
@@ -1068,9 +1078,12 @@ export async function getSellerDashboard(sellerId: string) {
     lowStockItems,
     issueCount,
     pendingCompliance,
-    pendingPayoutAmount: pendingPayout._sum.amount ?? 0,
+    // Legacy scalar fields remain usable only for zero or one currency.
+    pendingPayoutAmount: pendingPayoutByCurrency.length > 1 ? null : pendingPayoutByCurrency[0]?.amount ?? 0,
+    pendingPayoutByCurrency,
     activeListings,
-    monthRevenue: monthRevenue._sum.total ?? 0,
+    monthRevenue: monthRevenueByCurrency.length > 1 ? null : monthRevenueByCurrency[0]?.amount ?? 0,
+    monthRevenueByCurrency,
     recentOrders: recentOrders.map(({ items, ...order }) => ({
       ...order,
       total: items.reduce((sum, item) => sum + Number(item.total), 0),

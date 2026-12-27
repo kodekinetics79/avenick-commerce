@@ -1,4 +1,5 @@
 import { db } from "../index";
+import { lockProductCommercialRows } from "./checkout-invariants";
 import type { Product, ProductImage, ProductPrice, InventoryStock, ProductComplianceDocument, ProductIssueType, ProductStatus } from "@prisma/client";
 
 type ProductWithRelations = Product & {
@@ -73,44 +74,49 @@ const GENERATED_ISSUE_TYPES = [
 ] as const satisfies readonly ProductIssueType[];
 
 export async function generateProductIssues(productId: string): Promise<void> {
-  const product = await db.product.findUnique({
-    where: { id: productId },
-    include: { images: true, prices: true, inventory: true, compliance: true },
-  });
-  if (!product) return;
-
-  // Clear the unresolved issues THIS generator owns before re-deriving them.
-  // Rows written by people — an admin's REJECTED_BY_ADMIN with its reason —
-  // are not ours to erase: they are resolved by the status change that
-  // supersedes them (approval), never by the seller saving the form.
-  await db.productIssue.deleteMany({ where: { productId, resolvedAt: null, issueType: { in: [...GENERATED_ISSUE_TYPES] } } });
-  if (product.status !== "REJECTED") {
-    await db.productIssue.updateMany({
-      where: { productId, resolvedAt: null, issueType: "REJECTED_BY_ADMIN" },
-      data: { resolvedAt: new Date() },
+  // Serialize replacement with other refreshes and catalog decisions. Without
+  // one transaction, concurrent delete/create pairs duplicate every open issue.
+  await db.$transaction(async (tx) => {
+    await lockProductCommercialRows(tx, [productId]);
+    const product = await tx.product.findUnique({
+      where: { id: productId },
+      include: { images: true, prices: true, inventory: true, compliance: true },
     });
-  }
+    if (!product) return;
 
-  type IssueCreate = { productId: string; issueType: string; severity: string; message: string; messageAr?: string };
-  const issues: IssueCreate[] = [];
+    // Clear the unresolved issues THIS generator owns before re-deriving them.
+    // Rows written by people — an admin's REJECTED_BY_ADMIN with its reason —
+    // are not ours to erase: they are resolved by the status change that
+    // supersedes them (approval), never by the seller saving the form.
+    await tx.productIssue.deleteMany({ where: { productId, resolvedAt: null, issueType: { in: [...GENERATED_ISSUE_TYPES] } } });
+    if (product.status !== "REJECTED") {
+      await tx.productIssue.updateMany({
+        where: { productId, resolvedAt: null, issueType: "REJECTED_BY_ADMIN" },
+        data: { resolvedAt: new Date() },
+      });
+    }
 
-  if (product.images.length === 0) {
-    issues.push({ productId, issueType: "MISSING_IMAGES", severity: "ERROR", message: "No product images. Add at least 1 image to activate.", messageAr: "لا توجد صور للمنتج. أضف صورة واحدة على الأقل للتفعيل." });
-  }
-  if (!product.nameAr || product.nameAr.trim().length < 3) {
-    issues.push({ productId, issueType: "MISSING_ARABIC_TITLE", severity: "ERROR", message: "Arabic title is missing or too short.", messageAr: "العنوان العربي مفقود أو قصير جدًا." });
-  }
-  if (!product.descriptionAr || product.descriptionAr.trim().length < 10) {
-    issues.push({ productId, issueType: "MISSING_ARABIC_DESCRIPTION", severity: "WARNING", message: "Arabic description is missing.", messageAr: "الوصف العربي مفقود." });
-  }
-  if (!product.prices.some((p) => p.isActive && Number(p.price) > 0)) {
-    issues.push({ productId, issueType: "NO_PRICE", severity: "ERROR", message: "No price set. Add at least one price tier.", messageAr: "لم يتم تحديد سعر. أضف مستوى سعر واحد على الأقل." });
-  }
-  if (!product.inventory.some((i) => i.qty - i.reservedQty > 0)) {
-    issues.push({ productId, issueType: "NO_STOCK", severity: "WARNING", message: "No available inventory. Update stock to start selling.", messageAr: "لا يوجد مخزون متاح. حدّث المخزون لبدء البيع." });
-  }
+    type IssueCreate = { productId: string; issueType: string; severity: string; message: string; messageAr?: string };
+    const issues: IssueCreate[] = [];
 
-  if (issues.length > 0) {
-    await db.productIssue.createMany({ data: issues as NonNullable<Parameters<typeof db.productIssue.createMany>[0]>["data"], skipDuplicates: true });
-  }
+    if (product.images.length === 0) {
+      issues.push({ productId, issueType: "MISSING_IMAGES", severity: "ERROR", message: "No product images. Add at least 1 image to activate.", messageAr: "لا توجد صور للمنتج. أضف صورة واحدة على الأقل للتفعيل." });
+    }
+    if (!product.nameAr || product.nameAr.trim().length < 3) {
+      issues.push({ productId, issueType: "MISSING_ARABIC_TITLE", severity: "ERROR", message: "Arabic title is missing or too short.", messageAr: "العنوان العربي مفقود أو قصير جدًا." });
+    }
+    if (!product.descriptionAr || product.descriptionAr.trim().length < 10) {
+      issues.push({ productId, issueType: "MISSING_ARABIC_DESCRIPTION", severity: "WARNING", message: "Arabic description is missing.", messageAr: "الوصف العربي مفقود." });
+    }
+    if (!product.prices.some((p) => p.isActive && Number(p.price) > 0)) {
+      issues.push({ productId, issueType: "NO_PRICE", severity: "ERROR", message: "No price set. Add at least one price tier.", messageAr: "لم يتم تحديد سعر. أضف مستوى سعر واحد على الأقل." });
+    }
+    if (!product.inventory.some((i) => i.qty - i.reservedQty > 0)) {
+      issues.push({ productId, issueType: "NO_STOCK", severity: "WARNING", message: "No available inventory. Update stock to start selling.", messageAr: "لا يوجد مخزون متاح. حدّث المخزون لبدء البيع." });
+    }
+
+    if (issues.length > 0) {
+      await tx.productIssue.createMany({ data: issues as NonNullable<Parameters<typeof db.productIssue.createMany>[0]>["data"], skipDuplicates: true });
+    }
+  });
 }

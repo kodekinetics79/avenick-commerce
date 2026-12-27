@@ -120,8 +120,9 @@ integrationSuite()("seeded-role marketplace API journey", () => {
     });
   });
 
-  function productEditPayload(overrides: Record<string, unknown> = {}) {
+  async function productEditPayload(overrides: Record<string, unknown> = {}) {
     return {
+      updatedAtAsLoaded: (await db.product.findUniqueOrThrow({ where: { id: productAId } })).updatedAt.toISOString(),
       sku: productASku,
       nameEn: "Seller A line",
       nameAr: "Seller A line",
@@ -255,7 +256,7 @@ integrationSuite()("seeded-role marketplace API journey", () => {
 
     const material = await updateProduct(
       productAId,
-      productEditPayload({ nameEn: "Seller A changed line" }),
+      await productEditPayload({ nameEn: "Seller A changed line" }),
       "SAVE",
     );
     expect(material).toMatchObject({ ok: true, reviewRequired: true });
@@ -276,7 +277,7 @@ integrationSuite()("seeded-role marketplace API journey", () => {
 
     const priceOnly = await updateProduct(
       productAId,
-      productEditPayload({
+      await productEditPayload({
         nameEn: "Seller A changed line",
         prices: [{ id: price.id, type: "B2C", currency: "AED", price: "125.00", minQty: 1, maxQty: null }],
       }),
@@ -288,7 +289,7 @@ integrationSuite()("seeded-role marketplace API journey", () => {
 
     const inventoryOnly = await updateProduct(
       productAId,
-      productEditPayload({ nameEn: "Seller A changed line", stockQty: 9, stockQtyAsLoaded: 10 }),
+      await productEditPayload({ nameEn: "Seller A changed line", stockQty: 9, stockQtyAsLoaded: 10 }),
       "SAVE",
     );
     expect(inventoryOnly).toMatchObject({ ok: true, reviewRequired: false });

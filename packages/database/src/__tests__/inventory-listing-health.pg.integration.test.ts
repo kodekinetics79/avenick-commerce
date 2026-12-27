@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "../index";
-import { adjustInventory } from "../services/inventory";
+import { adjustInventory, getSellerInventory } from "../services/inventory";
+import { generateProductIssues } from "../services/listing-health";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 
 const run = integrationSuite();
@@ -108,4 +109,39 @@ run("inventory adjustment refresh", () => {
       }),
     ).toBe(1);
   });
+  it("rejects a stale stock form and a retried receipt without moving stock twice", async () => {
+    await db.inventoryStock.update({ where: { id: stockId }, data: { qty: 10, reservedQty: 0 } });
+    expect(await adjustInventory(stockId, 2, "IN", ownerId, "receipt", undefined, 10)).toBe(12);
+    await expect(adjustInventory(stockId, 2, "IN", ownerId, "receipt", undefined, 10)).rejects.toThrow(/changed|reload/i);
+    await expect(adjustInventory(stockId, 10, "ADJUSTMENT", ownerId, undefined, undefined, 10)).rejects.toThrow(/changed|reload/i);
+    expect((await db.inventoryStock.findUniqueOrThrow({ where: { id: stockId } })).qty).toBe(12);
+  });
+
+  it("does not report a committed receipt as failed when its derived health refresh fails", async () => {
+    await db.inventoryStock.update({ where: { id: stockId }, data: { qty: 10, reservedQty: 0 } });
+    // Only the derived snapshot write fails; stock and audit writes use real PostgreSQL.
+    const fault = vi.spyOn(db.listingHealthSnapshot, "create").mockImplementationOnce(() => { throw new Error("snapshot unavailable"); });
+    try {
+      await expect(adjustInventory(stockId, 2, "IN", ownerId, "health-fault")).resolves.toBe(12);
+      expect((await db.inventoryStock.findUniqueOrThrow({ where: { id: stockId } })).qty).toBe(12);
+    } finally { fault.mockRestore(); }
+  });
+
+  it("filters the requested product before the inventory page limit", async () => {
+    const target = await db.product.create({ data: { sellerId, categoryId, sku: `INV-TARGET-${stamp}`, slug: `inv-target-${stamp}`, nameEn: "Target", nameAr: "Target" } });
+    created.products.push(target.id);
+    const current = await db.inventoryStock.findUniqueOrThrow({ where: { id: stockId } });
+    const stock = await db.inventoryStock.create({ data: { productId: target.id, locationId: current.locationId, qty: 999 } });
+    try {
+      expect((await getSellerInventory(sellerId, { limit: 1, productId: target.id })).map((row) => row.id)).toEqual([stock.id]);
+      expect(await getSellerInventory(sellerId, { limit: 1, productId: "unowned-product" })).toEqual([]);
+    } finally { await db.inventoryStock.delete({ where: { id: stock.id } }); }
+  });
+
+  it("does not duplicate generated issues when post-commit refreshes overlap", async () => {
+    await Promise.all(Array.from({ length: 6 }, () => generateProductIssues(productId)));
+    const issues = await db.productIssue.findMany({ where: { productId, resolvedAt: null } });
+    expect(issues.map((issue) => issue.issueType)).toEqual(["MISSING_IMAGES"]);
+  });
+
 });

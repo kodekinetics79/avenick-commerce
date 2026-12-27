@@ -248,6 +248,7 @@ export default async function EditProductPage(props: { params: Promise<{ id: str
         <ProductForm
           mode="edit"
           productId={product.id}
+          updatedAtAsLoaded={product.updatedAt.toISOString()}
           initial={initial}
           categories={categoryOptions(categories)}
           brands={brands.map(

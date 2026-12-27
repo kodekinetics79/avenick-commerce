@@ -6,8 +6,20 @@ import { integrationDbEnabled, integrationSuite } from "@avenick/database/testin
 const { authMock } = vi.hoisted(() => ({ authMock: vi.fn() }));
 vi.mock("@/lib/auth-instance", () => ({ auth: authMock }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 
-import { importProductsCsv } from "../actions";
+import { importProductsCsv, updateProduct } from "../actions";
+import ProductsPage from "../page";
+import IssuesPage from "../../issues/page";
+import type { ReactNode, ReactElement } from "react";
+import React, { isValidElement } from "react";
+
+function elements(node: ReactNode): ReactElement<Record<string, any>>[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Record<string, any>>(node)) return [];
+  return [node, ...elements(node.props.children)];
+}
+import { buildProductCsv, parseCsv, toImportRows } from "@/components/products/csv";
 
 const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 const created = { users: [] as string[], sellers: [] as string[], products: [] as string[], category: "", brand: "" };
@@ -40,6 +52,7 @@ const storageEnv = {
 let sellerId = "";
 
 beforeEach(() => {
+  vi.stubGlobal("React", React);
   installFreshRateLimitStore();
   // Exercise the same storage namespace validation as the real upload path.
   process.env.S3_ENDPOINT = "https://storage.example.test";
@@ -389,4 +402,129 @@ integrationSuite()("CSV product creation through the seller server action", () =
       isPubliclyDiscoverable: false,
     });
   });
+  it("refreshes listing health and issues for a create-only import", async () => {
+    const sku = `CSV-HEALTH-${stamp}`;
+    expect((await importProductsCsv([{ sku, nameEn: "Health fixture", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true", price: "10", currency: "SAR", stock: "5" }])).created).toBe(1);
+    const product = await db.product.findUniqueOrThrow({ where: { sku }, include: { issues: true } });
+    expect(product.listingHealth).toBe(35);
+    expect(product.issues.map((issue) => issue.issueType).sort()).toEqual(["MISSING_ARABIC_DESCRIPTION", "MISSING_ARABIC_TITLE", "MISSING_IMAGES"]);
+  });
+
+  it("allocates another URL when two different SKUs normalize to the same slug", async () => {
+    const common = { nameEn: "Slug collision", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true" };
+    const result = await importProductsCsv([{ ...common, sku: `COLLIDE_A-${stamp}` }, { ...common, sku: `COLLIDE-A-${stamp}` }]);
+    expect(result).toMatchObject({ created: 2, skipped: 0, errors: [] });
+    const products = await db.product.findMany({ where: { sellerId, nameEn: common.nameEn } });
+    expect(new Set(products.map((product) => product.slug)).size).toBe(2);
+  });
+
+  it("records one stock movement and treats a repeated absolute stock import as a no-op", async () => {
+    const sku = `CSV-MOVEMENT-${stamp}`;
+    await importProductsCsv([{ sku, nameEn: "Movement fixture", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true", stock: "10" }]);
+    const product = await db.product.findUniqueOrThrow({ where: { sku }, include: { inventory: true } });
+    const stockId = product.inventory[0]!.id;
+    expect((await importProductsCsv([{ sku, stock: "8" }])).updated).toBe(1);
+    const movements = await db.inventoryMovement.findMany({ where: { stockId, type: "ADJUSTMENT" } });
+    expect(movements).toHaveLength(1);
+    expect(movements[0]).toMatchObject({ qty: 8, createdBy: created.users[0], reference: `CSV_UPDATE:${sku}` });
+    expect((await importProductsCsv([{ sku, stock: "8" }])).updated).toBe(0);
+    expect(await db.inventoryMovement.count({ where: { stockId, type: "ADJUSTMENT" } })).toBe(1);
+  });
+
+  it("round-trips on-hand stock without subtracting reservations a second time", async () => {
+    const sku = `CSV-ROUNDTRIP-${stamp}`;
+    await importProductsCsv([{ sku, nameEn: "Stock roundtrip", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true", stock: "10" }]);
+    const product = await db.product.findUniqueOrThrow({ where: { sku }, include: { inventory: true } });
+    await db.inventoryStock.update({ where: { id: product.inventory[0]!.id }, data: { reservedQty: 4 } });
+    const source = { ...product, categorySlug: `csv-sensors-${stamp}`, categoryLabel: "Sensors", brandSlug: null, brandLabel: null, price: null, currency: null, csvPrice: null, csvCurrency: null, imageUrl: null, available: 6, onHand: 10, stockRecorded: true };
+    const parsed = toImportRows(parseCsv(buildProductCsv([source])));
+    expect("rows" in parsed).toBe(true);
+    if (!("rows" in parsed)) throw new Error("CSV did not parse");
+    await importProductsCsv(parsed.rows);
+    expect(await db.inventoryStock.findUniqueOrThrow({ where: { id: product.inventory[0]!.id } })).toMatchObject({ qty: 10, reservedQty: 4 });
+  });
+
+  it("reports invalid descriptions instead of silently applying the other cells", async () => {
+    const sku = `CSV-DESC-${stamp}`;
+    await importProductsCsv([{ sku, nameEn: "Description fixture", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true" }]);
+    const result = await importProductsCsv([{ sku, nameEn: "Valid changed name", descriptionEn: "x".repeat(5001), descriptionAr: "x".repeat(5001) }]);
+    expect(result.updated).toBe(1);
+    expect(result.errors).toHaveLength(2);
+    expect(result.errors.join(" ")).toMatch(/description not changed/i);
+    expect(await db.product.findUniqueOrThrow({ where: { sku } })).toMatchObject({ nameEn: "Valid changed name", descriptionEn: null, descriptionAr: null });
+  });
+
+  it("applies the product form SKU validation to direct CSV calls", async () => {
+    const sku = `=INVALID-${stamp}`;
+    const result = await importProductsCsv([{ sku, nameEn: "Invalid SKU fixture", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true" }]);
+    expect(result).toMatchObject({ created: 0, skipped: 1 });
+    expect(await db.product.findUnique({ where: { sku } })).toBeNull();
+  });
+
+  it("does not flatten different channel prices when an exported row is imported unchanged", async () => {
+    const sku = `CSV-PRICES-${stamp}`;
+    await importProductsCsv([{ sku, nameEn: "Different channel prices", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true", isB2CEnabled: "true", price: "10", currency: "SAR" }]);
+    const product = await db.product.findUniqueOrThrow({ where: { sku } });
+    await db.productPrice.updateMany({ where: { productId: product.id, type: "B2C" }, data: { price: 20 } });
+    const tree = await ProductsPage({});
+    const rows = elements(tree).find((node) => Array.isArray(node.props.rows))!.props.rows;
+    const parsed = toImportRows(parseCsv(buildProductCsv(rows.filter((row: { id: string }) => row.id === product.id))));
+    if (!("rows" in parsed)) throw new Error("CSV did not parse");
+    await importProductsCsv(parsed.rows);
+    const prices = await db.productPrice.findMany({ where: { productId: product.id, isActive: true }, orderBy: { type: "asc" } });
+    expect(prices.map((price) => Number(price.price))).toEqual([10, 20]);
+  });
+
+  it("excludes archived listings from the issue queue and its counts", async () => {
+    const product = await db.product.create({ data: { sellerId, categoryId: created.category, sku: `ARCH-ISSUE-${stamp}`, slug: `arch-issue-${stamp}`, nameEn: "Archived issue", nameAr: "Archived", deletedAt: new Date(), issues: { create: { issueType: "NO_PRICE", severity: "ERROR", message: "Archived price issue" } } } });
+    const tree = elements(await IssuesPage());
+    expect(tree.filter((node) => typeof node.props.href === "string" && node.props.href.includes(product.id))).toHaveLength(0);
+    const open = await db.productIssue.count({ where: { product: { sellerId, deletedAt: null }, resolvedAt: null } });
+    expect(tree.find((node) => node.props.label === "Open issues")!.props.value).toBe(open);
+  });
+
+  it("offers pricing and compliance fixes only to capabilities that can use the product editor", async () => {
+    const staff = await db.user.create({ data: { email: `csv-issue-staff-${stamp}@test.invalid`, firstName: "Issue", lastName: "Staff", role: "SELLER_STAFF", status: "ACTIVE" } });
+    created.users.push(staff.id);
+    await db.sellerMembership.create({ data: { userId: staff.id, sellerId, isActive: true, permissions: ["catalog.view"] } });
+    const product = await db.product.create({ data: { sellerId, categoryId: created.category, sku: `LINK-ISSUE-${stamp}`, slug: `link-issue-${stamp}`, nameEn: "Issue link", nameAr: "Issue", issues: { create: [
+      { issueType: "NO_PRICE", severity: "ERROR", message: "Price issue" },
+      { issueType: "MISSING_COMPLIANCE", severity: "ERROR", message: "Compliance issue" },
+    ] } } });
+    authMock.mockResolvedValue({ user: { id: staff.id } });
+    try {
+      const readOnly = elements(await IssuesPage());
+      expect(readOnly.filter((node) => typeof node.props.href === "string" && node.props.href.includes(product.id))).toHaveLength(0);
+      await db.sellerMembership.updateMany({ where: { userId: staff.id }, data: { permissions: ["catalog.manage"] } });
+      const catalogOnly = elements(await IssuesPage());
+      const fixLinks = catalogOnly.filter((node) => node.props.href === `/products/${product.id}/edit`);
+      expect(fixLinks.some((node) => Array.isArray(node.props.children) && node.props.children[0] === "Set pricing")).toBe(false);
+      expect(fixLinks.some((node) => Array.isArray(node.props.children) && node.props.children[0] === "Upload documents")).toBe(true);
+    } finally { authMock.mockResolvedValue({ user: { id: created.users[0] } }); }
+  });
+
+  it("rejects a stale product form instead of overwriting another editor's saved copy", async () => {
+    const product = await db.product.create({ data: { sellerId, categoryId: created.category, sku: `STALE-${stamp}`, slug: `stale-${stamp}`, nameEn: "Original name", nameAr: "Original", isB2BEnabled: true } });
+    const input = { sku: product.sku, nameEn: "Stale replacement", nameAr: product.nameAr, descriptionEn: "", descriptionAr: "", categoryId: created.category, brandId: null, origin: null, isB2CEnabled: false, isB2BEnabled: true, moq: 1, tags: [], images: [], updatedAtAsLoaded: product.updatedAt.toISOString() };
+    await db.product.update({ where: { id: product.id }, data: { nameEn: "Other editor's save", updatedAt: new Date(product.updatedAt.getTime() + 1000) } });
+    const result = await updateProduct(product.id, input, "SAVE");
+    expect(result.ok).not.toBe(true);
+    expect(result.error).toMatch(/changed|reload/i);
+    expect((await db.product.findUniqueOrThrow({ where: { id: product.id } })).nameEn).toBe("Other editor's save");
+  });
+
+  it("reports unsupported image and currency-only edits rather than silently ignoring them", async () => {
+    const sku = `CSV-IGNORED-${stamp}`;
+    await importProductsCsv([{ sku, nameEn: "Unapplied fields", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true" }]);
+    const result = await importProductsCsv([{ sku, imageUrl: "https://example.test/new.webp", currency: "SAR" }]);
+    expect(result.errors.some((error) => /image.*not changed/i.test(error))).toBe(true);
+    expect(result.errors.some((error) => /currency.*not changed/i.test(error))).toBe(true);
+  });
+
+  it("routes a missing first stock record to the editor that can create it", async () => {
+    const product = await db.product.create({ data: { sellerId, categoryId: created.category, sku: `FIRST-STOCK-${stamp}`, slug: `first-stock-${stamp}`, nameEn: "No stock record", nameAr: "No stock", issues: { create: { issueType: "NO_STOCK", severity: "WARNING", message: "No available inventory" } } } });
+    const action = elements(await IssuesPage()).find((node) => Array.isArray(node.props.children) && node.props.children[0] === "Update inventory" && node.props.href?.includes(product.id));
+    expect(action?.props.href).toBe(`/products/${product.id}/edit`);
+  });
+
 });

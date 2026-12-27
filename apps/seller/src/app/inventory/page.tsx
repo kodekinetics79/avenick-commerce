@@ -34,8 +34,7 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ pr
   ]);
   const permissions = membership.permissions ?? [];
   const canManage = permissions.includes("*") || permissions.includes("inventory.manage");
-  const allStocks = await getSellerInventory(seller.id, { limit: PAGE_LIMIT });
-  const stocks = searchParams?.product ? allStocks.filter((stock) => stock.product?.id === searchParams.product) : allStocks;
+  const stocks = await getSellerInventory(seller.id, { limit: PAGE_LIMIT, productId: searchParams?.product });
 
   const outCount = stocks.filter((s) => s.isOut).length;
   // isLow is inclusive of isOut, so the two figures below are made disjoint —

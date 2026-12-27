@@ -12,6 +12,7 @@ export function AdjustStock({ stockId, currentQty, reservedQty }: { stockId: str
   if (!open) return <Button variant="link" size="xs" onClick={() => setOpen(true)}>{t("open")}</Button>;
   return (
     <form action={action} className="min-w-64 space-y-3 p-3">
+      <input type="hidden" name="expectedQty" value={currentQty} />
       <div className="grid grid-cols-2 gap-2">
         <label className="u-meta flex flex-col gap-1 text-ink-2">{t("type")}
           <select name="type" className="u-focus min-h-9 rounded-nested border border-input bg-surface-1 px-2 text-ink-1" defaultValue="ADJUSTMENT">

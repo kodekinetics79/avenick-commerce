@@ -59,7 +59,11 @@ export interface ProductCsvSource {
   status: string;
   price: number | null;
   currency: string | null;
+  csvPrice: number | null;
+  csvCurrency: string | null;
   available: number;
+  /** Absolute on-hand quantity, null when multiple stock identities cannot fit one cell. */
+  onHand: number | null;
   stockRecorded: boolean;
   imageUrl: string | null;
 }
@@ -76,7 +80,7 @@ export function spreadsheetSafeCell(value: unknown): string {
 
 export function csvCell(value: unknown) {
   const text = spreadsheetSafeCell(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function buildProductCsv(rows: readonly ProductCsvSource[]): string {
@@ -95,9 +99,9 @@ export function buildProductCsv(rows: readonly ProductCsvSource[]): string {
       String(row.isB2BEnabled),
       row.moq,
       row.status,
-      row.price ?? "",
-      row.price == null ? "" : row.currency,
-      row.stockRecorded ? String(row.available) : "",
+      row.csvPrice ?? "",
+      row.csvPrice == null ? "" : row.csvCurrency,
+      row.stockRecorded && row.onHand !== null ? String(row.onHand) : "",
       row.imageUrl ?? "",
     ].map(csvCell).join(","));
   }

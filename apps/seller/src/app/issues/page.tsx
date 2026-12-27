@@ -84,11 +84,11 @@ export default async function IssuesPage() {
   const permissions = membership.permissions ?? [];
   const canManageCatalog = permissions.includes("*") || permissions.includes("catalog.manage");
   const canManageInventory = permissions.includes("*") || permissions.includes("inventory.manage");
-  const canManageDocuments = permissions.includes("*") || permissions.includes("documents.manage");
+  const canManagePricing = permissions.includes("*") || permissions.includes("pricing.manage");
 
   const issues = await db.productIssue.findMany({
-    where: { product: { sellerId: seller.id }, resolvedAt: null },
-    include: { product: { include: { images: { where: { isPrimary: true }, take: 1 } } } },
+    where: { product: { sellerId: seller.id, deletedAt: null }, resolvedAt: null },
+    include: { product: { include: { images: { where: { isPrimary: true }, take: 1 }, inventory: { select: { id: true }, take: 1 } } } },
     orderBy: [{ severity: "asc" }, { createdAt: "desc" }],
   });
 
@@ -227,17 +227,16 @@ export default async function IssuesPage() {
                       const SeverityIcon = view.icon;
                       const action = ISSUE_ACTION[issue.issueType];
                       const product = issue.product;
+                      const needsFirstStock = action?.path === "inventory" && product.inventory.length === 0;
                       const allowed =
-                        action?.path === "edit" ? canManageCatalog
-                          : action?.path === "inventory" ? canManageInventory
-                            : action?.path === "compliance" ? canManageDocuments
+                        action?.path === "edit" ? canManageCatalog && (issue.issueType !== "NO_PRICE" || canManagePricing)
+                          : action?.path === "inventory" ? canManageInventory && (!needsFirstStock || canManageCatalog)
+                            : action?.path === "compliance" ? canManageCatalog
                               : false;
                       const href =
-                        action?.path === "inventory"
+                        action?.path === "inventory" && !needsFirstStock
                           ? `/inventory?product=${encodeURIComponent(product.id)}`
-                          : action?.path === "compliance"
-                            ? `/compliance?product=${encodeURIComponent(product.id)}`
-                            : `/products/${encodeURIComponent(product.id)}/edit`;
+                          : `/products/${encodeURIComponent(product.id)}/edit`;
 
                       return (
                         <li
@@ -281,12 +280,16 @@ export default async function IssuesPage() {
                               </span>
                             </div>
 
-                            <Link
-                              href={`/products/${encodeURIComponent(product.id)}/edit`}
-                              className="u-ui u-focus mt-1 block truncate rounded-nested font-medium text-ink-1 hover:underline"
-                            >
-                              {product.nameEn}
-                            </Link>
+                            {canManageCatalog ? (
+                              <Link
+                                href={`/products/${encodeURIComponent(product.id)}/edit`}
+                                className="u-ui u-focus mt-1 block truncate rounded-nested font-medium text-ink-1 hover:underline"
+                              >
+                                {product.nameEn}
+                              </Link>
+                            ) : (
+                              <p className="u-ui mt-1 truncate font-medium text-ink-1">{product.nameEn}</p>
+                            )}
                             <p className="u-meta truncate text-ink-3">
                               {product.nameAr && <span>{product.nameAr} · </span>}
                               <span className="u-mono">{product.sku}</span>

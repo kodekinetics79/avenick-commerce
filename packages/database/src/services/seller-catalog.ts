@@ -171,7 +171,14 @@ export async function updateSellerCatalogListing(input: SellerCatalogMutation & 
     const category = await tx.category.findFirst({ where: { id: input.categoryId, isActive: true }, select: { id: true } });
     if (!category) throw new Error("Active category not found");
     const slug = await availableSlug(tx, input, current.id);
-    const product = await tx.product.update({ where: { id: current.id }, data: productFields(input, slug) });
+    const platformControlled = current.status === "SUPPRESSED" || current.status === "SUSPENDED";
+    const product = await tx.product.update({
+      where: { id: current.id },
+      data: {
+        ...productFields(input, slug),
+        ...(platformControlled ? { status: current.status, isPubliclyDiscoverable: false } : {}),
+      },
+    });
     await replacePrices(tx, product.id, input);
     await replacePrimaryImage(tx, product.id, input);
     await tx.auditLog.create({
@@ -182,7 +189,7 @@ export async function updateSellerCatalogListing(input: SellerCatalogMutation & 
         entityId: product.id,
         action: AuditAction.UPDATE,
         before: { status: current.status, nameEn: current.nameEn, categoryId: current.categoryId },
-        after: { status: "PENDING_REVIEW", source: "SELLER_SELF_SERVICE", nameEn: product.nameEn, categoryId: product.categoryId },
+        after: { status: product.status, source: "SELLER_SELF_SERVICE", nameEn: product.nameEn, categoryId: product.categoryId },
       },
     });
     return product;
@@ -320,9 +327,10 @@ export async function restoreSellerListing(input: { productId: string; sellerId:
     });
     if (!current) throw new Error("Archived product not found in this seller account");
 
+    const status = current.status === "SUPPRESSED" || current.status === "SUSPENDED" ? current.status : "DRAFT";
     const applied = await tx.product.updateMany({
       where: { id: current.id, sellerId: input.sellerId, deletedAt: { not: null } },
-      data: { deletedAt: null, status: "DRAFT" },
+      data: { deletedAt: null, status, publishedAt: null, isPubliclyDiscoverable: false },
     });
     if (applied.count !== 1) throw new Error("Archived product not found in this seller account");
 
@@ -334,10 +342,10 @@ export async function restoreSellerListing(input: { productId: string; sellerId:
         entityId: current.id,
         action: AuditAction.UPDATE,
         before: { archived: true, deletedAt: current.deletedAt?.toISOString() ?? null, status: current.status },
-        after: { archived: false, deletedAt: null, status: "DRAFT", source: "SELLER_SELF_SERVICE" },
+        after: { archived: false, deletedAt: null, status, source: "SELLER_SELF_SERVICE" },
       },
     });
 
-    return { productId: current.id, status: "DRAFT" as const };
+    return { productId: current.id, status };
   });
 }

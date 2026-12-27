@@ -76,4 +76,11 @@ run("seller catalog self-service", () => {
     await expect(createSellerCatalogListing({ actorId: deniedStaff, sellerId: sellerA, ...listing(), sku: `DENIED-${stamp}` })).rejects.toThrow(/pricing\.manage/i);
     expect(await db.product.count({ where: { sku: `DENIED-${stamp}` } })).toBe(0);
   });
+  it.each(["SUPPRESSED", "SUSPENDED"] as const)("preserves the platform %s decision on a seller edit", async (status) => {
+    const productId = ids.products[0]!;
+    await db.product.update({ where: { id: productId }, data: { status, isPubliclyDiscoverable: false } });
+    const updated = await updateSellerCatalogListing({ productId, actorId: ownerA, sellerId: sellerA, ...listing() });
+    expect(updated).toMatchObject({ status, isPubliclyDiscoverable: false });
+  });
+
 });

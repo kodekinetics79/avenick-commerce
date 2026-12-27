@@ -7,6 +7,7 @@ import { requireSellerActionPermission } from "@/lib/auth";
 import { z } from "zod";
 
 const AdjustmentSchema = z.object({
+  expectedQty: z.number().int().min(0).max(10_000_000),
   quantity: z.coerce.number().int().min(0).max(10_000_000),
   type: z.enum(["IN", "OUT", "ADJUSTMENT"]),
   reference: z.string().trim().max(100).optional(),
@@ -25,6 +26,7 @@ export async function adjustSellerStockAction(stockId: string, formData: FormDat
     });
     if (!owned) throw new Error("Stock record not found in this seller catalog");
     const parsed = AdjustmentSchema.safeParse({
+      expectedQty: formData.has("expectedQty") ? Number(formData.get("expectedQty")) : undefined,
       quantity: formData.get("quantity"),
       type: formData.get("type"),
       reference: formData.get("reference") || undefined,
@@ -33,7 +35,7 @@ export async function adjustSellerStockAction(stockId: string, formData: FormDat
     if (!parsed.success) {
       failure = parsed.error.issues[0]?.message ?? "Check the stock figures";
     } else {
-      await adjustInventory(stockId, parsed.data.quantity, parsed.data.type, userId, parsed.data.reference, parsed.data.notes);
+      await adjustInventory(stockId, parsed.data.quantity, parsed.data.type, userId, parsed.data.reference, parsed.data.notes, parsed.data.expectedQty);
       revalidatePath("/inventory");
       revalidatePath("/products");
       revalidatePath("/issues");

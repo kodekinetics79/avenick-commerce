@@ -209,4 +209,12 @@ run("archiving a seller's own listing", () => {
     const row = await db.product.findUniqueOrThrow({ where: { id: productId }, select: { deletedAt: true } });
     expect(row.deletedAt).toBeNull();
   });
+  it.each(["SUPPRESSED", "SUSPENDED"] as const)("preserves %s through archive and restore", async (status) => {
+    const productId = await makeProduct(status);
+    await db.product.update({ where: { id: productId }, data: { status, publishedAt: new Date(), isPubliclyDiscoverable: false } });
+    await archiveSellerListing({ productId, sellerId, actorId: ownerId });
+    await restoreSellerListing({ productId, sellerId, actorId: ownerId });
+    expect(await db.product.findUniqueOrThrow({ where: { id: productId } })).toMatchObject({ deletedAt: null, status, isPubliclyDiscoverable: false });
+  });
+
 });

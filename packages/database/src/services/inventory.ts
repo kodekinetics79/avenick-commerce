@@ -1,14 +1,15 @@
+import { log } from "@avenick/observability";
 import { AuditAction, db } from "../index";
 import { lockInventoryStockRows, requireCurrentSellerActor } from "./checkout-invariants";
 import { generateProductIssues, refreshProductHealth } from "./listing-health";
 
-export async function getSellerInventory(sellerId: string, params: { page?: number; limit?: number; lowStock?: boolean }) {
-  const { page = 1, limit = 50, lowStock } = params;
+export async function getSellerInventory(sellerId: string, params: { page?: number; limit?: number; lowStock?: boolean; productId?: string }) {
+  const { page = 1, limit = 50, lowStock, productId } = params;
   const skip = (page - 1) * limit;
 
   const stocks = await db.inventoryStock.findMany({
     where: {
-      product: { sellerId, deletedAt: null },
+      product: { sellerId, deletedAt: null, ...(productId ? { id: productId } : {}) },
       // lowStock filter is applied post-query below when needed
     },
     skip,
@@ -38,24 +39,29 @@ export async function adjustInventory(
   type: "IN" | "OUT" | "ADJUSTMENT",
   actorId: string,
   reference?: string,
-  notes?: string
+  notes?: string,
+  expectedQty?: number,
 ) {
   if (!actorId) throw new Error("Inventory adjustment actor is required");
   if (!Number.isInteger(qty) || qty < 0) throw new Error("Inventory quantity must be a non-negative whole number");
 
   return db.$transaction(async (tx) => {
-    const stock = await tx.inventoryStock.findUnique({
+    const identity = await tx.inventoryStock.findUnique({
       where: { id: stockId },
       include: {
         product: { select: { id: true, sellerId: true } },
         variant: { select: { product: { select: { id: true, sellerId: true } } } },
       },
     });
-    if (!stock) throw new Error("Stock record not found");
-    const sellerId = stock.product?.sellerId ?? stock.variant?.product.sellerId;
+    if (!identity) throw new Error("Stock record not found");
+    const sellerId = identity.product?.sellerId ?? identity.variant?.product.sellerId;
     if (!sellerId) throw new Error("Stock seller identity is missing");
     await requireCurrentSellerActor(tx, actorId, sellerId, "inventory.manage");
     await lockInventoryStockRows(tx, [stockId]);
+    const stock = await tx.inventoryStock.findUniqueOrThrow({ where: { id: stockId } });
+    if (expectedQty !== undefined && stock.qty !== expectedQty) {
+      throw new Error("Inventory changed since this form was loaded; reload and retry");
+    }
 
     const newQty = type === "OUT" ? stock.qty - qty : type === "IN" ? stock.qty + qty : qty;
     if (newQty < stock.reservedQty) {
@@ -80,7 +86,7 @@ export async function adjustInventory(
     });
     return {
       newQty,
-      productId: stock.product?.id ?? stock.variant?.product.id ?? null,
+      productId: identity.product?.id ?? identity.variant?.product.id ?? null,
     };
   }).then(async (result) => {
     // Derived listing health and the seller's Fix Your Products queue must not
@@ -89,8 +95,14 @@ export async function adjustInventory(
     // transaction releases the stock lock. A refresh failure is observable in
     // the page's product signal on the next write and never reverses the stock.
     if (result.productId) {
-      await refreshProductHealth(result.productId);
-      await generateProductIssues(result.productId);
+      try {
+        await refreshProductHealth(result.productId);
+        await generateProductIssues(result.productId);
+      } catch (error) {
+        // The receipt already committed. Reporting failure invites a retry
+        // that would apply an IN/OUT movement twice.
+        log.error("inventory listing health refresh failed", error, { scope: "inventory", productId: result.productId });
+      }
     }
     return result.newQty;
   });

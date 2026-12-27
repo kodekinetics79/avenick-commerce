@@ -46,8 +46,11 @@ export type ProductRow = {
   status: string;
   listingHealth: number;
   available: number;
+  onHand: number | null;
   price: number | null;
   currency: string | null;
+  csvPrice: number | null;
+  csvCurrency: string | null;
   issueCount: number;
   imageUrl: string | null;
   descriptionEn: string | null;

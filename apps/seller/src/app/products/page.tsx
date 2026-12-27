@@ -36,8 +36,8 @@ export default async function ProductsPage(props: {
     orderBy: { updatedAt: "desc" },
     include: {
       images: { where: { isPrimary: true }, take: 1 },
-      prices: { where: { isActive: true }, take: 1 },
-      inventory: { select: { qty: true, reservedQty: true }, take: 1 },
+      prices: { where: { isActive: true }, orderBy: [{ type: "asc" }, { currency: "asc" }, { minQty: "asc" }] },
+      inventory: { select: { qty: true, reservedQty: true, variantId: true } },
       category: { select: { nameEn: true, slug: true } },
       brand: { select: { nameEn: true, slug: true } },
       issues: { where: { resolvedAt: null } },
@@ -47,6 +47,14 @@ export default async function ProductsPage(props: {
   const rows: ProductRow[] = products.map((p) => {
     const stock = p.inventory[0];
     const price = p.prices[0];
+    // A single CSV cell cannot represent differing channel prices, currencies,
+    // variants or tiers. Leave it blank so an unchanged export cannot erase them.
+    const enabledPrices = p.prices.filter((row) => row.type === "B2B" ? p.isB2BEnabled : p.isB2CEnabled);
+    const csvPrice = enabledPrices[0];
+    const canExportPrice = csvPrice && enabledPrices.length === Number(p.isB2BEnabled) + Number(p.isB2CEnabled)
+      && new Set(enabledPrices.map((row) => row.type)).size === enabledPrices.length
+      && enabledPrices.every((row) => row.variantId === null && row.minQty === p.moq && row.maxQty === null
+        && row.currency === csvPrice.currency && row.price.equals(csvPrice.price));
     return {
       id: p.id,
       nameEn: p.nameEn,
@@ -55,8 +63,11 @@ export default async function ProductsPage(props: {
       status: p.status,
       listingHealth: p.listingHealth,
       available: stock ? stock.qty - stock.reservedQty : 0,
+      onHand: p.inventory.length === 1 && stock!.variantId === null ? stock!.qty : null,
       price: price ? Number(price.price) : null,
       currency: price?.currency ?? null,
+      csvPrice: canExportPrice ? Number(csvPrice.price) : null,
+      csvCurrency: canExportPrice ? csvPrice.currency : null,
       issueCount: p.issues.length,
       imageUrl: p.images[0]?.url ?? null,
       descriptionEn: p.descriptionEn,
