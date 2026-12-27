@@ -92,7 +92,10 @@ type StepState = "COMPLETE" | "IN_PROGRESS" | "BLOCKED" | "PENDING";
 // both themes.
 // The KEYS are the effective status and are never translated; each label is
 // sellerRelations.onboarding.docStatus.<KEY>.
-const DOC_STATUS_CONFIG: Record<EffectiveDocumentStatus, { tone: PillTone; icon: typeof CheckCircle }> = {
+const DOC_STATUS_CONFIG: Record<
+  EffectiveDocumentStatus,
+  { tone: PillTone; icon: typeof CheckCircle }
+> = {
   APPROVED: { tone: "success", icon: CheckCircle },
   PENDING_REVIEW: { tone: "warning", icon: Clock },
   REJECTED: { tone: "danger", icon: XCircle },
@@ -130,11 +133,14 @@ const SELLER_STATUS_TONE: Record<string, PillTone> = {
  * ./document-selection so row selection and labelling read the same boundary.
  */
 function effectiveDocumentStatus(
-  doc: { status: DocumentStatus; expiryDate: Date | null; rejectionReason: string | null } | undefined,
+  doc:
+    | { status: DocumentStatus; expiryDate: Date | null; rejectionReason: string | null }
+    | undefined,
   now: Date,
 ): EffectiveDocumentStatus {
   if (!doc) return "MISSING";
-  if (doc.status === "REJECTED" && doc.rejectionReason === SUPERSEDED_REJECTION_REASON) return "SUPERSEDED";
+  if (doc.status === "REJECTED" && doc.rejectionReason === SUPERSEDED_REJECTION_REASON)
+    return "SUPERSEDED";
   if (doc.status === "APPROVED" && !documentIsInDate(doc, now)) return "EXPIRED";
   return doc.status;
 }
@@ -158,7 +164,9 @@ function renewalNote(
       return { text: t("onboarding.renewal.rejected"), className: "text-danger-ink" };
     default:
       return {
-        text: t("onboarding.renewal.generic", { status: t(`onboarding.docStatus.${status}`).toLowerCase() }),
+        text: t("onboarding.renewal.generic", {
+          status: t(`onboarding.docStatus.${status}`).toLowerCase(),
+        }),
         className: "text-ink-3",
       };
   }
@@ -184,21 +192,58 @@ function documentTypeLabel(type: string, t: (key: string) => string): string {
 }
 
 export default async function OnboardingPage() {
-  const { seller, membership } = await requireSellerAnyPermission(["documents.view", "documents.manage"]);
+  const { seller, membership } = await requireSellerAnyPermission([
+    "documents.view",
+    "documents.manage",
+  ]);
   const t = await getTranslations("sellerRelations");
+  const grantedPermissions = membership.permissions ?? [];
+  const canReadProducts = sellerNavigationAllows(grantedPermissions, [
+    "catalog.view",
+    "catalog.manage",
+  ]);
+  const canReadOrders = sellerNavigationAllows(grantedPermissions, [
+    "orders.view",
+    "orders.fulfill",
+  ]);
+  const canUploadDocuments = sellerNavigationAllows(grantedPermissions, ["documents.manage"]);
 
   // Everything below is scoped to the acting seller resolved from the session.
   // No identifier is taken from the request.
-  const [documents, totalProductCount, activeProductCount, orderItemCount] = await Promise.all([
-    db.sellerDocument.findMany({
-      where: { sellerId: seller.id },
-      select: { id: true, type: true, status: true, expiryDate: true, uploadedAt: true, fileName: true, rejectionReason: true },
-      orderBy: { uploadedAt: "desc" },
-    }),
-    db.product.count({ where: { sellerId: seller.id, deletedAt: null } }),
-    db.product.count({ where: { sellerId: seller.id, deletedAt: null, status: "ACTIVE" } }),
-    db.orderItem.count({ where: { sellerId: seller.id } }),
-  ]);
+  const [storedDocuments, totalProductCount, activeProductCount, orderItemCount] =
+    await Promise.all([
+      db.sellerDocument.findMany({
+        where: { sellerId: seller.id },
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          reviewedBy: true,
+          reviewedAt: true,
+          expiryDate: true,
+          uploadedAt: true,
+          fileName: true,
+          rejectionReason: true,
+        },
+        orderBy: { uploadedAt: "desc" },
+      }),
+      canReadProducts
+        ? db.product.count({ where: { sellerId: seller.id, deletedAt: null } })
+        : Promise.resolve(0),
+      canReadProducts
+        ? db.product.count({ where: { sellerId: seller.id, deletedAt: null, status: "ACTIVE" } })
+        : Promise.resolve(0),
+      canReadOrders ? db.orderItem.count({ where: { sellerId: seller.id } }) : Promise.resolve(0),
+    ]);
+
+  // Admin approval requires both a recorded reviewer and review time. Legacy or
+  // imported rows missing either fact still need review. Normalize before
+  // selection so partial evidence cannot displace an older reviewed approval.
+  const documents = storedDocuments.map((doc) =>
+    doc.status === "APPROVED" && (!doc.reviewedBy || !doc.reviewedAt)
+      ? { ...doc, status: "PENDING_REVIEW" as const }
+      : doc,
+  );
 
   // One clock for the whole render, so selection and labelling judge expiry at
   // the same instant.
@@ -223,7 +268,9 @@ export default async function OnboardingPage() {
       type: "VAT_CERTIFICATE" as DocumentType,
       label: documentTypeLabel("VAT_CERTIFICATE", t),
       why: vatRegistered
-        ? t("onboarding.required.VAT_CERTIFICATE.whyRegistered", { vatNumber: seller.vatNumber ?? "" })
+        ? t("onboarding.required.VAT_CERTIFICATE.whyRegistered", {
+            vatNumber: seller.vatNumber ?? "",
+          })
         : t("onboarding.required.VAT_CERTIFICATE.whyNotRegistered"),
     },
   ];
@@ -250,8 +297,12 @@ export default async function OnboardingPage() {
   const additionalDocuments = documents.filter((doc) => !requiredTypes.has(doc.type));
 
   const applicableDocumentRows = documentRows.filter((row) => row.applicable);
-  const approvedRequiredCount = applicableDocumentRows.filter((row) => row.status === "APPROVED").length;
-  const missingRequiredCount = applicableDocumentRows.filter((row) => row.status === "MISSING").length;
+  const approvedRequiredCount = applicableDocumentRows.filter(
+    (row) => row.status === "APPROVED",
+  ).length;
+  const missingRequiredCount = applicableDocumentRows.filter(
+    (row) => row.status === "MISSING",
+  ).length;
   const documentsComplete =
     applicableDocumentRows.length > 0 && approvedRequiredCount === applicableDocumentRows.length;
 
@@ -266,16 +317,14 @@ export default async function OnboardingPage() {
   // The profile and payout tests live in ./readiness because the dashboard's
   // checklist renders the same two claims and used to disagree with this page
   // about both of them.
-  const missingProfile = missingProfileFieldKeys(seller).map((key) => t(`onboarding.profileFields.${key}`));
+  const missingProfile = missingProfileFieldKeys(seller).map((key) =>
+    t(`onboarding.profileFields.${key}`),
+  );
   const profileComplete = missingProfile.length === 0;
 
   const payoutReady = hasPayoutDetails(seller.bankDetails);
 
-  // Owners carry "*"; staff carry explicit grants. Used only to decide whether a
-  // step may be linked — every figure above is already scoped to this seller.
-  const grantedPermissions = membership.permissions ?? [];
-
-  const steps = [
+  const allSteps = [
     {
       id: "profile",
       label: t("onboarding.steps.profile.label"),
@@ -285,7 +334,9 @@ export default async function OnboardingPage() {
       state: (profileComplete ? "COMPLETE" : "IN_PROGRESS") as StepState,
       desc: profileComplete
         ? t("onboarding.steps.profile.complete")
-        : t("onboarding.steps.profile.missing", { fields: missingProfile.join(t("common.listSeparator")) }),
+        : t("onboarding.steps.profile.missing", {
+            fields: missingProfile.join(t("common.listSeparator")),
+          }),
     },
     {
       id: "documents",
@@ -310,7 +361,9 @@ export default async function OnboardingPage() {
       href: "/settings",
       permissions: ["settings.manage"],
       state: (payoutReady ? "COMPLETE" : "PENDING") as StepState,
-      desc: payoutReady ? t("onboarding.steps.payout.complete") : t("onboarding.steps.payout.missing"),
+      desc: payoutReady
+        ? t("onboarding.steps.payout.complete")
+        : t("onboarding.steps.payout.missing"),
     },
     {
       id: "products",
@@ -341,10 +394,21 @@ export default async function OnboardingPage() {
       state: (orderItemCount > 0 ? "COMPLETE" : "PENDING") as StepState,
       desc:
         orderItemCount > 0
-          ? t("onboarding.steps.firstOrder.received", { count: orderItemCount, n: String(orderItemCount) })
+          ? t("onboarding.steps.firstOrder.received", {
+              count: orderItemCount,
+              n: String(orderItemCount),
+            })
           : t("onboarding.steps.firstOrder.none"),
     },
   ];
+
+  // A readiness summary must not reveal records from an unassigned workspace.
+  // Restricted staff see their own steps, without an organization-wide meter
+  // that could disclose the hidden steps or claim the whole store is ready.
+  const steps = allSteps.filter((step) =>
+    sellerNavigationAllows(grantedPermissions, step.permissions),
+  );
+  const canSeeOverallProgress = steps.length === allSteps.length;
 
   // Derived from the real states above — never a literal.
   const completedSteps = steps.filter((step) => step.state === "COMPLETE").length;
@@ -358,7 +422,11 @@ export default async function OnboardingPage() {
   const nextStep = steps.find((step) => step.state !== "COMPLETE");
 
   return (
-    <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} permissions={membership.permissions}>
+    <SellerLayout
+      sellerName={seller.businessNameEn}
+      tier={seller.tier}
+      permissions={membership.permissions}
+    >
       <div className="max-w-2xl space-y-block">
         <PageHeader
           className="mb-0"
@@ -385,31 +453,41 @@ export default async function OnboardingPage() {
             and the answer was set at the same size as every step label under it.
             The console has no display rung by design; the figure ladder is where
             a console gets its range. */}
-        <FieldWell className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-            <div className="min-w-0">
-              <Eyebrow>{t("onboarding.overallProgress")}</Eyebrow>
-              <div className="mt-1">
-                <Num value={progress} unit="%" rank="hero" />
+        {canSeeOverallProgress && (
+          <FieldWell className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div className="min-w-0">
+                <Eyebrow>{t("onboarding.overallProgress")}</Eyebrow>
+                <div className="mt-1">
+                  <Num value={progress} unit="%" rank="hero" />
+                </div>
               </div>
+              <Meter
+                className="min-w-[12rem] flex-1"
+                value={completedSteps}
+                max={steps.length}
+                tone="accent"
+                size="lg"
+                label={t("onboarding.progressMeterLabel", {
+                  completed: String(completedSteps),
+                  total: String(steps.length),
+                })}
+              />
             </div>
-            <Meter
-              className="min-w-[12rem] flex-1"
-              value={completedSteps}
-              max={steps.length}
-              tone="accent"
-              size="lg"
-              label={t("onboarding.progressMeterLabel", { completed: String(completedSteps), total: String(steps.length) })}
-            />
-          </div>
-          <Dateline className="mt-2">
-            {t("onboarding.stepsComplete", { completed: String(completedSteps), total: String(steps.length) })}
-            {blockedSteps > 0 ? ` · ${t("onboarding.blockedByPlatform", { n: String(blockedSteps) })}` : ""}
-            {nextStep
-              ? ` · ${t("onboarding.nextIs", { step: nextStep.label.toLowerCase() })}`
-              : ` · ${t("onboarding.nothingOutstanding")}`}
-          </Dateline>
-        </FieldWell>
+            <Dateline className="mt-2">
+              {t("onboarding.stepsComplete", {
+                completed: String(completedSteps),
+                total: String(steps.length),
+              })}
+              {blockedSteps > 0
+                ? ` · ${t("onboarding.blockedByPlatform", { n: String(blockedSteps) })}`
+                : ""}
+              {nextStep
+                ? ` · ${t("onboarding.nextIs", { step: nextStep.label.toLowerCase() })}`
+                : ` · ${t("onboarding.nothingOutstanding")}`}
+            </Dateline>
+          </FieldWell>
+        )}
 
         {/* Step list. It is a SEQUENCE, not five equal rows: the first step that
             is not complete carries the brass drawn rule down its inline start —
@@ -449,7 +527,12 @@ export default async function OnboardingPage() {
                 {/* One neutral chip carrying the state's ink, rather than four
                     background hues. Ten colours carrying zero information is the
                     loudest amateur signal in the product. */}
-                <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-pill bg-neutral-soft", cfg.ink)}>
+                <span
+                  className={cn(
+                    "grid h-9 w-9 shrink-0 place-items-center rounded-pill bg-neutral-soft",
+                    cfg.ink,
+                  )}
+                >
                   {step.state === "COMPLETE" ? (
                     <CheckCircle className="h-4 w-4" aria-hidden="true" />
                   ) : step.state === "BLOCKED" ? (
@@ -473,20 +556,37 @@ export default async function OnboardingPage() {
                     {/* Rank, not colour: the step you are on is a size step up
                         from the four around it. Two adjacent ranks that differ
                         only in colour are the same rank. */}
-                    <p className={cn(isCurrent ? "u-h3 text-ink-1" : "u-ui font-medium text-ink-1")}>{step.label}</p>
-                    <StatusPill tone={cfg.tone}>{t(`onboarding.stepState.${step.state}`)}</StatusPill>
+                    <p
+                      className={cn(isCurrent ? "u-h3 text-ink-1" : "u-ui font-medium text-ink-1")}
+                    >
+                      {step.label}
+                    </p>
+                    <StatusPill tone={cfg.tone}>
+                      {t(`onboarding.stepState.${step.state}`)}
+                    </StatusPill>
                   </div>
-                  <p className={cn("mt-0.5 text-ink-2", isCurrent ? "u-body" : "u-meta")}>{step.desc}</p>
+                  <p className={cn("mt-0.5 text-ink-2", isCurrent ? "u-body" : "u-meta")}>
+                    {step.desc}
+                  </p>
                 </div>
                 {/* A direction-implying icon must flip in Arabic. */}
-                {canOpen && <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-ink-3 rtl:rotate-180" aria-hidden="true" />}
+                {canOpen && (
+                  <ArrowRight
+                    className="mt-1 h-4 w-4 shrink-0 text-ink-3 rtl:rotate-180"
+                    aria-hidden="true"
+                  />
+                )}
               </>
             );
             return canOpen ? (
               <Link
                 key={step.id}
                 href={step.href}
-                className={cn(rowClass, rowFocus, "u-focus transition-colors duration-hover ease-standard hover:bg-ink-1/[0.03]")}
+                className={cn(
+                  rowClass,
+                  rowFocus,
+                  "u-focus transition-colors duration-hover ease-standard hover:bg-ink-1/[0.03]",
+                )}
               >
                 {body}
               </Link>
@@ -500,11 +600,13 @@ export default async function OnboardingPage() {
 
         {/* Required documents — one row per required DocumentType, status from the database. */}
         <Surface rung={2} className="overflow-hidden">
-          <div className="border-b border-hairline px-4 pt-4 pb-3">
+          <div className="border-b border-hairline px-4 pb-3 pt-4">
             <SectionHeader
               className="mb-0"
               title={t("onboarding.requiredDocuments")}
-              dateline={t("onboarding.requiredDateline", { notOnFile: t("onboarding.docStatus.MISSING") })}
+              dateline={t("onboarding.requiredDateline", {
+                notOnFile: t("onboarding.docStatus.MISSING"),
+              })}
               action={
                 <Button variant="link" size="sm" asChild>
                   <Link href={DOCUMENT_CENTER_HREF}>{t("onboarding.documentCenter")}</Link>
@@ -520,7 +622,10 @@ export default async function OnboardingPage() {
                   notOnFile: t("onboarding.docStatus.MISSING"),
                   center: t("onboarding.documentCenter"),
                   link: (chunks) => (
-                    <Link href={DOCUMENT_UPLOAD_HREF} className="u-focus rounded-nested font-medium text-primary-ink underline">
+                    <Link
+                      href={canUploadDocuments ? DOCUMENT_UPLOAD_HREF : DOCUMENT_CENTER_HREF}
+                      className="u-focus rounded-nested font-medium text-primary-ink underline"
+                    >
                       {chunks}
                     </Link>
                   ),
@@ -554,13 +659,17 @@ export default async function OnboardingPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="u-ui font-medium text-ink-1">{doc.label}</p>
-                      {!doc.applicable && <StatusPill tone="neutral">{t("onboarding.notRequired")}</StatusPill>}
+                      {!doc.applicable && (
+                        <StatusPill tone="neutral">{t("onboarding.notRequired")}</StatusPill>
+                      )}
                     </div>
                     <p className="u-meta mt-0.5 text-ink-2">{doc.why}</p>
                     {doc.row && (
                       <p className="u-meta mt-1 truncate text-ink-3">
                         <span className="u-mono">{doc.row.fileName}</span> ·{" "}
-                        {t("onboarding.filedOn", { date: doc.row.uploadedAt.toISOString().slice(0, 10) })}
+                        {t("onboarding.filedOn", {
+                          date: doc.row.uploadedAt.toISOString().slice(0, 10),
+                        })}
                         {doc.row.expiryDate
                           ? ` · ${t("onboarding.expiresOn", { date: doc.row.expiryDate.toISOString().slice(0, 10) })}`
                           : ""}
@@ -604,7 +713,9 @@ export default async function OnboardingPage() {
                   return (
                     <div key={doc.id} className="flex items-center justify-between gap-3 px-4 py-3">
                       <div className="min-w-0">
-                        <p className="u-ui font-medium text-ink-1">{documentTypeLabel(doc.type, t)}</p>
+                        <p className="u-ui font-medium text-ink-1">
+                          {documentTypeLabel(doc.type, t)}
+                        </p>
                         <p className="u-meta u-mono truncate text-ink-3">{doc.fileName}</p>
                       </div>
                       <StatusPill tone={cfg.tone} className="shrink-0">
@@ -625,8 +736,14 @@ export default async function OnboardingPage() {
                 headline={t("onboarding.empty.headline")}
                 body={t("onboarding.empty.body", { seller: seller.businessNameEn })}
                 action={
-                  <Button variant="primary" size="sm" asChild>
-                    <Link href={DOCUMENT_UPLOAD_HREF}>{t("onboarding.empty.action")}</Link>
+                  <Button variant={canUploadDocuments ? "primary" : "secondary"} size="sm" asChild>
+                    <Link href={canUploadDocuments ? DOCUMENT_UPLOAD_HREF : DOCUMENT_CENTER_HREF}>
+                      {t(
+                        canUploadDocuments
+                          ? "onboarding.empty.action"
+                          : "onboarding.documentCenter",
+                      )}
+                    </Link>
                   </Button>
                 }
               />

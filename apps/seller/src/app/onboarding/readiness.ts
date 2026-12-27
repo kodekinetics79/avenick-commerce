@@ -34,7 +34,7 @@ export function missingProfileFieldKeys(seller: ProfileFields): ProfileFieldKey[
   return [
     seller.businessNameAr?.trim() ? null : ("businessNameAr" as const),
     seller.description?.trim() ? null : ("description" as const),
-    seller.logo ? null : ("logo" as const),
+    seller.logo?.trim() ? null : ("logo" as const),
   ].filter((field): field is ProfileFieldKey => field !== null);
 }
 
@@ -57,15 +57,15 @@ export function missingProfileFields(seller: ProfileFields): string[] {
 }
 
 /**
- * Prisma surfaces both SQL NULL and JSON null as `null`, and an empty object is
- * not usable settlement information either — so require at least one key before
- * claiming payout details exist.
+ * Presence check for the complete legacy record or encrypted v2 envelope.
+ * Metadata alone and partially populated records are not payout details. This
+ * does not decrypt private fields or certify the account with a payment provider.
  */
 export function hasPayoutDetails(bankDetails: unknown): boolean {
-  return (
-    bankDetails !== null &&
-    typeof bankDetails === "object" &&
-    !Array.isArray(bankDetails) &&
-    Object.keys(bankDetails as Record<string, unknown>).length > 0
-  );
+  if (!bankDetails || typeof bankDetails !== "object" || Array.isArray(bankDetails)) return false;
+  const row = bankDetails as Record<string, unknown>;
+  const fields = row.version === 2
+    ? ["ibanCiphertext", "bankNameCiphertext", "accountNameCiphertext", "updatedAt"]
+    : ["iban", "bankName", "accountName"];
+  return fields.every((field) => typeof row[field] === "string" && row[field].trim().length > 0);
 }

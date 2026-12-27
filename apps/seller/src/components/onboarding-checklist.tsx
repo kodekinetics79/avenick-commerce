@@ -27,7 +27,7 @@ export async function OnboardingChecklist({
   permissions?: string[];
 }) {
   const t = await getTranslations("sellerShell.onboarding");
-  const [activeProductCount, documents, paidOrderCount] = await Promise.all([
+  const [activeProductCount, storedDocuments, paidOrderCount] = await Promise.all([
     // deletedAt: null, matching /onboarding's identical count. Without it a
     // seller whose only product had been deleted was told this step was done —
     // an unearned tick is a fabricated claim like any other, and the two pages
@@ -36,7 +36,7 @@ export async function OnboardingChecklist({
     db.product.count({ where: { sellerId: seller.id, deletedAt: null, status: "ACTIVE" } }),
     db.sellerDocument.findMany({
       where: { sellerId: seller.id },
-      select: { type: true, status: true, expiryDate: true, uploadedAt: true },
+      select: { type: true, status: true, reviewedBy: true, reviewedAt: true, expiryDate: true, uploadedAt: true },
     }),
     db.orderItem.count({ where: { sellerId: seller.id, order: { paymentStatus: "PAID" } } }),
   ]);
@@ -45,6 +45,13 @@ export async function OnboardingChecklist({
   const payoutReady = hasPayoutDetails(seller.bankDetails);
   const can = (permission: string) => permissions?.includes("*") === true || permissions?.includes(permission) === true;
   const now = new Date();
+  // Match the admin evidence gate before selecting the governing renewal:
+  // an imported APPROVED label is not a recorded review.
+  const documents = storedDocuments.map((document) =>
+    document.status === "APPROVED" && (!document.reviewedBy || !document.reviewedAt)
+      ? { ...document, status: "PENDING_REVIEW" as const }
+      : document,
+  );
   const governingDocuments = selectGoverningDocuments(documents, now);
   const requiredDocumentTypes = [
     "COMMERCIAL_REGISTRATION",
