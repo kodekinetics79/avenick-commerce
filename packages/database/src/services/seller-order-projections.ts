@@ -33,7 +33,9 @@ export async function getSellerOrderProjections(
           where: { sellerId },
           include: { product: { include: { images: { where: { isPrimary: true }, take: 1 } } } },
         },
-        statusHistory: { orderBy: { createdAt: "desc" }, take: 1 },
+        // Marketplace history can contain another seller's free text and actor.
+        // Only the aggregate milestone and its timestamp belong in this view.
+        statusHistory: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, createdAt: true } },
       },
     }),
     db.order.count({ where }),

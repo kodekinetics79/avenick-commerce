@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "../client";
-import { requireCurrentCompanyActor } from "./checkout-invariants";
+import { lockUserCommerceRows, requireCurrentCompanyActor } from "./checkout-invariants";
 
 export type CustomerReturnSelection = { orderItemId: string; quantity: number };
 const money = (value: number) => Number(value.toFixed(2));
@@ -35,6 +35,16 @@ export async function createCustomerReturnRequests(input: {
       if (ownership.userId !== input.userId || ownership.companyId !== null) {
         throw new Error("RETURN_ORDER_NOT_FOUND");
       }
+      // A session can outlive suspension or erasure. Share the account fence
+      // with those writers and resolve authority inside the return transaction.
+      await lockUserCommerceRows(tx, [input.userId]);
+      const actor = await tx.user.findUnique({
+        where: { id: input.userId },
+        select: { status: true, deletedAt: true },
+      });
+      if (!actor || actor.status !== "ACTIVE" || actor.deletedAt) {
+        throw new Error("RETURN_BUYER_AUTHORITY_REQUIRED");
+      }
     } else if (ownership.type === "B2B" && ownership.companyId) {
       try {
         await requireCurrentCompanyActor(tx, {
@@ -58,7 +68,7 @@ export async function createCustomerReturnRequests(input: {
       include: {
         items: {
           where: { id: { in: ids } },
-          select: { id: true, sellerId: true, quantity: true, total: true, vatAmount: true },
+          select: { id: true, sellerId: true, quantity: true, total: true, vatAmount: true, status: true },
         },
         returnRequests: { where: { status: { not: "REJECTED" } }, select: { sellerId: true } },
       },
@@ -66,6 +76,9 @@ export async function createCustomerReturnRequests(input: {
     if (!order) throw new Error("RETURN_ORDER_NOT_FOUND");
     if (order.status !== "DELIVERED") throw new Error("RETURN_ORDER_NOT_DELIVERED");
     if (order.items.length !== ids.length) throw new Error("RETURN_ITEM_NOT_FOUND");
+    // The aggregate alone is insufficient for legacy/partially closed orders.
+    // Cancelled, already refunded, or returned lines cannot authorize a refund.
+    if (order.items.some((item) => item.status !== "DELIVERED")) throw new Error("RETURN_ITEM_NOT_FOUND");
 
     const existingSellers = new Set(order.returnRequests.map((request) => request.sellerId));
     const selectedBySeller = new Map<string, Array<{

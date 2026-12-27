@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   returnCreate: vi.fn(),
   auditCreate: vi.fn(),
   requireCurrentCompanyActor: vi.fn(),
+  lockUserCommerceRows: vi.fn(),
+  userFindUnique: vi.fn(),
 }));
 
 const tx = {
@@ -16,6 +18,7 @@ const tx = {
   returnRequest: { create: mocks.returnCreate },
   auditLog: { create: mocks.auditCreate },
   companyMember: { findFirst: vi.fn() },
+  user: { findUnique: mocks.userFindUnique },
 };
 
 vi.mock("../client", () => ({
@@ -23,6 +26,7 @@ vi.mock("../client", () => ({
 }));
 vi.mock("../services/checkout-invariants", () => ({
   requireCurrentCompanyActor: mocks.requireCurrentCompanyActor,
+  lockUserCommerceRows: mocks.lockUserCommerceRows,
 }));
 
 import { createCustomerReturnRequests } from "../services/customer-returns";
@@ -33,6 +37,7 @@ describe("customer return ownership", () => {
     mocks.transaction.mockImplementation(async (work: (client: typeof tx) => unknown) => work(tx));
     mocks.executeRaw.mockResolvedValue(1);
     mocks.auditCreate.mockResolvedValue({});
+    mocks.userFindUnique.mockResolvedValue({ status: "ACTIVE", deletedAt: null });
   });
 
   it("preserves an owning buyer's B2C return", async () => {
@@ -45,7 +50,7 @@ describe("customer return ownership", () => {
     mocks.orderFindFirst.mockResolvedValue({
       id: "order-b2c",
       status: "DELIVERED",
-      items: [{ id: "item-1", sellerId: "seller-1", quantity: 2, total: 210, vatAmount: 10 }],
+      items: [{ id: "item-1", sellerId: "seller-1", quantity: 2, total: 210, vatAmount: 10, status: "DELIVERED" }],
       returnRequests: [],
     });
     mocks.returnCreate.mockResolvedValue({
@@ -111,7 +116,7 @@ describe("customer return ownership", () => {
     mocks.orderFindFirst.mockResolvedValue({
       id: "order-b2b",
       status: "DELIVERED",
-      items: [{ id: "item-1", sellerId: "seller-1", quantity: 1, total: 105, vatAmount: 5 }],
+      items: [{ id: "item-1", sellerId: "seller-1", quantity: 1, total: 105, vatAmount: 5, status: "DELIVERED" }],
       returnRequests: [],
     });
     mocks.returnCreate.mockResolvedValue({

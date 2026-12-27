@@ -116,6 +116,12 @@ export async function POST(req: NextRequest) {
     if (code === "RETURN_ORDER_NOT_DELIVERED") {
       return NextResponse.json({ success: false, error: "Only delivered orders can be returned." }, { status: 400 });
     }
+    if (code === "RETURN_BUYER_AUTHORITY_REQUIRED") {
+      return NextResponse.json(
+        { success: false, error: "An active buyer account is required for this return." },
+        { status: 403 },
+      );
+    }
     if (code === "RETURN_COMPANY_MEMBERSHIP_REQUIRED") {
       return NextResponse.json(
         { success: false, error: "An active company membership is required for this return." },

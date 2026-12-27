@@ -162,7 +162,8 @@ export async function setReturnStatus(opts: {
     const activeSellerActor = actor && ["SELLER_OWNER", "SELLER_STAFF"].includes(actor.role)
       && sellerId === target.sellerId && (actor.role === "SELLER_OWNER"
         ? actor.sellerProfile?.status === "ACTIVE" && !actor.sellerProfile.deletedAt
-        : membership?.isActive && membership.seller.status === "ACTIVE" && !membership.seller.deletedAt && membership.permissions.includes("returns.manage"));
+        : membership?.isActive && membership.seller.status === "ACTIVE" && !membership.seller.deletedAt
+          && (membership.permissions.includes("*") || membership.permissions.includes("returns.manage")));
     if (!actor || actor.status !== "ACTIVE" || actor.deletedAt || (!platformAdmin && !activeSellerActor)) {
       throw new Error("Current return-management authority is required");
     }
@@ -176,16 +177,22 @@ export async function setReturnStatus(opts: {
 
     const sellerMaximum = target.order.items
       .filter((item) => item.sellerId === target.sellerId)
-      .reduce((sum, item) => sum + Number(item.total), 0);
+      .reduce((sum, item) => sum.plus(item.total), new Prisma.Decimal(0)).toNumber();
     // Customer-created returns persist the exact selected line/quantity value in
     // refundAmount. Legacy/admin-created returns without a preset retain the
-    // seller-line ceiling.
-    const authorizedMaximum = target.refundAmount ? Number(target.refundAmount) : sellerMaximum;
+    // seller-line ceiling. Stored legacy values are not authority to exceed
+    // that ceiling. Reject malformed presets rather than silently changing the
+    // amount represented by the supplied bank/provider evidence.
+    const authorizedMaximum = target.refundAmount === null ? sellerMaximum : Number(target.refundAmount);
     const refundAmount = opts.refundAmount ?? authorizedMaximum;
-    if (opts.status === "REFUNDED" && (!Number.isFinite(refundAmount) || refundAmount <= 0)) {
+    if (opts.status === "REFUNDED" && (
+      !Number.isFinite(sellerMaximum) || sellerMaximum <= 0 ||
+      !Number.isFinite(authorizedMaximum) || authorizedMaximum <= 0 ||
+      !Number.isFinite(refundAmount) || refundAmount <= 0
+    )) {
       throw new Error("A positive refund amount is required to refund a return");
     }
-    if (opts.status === "REFUNDED" && refundAmount > authorizedMaximum) {
+    if (opts.status === "REFUNDED" && (authorizedMaximum > sellerMaximum || refundAmount > authorizedMaximum)) {
       throw new Error("Refund amount cannot exceed the selected return quantity");
     }
     if (

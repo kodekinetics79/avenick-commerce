@@ -164,7 +164,8 @@ export async function advanceSellerOrderItemsInTx(tx: Prisma.TransactionClient, 
       });
     }
 
-    await tx.auditLog.create({
+    // A serialized retry is a no-op, not a second status change.
+    if (sellerItems.some((item) => item.status !== input.status)) await tx.auditLog.create({
       data: {
         actorId: input.actorId,
         sellerId: input.sellerId,

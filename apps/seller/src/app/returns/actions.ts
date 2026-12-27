@@ -7,6 +7,19 @@ import { requireSellerActionPermission as requireSellerPermission } from "@/lib/
 import { db, setReturnStatus as applyReturnStatus } from "@avenick/database";
 
 const STATUSES = ["REQUESTED", "APPROVED", "REJECTED", "IN_TRANSIT", "RECEIVED", "REFUNDED"] as const;
+const PUBLIC_WORKFLOW_ERRORS = new Set([
+  "Return request not found",
+  "Current return-management authority is required",
+  "Completed refunds require a gateway or bank refund reference",
+  "A positive refund amount is required to refund a return",
+  "Refund amount cannot exceed the selected return quantity",
+  "An itemized return must refund the exact selected line quantities",
+]);
+
+function isPublicWorkflowError(message: string) {
+  return PUBLIC_WORKFLOW_ERRORS.has(message) ||
+    /^Cannot move a (requested|approved|rejected|in_transit|received|refunded) return to (requested|approved|rejected|in_transit|received|refunded)$/.test(message);
+}
 
 export async function setReturnStatus(id: string, status: (typeof STATUSES)[number], formData?: FormData) {
   // The permission gate stays the first thing this action does. Nothing — not
@@ -44,14 +57,10 @@ export async function setReturnStatus(id: string, status: (typeof STATUSES)[numb
       ...(typeof resolution === "string" && resolution.trim() ? { resolution: resolution.trim() } : {}),
     });
   } catch (error) {
-    // Surface the workflow's own reason — the RETURN_TRANSITIONS state machine
-    // rejects illegal moves with a message worth showing. That reason is written
-    // by @avenick/database and is not in this app's message tree, so it is shown
-    // verbatim rather than replaced by a vaguer translated sentence: a stated
-    // refusal in English beats a softened one in Arabic. Only the fallback, when
-    // the workflow gives no reason at all, is translated.
+    // Only known business refusals belong in a URL/flash message. Prisma and
+    // infrastructure exceptions may include query arguments or connection data.
     failure =
-      error instanceof Error && error.message.trim()
+      error instanceof Error && isPublicWorkflowError(error.message)
         ? error.message
         : t("returns.action.updateFailed");
   }

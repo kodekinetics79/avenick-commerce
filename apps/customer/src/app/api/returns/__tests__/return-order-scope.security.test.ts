@@ -112,4 +112,14 @@ describe("personal return boundaries", () => {
 
     expect(response.status).toBe(403);
   });
+
+  it("reports revoked personal buyer authority as forbidden with a safe message", async () => {
+    mocks.createReturns.mockRejectedValue(new Error("RETURN_BUYER_AUTHORITY_REQUIRED"));
+    const response = await POST(new NextRequest("https://storefront.test/api/returns", {
+      method: "POST",
+      body: JSON.stringify({ orderId: "order-b2c", reason: "Damaged item", items: [{ orderItemId: "item-1", quantity: 1 }] }),
+    }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ success: false, error: "An active buyer account is required for this return." });
+  });
 });

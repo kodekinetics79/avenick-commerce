@@ -23,6 +23,7 @@ import { assertMatchingIdempotencyFingerprint } from "./commerce-governance";
 import { VAT_RATES } from "@avenick/utils";
 import type { Prisma, OrderStatus, Country, Currency, PaymentMethod } from "@prisma/client";
 import { quoteShipping } from "./shipping-zones";
+import { getSellerOrderProjections } from "./seller-order-projections";
 
 // Prisma interactive-transaction client — the subset of the client available
 // inside db.$transaction(async (tx) => ...). Lets commission accrual join an
@@ -752,29 +753,5 @@ const RELEASE_STATUSES: OrderStatus[] = ["CANCELLED", "REFUNDED", "RETURNED"];
 // advanceSellerFulfillment in seller-fulfillment.ts.
 
 export async function getOrdersForSeller(sellerId: string, params: { page?: number; limit?: number; status?: OrderStatus }) {
-  const { page = 1, limit = 20, status } = params;
-  const skip = (page - 1) * limit;
-
-  const where: Prisma.OrderWhereInput = {
-    items: { some: { sellerId } },
-    ...(status && { status }),
-  };
-
-  const [orders, total] = await Promise.all([
-    db.order.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: { createdAt: "desc" },
-      include: {
-        items: { where: { sellerId }, include: { product: { include: { images: { where: { isPrimary: true }, take: 1 } } } } },
-        user: { select: { firstName: true, lastName: true, email: true } },
-        company: { select: { nameEn: true, nameAr: true } },
-        statusHistory: { orderBy: { createdAt: "desc" }, take: 1 },
-      },
-    }),
-    db.order.count({ where }),
-  ]);
-
-  return { orders, total, page, limit, totalPages: Math.ceil(total / limit) };
+  return getSellerOrderProjections(sellerId, params);
 }

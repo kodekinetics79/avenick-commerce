@@ -22,6 +22,7 @@ import { useToast } from "@/components/toast";
 import { bulkUpdateOrderStatus } from "@/app/orders/actions";
 import { ActionReport, type ActionReportData } from "@/components/products/action-report";
 import { orderChannelTone, orderStatusMeta } from "@/components/orders/status-meta";
+import { csvCell } from "@/components/products/csv";
 
 export type OrderRow = {
   id: string;
@@ -36,10 +37,6 @@ export type OrderRow = {
   status: string;
 };
 
-function csvCell(v: unknown) {
-  const s = String(v ?? "");
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 function exportCsv(rows: OrderRow[], filename: string, headers: string[]) {
   const lines = [headers.join(",")];
   for (const r of rows) {

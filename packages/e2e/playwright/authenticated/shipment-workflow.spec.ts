@@ -117,3 +117,45 @@ test("seller creates and updates shipment details on an isolated order", async (
     await db.category.deleteMany({ where: { id: category.id } });
   }
 });
+
+// The order exporter handles buyer-controlled names, so quoting alone is not
+// enough: spreadsheet formula cells must remain inert when the CSV is opened.
+test("seller order CSV export neutralizes buyer-supplied spreadsheet formulas", async ({ page }) => {
+  test.setTimeout(120_000);
+  const target = new URL(process.env.DATABASE_URL || "postgresql://invalid");
+  if (process.env.E2E_ALLOW_CERTIFICATION_WRITES !== "1" || !["localhost", "127.0.0.1", "::1", "[::1]"].includes(target.hostname)) {
+    throw new Error("Order export certification requires explicit writes and a local disposable database");
+  }
+  const stamp = `export-${Date.now()}`;
+  const seller = await db.sellerProfile.findFirstOrThrow({ where: { user: { email: PERSONAS.sellerOwner.email } } });
+  const buyer = await db.user.create({ data: { email: `${stamp}@test.invalid`, firstName: "=1+1", lastName: "CSV", role: "CONSUMER", status: "ACTIVE" } });
+  const category = await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: stamp } });
+  let productId = "", orderId = "";
+  try {
+    const product = await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: stamp, slug: stamp, nameEn: stamp, nameAr: stamp, status: "ACTIVE" } });
+    productId = product.id;
+    const order = await db.order.create({ data: { orderNumber: stamp, userId: buyer.id, type: "B2C", status: "CONFIRMED", currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {}, items: { create: { productId, sellerId: seller.id, sku: stamp, nameEn: stamp, nameAr: stamp, quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED" } } } });
+    orderId = order.id;
+    await signIn(page, PERSONAS.sellerOwner, SEED_PASSWORD);
+    await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/);
+    await page.waitForLoadState("networkidle", { timeout: 30_000 });
+    await page.goto(url("seller", "/orders"));
+    await expect(page.getByRole("link", { name: stamp, exact: true })).toBeVisible();
+    await page.waitForLoadState("networkidle", { timeout: 30_000 });
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Export these rows" }).click(),
+    ]);
+    const { readFile } = await import("node:fs/promises");
+    const csv = await readFile((await download.path())!, "utf8");
+    const row = csv.split("\n").find((line) => line.startsWith(`${stamp},`));
+    expect(row).toBeTruthy();
+    expect(row).toContain(",'=1+1 CSV,");
+    expect(row).not.toContain(",=1+1 CSV,");
+  } finally {
+    if (orderId) await db.order.deleteMany({ where: { id: orderId } });
+    if (productId) await db.product.deleteMany({ where: { id: productId } });
+    await db.category.deleteMany({ where: { id: category.id } });
+    await db.user.deleteMany({ where: { id: buyer.id } });
+  }
+});
