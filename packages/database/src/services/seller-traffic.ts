@@ -20,7 +20,7 @@ import type { OrderStatus, ProductStatus } from "@prisma/client";
  * problem. The two look identical on a revenue chart and call for opposite work.
  */
 
-/** The window these figures describe. Matches the performance score's month scale. */
+/** UTC calendar days, including today, covered by the traffic report. */
 export const LISTING_TRAFFIC_WINDOW_DAYS = 30;
 
 export interface ListingTrafficRow {
@@ -35,7 +35,7 @@ export interface ListingTrafficRow {
   /** Sales in the reporting currency only. Null when this listing sold in none of it. */
   orderedProductSales: number | null;
   /**
-   * Units ordered per view, 0..1 — or null when there were no views.
+   * Units ordered per view, which can exceed 1 — or null when there were no views.
    *
    * Null, never zero. "0% conversion" is a claim that people looked and did not
    * buy; a listing nobody has seen has not converted badly, it has not been
@@ -74,7 +74,7 @@ export function rankByUnconvertedAttention(rows: readonly ListingTrafficRow[]): 
     if (a.conversion === null) return 1;
     if (b.conversion === null) return -1;
     // Most views, worst conversion, first.
-    const wasted = (row: ListingTrafficRow) => row.views * (1 - (row.conversion ?? 0));
+    const wasted = (row: ListingTrafficRow) => row.views * (1 - Math.min(1, row.conversion ?? 0));
     return wasted(b) - wasted(a) || b.views - a.views || a.sku.localeCompare(b.sku);
   });
 }
@@ -102,7 +102,8 @@ export async function loadSellerListingTraffic(
 ): Promise<SellerListingTraffic> {
   const windowDays = options.windowDays ?? LISTING_TRAFFIC_WINDOW_DAYS;
   const now = options.now ?? new Date();
-  const since = new Date(now.getTime() - windowDays * 86_400_000);
+  // View signals are day buckets: give orders the same UTC start boundary.
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - windowDays + 1));
 
   const products = await db.product.findMany({
     where: { sellerId, deletedAt: null },
@@ -116,7 +117,7 @@ export async function loadSellerListingTraffic(
   const [viewBuckets, lines] = await Promise.all([
     db.productViewSignal.groupBy({
       by: ["productId"],
-      where: { productId: { in: productIds }, bucketDate: { gte: since } },
+      where: { productId: { in: productIds }, bucketDate: { gte: since, lte: now } },
       _sum: { views: true },
     }),
     // Read as lines rather than grouped: the money column needs each line's
@@ -125,9 +126,9 @@ export async function loadSellerListingTraffic(
       where: {
         sellerId,
         productId: { in: productIds },
-        createdAt: { gte: since },
+        createdAt: { gte: since, lte: now },
         status: { not: "CANCELLED" },
-        order: { status: { notIn: UNCOUNTED_ORDER_STATUSES } },
+        order: { paymentStatus: "PAID", status: { notIn: UNCOUNTED_ORDER_STATUSES } },
       },
       select: { productId: true, quantity: true, total: true, order: { select: { currency: true } } },
     }),
@@ -171,9 +172,8 @@ export async function loadSellerListingTraffic(
       views,
       unitsOrdered,
       orderedProductSales: salesByProduct.has(product.id) ? salesByProduct.get(product.id)! : null,
-      // Capped at 1: one session can order several units, and a ratio above
-      // 100% reads as a broken number rather than as a very good listing.
-      conversion: views > 0 ? Math.min(1, unitsOrdered / views) : null,
+      // This is units per view, not the probability of a visitor buying.
+      conversion: views > 0 ? unitsOrdered / views : null,
     });
   }
 
@@ -188,7 +188,7 @@ export async function loadSellerListingTraffic(
       views: totalViews,
       unitsOrdered: totalUnits,
       orderedProductSales: currency ? totalSales : null,
-      conversion: totalViews > 0 ? Math.min(1, totalUnits / totalViews) : null,
+      conversion: totalViews > 0 ? totalUnits / totalViews : null,
     },
     currency,
     excludedLineCount,

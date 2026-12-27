@@ -55,7 +55,7 @@ export default async function AnalyticsPage() {
   const traffic = await loadSellerListingTraffic(seller.id).catch(() => null);
 
   const allItems = await db.orderItem.findMany({
-    where: { sellerId: seller.id, order: { status: { notIn: ["CANCELLED", "PENDING_PAYMENT"] } } },
+    where: { sellerId: seller.id, status: { not: "CANCELLED" }, order: { paymentStatus: "PAID", status: { notIn: ["CANCELLED", "PENDING_PAYMENT"] } } },
     include: {
       order: { select: { id: true, createdAt: true, currency: true } },
       product: { select: { nameEn: true, category: { select: { nameEn: true } } } },
@@ -92,15 +92,15 @@ export default async function AnalyticsPage() {
   }
 
   // Top products
-  const byProduct = new Map<string, { revenue: number; units: number }>();
+  const byProduct = new Map<string, { name: string; revenue: number; units: number }>();
   for (const i of items) {
-    const k = i.product?.nameEn ?? i.nameEn;
-    const cur = byProduct.get(k) ?? { revenue: 0, units: 0 };
+    const k = i.productId;
+    const cur = byProduct.get(k) ?? { name: i.product?.nameEn ?? i.nameEn, revenue: 0, units: 0 };
     cur.revenue += Number(i.total);
     cur.units += i.quantity;
     byProduct.set(k, cur);
   }
-  const topProducts = [...byProduct.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.revenue - a.revenue).slice(0, 6);
+  const topProducts = [...byProduct.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.revenue - a.revenue).slice(0, 6);
   const topMax = Math.max(1, ...topProducts.map((p) => p.revenue));
 
   // Revenue by category
@@ -192,7 +192,7 @@ export default async function AnalyticsPage() {
                 title={t("top.title")}
                 dateline={t("top.dateline", { currency: currency ?? "" })}
                 rows={topProducts}
-                getRowKey={(product) => product.name}
+                getRowKey={(product) => product.id}
                 columns={[
                   { key: "name", label: t("top.columns.product"), render: (product) => <span className="truncate">{product.name}</span> },
                   {

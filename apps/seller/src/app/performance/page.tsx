@@ -6,6 +6,7 @@ import {
   MIN_ORDER_ITEMS_FOR_SCORE,
   MIN_RFQS_FOR_SCORE,
   PERFORMANCE_WINDOW_DAYS,
+  PUBLIC_PRODUCT_REVIEW_WHERE,
 } from "@avenick/database";
 import {
   CellGrid,
@@ -45,7 +46,7 @@ export default async function PerformancePage() {
 
   const [sellerOrders, deliveredShipments, returnsCount, threads, performance, reviews] = await Promise.all([
     db.order.findMany({ where: { items: { some: { sellerId: seller.id } } }, select: { createdAt: true } }),
-    db.shipment.findMany({ where: { sellerId: seller.id, status: "DELIVERED", promisedBy: { not: null } }, select: { deliveredAt: true, promisedBy: true } }),
+    db.shipment.findMany({ where: { sellerId: seller.id, status: "DELIVERED", deliveredAt: { not: null }, promisedBy: { not: null } }, select: { deliveredAt: true, promisedBy: true } }),
     db.returnRequest.count({ where: { sellerId: seller.id } }),
     db.messageThread.findMany({ where: { sellerId: seller.id, firstResponseAt: { not: null } }, select: { createdAt: true, firstResponseAt: true } }),
     // The real score (paid lines shipped, listing health, current compliance
@@ -56,7 +57,7 @@ export default async function PerformancePage() {
     // SellerProfile.rating / reviewCount are columns nothing in the application
     // writes (the seed no longer does either), so they are not a measurement. The rating is
     // aggregated from the reviews buyers actually left on this seller's products.
-    db.productReview.aggregate({ where: { product: { sellerId: seller.id } }, _avg: { rating: true }, _count: { _all: true } }),
+    db.productReview.aggregate({ where: { ...PUBLIC_PRODUCT_REVIEW_WHERE, product: { sellerId: seller.id } }, _avg: { rating: true }, _count: { _all: true } }),
   ]);
   const reviewCount = reviews._count._all;
 

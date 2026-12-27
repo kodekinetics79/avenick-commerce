@@ -22,7 +22,10 @@ export async function GET() {
       db.sellerDocument.count({
         where: {
           sellerId: ctx.seller.id,
-          expiryDate: { gte: new Date(), lte: new Date(Date.now() + 30 * 86400000) },
+          // Match the dashboard/document center: rejected and superseded
+          // history is not actionable, and expiry at now is already expired.
+          status: { in: ["APPROVED", "EXPIRED", "PENDING_REVIEW"] },
+          expiryDate: { gt: new Date(), lte: new Date(Date.now() + 30 * 86_400_000) },
         },
       }),
       countSellerActionableRfqInvitations(ctx.seller.id),

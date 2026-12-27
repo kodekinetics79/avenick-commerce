@@ -414,38 +414,36 @@ export function canonicalPayoutReference(value: string): { reference: string; ke
   return { reference, key: reference.toUpperCase() };
 }
 
-/**
- * WARNING — not currency-safe. `SellerPayout.amount` and
- * `SellerFinancialAdjustment.amount` each carry their own `currency`, and this
- * function sums and subtracts across all of them as floats, so
- * `netSettlementPosition` is meaningless for a seller trading in more than one
- * currency (the platform holds no FX rates). It is currently rendered on no
- * page; its shape is asserted by
- * `__tests__/finance-refund-settlement-concurrency.pg.integration.test.ts`.
- * Group by `currency` — as `getFinanceOverview` now does — before wiring it to
- * any view or credit decision.
- */
+/** Seller settlement position by currency. Legacy scalars are null for mixed currencies. */
 export async function getSellerFinancialPosition(sellerId: string) {
   const [payable, receivable] = await Promise.all([
-    db.sellerPayout.aggregate({
+    db.sellerPayout.groupBy({
+      by: ["currency"],
       where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } },
-      _sum: { amount: true },
-      _count: { _all: true },
+      _sum: { amount: true }, _count: { _all: true },
     }),
-    db.sellerFinancialAdjustment.aggregate({
-      where: { sellerId, status: "OPEN" },
-      _sum: { amount: true },
-      _count: { _all: true },
+    db.sellerFinancialAdjustment.groupBy({
+      by: ["currency"], where: { sellerId, status: "OPEN" },
+      _sum: { amount: true }, _count: { _all: true },
     }),
   ]);
-  const payableAmount = Number(payable._sum.amount ?? 0);
-  const receivableAmount = Math.abs(Number(receivable._sum.amount ?? 0));
+  const currencies = [...new Set([...payable, ...receivable].map(row => row.currency))].sort();
+  const byCurrency = currencies.map(currency => {
+    const p = payable.find(row => row.currency === currency);
+    const r = receivable.find(row => row.currency === currency);
+    const payableAmount = p?._sum.amount ?? ZERO;
+    const receivableAmount = (r?._sum.amount ?? ZERO).abs();
+    return { currency, payableAmount, receivableAmount,
+      payableCount: p?._count._all ?? 0, receivableCount: r?._count._all ?? 0,
+      netSettlementPosition: payableAmount.sub(receivableAmount) };
+  });
   return {
-    payableAmount,
-    payableCount: payable._count._all,
-    receivableAmount,
-    receivableCount: receivable._count._all,
-    netSettlementPosition: payableAmount - receivableAmount,
+    byCurrency,
+    payableAmount: byCurrency.length > 1 ? null : Number(byCurrency[0]?.payableAmount ?? 0),
+    receivableAmount: byCurrency.length > 1 ? null : Number(byCurrency[0]?.receivableAmount ?? 0),
+    netSettlementPosition: byCurrency.length > 1 ? null : Number(byCurrency[0]?.netSettlementPosition ?? 0),
+    payableCount: payable.reduce((sum, row) => sum + row._count._all, 0),
+    receivableCount: receivable.reduce((sum, row) => sum + row._count._all, 0),
   };
 }
 

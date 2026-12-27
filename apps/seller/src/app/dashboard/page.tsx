@@ -79,7 +79,8 @@ export default async function DashboardPage() {
     db.sellerDocument.count({
       where: {
         sellerId: seller.id,
-        expiryDate: { gte: new Date(), lte: new Date(Date.now() + 30 * 86_400_000) },
+        status: { in: ["APPROVED", "EXPIRED", "PENDING_REVIEW"] },
+        expiryDate: { gt: new Date(), lte: new Date(Date.now() + 30 * 86_400_000) },
       },
     }),
     // "Open RFQs" is the part of the /messages inbox that still wants a quote:
@@ -97,17 +98,8 @@ export default async function DashboardPage() {
     computeSellerPerformanceScore(seller.id),
   ]);
 
-  // getSellerDashboard sums order-line totals and pending payouts across every
-  // currency the seller trades in, and this page used to print both of them as
-  // "AED". A cross-currency sum labelled with one currency is a figure that
-  // exists in no ledger — the same defect /analytics fixed by computing in the
-  // seller's most-used currency. Neither sum can be attributed to a currency
-  // here without changing what the service returns, so the figure is shown
-  // without a currency code and the dateline beneath it says exactly why.
-  const amount = (value: number) =>
-    new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
-      value,
-    );
+  const amount = (rows: Array<{ currency: string; amount: unknown }>) =>
+    rows.map(row => formatCurrency(Number(row.amount), row.currency as never)).join(" · ") || "—";
 
   // Everything the seller can clear themselves. A count of zero carries no
   // information, so a cleared item leaves the panel rather than sitting there as
@@ -139,9 +131,7 @@ export default async function DashboardPage() {
       href: "/documents",
       icon: FileCheck,
       chip: "warning" as const,
-      // The count above is every document row carrying an expiry date inside the
-      // window, whatever its review status — so attention.expiring.note says the
-      // documents are "on file" and does not claim they are all approved.
+      // Match /documents: rejected and superseded history is not expiry work.
       note: t("dashboard.attention.expiring.note"),
     },
   ].filter((item) => item.value > 0);
@@ -408,7 +398,7 @@ export default async function DashboardPage() {
           <CellGrid cols={{ base: 2, lg: 4 }}>
             <Stat
               label={t("dashboard.trading.revenue.label")}
-              value={amount(Number(dash.monthRevenue))}
+              value={amount(dash.monthRevenueByCurrency)}
               rank="section"
               icon={Wallet}
               note={t("dashboard.trading.revenue.note")}
@@ -424,7 +414,7 @@ export default async function DashboardPage() {
             />
             <Stat
               label={t("dashboard.trading.pendingPayout.label")}
-              value={amount(Number(dash.pendingPayoutAmount))}
+              value={amount(dash.pendingPayoutByCurrency)}
               icon={CreditCard}
               note={t("dashboard.trading.pendingPayout.note")}
               href="/payouts"

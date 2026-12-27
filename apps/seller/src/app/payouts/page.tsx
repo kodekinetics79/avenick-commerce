@@ -224,8 +224,9 @@ export default async function PayoutsPage() {
               label: t("payouts.history.col.gross"),
               numeric: true,
               render: (p) => {
+                if (p.items.length === 0) return <span className="text-ink-3">—</span>;
                 const gross = p.items.reduce((s, i) => s + Number(i.amount), 0);
-                return <span className="text-ink-2">{money(gross || Number(p.amount), p.currency)}</span>;
+                return <span className="text-ink-2">{money(gross, p.currency)}</span>;
               },
             },
             {
@@ -234,6 +235,7 @@ export default async function PayoutsPage() {
               numeric: true,
               hideOnMobile: true,
               render: (p) => {
+                if (p.items.length === 0) return <span className="text-ink-3">—</span>;
                 const comm = p.items.reduce((s, i) => s + Number(i.commission), 0);
                 // A true minus sign rather than a hyphen, and the metadata ink
                 // rather than red: a commission deduction is the agreed terms

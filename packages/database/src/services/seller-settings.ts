@@ -1,4 +1,4 @@
-import { AuditAction, Prisma, type OrderStatus, type RFQStatus } from "@prisma/client";
+import { AuditAction, Prisma, type OrderStatus } from "@prisma/client";
 import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { db } from "../index";
 import { requireCurrentSellerActor } from "./checkout-invariants";
@@ -388,16 +388,14 @@ export function scoreFromSignals(signals: SellerPerformanceSignals): SellerPerfo
  * a return is a separate signal, not a fulfilment failure.
  */
 const SHIPPED_OR_LATER: OrderStatus[] = ["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "RETURN_REQUESTED", "RETURNED"];
-const RFQ_NOT_ASKED: RFQStatus[] = ["DRAFT", "CANCELLED"];
 
 /**
- * Gather the raw signals. Order lines carry their own status once the seller
- * starts fulfilling them, but admin-driven order moves are written to the
- * parent order only, so both levels are consulted for "shipped".
+ * Gather seller-owned signals. Parent order status cannot prove that a
+ * particular seller shipped its lines in a multi-seller order.
  */
 export async function loadSellerPerformanceSignals(sellerId: string, now = new Date()): Promise<SellerPerformanceSignals> {
   const since = new Date(now.getTime() - PERFORMANCE_WINDOW_DAYS * 86_400_000);
-  const inWindow = { sellerId, createdAt: { gte: since } };
+  const inWindow = { sellerId, createdAt: { gte: since, lte: now } };
   // Only what a buyer actually paid for can be held against the seller.
   const paidLine: Prisma.OrderItemWhereInput = {
     ...inWindow,
@@ -405,39 +403,41 @@ export async function loadSellerPerformanceSignals(sellerId: string, now = new D
     order: { paymentStatus: "PAID", status: { not: "CANCELLED" } },
   };
 
-  const [paidLines, shippedLines, rfqsInWindow, activeProducts, healthyProducts, currentDocuments] = await Promise.all([
+  const [paidLines, shippedLines, quotedRfqs, activeProducts, healthyProducts, currentDocuments] = await Promise.all([
     db.orderItem.count({ where: paidLine }),
     db.orderItem.count({
       where: {
         AND: [
           paidLine,
-          { OR: [{ status: { in: SHIPPED_OR_LATER } }, { order: { status: { in: SHIPPED_OR_LATER } } }] },
+          { status: { in: SHIPPED_OR_LATER } },
         ],
       },
     }),
-    db.rFQRequest.count({ where: { ...inWindow, status: { notIn: RFQ_NOT_ASKED } } }),
+    db.rFQQuote.findMany({
+      where: { sellerId, status: { not: "DRAFT" }, submittedAt: { gte: since, lte: now }, rfq: { status: { notIn: ["DRAFT", "CANCELLED"] } } },
+      distinct: ["rfqId"], select: { rfqId: true },
+    }),
     db.product.count({ where: { sellerId, status: "ACTIVE", deletedAt: null } }),
     db.product.count({ where: { sellerId, status: "ACTIVE", deletedAt: null, issues: { none: { resolvedAt: null } } } }),
-    // Newest upload per document type is the seller's current document; the
-    // rows it replaced are history, not compliance state.
+    // A pending renewal does not retire reviewed approval. Superseded
+    // approvals have already been marked REJECTED by the review service.
     db.sellerDocument.findMany({
       where: { sellerId },
-      distinct: ["type"],
-      orderBy: { uploadedAt: "desc" },
-      select: { status: true, expiryDate: true },
+      select: { type: true, status: true, expiryDate: true, reviewedBy: true },
     }),
   ]);
 
-  const approvedCurrent = currentDocuments.filter(
-    (document) => document.status === "APPROVED" && (document.expiryDate === null || document.expiryDate.getTime() > now.getTime()),
-  ).length;
+  const approvedTypes = new Set(currentDocuments.filter(
+    document => document.status === "APPROVED" && document.reviewedBy !== null
+      && (document.expiryDate === null || document.expiryDate.getTime() > now.getTime()),
+  ).map(document => document.type));
 
   return {
     orderItemsInWindow: paidLines,
-    rfqsInWindow,
+    rfqsInWindow: quotedRfqs.length,
     fulfilment: { good: shippedLines, total: paidLines },
     listing: { good: healthyProducts, total: activeProducts },
-    compliance: { good: approvedCurrent, total: currentDocuments.length },
+    compliance: { good: approvedTypes.size, total: new Set(currentDocuments.map(document => document.type)).size },
   };
 }
 
