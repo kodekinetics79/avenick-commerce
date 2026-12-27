@@ -12,6 +12,12 @@ const LANDING_ROUTES: ReadonlyArray<[string, string]> = [
   ["documents.view", "/documents"],
   ["documents.manage", "/documents"],
   ["support.view", "/support/tickets"],
+  ["shipments.view", "/shipments"],
+  ["shipments.manage", "/shipments"],
+  ["returns.view", "/returns"],
+  ["returns.manage", "/returns"],
+  ["analytics.view", "/analytics"],
+  ["settings.manage", "/settings"],
 ];
 
 export function sellerLandingRoute(permissions: readonly string[]) {

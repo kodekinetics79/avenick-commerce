@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, createHmac } from "node:crypto";
 import { hashSellerPassword, isSellerRegistrationConflictError, registerSeller } from "@avenick/database";
-import { RegisterSellerSchema } from "@avenick/types";
+import { SellerRegistrationSchema } from "@/app/register/schema";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 
@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
     }
     const body: unknown = bodyResult.data;
 
-    const parsed = RegisterSellerSchema.safeParse(body);
+    const parsed = SellerRegistrationSchema.safeParse(body);
     if (!parsed.success) {
       // `fieldErrors` lets the form mark the offending inputs; `error` is the
       // sentence it can show as-is.

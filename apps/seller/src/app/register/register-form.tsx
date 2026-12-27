@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Building2, UserRound } from "lucide-react";
 import { Button, Divider, Eyebrow, Field, Input, Textarea } from "@avenick/ui";
-import { COUNTRY_VALUES, LANGUAGE_VALUES, RegisterSellerSchema } from "@avenick/types/schemas";
+import { COUNTRY_VALUES, LANGUAGE_VALUES } from "@avenick/types/schemas";
+import { SellerRegistrationSchema } from "./schema";
 import { getCountryName } from "@avenick/utils";
 
 /**
@@ -211,7 +212,7 @@ export function RegisterForm({ termsUrl }: { termsUrl: string | null }) {
     setFieldErrors({});
 
     const candidate: Record<string, unknown> = { ...form, acceptTerms };
-    const parsed = RegisterSellerSchema.safeParse(candidate);
+    const parsed = SellerRegistrationSchema.safeParse(candidate);
     if (!parsed.success) {
       const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
