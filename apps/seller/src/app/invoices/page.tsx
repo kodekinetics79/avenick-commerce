@@ -3,6 +3,9 @@ import { requireSellerPermission } from "@/lib/auth";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { db } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency } from "@avenick/utils";
+import { getLocale, getTranslations } from "next-intl/server";
+import { platformName } from "@avenick/utils/portal-config";
+import { formatCalendarDate } from "@/lib/localized-date";
 import {
   Button,
   CellGrid,
@@ -15,10 +18,10 @@ import {
 } from "@avenick/ui";
 import { CheckCircle, Clock, Download, FileText } from "lucide-react";
 
-export const metadata = { title: "Invoices" };
-
-const fmt = (d: Date) =>
-  d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+export async function generateMetadata() {
+  const t = await getTranslations("sellerRelations.invoices");
+  return { title: t("metaTitle") };
+}
 
 /** An unsupported code is printed verbatim rather than dressed in another currency's symbol. */
 function money(amount: number, currency: string): string {
@@ -39,6 +42,8 @@ function perCurrency(rows: Array<{ currency: string; amount: number }>): string 
 
 export default async function InvoicesPage() {
   const { seller, membership } = await requireSellerPermission("finance.view");
+  const t = await getTranslations("sellerRelations.invoices");
+  const locale = await getLocale();
 
   const invoices = await db.taxInvoice.findMany({
     // Exact legal supplier scope. "Order contains one of my lines" is not an
@@ -64,7 +69,7 @@ export default async function InvoicesPage() {
   // this page used to derive from it are gone — they were invented terms.
   const rows = invoices.map((inv) => ({
     id: inv.id,
-    invoiceNo: inv.invoiceNo ?? "Not issued",
+    invoiceNo: inv.invoiceNo ?? t("notIssued"),
     orderNumber: inv.order.orderNumber,
     buyer:
       inv.order.company?.nameEn ?? `${inv.order.user.firstName} ${inv.order.user.lastName}`.trim(),
@@ -92,13 +97,13 @@ export default async function InvoicesPage() {
       <div className="space-y-block">
         <PageHeader
           className="mb-0"
-          eyebrow="Finance"
-          title="Invoices"
-          description="Seller-scoped drafts and ZATCA-accepted tax invoices for your order lines."
+          eyebrow={t("eyebrow")}
+          title={t("title")}
+          description={t("description")}
           // LAW E, and it is the whole reason this page can be trusted: the
           // figures are this seller's slice of each order, in the invoice's own
           // currency, summed per currency and never converted.
-          dateline="Your legal-supplier slice only · accepted means reported or cleared by ZATCA · totals are never converted · the hundred newest records"
+          dateline={t("dateline")}
         />
 
         {/* Two cells in one hairline-divided panel rather than two coloured
@@ -107,20 +112,20 @@ export default async function InvoicesPage() {
             state is carried by the chip, which resolves in both themes. */}
         <CellGrid cols={{ base: 1, sm: 2 }}>
           <Stat
-            label="Accepted tax invoices"
+            label={t("accepted")}
             value={totalPaid}
             rank="section"
             icon={CheckCircle}
             chip={paidRows.length > 0 ? "success" : "neutral"}
-            note={`${paidRows.length} invoice${paidRows.length === 1 ? "" : "s"} reported or cleared by ZATCA.`}
+            note={t("acceptedNote", { rows: String(paidRows.length) })}
           />
           <Stat
-            label="Not yet accepted"
+            label={t("unpaid")}
             value={totalUnpaid}
             rank="section"
             icon={Clock}
             chip={unpaidRows.length > 0 ? "warning" : "neutral"}
-            note={`${unpaidRows.length} draft, ready, rejected or failed invoice${unpaidRows.length === 1 ? "" : "s"}.`}
+            note={t("unpaidNote", { rows: String(unpaidRows.length) })}
           />
         </CellGrid>
 
@@ -128,19 +133,19 @@ export default async function InvoicesPage() {
           rows={rows}
           getRowKey={(row) => row.id}
           density="compact"
-          dateline="Issued newest first · VAT and total are your lines only"
-          footer={`${rows.length} invoice${rows.length === 1 ? "" : "s"} · amounts are your lines on each order, in the invoice currency`}
+          dateline={t("tableDateline")}
+          footer={t("footer", { rows: String(rows.length) })}
           columns={[
             {
               key: "invoiceNo",
-              label: "Invoice",
+              label: t("invoice"),
               render: (row) => (
                 <span className="u-mono text-meta font-medium text-ink-1">{row.invoiceNo}</span>
               ),
             },
             {
               key: "orderNumber",
-              label: "Order",
+              label: t("order"),
               hideOnMobile: true,
               render: (row) => (
                 <span className="u-mono text-meta text-ink-3">{row.orderNumber}</span>
@@ -148,19 +153,19 @@ export default async function InvoicesPage() {
             },
             {
               key: "buyer",
-              label: "Buyer",
+              label: t("buyer"),
               render: (row) => <span className="block max-w-[16rem] truncate">{row.buyer}</span>,
             },
             {
               key: "vat",
-              label: "VAT",
+              label: t("vat"),
               numeric: true,
               hideOnMobile: true,
               render: (row) => <span className="text-ink-2">{money(row.vat, row.currency)}</span>,
             },
             {
               key: "total",
-              label: "Your share",
+              label: t("share"),
               numeric: true,
               render: (row) => (
                 <span className="font-medium text-ink-1">{money(row.total, row.currency)}</span>
@@ -168,11 +173,11 @@ export default async function InvoicesPage() {
             },
             {
               key: "issuedAt",
-              label: "Issued",
+              label: t("issued"),
               hideOnMobile: true,
               render: (row) => (
                 <span className="u-meta text-ink-2">
-                  {row.issuedAt ? fmt(row.issuedAt) : "Not issued"}
+                  {row.issuedAt ? formatCalendarDate(row.issuedAt, locale) : t("notIssued")}
                 </span>
               ),
             },
@@ -183,7 +188,7 @@ export default async function InvoicesPage() {
                 ["REPORTED", "CLEARED"].includes(row.status) ? (
                   <StatusPill tone="success">
                     <CheckCircle className="h-3 w-3" aria-hidden="true" />{" "}
-                    {row.status === "CLEARED" ? "Cleared" : "Reported"}
+                    {t(row.status === "CLEARED" ? "cleared" : "reported")}
                   </StatusPill>
                 ) : (
                   <StatusPill tone="warning">
@@ -202,11 +207,11 @@ export default async function InvoicesPage() {
                   <Button variant="link" size="sm" asChild>
                     <a href={`/api/invoices/${row.id}/xml`}>
                       <Download className="h-3 w-3" aria-hidden="true" /> XML
-                      <span className="sr-only"> for invoice {row.invoiceNo}</span>
+                      <span className="sr-only">{t("fileFor", { invoice: row.invoiceNo })}</span>
                     </a>
                   </Button>
                 ) : (
-                  <span className="u-meta text-ink-3">No file</span>
+                  <span className="u-meta text-ink-3">{t("noFile")}</span>
                 ),
             },
           ]}
@@ -214,25 +219,21 @@ export default async function InvoicesPage() {
             <EmptyState
               variant="certificate"
               glyph={<FileText />}
-              eyebrow="Nothing recorded"
-              headline="No tax invoice has been recorded against your orders."
+              eyebrow={t("emptyEyebrow")}
+              headline={t("emptyHeadline")}
               // Nothing issues tax invoices automatically today, so this states
               // what is recorded rather than promising when one will appear.
-              body="Invoices are written by the platform against orders that contain your lines. None exists yet, and nothing on this account is waiting to be issued."
+              body={t("emptyBody")}
               action={
                 <Button variant="secondary" size="sm" asChild>
-                  <Link href="/orders">Open your orders</Link>
+                  <Link href="/orders">{t("openOrders")}</Link>
                 </Button>
               }
             />
           }
         />
 
-        <Dateline>
-          A tax invoice carries the order's currency. Where this account has invoiced in more than
-          one, the figures above are listed per currency rather than added together — a
-          cross-currency sum is a number that exists in no ledger.
-        </Dateline>
+        <Dateline>{t("currencyNote")}</Dateline>
       </div>
     </SellerLayout>
   );

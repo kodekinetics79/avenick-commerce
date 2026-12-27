@@ -37,14 +37,18 @@ export function ArchiveListing({ productId, productName }: ArchiveListingProps) 
   function archive() {
     setError(null);
     startTransition(async () => {
-      const result = await archiveProductAction(productId);
-      if (result.ok) {
-        toast({ title: t("archive.doneToast"), variant: "success" });
-        router.push("/products");
-        router.refresh();
-        return;
+      try {
+        const result = await archiveProductAction(productId);
+        if (result.ok) {
+          toast({ title: t("archive.doneToast"), variant: "success" });
+          router.push("/products");
+          router.refresh();
+          return;
+        }
+        setError(result.error);
+      } catch {
+        setError(t("archive.errors.unconfirmed"));
       }
-      setError(result.error);
       setConfirming(false);
     });
   }

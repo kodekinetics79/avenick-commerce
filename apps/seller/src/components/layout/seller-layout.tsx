@@ -885,7 +885,7 @@ export function SellerLayout({
             activeHref={activeHref}
             sellerName={sellerName}
             tier={tier}
-            performance={performance}
+            performance={can(["analytics.view"]) ? performance : undefined}
             issueCount={issueCount}
             unreadMessages={unreadMessages}
             canManageSettings={can(["settings.manage"])}
@@ -922,12 +922,19 @@ export function SellerLayout({
               navigation still closes on arrival rather than on the click. Enter on
               a focused link raises a click too, so this works from the keyboard. */}
           <div
-            onClick={(event) => {
+            onClickCapture={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               const link = (event.target as HTMLElement).closest("a");
               if (!link) return;
               const href = link.getAttribute("href");
-              if (href && new URL(href, window.location.origin).pathname === pathname)
-                setSidebarOpen(false);
+              if (!href) return;
+              const destination = new URL(href, window.location.origin);
+              if (destination.pathname !== pathname) return;
+              // Stop Next's same-URL navigation before Link handles the click:
+              // its scroll/focus reset otherwise races the drawer's focus return.
+              // Changed filters or anchors still navigate normally.
+              if (destination.href === window.location.href) event.preventDefault();
+              setSidebarOpen(false);
             }}
           >
             <SidebarBody
@@ -938,7 +945,7 @@ export function SellerLayout({
               activeHref={activeHref}
               sellerName={sellerName}
               tier={tier}
-              performance={performance}
+              performance={can(["analytics.view"]) ? performance : undefined}
               issueCount={issueCount}
               unreadMessages={unreadMessages}
               canManageSettings={can(["settings.manage"])}
@@ -1012,7 +1019,7 @@ export function SellerLayout({
                 labels={{ toDark: t("shell.themeToDark"), toLight: t("shell.themeToLight") }}
               />
               <NotificationBell />
-              <Link
+              {can(["rfqs.view"]) && <Link
                 href="/messages"
                 className="u-focus relative grid h-9 w-9 place-items-center rounded-nested text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
                 aria-label={
@@ -1034,7 +1041,7 @@ export function SellerLayout({
                     {unreadMessages > 9 ? "9+" : unreadMessages}
                   </span>
                 )}
-              </Link>
+              </Link>}
 
               <div className="relative" ref={accountRef}>
                 <button
@@ -1085,18 +1092,18 @@ export function SellerLayout({
                       </div>
                     )}
                     <div className="pt-1">
-                      <Link
+                      {can(["analytics.view"]) && <Link
                         href="/performance"
                         className="u-ui u-focus block rounded-nested px-3 py-2 text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
                       >
                         {t("shell.performance")}
-                      </Link>
-                      <Link
+                      </Link>}
+                      {can(["settings.manage"]) && <Link
                         href="/settings"
                         className="u-ui u-focus block rounded-nested px-3 py-2 text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
                       >
                         {t("shell.settings")}
-                      </Link>
+                      </Link>}
                       <button
                         type="button"
                         onClick={() => signOut({ callbackUrl: "/login" })}

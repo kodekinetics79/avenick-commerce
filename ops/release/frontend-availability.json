@@ -152,7 +152,8 @@
     },
     "seller": {
       "navigationSources": [
-        "apps/seller/src/components/layout/seller-layout.tsx"
+        "apps/seller/src/components/layout/seller-layout.tsx",
+        "apps/seller/src/components/command-palette.tsx"
       ],
       "screens": {
         "/dashboard": {
@@ -169,15 +170,15 @@
         },
         "/products": {
           "availability": "limited",
-          "limitation": "Seller creation and edits enter admin review; self-activation and tiered-price editing are unavailable."
+          "limitation": "Seller draft and review workflows are connected; material edits require admin review, while self-activation and tiered-price editing are unavailable."
         },
         "/products/new": {
           "availability": "limited",
-          "limitation": "Creates a review-pending listing; seller self-activation and inventory creation are unavailable."
+          "limitation": "Creates a draft or review-pending listing with permission-gated opening stock; seller self-activation is unavailable."
         },
         "/products/[id]/edit": {
           "availability": "limited",
-          "limitation": "Edits reset the listing to review pending; tiered-price editing is unavailable."
+          "limitation": "Material edits to approved listings return them to review; operational price and stock changes do not withdraw approval. Tiered-price editing is unavailable."
         },
         "/inventory": {
           "availability": "operational",
@@ -185,7 +186,7 @@
         },
         "/issues": {
           "availability": "limited",
-          "limitation": "Existing-SKU and create-or-update CSV imports; new rows enter review and cannot self-activate."
+          "limitation": "Seller listing-issue queue with capability-gated links to catalog and inventory corrections; CSV import is available from Products, and listings still require admin review."
         },
         "/orders": {
           "availability": "operational",
@@ -201,7 +202,7 @@
         },
         "/messages": {
           "availability": "limited",
-          "limitation": "RFQ inbox only; general buyer messaging is unavailable."
+          "limitation": "Seller RFQ inbox and existing conversation replies are connected; RFQ-linked replies are visible on the buyer RFQ page, while general threads are not visible to buyers."
         },
         "/quotes/submit": {
           "availability": "operational",
@@ -224,28 +225,28 @@
           "limitation": "Commission ledger and status display only."
         },
         "/documents": {
-          "availability": "unavailable",
-          "limitation": "Document register is visible; upload, view, and renewal actions are not connected."
+          "availability": "limited",
+          "limitation": "Permission-gated private document upload, view, and renewal are connected; direct uploads and signed viewing require configured storage, and approval remains an admin decision."
         },
         "/compliance": {
           "availability": "read_only",
-          "limitation": "Compliance status view only; onboarding document delivery is unavailable."
+          "limitation": "Seller compliance status and expiry view; authorized upload and renewal links lead to the Document Center when storage is configured. Approval remains an admin decision."
         },
         "/onboarding": {
           "availability": "read_only",
-          "limitation": "Database-derived onboarding progress only; document upload and review submission are unavailable."
+          "limitation": "Permission-filtered, database-derived readiness checklist with links to the Document Center and other granted workflows; it does not submit or approve a seller review."
         },
         "/support/tickets": {
           "availability": "limited",
           "limitation": "Seller-scoped ticket creation and conversation; platform replies are handled in the admin portal, with no notification delivery guarantee."
         },
         "/support/contact": {
-          "availability": "unavailable",
-          "limitation": "Screen explicitly reports that seller-to-admin messaging is not connected."
+          "availability": "read_only",
+          "limitation": "Explains the connected seller support ticket channel and links to ticket creation and conversations; no separate direct-message form or notification delivery guarantee."
         },
         "/settings": {
-          "availability": "read_only",
-          "limitation": "Seller profile and security state are visible; self-service changes and two-factor enrollment are unavailable."
+          "availability": "limited",
+          "limitation": "Permission-gated business profile editing and owner-only payout identity updates are connected; registration and platform decisions remain read-only, and two-factor enrollment is unavailable."
         },
         "/reports": {
           "availability": "read_only",

@@ -54,6 +54,7 @@ export function NotificationBell() {
   const [open, setOpen] = React.useState(false);
   const [items, setItems] = React.useState<Notif[]>([]);
   const [unread, setUnread] = React.useState(0);
+  const [loading, setLoading] = React.useState(true);
   const [loadFailed, setLoadFailed] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
@@ -62,9 +63,16 @@ export function NotificationBell() {
 
   const load = React.useCallback(async () => {
     const request = ++requestSequence.current;
+    setLoading(true);
     try {
       const r = await fetch("/api/notifications", { cache: "no-store" });
-      if (!r.ok) throw new Error(String(r.status));
+      if (!r.ok) {
+        if (request === requestSequence.current && (r.status === 401 || r.status === 403)) {
+          setItems([]);
+          setUnread(0);
+        }
+        throw new Error(String(r.status));
+      }
       const d = await r.json();
       if (request !== requestSequence.current) return;
       setItems(d.data?.items ?? []);
@@ -72,6 +80,8 @@ export function NotificationBell() {
       setLoadFailed(false);
     } catch {
       if (request === requestSequence.current) setLoadFailed(true);
+    } finally {
+      if (request === requestSequence.current) setLoading(false);
     }
   }, []);
 
@@ -123,6 +133,7 @@ export function NotificationBell() {
     } catch {
       setItems(previousItems);
       setUnread(previousUnread);
+      await load();
       toast({ title: t("markFailedTitle"), description: t("markFailedBody"), variant: "error" });
     }
   }
@@ -165,7 +176,7 @@ export function NotificationBell() {
         <Surface
           rung={4}
           id={panelId}
-          className="absolute end-0 top-full z-layer mt-1.5 w-80 max-w-[calc(100vw-2rem)] overflow-hidden"
+          className="fixed start-4 end-4 top-16 z-layer mt-1.5 w-auto max-w-[calc(100vw-2rem)] overflow-hidden sm:absolute sm:start-auto sm:end-0 sm:top-full sm:w-80"
         >
           <div className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3">
             <Eyebrow>{t("title")}</Eyebrow>
@@ -180,18 +191,22 @@ export function NotificationBell() {
             )}
           </div>
           <div className="scrollbar-thin max-h-[60vh] overflow-y-auto">
-            {loadFailed && items.length === 0 ? (
-              <EmptyState
-                className="px-4 py-10"
-                eyebrow={t("error.eyebrow")}
-                headline={t("error.headline")}
-                body={t("error.body")}
-                action={
-                  <Button variant="secondary" size="sm" onClick={load}>
-                    {t("error.retry")}
-                  </Button>
-                }
-              />
+            {loadFailed ? (
+              <div role="alert">
+                <EmptyState
+                  className="px-4 py-10"
+                  eyebrow={t("error.eyebrow")}
+                  headline={t("error.headline")}
+                  body={t("error.body")}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+                      {t("error.retry")}
+                    </Button>
+                  }
+                />
+              </div>
+            ) : loading && items.length === 0 ? (
+              <p role="status" className="u-ui px-4 py-10 text-center text-ink-2">{t("loading")}</p>
             ) : items.length === 0 ? (
               // The editorial blank, not a 32px greyed bell that reads as a fault.
               // It states precisely what is empty rather than congratulating anyone.

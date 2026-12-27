@@ -139,7 +139,14 @@ export default function SellerLoginPage() {
         </Surface>
       )}
 
-      <form onSubmit={handleLogin} className="space-y-4" aria-label={t("formLabel")} noValidate>
+      <form
+        method="post"
+        action="/login"
+        onSubmit={handleLogin}
+        className="space-y-4"
+        aria-label={t("formLabel")}
+        noValidate
+      >
         <Input
           ref={emailRef}
           id="login-email"

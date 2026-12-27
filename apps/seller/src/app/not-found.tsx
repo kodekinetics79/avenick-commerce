@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Button, Divider, EmptyState, Eyebrow } from "@avenick/ui";
 import { Compass } from "lucide-react";
+import { getTranslations } from "next-intl/server";
 
 /**
  * The 404.
@@ -18,22 +19,23 @@ import { Compass } from "lucide-react";
  * thing to do. No status code shouted at 48px: the code is metadata, and the
  * reader already knows the page is not there.
  */
-export default function NotFound() {
+export default async function NotFound() {
+  const t = await getTranslations("sellerRelations.notFound");
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-16">
       <Divider drawn on className="w-12" />
-      <Eyebrow className="mt-4">Seller Central · 404</Eyebrow>
+      <Eyebrow className="mt-4">{t("eyebrow")}</Eyebrow>
 
       <EmptyState
         className="mt-4"
         variant="certificate"
         glyph={<Compass />}
-        eyebrow="Not found"
-        headline="There is no page at this address in Seller Central."
-        body="It may have moved, or the link that brought you here may be out of date. Nothing on your account has changed."
+        eyebrow={t("title")}
+        headline={t("headline")}
+        body={t("body")}
         action={
           <Button variant="primary" size="sm" asChild>
-            <Link href="/dashboard">Back to your dashboard</Link>
+            <Link href="/">{t("action")}</Link>
           </Button>
         }
       />

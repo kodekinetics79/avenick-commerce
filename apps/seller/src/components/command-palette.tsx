@@ -23,7 +23,8 @@ import {
   CornerDownLeft,
   BarChart3,
   Plus,
-  Sparkles,
+  AlertTriangle,
+  LifeBuoy,
 } from "lucide-react";
 import { cn } from "@avenick/utils";
 import { Eyebrow, Surface } from "@avenick/ui";
@@ -159,6 +160,41 @@ const ITEMS: Item[] = [
     permissions: ["settings.manage"],
   },
   {
+    group: "goTo",
+    labelKey: "nav.items.listingIssues",
+    href: "/issues",
+    icon: AlertTriangle,
+    permissions: ["catalog.view", "catalog.manage"],
+  },
+  {
+    group: "goTo",
+    labelKey: "nav.items.submitQuote",
+    href: "/quotes/submit",
+    icon: FileQuestion,
+    permissions: ["quotes.submit"],
+  },
+  {
+    group: "goTo",
+    labelKey: "nav.items.onboarding",
+    href: "/onboarding",
+    icon: CheckSquare,
+    permissions: ["documents.view", "documents.manage"],
+  },
+  {
+    group: "goTo",
+    labelKey: "nav.items.tickets",
+    href: "/support/tickets",
+    icon: LifeBuoy,
+    permissions: ["support.view"],
+  },
+  {
+    group: "goTo",
+    labelKey: "nav.items.contactAdmin",
+    href: "/support/contact",
+    icon: MessageSquare,
+    permissions: ["support.view"],
+  },
+  {
     group: "actions",
     labelKey: "command.addProduct",
     href: "/products/new",
@@ -170,13 +206,6 @@ const ITEMS: Item[] = [
     labelKey: "command.viewRfqInbox",
     href: "/messages",
     icon: FileQuestion,
-    permissions: ["rfqs.view"],
-  },
-  {
-    group: "actions",
-    labelKey: "command.aiAssist",
-    href: "/messages?ai=1",
-    icon: Sparkles,
     permissions: ["rfqs.view"],
   },
 ];
@@ -307,6 +336,10 @@ export function CommandPalette({ permissions = [] }: { permissions?: readonly st
       (i) => i.label.toLowerCase().includes(s) || i.groupLabel.toLowerCase().includes(s),
     );
   }, [q, permissions, t]);
+
+  React.useEffect(() => {
+    if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, active, listId, filtered.length]);
 
   function go(item: Item & { label: string; groupLabel: string }) {
     setOpen(false);

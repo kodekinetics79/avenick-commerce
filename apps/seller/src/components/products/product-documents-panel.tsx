@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { AlertTriangle, CheckCircle2, FileText, Upload } from "lucide-react";
 import type { Country, DocumentStatus, DocumentType } from "@avenick/database";
 import { Button, Eyebrow, Field, Input, StatusPill, Surface, type PillTone } from "@avenick/ui";
@@ -53,6 +53,9 @@ export function ProductDocumentsPanel({
   uploadsEnabled: boolean;
 }) {
   const t = useTranslations("sellerCatalog.productDocuments");
+  const locale = useLocale();
+  const formatDate = (iso: string) => new Date(iso).toLocaleDateString(locale, { timeZone: "UTC" });
+  const now = Date.now();
   const router = useRouter();
   const typeId = useId();
   const fileId = useId();
@@ -165,19 +168,25 @@ export function ProductDocumentsPanel({
         </div>
       ) : (
         <ul className="divide-y divide-subtle border-y border-subtle">
-          {documents.map((document) => (
-            <li key={document.id} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-              <div className="min-w-0">
-                <p className="u-ui truncate font-medium text-ink-1">{document.fileName}</p>
-                <p className="u-meta text-ink-3">
-                  {t(`types.${document.type}`)} · {new Date(document.createdAt).toLocaleDateString()}
-                </p>
-                {document.validUntil && <p className="u-meta text-ink-2">{t("validUntil", { date: new Date(document.validUntil).toLocaleDateString() })}</p>}
-                {document.rejectionReason && <p className="u-meta mt-1 text-danger-ink">{document.rejectionReason}</p>}
-              </div>
-              <StatusPill tone={STATUS_TONE[document.status]}>{t(`status.${document.status}`)}</StatusPill>
-            </li>
-          ))}
+          {documents.map((document) => {
+            const status =
+              document.status === "APPROVED" && document.validUntil && new Date(document.validUntil).getTime() <= now
+                ? "EXPIRED"
+                : document.status;
+            return (
+              <li key={document.id} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                <div className="min-w-0">
+                  <p className="u-ui truncate font-medium text-ink-1">{document.fileName}</p>
+                  <p className="u-meta text-ink-3">
+                    {t(`types.${document.type}`)} · {formatDate(document.createdAt)}
+                  </p>
+                  {document.validUntil && <p className="u-meta text-ink-2">{t("validUntil", { date: formatDate(document.validUntil) })}</p>}
+                  {document.rejectionReason && <p className="u-meta mt-1 text-danger-ink">{document.rejectionReason}</p>}
+                </div>
+                <StatusPill tone={STATUS_TONE[status]}>{t(`status.${status}`)}</StatusPill>
+              </li>
+            );
+          })}
         </ul>
       )}
 

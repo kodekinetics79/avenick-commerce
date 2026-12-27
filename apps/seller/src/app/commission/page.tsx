@@ -3,7 +3,8 @@ import { SellerLayout } from "@/components/layout/seller-layout";
 import { platformName } from "@avenick/utils/portal-config";
 import { db, Prisma, type Currency } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
-import { format } from "date-fns";
+import { getLocale, getTranslations } from "next-intl/server";
+import { formatCalendarDate, formatMonth } from "@/lib/localized-date";
 import Link from "next/link";
 import {
   Button,
@@ -20,7 +21,10 @@ import {
 } from "@avenick/ui";
 import { Clock, CreditCard, Percent, Receipt } from "lucide-react";
 
-export const metadata = { title: "Commission" };
+export async function generateMetadata() {
+  const t = await getTranslations("sellerRelations.commission");
+  return { title: t("metaTitle") };
+}
 
 /** The record table is capped for page weight; every total on this page is computed over all rows. */
 const RECENT_LIMIT = 50;
@@ -60,6 +64,8 @@ type MonthRow = {
 
 export default async function CommissionPage() {
   const { seller, membership } = await requireSellerPermission("finance.view");
+  const t = await getTranslations("sellerRelations.commission");
+  const locale = await getLocale();
   const accountRate = seller.commissionRate;
 
   const [ledger, recent] = await Promise.all([
@@ -122,7 +128,7 @@ export default async function CommissionPage() {
     const month = months.get(key) ?? {
       key,
       ts: monthStart.getTime(),
-      period: format(monthStart, "MMM yyyy"),
+      period: formatMonth(monthStart, locale),
       currency: c.currency,
       charged: ZERO,
       reversed: ZERO,
@@ -144,7 +150,9 @@ export default async function CommissionPage() {
   }
 
   const currencyTotals = [...totalsByCurrency.values()].sort((a, b) => b.rows - a.rows);
-  const monthRows = [...months.values()].sort((a, b) => b.ts - a.ts || a.currency.localeCompare(b.currency));
+  const monthRows = [...months.values()].sort(
+    (a, b) => b.ts - a.ts || a.currency.localeCompare(b.currency),
+  );
   const unsettledRows = currencyTotals.reduce((sum, t) => sum + t.unsettledRows, 0);
   const multiCurrency = currencyTotals.length > 1;
 
@@ -156,8 +164,11 @@ export default async function CommissionPage() {
    * printed beside it.
    */
   const linesFor = (pick: (t: CurrencyTotals) => Prisma.Decimal): string => {
-    const lines = currencyTotals.filter((t) => !pick(t).isZero()).map((t) => money(pick(t), t.currency));
-    if (lines.length === 0 && currencyTotals.length > 0) return money(ZERO, currencyTotals[0].currency);
+    const lines = currencyTotals
+      .filter((t) => !pick(t).isZero())
+      .map((t) => money(pick(t), t.currency));
+    if (lines.length === 0 && currencyTotals.length > 0)
+      return money(ZERO, currencyTotals[0].currency);
     if (lines.length === 0) return "—";
     return lines.join(" · ");
   };
@@ -174,39 +185,24 @@ export default async function CommissionPage() {
    */
   const facts: { term: string; detail: React.ReactNode }[] = [
     {
-      term: "Your rate",
-      detail: `${formatRate(accountRate)}, stored on your seller account. No screen in the seller or admin portal edits it — it changes only when ${platformName()} updates your account record directly.`,
+      term: t("facts.rate"),
+      detail: t("factBodies.rate", { rate: formatRate(accountRate), platform: platformName() }),
     },
+    { term: t("facts.base"), detail: t("factBodies.base") },
+    { term: t("facts.when"), detail: t("factBodies.when") },
+    { term: t("facts.snapshot"), detail: t("factBodies.snapshot") },
+    { term: t("facts.refunds"), detail: t("factBodies.refunds") },
     {
-      term: "What it is charged on",
-      detail:
-        "Merchandise value excluding VAT: your lines on the order, each line total less its VAT. Shipping and VAT are outside the basis.",
-    },
-    {
-      term: "When it is recorded",
-      detail:
-        "Once per order, inside the same database transaction that confirms payment. A replayed payment confirmation skips the order rather than charging it twice.",
-    },
-    {
-      term: "Rate snapshot",
-      detail:
-        "The rate in force at that moment is copied onto the commission record. A later change to your account rate does not restate commissions already recorded, so the Rate column below is what was actually charged.",
-    },
-    {
-      term: "Refunds",
-      detail:
-        "A completed refund writes a negative commission record against the same order, reversing commission in proportion to the refunded merchandise.",
-    },
-    {
-      term: "Settlement",
+      term: t("facts.settlement"),
       detail: (
         <>
-          A record is marked settled when the payout covering its order is marked paid against a settlement reference.
-          Payout amounts, references and dates are on{" "}
-          <Link href="/payouts" className="u-focus rounded-nested font-medium text-primary-ink underline underline-offset-2">
-            Payouts
+          {t("factBodies.settlement")}{" "}
+          <Link
+            href="/payouts"
+            className="u-focus rounded-nested font-medium text-primary-ink underline underline-offset-2"
+          >
+            {t("payouts")}
           </Link>
-          .
         </>
       ),
     },
@@ -214,20 +210,27 @@ export default async function CommissionPage() {
 
   const settlementView = (settled: number, rows: number): { label: string; tone: PillTone } =>
     settled === rows
-      ? { label: "Settled", tone: "success" }
+      ? { label: t("settled"), tone: "success" }
       : settled === 0
-        ? { label: "Not settled", tone: "primary" }
-        : { label: `${settled} of ${rows} settled`, tone: "warning" };
+        ? { label: t("notSettled"), tone: "primary" }
+        : {
+            label: t("settledOf", { settled: String(settled), rows: String(rows) }),
+            tone: "warning",
+          };
 
   return (
-    <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} permissions={membership.permissions}>
+    <SellerLayout
+      sellerName={seller.businessNameEn}
+      tier={seller.tier}
+      permissions={membership.permissions}
+    >
       <div className="space-y-block">
         <PageHeader
           className="mb-0"
-          eyebrow="Finance"
-          title="Commission"
-          description={`The commission ${platformName()} has recorded against your orders, and the rate each record was charged at.`}
-          dateline="Every total is computed over all commission records on this account · amounts are listed per currency and never converted or added across them"
+          eyebrow={t("eyebrow")}
+          title={t("title")}
+          description={t("description", { platform: platformName() })}
+          dateline={t("dateline")}
         />
 
         {/* THE RATE LEADS. It is the one number that governs every other figure
@@ -236,31 +239,31 @@ export default async function CommissionPage() {
             this was — is a grid with no answer to "what am I looking at". */}
         <CellGrid cols={{ base: 2, lg: 4 }}>
           <Stat
-            label="Your commission rate"
+            label={t("rate")}
             value={formatRate(accountRate)}
             rank="section"
             icon={Percent}
             chip="neutral"
-            note="Applied when an order is paid, on merchandise value excluding VAT."
+            note={t("rateNote")}
           />
           <Stat
-            label="Net commission, year to date"
+            label={t("ytd")}
             value={linesFor((t) => t.netYtd)}
             icon={CreditCard}
-            note={`Charges less refund reversals since ${format(yearStart, "d MMM yyyy")}.`}
+            note={t("ytdNote", { date: formatCalendarDate(yearStart, locale) })}
           />
           <Stat
-            label="Net commission, lifetime"
+            label={t("lifetime")}
             value={linesFor((t) => t.netLifetime)}
             icon={Receipt}
-            note={`${ledger.length} commission record${ledger.length === 1 ? "" : "s"} on this account.`}
+            note={t("lifetimeNote", { rows: String(ledger.length) })}
           />
           <Stat
-            label="Not yet settled"
+            label={t("unsettled")}
             value={linesFor((t) => t.unsettled)}
             icon={Clock}
             chip={unsettledRows > 0 ? "warning" : "neutral"}
-            note={`${unsettledRows} record${unsettledRows === 1 ? "" : "s"} awaiting a paid payout.`}
+            note={t("unsettledNote", { rows: String(unsettledRows) })}
             href="/payouts"
             linkComponent={Link}
             className="focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
@@ -274,9 +277,9 @@ export default async function CommissionPage() {
           <summary className="u-focus">
             <span className="min-w-0">
               <Eyebrow as="span" className="block">
-                Reference
+                {t("reference")}
               </Eyebrow>
-              <span className="u-ui font-medium text-ink-1">How your commission is calculated</span>
+              <span className="u-ui font-medium text-ink-1">{t("how")}</span>
             </span>
             <span className="u-facet__chev" aria-hidden="true" />
           </summary>
@@ -290,9 +293,7 @@ export default async function CommissionPage() {
             ))}
           </dl>
           <Dateline className="border-t border-hairline pb-4 pt-3">
-            One rate per seller account is the whole of the commission model. There is no tiered or volume-based rate
-            schedule in the platform, and no reduced rate is available to earn: your account tier ({seller.tier}) is a
-            profile label and has no effect on the rate above.
+            {t("tierNote", { tier: seller.tier })}
           </Dateline>
         </Surface>
 
@@ -300,55 +301,61 @@ export default async function CommissionPage() {
           <EmptyState
             variant="certificate"
             glyph={<Receipt />}
-            eyebrow="Nothing recorded"
-            headline="No commission has been recorded against this account."
-            body={`A commission record is written once, inside the transaction that confirms payment on an order containing your lines. Your rate of ${formatRate(accountRate)} is on file and will be snapshotted onto the first record when one exists.`}
+            eyebrow={t("emptyEyebrow")}
+            headline={t("emptyHeadline")}
+            body={t("emptyBody", { rate: formatRate(accountRate) })}
             action={
               <Button variant="secondary" size="sm" asChild>
-                <Link href="/orders">Open your orders</Link>
+                <Link href="/orders">{t("openOrders")}</Link>
               </Button>
             }
           />
         ) : (
           <>
             <LedgerTable
-              title="Commission by month"
-              dateline="Charged and reversed amounts are the recorded commission itself, not your sales · a refund reversal is a credit back to you"
+              title={t("byMonth")}
+              dateline={t("byMonthDateline")}
               rows={monthRows}
               getRowKey={(month) => month.key}
               density="compact"
               columns={[
                 {
                   key: "period",
-                  label: "Period",
+                  label: t("period"),
                   render: (month) => (
                     <span className="whitespace-nowrap font-medium text-ink-1">
                       {month.period}
-                      {multiCurrency && <span className="u-meta ms-1.5 text-ink-3">{month.currency}</span>}
+                      {multiCurrency && (
+                        <span className="u-meta ms-1.5 text-ink-3">{month.currency}</span>
+                      )}
                     </span>
                   ),
                 },
-                { key: "rows", label: "Records", numeric: true, hideOnMobile: true },
+                { key: "rows", label: t("records"), numeric: true, hideOnMobile: true },
                 {
                   key: "rates",
-                  label: "Rate(s) charged",
+                  label: t("rates"),
                   hideOnMobile: true,
                   render: (month) =>
                     month.rates.size === 0 ? (
                       <span className="text-ink-3">—</span>
                     ) : (
-                      <span className="fig whitespace-nowrap text-ink-2">{[...month.rates].sort().join(", ")}</span>
+                      <span className="fig whitespace-nowrap text-ink-2">
+                        {[...month.rates].sort().join(", ")}
+                      </span>
                     ),
                 },
                 {
                   key: "charged",
-                  label: "Charged",
+                  label: t("charged"),
                   numeric: true,
-                  render: (month) => <span className="text-ink-2">{money(month.charged, month.currency)}</span>,
+                  render: (month) => (
+                    <span className="text-ink-2">{money(month.charged, month.currency)}</span>
+                  ),
                 },
                 {
                   key: "reversed",
-                  label: "Reversals",
+                  label: t("reversals"),
                   numeric: true,
                   hideOnMobile: true,
                   render: (month) =>
@@ -357,17 +364,25 @@ export default async function CommissionPage() {
                     ) : (
                       // A credit back to the seller. success ink, not a green
                       // wash: the sign is already carried by the leading plus.
-                      <span className="text-success-ink">+{money(month.reversed, month.currency)}</span>
+                      <span className="text-success-ink">
+                        +{money(month.reversed, month.currency)}
+                      </span>
                     ),
                 },
                 {
                   key: "net",
-                  label: "Net",
+                  label: t("net"),
                   numeric: true,
                   render: (month) => {
                     const net = month.charged.sub(month.reversed);
                     return (
-                      <span className={net.isNegative() ? "font-medium text-success-ink" : "font-medium text-ink-1"}>
+                      <span
+                        className={
+                          net.isNegative()
+                            ? "font-medium text-success-ink"
+                            : "font-medium text-ink-1"
+                        }
+                      >
                         {money(net, month.currency)}
                       </span>
                     );
@@ -375,7 +390,7 @@ export default async function CommissionPage() {
                 },
                 {
                   key: "settlement",
-                  label: "Settlement",
+                  label: t("settlement"),
                   align: "end",
                   render: (month) => {
                     const view = settlementView(month.settledRows, month.rows);
@@ -385,50 +400,57 @@ export default async function CommissionPage() {
               ]}
               empty={
                 <EmptyState
-                  eyebrow="Nothing recorded"
-                  headline="No month carries a commission record."
-                  body="A month appears here as soon as one of its orders is paid."
+                  eyebrow={t("emptyEyebrow")}
+                  headline={t("noMonthHeadline")}
+                  body={t("noMonthBody")}
                 />
               }
             />
 
             <LedgerTable
-              title="Commission records"
-              dateline="Commissionable value is recomputed from your lines on the order (line total minus VAT) · rate charged and commission are the values stored on the record itself"
+              title={t("recordsTitle")}
+              dateline={t("recordsDateline")}
               rows={recent}
               getRowKey={(record) => record.id}
               density="compact"
               footer={
                 recent.length === ledger.length
-                  ? `All ${ledger.length} record${ledger.length === 1 ? "" : "s"} shown. On a refund reversal the rate shown is the rate of the charge being reversed.`
-                  : `The ${recent.length} most recent of ${ledger.length} records; the totals above cover all of them. On a refund reversal the rate shown is the rate of the charge being reversed.`
+                  ? t("allRecords", { rows: String(ledger.length) })
+                  : t("recentRecords", {
+                      shown: String(recent.length),
+                      rows: String(ledger.length),
+                    })
               }
               columns={[
                 {
                   key: "createdAt",
-                  label: "Date",
+                  label: t("date"),
                   render: (record) => (
-                    <span className="u-meta whitespace-nowrap text-ink-2">{format(record.createdAt, "d MMM yyyy")}</span>
+                    <span className="u-meta whitespace-nowrap text-ink-2">
+                      {formatCalendarDate(record.createdAt, locale)}
+                    </span>
                   ),
                 },
                 {
                   key: "order",
-                  label: "Order",
-                  render: (record) => <span className="u-mono text-meta text-ink-2">{record.order.orderNumber}</span>,
+                  label: t("order"),
+                  render: (record) => (
+                    <span className="u-mono text-meta text-ink-2">{record.order.orderNumber}</span>
+                  ),
                 },
                 {
                   key: "type",
-                  label: "Type",
+                  label: t("type"),
                   render: (record) =>
                     record.amount.isNegative() ? (
-                      <StatusPill tone="success">Refund reversal</StatusPill>
+                      <StatusPill tone="success">{t("refundReversal")}</StatusPill>
                     ) : (
-                      <StatusPill tone="neutral">Commission</StatusPill>
+                      <StatusPill tone="neutral">{t("commission")}</StatusPill>
                     ),
                 },
                 {
                   key: "basis",
-                  label: "Commissionable (ex-VAT)",
+                  label: t("basis"),
                   numeric: true,
                   hideOnMobile: true,
                   render: (record) => {
@@ -440,44 +462,55 @@ export default async function CommissionPage() {
                     if (record.amount.isNegative() || record.order.items.length === 0) {
                       return <span className="text-ink-3">—</span>;
                     }
-                    const basis = record.order.items.reduce((sum, item) => sum.add(item.total.sub(item.vatAmount)), ZERO);
+                    const basis = record.order.items.reduce(
+                      (sum, item) => sum.add(item.total.sub(item.vatAmount)),
+                      ZERO,
+                    );
                     return <span className="text-ink-2">{money(basis, record.currency)}</span>;
                   },
                 },
                 {
                   key: "rate",
-                  label: "Rate charged",
+                  label: t("rateCharged"),
                   numeric: true,
                   hideOnMobile: true,
                   render: (record) => <span className="text-ink-2">{formatRate(record.rate)}</span>,
                 },
                 {
                   key: "amount",
-                  label: "Commission",
+                  label: t("commission"),
                   numeric: true,
                   render: (record) => (
-                    <span className={record.amount.isNegative() ? "font-medium text-success-ink" : "font-medium text-ink-1"}>
+                    <span
+                      className={
+                        record.amount.isNegative()
+                          ? "font-medium text-success-ink"
+                          : "font-medium text-ink-1"
+                      }
+                    >
                       {money(record.amount, record.currency)}
                     </span>
                   ),
                 },
                 {
                   key: "settledAt",
-                  label: "Settled",
+                  label: t("settledLabel"),
                   align: "end",
                   render: (record) =>
                     record.settledAt ? (
-                      <span className="u-meta whitespace-nowrap text-ink-2">{format(record.settledAt, "d MMM yyyy")}</span>
+                      <span className="u-meta whitespace-nowrap text-ink-2">
+                        {formatCalendarDate(record.settledAt, locale)}
+                      </span>
                     ) : (
-                      <span className="u-meta text-ink-3">Not yet</span>
+                      <span className="u-meta text-ink-3">{t("notYet")}</span>
                     ),
                 },
               ]}
               empty={
                 <EmptyState
-                  eyebrow="Nothing recorded"
-                  headline="No individual commission record exists."
-                  body="Records are written one per paid order containing your lines."
+                  eyebrow={t("emptyEyebrow")}
+                  headline={t("noRecordsHeadline")}
+                  body={t("noRecordsBody")}
                 />
               }
             />

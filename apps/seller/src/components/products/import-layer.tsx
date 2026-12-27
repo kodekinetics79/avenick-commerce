@@ -140,6 +140,8 @@ export function ImportLayer({
         <input
           ref={fileRef}
           type="file"
+          aria-label={t("import.dropzone.idle")}
+          disabled={pending}
           accept=".csv,text/csv"
           className="sr-only"
           onChange={(event) => {
