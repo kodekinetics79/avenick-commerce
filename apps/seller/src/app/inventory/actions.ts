@@ -1,21 +1,37 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { adjustInventory, db } from "@avenick/database";
 import { requireSellerActionPermission } from "@/lib/auth";
 import { z } from "zod";
 
 const AdjustmentSchema = z.object({
-  expectedQty: z.number().int().min(0).max(10_000_000),
+  // This is a concurrency token for an existing row, not a movement input.
+  // Large historical rows must remain correctable; the requested quantity and
+  // the resulting absolute quantity are bounded separately below.
+  expectedQty: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   quantity: z.coerce.number().int().min(0).max(10_000_000),
   type: z.enum(["IN", "OUT", "ADJUSTMENT"]),
   reference: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional(),
 });
 
-export async function adjustSellerStockAction(stockId: string, formData: FormData) {
-  let failure = "";
+export type SellerStockErrorCode = "invalid" | "stale" | "reserved" | "notFound" | "unknown";
+
+export type SellerStockActionState = { saved: true } | { error: SellerStockErrorCode };
+
+function stockFailureCode(error: unknown): SellerStockErrorCode {
+  const message = error instanceof Error ? error.message : "";
+  if (message.startsWith("Current seller") || message.startsWith("Seller permission required:")) return "unknown";
+  if (message === "Inventory changed since this form was loaded; reload and retry") return "stale";
+  if (message === "Inventory changed concurrently; reload and retry") return "stale";
+  if (message === "Inventory quantity cannot be below reserved quantity") return "reserved";
+  if (message === "Stock record not found" || message === "Unknown stock record") return "notFound";
+  if (message === "Inventory quantity must be a non-negative whole number") return "invalid";
+  return "unknown";
+}
+
+export async function adjustSellerStockAction(stockId: string, _previous: SellerStockActionState | null, formData: FormData): Promise<SellerStockActionState> {
   try {
     const parsedId = z.string().regex(/^c[a-z0-9]{20,}$/i).safeParse(stockId);
     if (!parsedId.success) throw new Error("Unknown stock record");
@@ -32,22 +48,15 @@ export async function adjustSellerStockAction(stockId: string, formData: FormDat
       reference: formData.get("reference") || undefined,
       notes: formData.get("notes") || undefined,
     });
-    if (!parsed.success) {
-      failure = parsed.error.issues[0]?.message ?? "Check the stock figures";
-    } else {
-      await adjustInventory(stockId, parsed.data.quantity, parsed.data.type, userId, parsed.data.reference, parsed.data.notes, parsed.data.expectedQty);
-      revalidatePath("/inventory");
-      revalidatePath("/products");
-      revalidatePath("/issues");
-      revalidatePath("/reports");
-      redirect(`/inventory?stockDone=${encodeURIComponent(stockId)}`);
-    }
+    if (!parsed.success) return { error: "invalid" };
+    await adjustInventory(stockId, parsed.data.quantity, parsed.data.type, userId, parsed.data.reference, parsed.data.notes, parsed.data.expectedQty);
+    revalidatePath("/inventory");
+    revalidatePath("/products");
+    revalidatePath("/issues");
+    revalidatePath("/reports");
+    return { saved: true };
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error) throw error;
-    const message = error instanceof Error ? error.message : "";
-    failure = message.startsWith("Current seller") || message.startsWith("Seller permission required:")
-      ? message
-      : message || "Stock was not changed";
+    return { error: stockFailureCode(error) };
   }
-  redirect(`/inventory?stockError=${encodeURIComponent(failure)}`);
 }

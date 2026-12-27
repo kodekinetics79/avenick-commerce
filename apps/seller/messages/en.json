@@ -324,7 +324,14 @@
         "notes": "Note (optional)",
         "save": "Record movement",
         "cancel": "Cancel",
-        "saved": "Stock movement recorded"
+        "saved": "Stock movement recorded",
+        "errors": {
+          "invalid": "Check the stock figures and try again.",
+          "stale": "Stock changed while this form was open. Reload the inventory page before trying again.",
+          "reserved": "On-hand stock cannot be set below the quantity already reserved by open orders.",
+          "notFound": "This stock record is not in your current catalog.",
+          "unknown": "Stock was not changed. Reload the page and try again."
+        }
       }
     },
     "new": {

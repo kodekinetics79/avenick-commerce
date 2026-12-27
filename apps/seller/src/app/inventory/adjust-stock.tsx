@@ -1,14 +1,23 @@
 "use client";
 
 import * as React from "react";
+import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { Button, Input } from "@avenick/ui";
-import { adjustSellerStockAction } from "./actions";
+import { adjustSellerStockAction, type SellerStockActionState } from "./actions";
 
 export function AdjustStock({ stockId, currentQty, reservedQty }: { stockId: string; currentQty: number; reservedQty: number }) {
   const t = useTranslations("sellerCatalog.inventory.adjust");
   const [open, setOpen] = React.useState(false);
-  const action = adjustSellerStockAction.bind(null, stockId);
+  const [state, action, pending] = useActionState<SellerStockActionState | null, FormData>(
+    adjustSellerStockAction.bind(null, stockId),
+    null,
+  );
+  React.useEffect(() => {
+    if (!state || !("saved" in state)) return;
+    setOpen(false);
+  }, [state]);
+  const error = state && "error" in state ? t(`errors.${state.error}`) : null;
   if (!open) return <Button variant="link" size="xs" onClick={() => setOpen(true)}>{t("open")}</Button>;
   return (
     <form action={action} className="min-w-64 space-y-3 p-3">
@@ -24,10 +33,11 @@ export function AdjustStock({ stockId, currentQty, reservedQty }: { stockId: str
         <Input name="quantity" type="number" min="0" max="10000000" step="1" defaultValue={currentQty} label={t("quantity")} required />
       </div>
       <p className="u-meta text-ink-3">{t("reservedNote", { n: String(reservedQty) })}</p>
+      {error && <p role="alert" className="u-meta text-danger-ink">{error}</p>}
       <Input name="reference" label={t("reference")} maxLength={100} />
       <Input name="notes" label={t("notes")} maxLength={500} />
       <div className="flex gap-2">
-        <Button type="submit" variant="secondary" size="xs">{t("save")}</Button>
+        <Button type="submit" variant="secondary" size="xs" disabled={pending}>{t("save")}</Button>
         <Button type="button" variant="ghost" size="xs" onClick={() => setOpen(false)}>{t("cancel")}</Button>
       </div>
     </form>

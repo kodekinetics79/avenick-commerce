@@ -25,7 +25,7 @@ const PAGE_LIMIT = 100;
 
 type StockRow = Awaited<ReturnType<typeof getSellerInventory>>[number];
 
-export default async function InventoryPage(props: { searchParams?: Promise<{ product?: string; stockDone?: string; stockError?: string }> }) {
+export default async function InventoryPage(props: { searchParams?: Promise<{ product?: string }> }) {
   const t = await getTranslations("sellerCatalog");
   const searchParams = await props.searchParams;
   const { seller, membership } = await requireSellerAnyPermission([
@@ -157,11 +157,6 @@ export default async function InventoryPage(props: { searchParams?: Promise<{ pr
       permissions={membership.permissions}
     >
       <div className="space-y-4">
-        {(searchParams?.stockDone || searchParams?.stockError) && (
-          <Surface rung={1} tone={searchParams?.stockError ? "danger" : "success"} role="status" className="p-4">
-            <p className="u-ui text-ink-1">{searchParams?.stockError ?? t("inventory.adjust.saved")}</p>
-          </Surface>
-        )}
         <PageHeader
           eyebrow={t("inventory.eyebrow")}
           // The Arabic gloss this title used to carry was decoration, not
