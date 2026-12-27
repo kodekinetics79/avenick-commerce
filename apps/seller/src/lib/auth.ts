@@ -52,7 +52,8 @@ export async function requireSellerSession(options: SellerSessionOptions = {}) {
 
   if (user.role === "SELLER_OWNER") {
     const seller = await db.sellerProfile.findUnique({ where: { userId: user.id } });
-    if (!sellerUserCanAccess(user) || !seller || seller.deletedAt) redirect("/login");
+    if (!sellerUserCanAccess(user) || seller?.deletedAt) redirect("/login");
+    if (!seller) redirect("/pending");
     if (!allowed.includes(seller.status)) redirectForSellerStatus(seller.status);
 
     return {
