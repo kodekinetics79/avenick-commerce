@@ -232,7 +232,16 @@ export function ProductForm({
     label: t(`form.origin.${code}`),
   }));
 
-  const [values, setValues] = React.useState<ProductFormValues>(initial);
+  // The values and the version/stock baselines they were loaded with form one
+  // draft snapshot. A server refresh must replace all of it; advancing only the
+  // version would let an old form claim that it was based on the newer row.
+  const [draft, setDraft] = React.useState(() => ({ values: initial, updatedAtAsLoaded, stockQtyAsLoaded: initial.stockQty }));
+  const values = draft.values;
+  const setValues = React.useCallback(
+    (update: React.SetStateAction<ProductFormValues>) =>
+      setDraft((current) => ({ ...current, values: typeof update === "function" ? update(current.values) : update })),
+    [],
+  );
   const [state, setState] = React.useState<ProductFormState>({});
   const [pending, setPending] = React.useState<null | "SAVE" | "SAVE_DRAFT" | "SUBMIT_FOR_REVIEW">(
     null,
@@ -242,11 +251,11 @@ export function ProductForm({
   const brandLabelId = React.useId();
   const errorRef = React.useRef<HTMLDivElement>(null);
 
-  const set = React.useCallback(
+  const setValue = React.useCallback(
     <K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) => {
       setValues((previous) => ({ ...previous, [key]: value }));
     },
-    [],
+    [setValues],
   );
 
   const fieldError = (path: string) => state.fieldErrors?.[path];
@@ -462,7 +471,7 @@ export function ProductForm({
     // units, and writing the old number back would put them back on the shelf.
     let stockQty: number | undefined;
     let stockQtyAsLoaded: number | null | undefined;
-    const stockChanged = values.stockQty.trim() !== initial.stockQty.trim();
+    const stockChanged = values.stockQty.trim() !== draft.stockQtyAsLoaded.trim();
     if (canManageInventory && !stockIsSplit && stockChanged && values.stockQty.trim() !== "") {
       const parsed = toInt(values.stockQty);
       if (parsed === null || parsed < 0) localErrors["stockQty"] = t("form.errors.wholeUnitsMin0");
@@ -470,10 +479,10 @@ export function ProductForm({
       if (mode === "edit") {
         // What the page showed when it opened; the server refuses the save if
         // the live row no longer matches it.
-        if (initial.stockQty.trim() === "") {
+        if (draft.stockQtyAsLoaded.trim() === "") {
           stockQtyAsLoaded = null;
         } else {
-          const loaded = toInt(initial.stockQty);
+          const loaded = toInt(draft.stockQtyAsLoaded);
           if (loaded === null) localErrors["stockQty"] = t("form.errors.stockUnreadable");
           else stockQtyAsLoaded = loaded;
         }
@@ -484,7 +493,7 @@ export function ProductForm({
 
     return {
       payload: {
-        ...(mode === "edit" ? { updatedAtAsLoaded } : {}),
+        ...(mode === "edit" ? { updatedAtAsLoaded: draft.updatedAtAsLoaded } : {}),
         sku: values.sku.trim(),
         nameEn: values.nameEn.trim(),
         nameAr: values.nameAr.trim(),
@@ -702,7 +711,7 @@ export function ProductForm({
             <Input
               label={t("form.details.nameEn")}
               value={values.nameEn}
-              onChange={(event) => set("nameEn", event.target.value)}
+              onChange={(event) => setValue("nameEn", event.target.value)}
               placeholder={t("form.details.nameEnPlaceholder")}
               error={fieldError("nameEn")}
               required
@@ -713,7 +722,7 @@ export function ProductForm({
               label={t("form.details.nameAr")}
               dir="rtl"
               value={values.nameAr}
-              onChange={(event) => set("nameAr", event.target.value)}
+              onChange={(event) => setValue("nameAr", event.target.value)}
               placeholder={t("form.details.arabicPlaceholder")}
               error={fieldError("nameAr")}
               hint={t("form.details.nameArHint")}
@@ -726,7 +735,7 @@ export function ProductForm({
             <Input
               label={t("form.details.sku")}
               value={values.sku}
-              onChange={(event) => set("sku", event.target.value)}
+              onChange={(event) => setValue("sku", event.target.value)}
               placeholder={t("form.details.skuPlaceholder")}
               error={fieldError("sku")}
               hint={t("form.details.skuHint")}
@@ -740,7 +749,7 @@ export function ProductForm({
               min={1}
               step={1}
               value={values.moq}
-              onChange={(event) => set("moq", event.target.value)}
+              onChange={(event) => setValue("moq", event.target.value)}
               error={fieldError("moq")}
               required
             />
@@ -758,7 +767,7 @@ export function ProductForm({
             <Combobox
               options={categories}
               value={values.categoryId}
-              onValueChange={(value) => set("categoryId", value)}
+              onValueChange={(value) => setValue("categoryId", value)}
               placeholder={t("form.details.categoryPlaceholder")}
               searchPlaceholder={t("form.details.categorySearch")}
               searchLabel={t("form.details.categorySearch")}
@@ -775,7 +784,7 @@ export function ProductForm({
             <Combobox
               options={brands}
               value={values.brandId}
-              onValueChange={(value) => set("brandId", value)}
+              onValueChange={(value) => setValue("brandId", value)}
               placeholder={t("form.details.brandPlaceholder")}
               searchPlaceholder={t("form.details.brandSearch")}
               searchLabel={t("form.details.brandSearch")}
@@ -792,7 +801,7 @@ export function ProductForm({
             <select
               id="product-origin"
               value={values.origin}
-              onChange={(event) => set("origin", event.target.value)}
+              onChange={(event) => setValue("origin", event.target.value)}
               data-rung={1}
               className={CONTROL}
             >
@@ -811,7 +820,7 @@ export function ProductForm({
           <Input
             label={t("form.details.tags")}
             value={values.tags}
-            onChange={(event) => set("tags", event.target.value)}
+            onChange={(event) => setValue("tags", event.target.value)}
             placeholder={t("form.details.tagsPlaceholder")}
             hint={t("form.details.tagsHint")}
           />
@@ -881,7 +890,7 @@ export function ProductForm({
                     variant="link"
                     size="sm"
                     onClick={() => {
-                      set("descriptionEn", aiResult);
+                      setValue("descriptionEn", aiResult);
                       setAiOpen(false);
                     }}
                   >
@@ -891,7 +900,7 @@ export function ProductForm({
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      set("descriptionEn", `${values.descriptionEn}\n\n${aiResult}`.trim());
+                      setValue("descriptionEn", `${values.descriptionEn}\n\n${aiResult}`.trim());
                       setAiOpen(false);
                     }}
                   >
@@ -915,7 +924,7 @@ export function ProductForm({
               id="description-en"
               rows={6}
               value={values.descriptionEn}
-              onChange={(event) => set("descriptionEn", event.target.value)}
+              onChange={(event) => setValue("descriptionEn", event.target.value)}
               placeholder={t("form.description.englishPlaceholder")}
             />
             {fieldError("descriptionEn") && (
@@ -931,7 +940,7 @@ export function ProductForm({
               dir="rtl"
               rows={6}
               value={values.descriptionAr}
-              onChange={(event) => set("descriptionAr", event.target.value)}
+              onChange={(event) => setValue("descriptionAr", event.target.value)}
               placeholder={t("form.details.arabicPlaceholder")}
             />
             {fieldError("descriptionAr") && (
@@ -950,7 +959,7 @@ export function ProductForm({
             <input
               type="checkbox"
               checked={values.isB2CEnabled}
-              onChange={(event) => set("isB2CEnabled", event.target.checked)}
+              onChange={(event) => setValue("isB2CEnabled", event.target.checked)}
               className="u-focus h-4 w-4 rounded-sm border-border accent-primary"
             />
             {t("form.channels.b2c")}
@@ -959,7 +968,7 @@ export function ProductForm({
             <input
               type="checkbox"
               checked={values.isB2BEnabled}
-              onChange={(event) => set("isB2BEnabled", event.target.checked)}
+              onChange={(event) => setValue("isB2BEnabled", event.target.checked)}
               className="u-focus h-4 w-4 rounded-sm border-border accent-primary"
             />
             {t("form.channels.b2b")}
@@ -1255,7 +1264,7 @@ export function ProductForm({
               min={0}
               step={1}
               value={values.stockQty}
-              onChange={(event) => set("stockQty", event.target.value)}
+              onChange={(event) => setValue("stockQty", event.target.value)}
               error={fieldError("stockQty")}
               hint={
                 typeof reservedQty === "number" && reservedQty > 0

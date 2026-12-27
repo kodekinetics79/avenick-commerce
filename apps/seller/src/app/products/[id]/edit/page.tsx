@@ -16,6 +16,7 @@ import {
   type ProductFormOption,
   type ProductFormValues,
 } from "@/components/products/product-form";
+import { productFormSnapshotKey } from "@/components/products/product-form-state";
 import { loadStatutoryVatTable } from "@/app/products/actions";
 // One status vocabulary for the whole catalog surface: the list and this page
 // used to carry separate maps, which is how the same state got two names and
@@ -246,6 +247,10 @@ export default async function EditProductPage(props: { params: Promise<{ id: str
         )}
 
         <ProductForm
+          // A new server snapshot remounts the whole draft. Keeping the old
+          // fields beside a fresh version token is the stale-write bug this
+          // key prevents; uploads and document changes can refresh this page.
+          key={productFormSnapshotKey(product.updatedAt.toISOString(), singleStock ? String(singleStock.qty) : null)}
           mode="edit"
           productId={product.id}
           updatedAtAsLoaded={product.updatedAt.toISOString()}
