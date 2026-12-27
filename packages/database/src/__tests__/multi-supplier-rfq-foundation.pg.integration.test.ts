@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../index";
+import { createInvitedRFQ } from "../services/rfq-invitations";
+import { getSellerRfqQuoteWorkspace, listSellerQuoteRevisions, listSellerRfqInvitations } from "../services/seller-rfq-read";
 import { integrationSuite } from "../testing/integration-db";
-import { acceptSupplierQuote, submitSupplierQuote, type SubmitSupplierQuoteInput } from "../services/rfq";
+import { acceptSupplierQuote, decideRFQ, submitSupplierQuote, type SubmitSupplierQuoteInput } from "../services/rfq";
 
 const run = integrationSuite();
 const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
@@ -157,6 +159,121 @@ run("multi-supplier RFQ commercial foundation", () => {
       paymentTermsDays: 30,
     };
   }
+
+  it("keeps invited workspaces and revision history seller-scoped", async () => {
+    const rfq = await createRfq("READ-SCOPE");
+    expect(await getSellerRfqQuoteWorkspace({ rfqId: rfq.id, sellerId: sellerCId })).toBeNull();
+    const workspace = await getSellerRfqQuoteWorkspace({ rfqId: rfq.id, sellerId: sellerAId });
+    expect(workspace!.products.map((product) => product.id)).toEqual([productAId]);
+    expect(workspace!.invitation.quotes).toHaveLength(0);
+    expect((await listSellerRfqInvitations(sellerCId)).some((row) => row.rfq.id === rfq.id)).toBe(false);
+    const a = await submitSupplierQuote(quoteInput(rfq, "A", "read-a"));
+    const b = await submitSupplierQuote(quoteInput(rfq, "B", "read-b"));
+    const history = await listSellerQuoteRevisions(sellerAId);
+    expect(history.some((row) => row.id === a.id)).toBe(true);
+    expect(history.some((row) => row.id === b.id)).toBe(false);
+    const own = await getSellerRfqQuoteWorkspace({ rfqId: rfq.id, sellerId: sellerAId });
+    expect(own!.invitation.quotes.map((quote) => quote.id)).toEqual([a.id]);
+  });
+
+  it("rejects foreign products, missing or foreign variants, and inactive inventory mappings", async () => {
+    const rfq = await createRfq("PRODUCT-SCOPE");
+    const input = quoteInput(rfq, "A", "products");
+    const foreign = { ...input, items: input.items.map((line) => ({ ...line, productId: productBId })) };
+    await expect(submitSupplierQuote(foreign)).rejects.toThrow(/owned/);
+    const variant = await db.productVariant.create({ data: { productId: productAId, sku: `VAR-${stamp}`, nameEn: "Variant", attributes: {} } });
+    try {
+      await expect(submitSupplierQuote(input)).rejects.toThrow(/variant/i);
+      await expect(submitSupplierQuote({ ...input, items: input.items.map((line) => ({ ...line, variantId: productBId })) })).rejects.toThrow(/variant/i);
+      await db.productVariant.update({ where: { id: variant.id }, data: { isActive: false } });
+      await expect(submitSupplierQuote({ ...input, items: input.items.map((line) => ({ ...line, variantId: variant.id })) })).rejects.toThrow(/variant/i);
+      await db.product.update({ where: { id: productAId }, data: { isB2BEnabled: false } });
+      await expect(submitSupplierQuote(input)).rejects.toThrow(/active B2B/);
+      expect(await db.rFQQuote.count({ where: { rfqId: rfq.id } })).toBe(0);
+    } finally {
+      await db.product.update({ where: { id: productAId }, data: { isB2BEnabled: true } });
+      await db.productVariant.delete({ where: { id: variant.id } });
+    }
+  });
+
+  it("rejects elapsed response deadlines and revoked seller actors without writes", async () => {
+    const rfq = await createRfq("DEADLINE");
+    const input = quoteInput(rfq, "A", "deadline");
+    await db.rFQRequest.update({ where: { id: rfq.id }, data: { responseDueAt: new Date(0) } });
+    await expect(submitSupplierQuote(input)).rejects.toThrow(/deadline/);
+    await db.rFQRequest.update({ where: { id: rfq.id }, data: { responseDueAt: new Date(Date.now() + 60_000) } });
+    await expect(submitSupplierQuote({ ...input, validUntil: new Date(0) })).rejects.toThrow(/future/);
+    await db.user.update({ where: { id: sellerAOwnerId }, data: { status: "SUSPENDED" } });
+    try { await expect(submitSupplierQuote(input)).rejects.toThrow(/authority/); }
+    finally { await db.user.update({ where: { id: sellerAOwnerId }, data: { status: "ACTIVE" } }); }
+    expect(await db.rFQQuote.count({ where: { rfqId: rfq.id } })).toBe(0);
+  });
+
+  it("serializes concurrent revisions and deduplicates concurrent identical retries", async () => {
+    const rfq = await createRfq("REVISION-RACE");
+    const input = quoteInput(rfq, "A", "same-retry");
+    const retries = await Promise.all([submitSupplierQuote(input), submitSupplierQuote(input)]);
+    expect(retries[0]!.id).toBe(retries[1]!.id);
+    const revisions = await Promise.all([
+      submitSupplierQuote(quoteInput(rfq, "A", "concurrent-2", 12)),
+      submitSupplierQuote(quoteInput(rfq, "A", "concurrent-3", 14)),
+    ]);
+    expect(revisions.map((quote) => quote.revision).sort()).toEqual([2, 3]);
+    const rows = await db.rFQQuote.findMany({ where: { rfqId: rfq.id }, orderBy: { revision: "asc" } });
+    expect(rows.map((quote) => quote.status)).toEqual(["SUPERSEDED", "SUPERSEDED", "SUBMITTED"]);
+    await expect(acceptSupplierQuote({ rfqId: rfq.id, quoteId: retries[0]!.id, actorId: buyerAId, companyId, expectedFingerprint: retries[0]!.commercialFingerprint })).rejects.toThrow(/submitted/);
+    expect(await db.auditLog.count({ where: { entityId: { in: rows.map((quote) => quote.id) } } })).toBe(3);
+  });
+
+  it("creates private invitations idempotently with recorded currency and rejects changed retry intent", async () => {
+    const input = { buyerId: buyerAId, companyId, currency: "SAR" as const, creationKey: `invite-${stamp}`, responseDueAt: new Date(Date.now() + 60_000), awardByAt: new Date(Date.now() + 120_000), sellerIds: [sellerAId, sellerBId], items: [{ nameEn: "Pump", quantity: 2 }] };
+    const [a, b] = await Promise.all([createInvitedRFQ(input), createInvitedRFQ(input)]);
+    expect(a.id).toBe(b.id);
+    expect(a.invitations).toHaveLength(2);
+    await expect(createInvitedRFQ({ ...input, currency: "AED" })).rejects.toThrow(/different requirements/);
+    const terms = quoteInput(a, "A", "sar-currency");
+    const quote = await submitSupplierQuote(terms);
+    expect(quote.currency).toBe("SAR");
+    expect(quote.total.toFixed(2)).toBe("47.25");
+    await acceptSupplierQuote({ rfqId: a.id, quoteId: quote.id, actorId: buyerAId, companyId, expectedFingerprint: quote.commercialFingerprint });
+    await expect(submitSupplierQuote(quoteInput(a, "B", "after-award"))).rejects.toThrow(/invitation|open/);
+    expect((await submitSupplierQuote(terms)).id).toBe(quote.id);
+  });
+
+  it("rejects a reused key when fractional freight changes the persisted commercial terms", async () => {
+    const rfq = await createRfq("FREIGHT-RETRY");
+    const input = { ...quoteInput(rfq, "A", "fractional-freight"), freightAmount: 1.00499 };
+    const quote = await submitSupplierQuote(input);
+    expect(quote.freightAmount.toFixed(2)).toBe("1.01");
+    await expect(submitSupplierQuote({ ...input, freightAmount: 1.004 })).rejects.toThrow(/Idempotency-Key/i);
+    expect(await db.rFQQuote.count({ where: { rfqId: rfq.id } })).toBe(1);
+  });
+
+  it("does not let a legacy decision mark an invited RFQ accepted without awarding a supplier", async () => {
+    const rfq = await createRfq("LEGACY-DECISION");
+    await submitSupplierQuote(quoteInput(rfq, "A", "legacy-decision"));
+    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, companyId, decision: "ACCEPTED", expectedQuoteVersion: 0 })).rejects.toThrow(/supplier quote/);
+    expect((await db.rFQRequest.findUniqueOrThrow({ where: { id: rfq.id } })).status).toBe("QUOTED");
+    expect(await db.purchaseOrder.count({ where: { sourceRfqQuote: { rfqId: rfq.id } } })).toBe(0);
+  });
+
+  it.each(["REJECTED", "CANCELLED", "EXPIRED"] as const)("does not award a supplier quote after the request becomes %s", async (status) => {
+    const rfq = await createRfq(`CLOSED-${status}`);
+    const quote = await submitSupplierQuote(quoteInput(rfq, "A", `closed-${status}`));
+    await db.rFQRequest.update({ where: { id: rfq.id }, data: { status } });
+    await expect(acceptSupplierQuote({ rfqId: rfq.id, quoteId: quote.id, actorId: buyerAId, companyId, expectedFingerprint: quote.commercialFingerprint })).rejects.toThrow(/open|award/);
+    expect((await db.rFQQuote.findUniqueOrThrow({ where: { id: quote.id } })).status).toBe("SUBMITTED");
+    expect(await db.purchaseOrder.count({ where: { sourceRfqQuoteId: quote.id } })).toBe(0);
+  });
+
+  it("rejects a positive unit price that rounds to zero at stored precision", async () => {
+    const rfq = await createRfq("SUB-PRECISION");
+    const input = quoteInput(rfq, "A", "sub-precision");
+    input.items[0]!.unitPrice = 0.00001;
+    await expect(submitSupplierQuote(input)).rejects.toThrow(/positive|precision/i);
+    expect(await db.rFQQuote.count({ where: { rfqId: rfq.id } })).toBe(0);
+    expect(await db.auditLog.count({ where: { entityType: "RFQQuote", companyId, after: { path: ["rfqId"], equals: rfq.id } } })).toBe(0);
+  });
 
   it("accepts two invited suppliers and makes retry/revision semantics deterministic", async () => {
     const rfq = await createRfq("REVISIONS");

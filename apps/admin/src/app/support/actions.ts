@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminSession } from "@/lib/auth";
-import { db, AuditAction, requireCurrentAdminActor } from "@avenick/database";
+import { db, Prisma, AuditAction, requireCurrentAdminActor } from "@avenick/database";
 
 const STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
 
@@ -13,6 +13,8 @@ export async function setTicketStatus(id: string, status: (typeof STATUSES)[numb
 
   await db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, userId);
+    // Use the same row fence as Seller replies before reading state/auditing it.
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupportTicket" WHERE "id" = ${id} FOR UPDATE`);
     const target = await tx.supportTicket.findUnique({ where: { id }, select: { status: true, sellerId: true } });
     if (!target || target.status === status) return;
     await tx.supportTicket.update({ where: { id }, data: { status } });
@@ -47,6 +49,7 @@ export async function replyToSupportTicket(id: string, formData: FormData) {
 
   await db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, userId);
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupportTicket" WHERE "id" = ${id} FOR UPDATE`);
     const ticket = await tx.supportTicket.findUnique({
       where: { id },
       select: { id: true, status: true, sellerId: true },

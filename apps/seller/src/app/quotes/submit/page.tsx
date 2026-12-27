@@ -267,6 +267,7 @@ export default async function SubmitQuotePage(props: PageProps) {
             />
           ) : (
             <QuoteForm
+              key={`${rfq.id}:${latestQuote?.id ?? "new"}`}
               rfqId={rfq.id}
               currency={rfq.currency}
               items={rfq.items.map((item) => ({

@@ -9,10 +9,18 @@ import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
 function supportError(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   if (message.includes("permission")) return "Your seller role can read support but cannot write to it.";
-  if (message.includes("not associated")) return message;
-  if (message.includes("not found")) return message;
-  if (message.includes("cannot receive")) return message;
-  if (message.includes("characters")) return message;
+  // Match only known product refusals. Substring matching can disclose a
+  // database exception containing phrases such as "not found".
+  const publicMessages = new Set([
+    "The order reference is not associated with this seller",
+    "Support ticket not found",
+    "Closed tickets cannot receive replies",
+    "Subject must be between 1 and 200 characters",
+    "Description must be between 1 and 5000 characters",
+    "Reply must be between 1 and 5000 characters",
+    "Too many support writes. Try again later.",
+  ]);
+  if (publicMessages.has(message)) return message;
   return "Support could not save this request. Nothing was recorded.";
 }
 

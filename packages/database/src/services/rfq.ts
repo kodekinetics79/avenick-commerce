@@ -168,9 +168,12 @@ export async function decideRFQ(opts: {
           ? { OR: [{ buyerId: opts.buyerId }, { companyId: opts.companyId }] }
           : { buyerId: opts.buyerId }),
       },
-      select: { id: true, status: true, quoteVersion: true, totalQuoted: true },
+      select: { id: true, status: true, quoteVersion: true, totalQuoted: true, invitations: { take: 1, select: { id: true } } },
     });
     if (!rfq) throw new Error("RFQ not found");
+    // Invited RFQs must select an immutable supplier revision and create its PO
+    // atomically. The legacy request-level decision cannot represent an award.
+    if (rfq.invitations.length) throw new Error("An explicit supplier quote award is required for an invited RFQ");
     if (!["QUOTED", "NEGOTIATING"].includes(rfq.status)) {
       throw new Error("Only quoted RFQs can be accepted or rejected");
     }
@@ -414,7 +417,9 @@ const decimalAmount = (value: number, label: string, allowZero = true) => {
   if (!Number.isFinite(value) || value < 0 || (!allowZero && value === 0)) {
     throw new Error(`${label} must be ${allowZero ? "non-negative" : "positive"}`);
   }
-  return new Prisma.Decimal(value).toDecimalPlaces(4);
+  const amount = new Prisma.Decimal(value).toDecimalPlaces(4);
+  if (!allowZero && amount.isZero()) throw new Error(`${label} must be positive at stored precision`);
+  return amount;
 };
 
 function stableQuoteValue(value: unknown): unknown {
@@ -438,11 +443,11 @@ export function supplierQuoteRequestFingerprint(input: Omit<SubmitSupplierQuoteI
       rfqItemId: item.rfqItemId,
       productId: item.productId,
       variantId: item.variantId ?? null,
-      unitPrice: Number(item.unitPrice.toFixed(4)),
-      vatRate: Number(item.vatRate.toFixed(2)),
+      unitPrice: decimalAmount(item.unitPrice, "Quoted unit price", false).toNumber(),
+      vatRate: decimalRate(item.vatRate, "Quoted VAT rate").toNumber(),
     })).sort((left, right) => left.rfqItemId.localeCompare(right.rfqItemId)),
-    freightAmount: Number(input.freightAmount.toFixed(2)),
-    freightVatRate: Number(input.freightVatRate.toFixed(2)),
+    freightAmount: decimalMoney(decimalAmount(input.freightAmount, "Freight amount")).toNumber(),
+    freightVatRate: decimalRate(input.freightVatRate, "Freight VAT rate").toNumber(),
     validUntil: input.validUntil.toISOString(),
     leadTimeDays: input.leadTimeDays,
     paymentTermsDays: input.paymentTermsDays,
@@ -709,6 +714,9 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
       return { quote, purchaseOrder: existing };
     }
     const now = new Date();
+    if (!["QUOTED", "NEGOTIATING"].includes(quote.rfq.status)) {
+      throw new Error("This RFQ is no longer open for a supplier award");
+    }
     if (quote.status !== "SUBMITTED") throw new Error("Only a submitted supplier quote can be accepted");
     if (quote.invitation.status !== "QUOTED") throw new Error("The supplier invitation is no longer awardable");
     if (quote.validUntil <= now) throw new Error("This supplier quote has expired");

@@ -36,7 +36,31 @@ export async function GET() {
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     const tickets = await db.supportTicket.findMany({
-      where: { userId },
+      where: {
+        userId,
+        OR: [
+          // Seller creation persists a SELLER opening message by the requester.
+          // Keep that provenance after role changes. Customer order tickets can
+          // also have sellerId and replies from sellers, but belong to the buyer.
+          { replies: { none: { authorId: userId, authorRole: "SELLER" } } },
+          {
+            user: { status: "ACTIVE", deletedAt: null },
+            seller: {
+              status: "ACTIVE",
+              deletedAt: null,
+              OR: [
+                { userId, user: { role: "SELLER_OWNER" } },
+                { sellerMemberships: { some: {
+                  userId,
+                  isActive: true,
+                  permissions: { hasSome: ["support.view", "*"] },
+                  user: { role: "SELLER_STAFF" },
+                } } },
+              ],
+            },
+          },
+        ],
+      },
       orderBy: { createdAt: "desc" },
       include: {
         replies: {

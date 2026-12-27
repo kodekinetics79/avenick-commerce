@@ -1,4 +1,4 @@
-import { AuditAction, db, type SupportPriority } from "../index";
+import { AuditAction, Prisma, db, type SupportPriority } from "../index";
 import { lockSellerCommercialRows, requireCurrentSellerActor } from "./checkout-invariants";
 
 const CATEGORIES = ["ORDER", "DELIVERY", "PAYMENT", "PRODUCT", "ACCOUNT", "OTHER"] as const;
@@ -21,13 +21,19 @@ export async function listSellerSupportTickets(sellerId: string, limit = 50) {
       take: Math.min(Math.max(limit, 1), 100),
       include: {
         user: { select: { firstName: true, lastName: true, email: true } },
-        replies: { orderBy: { createdAt: "asc" }, take: 20, include: { author: { select: { firstName: true, lastName: true, role: true } } } },
+        replies: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20, include: { author: { select: { firstName: true, lastName: true, role: true } } } },
+        _count: { select: { replies: true } },
       },
     }),
     db.supportTicket.count({ where: { sellerId } }),
     db.supportTicket.count({ where: { sellerId, status: { in: OPEN } } }),
   ]);
-  return { tickets, total, open };
+  return {
+    tickets: tickets.map(({ _count, replies, ...ticket }) => ({
+      ...ticket, replies: replies.reverse(), replyTotal: _count.replies,
+    })),
+    total, open,
+  };
 }
 
 export async function createSellerSupportTicket(input: {
@@ -96,6 +102,10 @@ export async function replyToSellerSupportTicket(input: {
   return db.$transaction(async (tx) => {
     await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "support.manage");
     await lockSellerCommercialRows(tx, [input.sellerId]);
+    // Share PostgreSQL's row fence with platform status UPDATEs. Read status
+    // only after a concurrent close has committed; never reopen from stale data.
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupportTicket"
+      WHERE "id" = ${input.ticketId} AND "sellerId" = ${input.sellerId} FOR UPDATE`);
     const ticket = await tx.supportTicket.findFirst({ where: { id: input.ticketId, sellerId: input.sellerId } });
     if (!ticket) throw new Error("Support ticket not found");
     if (ticket.status === "CLOSED") throw new Error("Closed tickets cannot receive replies");

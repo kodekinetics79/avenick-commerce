@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { log } from "@avenick/observability";
 import { getSellerRfqQuoteWorkspace, submitSupplierQuote } from "@avenick/database";
 import { getServerSellerContext, sellerHasPermission } from "@/lib/seller-server";
 import { SellerQuotePayloadSchema } from "@/lib/seller-quote-contract";
@@ -58,8 +59,9 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
     });
     return NextResponse.json({ success: true, data: quote }, { status: 201 });
   } catch (error) {
+    log.error("seller quote submission failed", error, { scope: "seller.rfqs.quotes", sellerId: ctx.seller.id, rfqId: params.id });
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "Quote failed" },
+      { success: false, error: "Quote could not be submitted. Reload the RFQ and review the latest terms before retrying." },
       { status: 409 },
     );
   }
