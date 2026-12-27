@@ -105,7 +105,9 @@ export async function recordSellerDocumentAction(raw: unknown): Promise<RecordSe
     // A calendar date with no time zone is taken as UTC midnight; the Document
     // Center compares it to "now" the same way for every seller.
     expiryDate = new Date(`${input.expiryDate}T00:00:00.000Z`);
-    if (Number.isNaN(expiryDate.getTime())) return { ok: false, error: t("documentErrors.expiryInvalid") };
+    if (Number.isNaN(expiryDate.getTime()) || expiryDate.toISOString().slice(0, 10) !== input.expiryDate) {
+      return { ok: false, error: t("documentErrors.expiryInvalid") };
+    }
     if (expiryDate.getTime() <= Date.now()) {
       return { ok: false, error: t("documentErrors.expiryNotFuture") };
     }

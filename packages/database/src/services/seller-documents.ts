@@ -138,12 +138,10 @@ export async function requireCurrentOnboardingSellerActor(
 /**
  * Prefix every seller-document object key must carry for `sellerId`. Mirrors
  * the namespace the presigner issues (private/sellers/<id>/documents/). The
- * full policy check — generated-segment shape, allowlisted extension — is
- * isKeyInUploadNamespace() in @avenick/utils/browser-upload-policy, which the
- * seller action applies before calling here. That module is not imported into
- * this package because the shared barrel is bundled into edge middleware and
- * the policy pulls in node:crypto; this guard is the ownership half that must
- * hold no matter who the caller is.
+ * generated segment and document extensions are checked here as well as at
+ * the action boundary so direct service callers cannot persist unusable keys.
+ * The browser upload policy is not imported into this edge-reachable barrel
+ * because it pulls in node:crypto.
  */
 export function sellerDocumentKeyPrefix(sellerId: string): string {
   return `private/sellers/${sellerId}/documents/`;
@@ -157,7 +155,7 @@ export function sellerDocumentKeyPrefix(sellerId: string): string {
 export function isSellerDocumentKey(fileUrl: string, sellerId: string): boolean {
   if (!fileUrl.startsWith(sellerDocumentKeyPrefix(sellerId))) return false;
   const rest = fileUrl.slice(sellerDocumentKeyPrefix(sellerId).length);
-  return rest.length > 0 && !rest.includes("/") && !rest.includes("..") && !/\s/.test(rest);
+  return /^[a-z0-9]+-[0-9a-f]{12}\.(?:jpe?g|png|webp|pdf)$/.test(rest);
 }
 
 export interface RecordSellerDocumentInput {

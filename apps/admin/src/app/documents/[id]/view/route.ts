@@ -20,29 +20,25 @@ export const dynamic = "force-dynamic";
  * request, for a few minutes. The redirect is marked no-store so the signed
  * URL is not kept by any cache between the platform and the reviewer's browser.
  *
- * This is the admin twin of apps/seller/src/app/documents/[id]/view/route.ts
- * and applies the same namespace test (isKeyInUploadNamespace, the stricter
- * of the two guards — it also checks the generated-segment shape), so a row
- * either opens in both portals or in neither. The one difference: an admin
- * reviews every seller, so the row is loaded by id alone and the namespace is
- * checked against the sellerId the row itself carries.
+ * Like apps/seller/src/app/documents/[id]/view/route.ts, this route validates
+ * the private namespace and generated-segment shape. An admin reviews every
+ * seller, so the row is loaded by id alone and the namespace is checked
+ * against the sellerId the row itself carries.
  *
  * Rows that predate the upload path (seed data) hold an absolute URL instead;
- * those are passed through unchanged rather than mis-signed as keys.
+ * only credential-free HTTPS links remain readable as legacy locations.
  */
 const NO_STORE = { "cache-control": "no-store" } as const;
 
 /**
- * Whether a seed-era fileUrl is an absolute http(s) link the browser could
- * follow. Parsed before it is passed on: NextResponse.redirect throws on a
- * malformed URL, and a bad row must answer 409 below — where the reviewer is
- * told the file is unreachable — rather than surface as a 500.
+ * Legacy evidence links require HTTPS without embedded credentials, matching
+ * the Seller viewer. Unsafe or malformed locations receive 409.
  */
 function isFollowableLink(fileUrl: string): boolean {
-  if (!/^https?:\/\//i.test(fileUrl)) return false;
+  if (!/^https:\/\//i.test(fileUrl)) return false;
   try {
     const url = new URL(fileUrl);
-    return url.protocol === "http:" || url.protocol === "https:";
+    return url.protocol === "https:" && !url.username && !url.password;
   } catch {
     return false;
   }

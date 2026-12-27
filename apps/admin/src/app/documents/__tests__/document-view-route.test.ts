@@ -41,6 +41,19 @@ beforeEach(() => {
 });
 
 describe("admin document viewer", () => {
+  it.each([
+    "http://legacy.test/private-document.pdf",
+    "https://reviewer:password@legacy.test/private-document.pdf",
+    "https://reviewer@legacy.test/private-document.pdf",
+  ])("refuses insecure legacy evidence links: %s", async (fileUrl) => {
+    mocks.findUnique.mockResolvedValue({ fileUrl, sellerId });
+    const response = await get(documentId);
+    expect(response.status).toBe(409);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(mocks.presignGetUrl).not.toHaveBeenCalled();
+  });
+
   it("answers 404 for a non-record id before touching auth or the database", async () => {
     await expect(get("not-a-record-id")).rejects.toMatchObject({
       digest: "NEXT_HTTP_ERROR_FALLBACK;404",

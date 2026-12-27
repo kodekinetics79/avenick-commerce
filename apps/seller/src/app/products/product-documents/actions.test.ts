@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
@@ -40,16 +40,34 @@ const validInput = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.S3_ENDPOINT = "http://localhost:9000";
-  process.env.S3_BUCKET = "avenick";
-  process.env.S3_ACCESS_KEY = "test";
-  process.env.S3_SECRET_KEY = "test";
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-26T12:00:00Z"));
+  vi.stubEnv("S3_ENDPOINT", "http://localhost:9000");
+  vi.stubEnv("S3_BUCKET", "avenick");
+  vi.stubEnv("S3_ACCESS_KEY", "test");
+  vi.stubEnv("S3_SECRET_KEY", "test");
   mocks.authorize.mockResolvedValue({ seller: { id: "cseller0001" }, userId: "cowner0001" });
   mocks.rateLimit.mockResolvedValue({ ok: true });
   mocks.record.mockResolvedValue({ id: "cdocument0001", status: "PENDING_REVIEW" });
 });
 
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+
 describe("recordProductDocumentAction", () => {
+  it.each([
+    { validFrom: "2027-02-29" },
+    { validFrom: "2028-02-30" },
+    { validUntil: "2027-04-31" },
+    { validUntil: "2027-02-30" },
+  ])("rejects impossible calendar dates: %j", async (dates) => {
+    const result = await recordProductDocumentAction({ ...validInput, validUntil: "2029-01-01", ...dates });
+    expect(result).toEqual({ ok: false, error: "productDocuments.errors.invalidDate" });
+    expect(mocks.record).not.toHaveBeenCalled();
+  });
+
+  it("accepts a real leap day", async () => {
+    expect(await recordProductDocumentAction({ ...validInput, validUntil: "2028-02-29" })).toMatchObject({ ok: true });
+  });
   it("records validated upload metadata against the authenticated seller", async () => {
     const result = await recordProductDocumentAction(validInput);
 

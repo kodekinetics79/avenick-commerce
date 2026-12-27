@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { db } from "@avenick/database";
 import { isRecordId } from "@avenick/utils";
 import {
+  UPLOAD_POLICIES,
   browserDirectUploadsEnabled,
   isKeyInUploadNamespace,
 } from "@avenick/utils/browser-upload-policy";
@@ -25,22 +26,20 @@ export const dynamic = "force-dynamic";
  * URL is not kept by any cache between the seller and the browser.
  *
  * Rows that predate the upload path (seed data) hold an absolute URL instead;
- * those are passed through unchanged rather than mis-signed as keys.
+ * only credential-free HTTPS links remain readable as legacy locations.
  */
 const NO_STORE = { "cache-control": "no-store" } as const;
 
 /**
- * A seed-era absolute link the browser can actually follow. The bare
- * `^https?://` test alone let a malformed value (`https://`, a host with a
- * space) reach NextResponse.redirect, which throws — a 500 where the seller
- * should be told the file is unreachable. Mirrors the admin viewer so both
- * answer such a row the same way (409).
+ * Legacy links must use HTTPS without embedded credentials. Private evidence
+ * must not be redirected onto plaintext transport, and URL userinfo is never
+ * needed to open a document. Malformed legacy locations receive 409.
  */
 function isFollowableLink(fileUrl: string): boolean {
-  if (!/^https?:\/\//i.test(fileUrl)) return false;
+  if (!/^https:\/\//i.test(fileUrl)) return false;
   try {
     const url = new URL(fileUrl);
-    return url.protocol === "http:" || url.protocol === "https:";
+    return url.protocol === "https:" && !url.username && !url.password;
   } catch {
     return false;
   }
@@ -79,7 +78,11 @@ export async function GET(_request: Request, props: { params: Promise<{ id: stri
   });
   if (!document) notFound();
 
-  if (isKeyInUploadNamespace(document.fileUrl, { kind: "seller", sellerId }, "seller-document")) {
+  const extension = document.fileUrl.slice(document.fileUrl.lastIndexOf("."));
+  if (
+    isKeyInUploadNamespace(document.fileUrl, { kind: "seller", sellerId }, "seller-document") &&
+    UPLOAD_POLICIES["seller-document"].mediaTypesByExtension[extension]
+  ) {
     if (!browserDirectUploadsEnabled()) {
       return new NextResponse(t("documentView.storageUnavailable"), {
         status: 503,

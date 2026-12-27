@@ -67,6 +67,30 @@ afterAll(async () => {
 });
 
 run("seller compliance document recording", () => {
+  it.each(["manual.pdf", "upload-aabbccddeeff.html", "upload-aabbccddeeff.pdf?x=1", "upload-aabbccddeeff%2F.pdf"])("refuses an unviewable or unsafe object key %s", async (suffix) => {
+    await expect(recordSellerDocument({ sellerId, actorId: ownerId, type: "OTHER",
+      fileKey: `${sellerDocumentKeyPrefix(sellerId)}${suffix}`, fileName: "unsafe-key.pdf",
+    })).rejects.toThrow(/only files uploaded/i);
+    expect(await db.sellerDocument.count({ where: { sellerId, fileName: "unsafe-key.pdf" } })).toBe(0);
+  });
+
+  it("serializes concurrent renewals to one pending review", async () => {
+    await Promise.all([1, 2].map((n) => recordSellerDocument({ sellerId, actorId: ownerId, type: "ISO_CERTIFICATE",
+      fileKey: documentKey(sellerId), fileName: `concurrent-${n}.pdf`,
+    })));
+    expect(await db.sellerDocument.count({ where: { sellerId, type: "ISO_CERTIFICATE", status: "PENDING_REVIEW" } })).toBe(1);
+    expect(await db.sellerDocument.count({ where: { sellerId, type: "ISO_CERTIFICATE", rejectionReason: SUPERSEDED_REJECTION_REASON } })).toBe(1);
+  });
+
+  it("rechecks a withdrawn document grant in the transaction", async () => {
+    await db.sellerMembership.update({ where: { userId: staffId }, data: { permissions: ["documents.view"] } });
+    try {
+      await expect(recordSellerDocument({ sellerId, actorId: staffId, type: "OTHER", fileKey: documentKey(sellerId), fileName: "revoked.pdf" })).rejects.toThrow(/current seller permission/i);
+      expect(await db.sellerDocument.count({ where: { sellerId, fileName: "revoked.pdf" } })).toBe(0);
+    } finally {
+      await db.sellerMembership.update({ where: { userId: staffId }, data: { permissions: ["documents.manage"] } });
+    }
+  });
   it("lets the owner of a PENDING_REVIEW seller record a document and audits it", async () => {
     const key = documentKey(sellerId);
     const expiryDate = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
