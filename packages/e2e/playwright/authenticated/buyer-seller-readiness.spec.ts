@@ -81,7 +81,7 @@ test.describe("buyer and seller release readiness (read-only)", () => {
 
       expect(new URL(page.url()).pathname).toBe("/reports");
       await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
-      await expect(page.getByText("Amounts retain their recorded currency.")).toBeVisible();
+      await expect(page.getByText("Amounts retain their recorded currency.").first()).toBeVisible();
 
       const exports = page.getByRole("link", { name: "Export CSV" });
       await expect(exports).toHaveCount(2);
