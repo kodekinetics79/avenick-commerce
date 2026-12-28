@@ -65,7 +65,7 @@ const PUBLIC_PATHS: Record<PortalType, string[]> = {
     // which is what makes a prefix entry safe.
     "/b2b/join",
   ],
-  seller: ["/login", "/register"],
+  seller: ["/login", "/register", "/auth/forgot-password"],
   admin: ["/login"],
 };
 

@@ -48,3 +48,12 @@ describe("customer public page paths", () => {
     expect(block).toContain('"/auth/accept-invite"');
   });
 });
+
+describe("seller public recovery path", () => {
+  const source = readFileSync(fileURLToPath(new URL("../middleware.ts", import.meta.url)), "utf8");
+  const block = /PUBLIC_PATHS[\s\S]*?seller:\s*\[([^\]]*)\]/.exec(source)?.[1] ?? "";
+
+  it("the seller recovery handoff is reachable before sign-in", () => {
+    expect(block).toContain('"/auth/forgot-password"');
+  });
+});
