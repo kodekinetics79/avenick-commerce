@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getVatSummary, getTaxInvoices, Prisma, type Currency } from "@avenick/database";
@@ -34,7 +35,7 @@ interface PageProps {
 }
 
 export default async function VATPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.vat");
 

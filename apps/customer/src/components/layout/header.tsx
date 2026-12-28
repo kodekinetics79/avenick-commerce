@@ -39,6 +39,7 @@ import { useSearchSuggest } from "@/lib/search-suggest-client";
 import { useBrandMenu } from "@/lib/brand-menu-client";
 import { useCategoryMenu } from "@/lib/category-menu-client";
 import { claimCommerceStorage, COMMERCE_OWNER_KEY } from "@/lib/commerce-storage-scope";
+import { DRAFT_KEY as CHECKOUT_DRAFT_KEY } from "@/components/checkout/checkout-attempt-key";
 import {
   isAccountWorkspaceProjection,
   type AccountWorkspaceProjection,
@@ -254,6 +255,7 @@ export function Header() {
     clearAllCarts();
     clearWishlist();
     try {
+      window.sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);
       window.localStorage.setItem(COMMERCE_OWNER_KEY, "guest");
     } catch {
       // Clearing the in-memory state is still the safe outcome.

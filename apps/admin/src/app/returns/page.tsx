@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { db, ReturnStatus } from "@avenick/database";
@@ -48,7 +49,7 @@ const STATUS: Record<ReturnStatus, { tone: PillTone; icon: typeof Clock }> = {
 const PAGE_SIZE = 100;
 
 export default async function ReturnsPage(props: { searchParams: Promise<{ status?: string }> }) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.returns");
 

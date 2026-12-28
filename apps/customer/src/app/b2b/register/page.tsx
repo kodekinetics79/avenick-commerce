@@ -1,3 +1,5 @@
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
+import { isSessionRevoked, sessionIssuedAtSeconds } from "@avenick/auth/session-revocation";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -291,12 +293,13 @@ async function registerBusinessForCurrentUserAction(
       role: true,
       status: true,
       deletedAt: true,
+      sessionsValidAfter: true,
       companyMember: { select: { id: true } },
       companyJoinRequest: { select: { id: true } },
     },
   });
 
-  if (!owner || owner.role !== "CONSUMER" || owner.status !== "ACTIVE" || owner.deletedAt) {
+  if (!owner || owner.role !== "CONSUMER" || !requireDurableSessionGate(session, owner) || owner.deletedAt) {
     return { error: t("register.existing.error.inactive") };
   }
   if (owner.companyMember) redirect("/b2b/register");
@@ -364,13 +367,14 @@ async function registerBusinessForCurrentUserAction(
           status: true,
           role: true,
           deletedAt: true,
+          sessionsValidAfter: true,
           companyMember: { select: { id: true } },
           companyJoinRequest: { select: { id: true } },
         },
       });
       if (
         !current ||
-        current.status !== "ACTIVE" ||
+        !requireDurableSessionGate(session, current) ||
         current.role !== "CONSUMER" ||
         current.deletedAt ||
         current.companyMember ||
@@ -500,10 +504,16 @@ export default async function B2BRegisterPage(props: {
         where: { userId },
         include: {
           company: true,
-          user: { select: { role: true, status: true, deletedAt: true } },
+          user: { select: { role: true, status: true, deletedAt: true, sessionsValidAfter: true } },
         },
       })
     : null;
+
+  // This status page intentionally explains pending/suspended accounts. Only
+  // revoke the session here; keep the existing account-state presentation.
+  if (isSessionRevoked(sessionIssuedAtSeconds(session), member?.user.sessionsValidAfter)) {
+    redirect("/login?callbackUrl=%2Fb2b%2Fregister");
+  }
 
   // Exactly the predicate /b2b gates on, so this can never bounce back there.
   //

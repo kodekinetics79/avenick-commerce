@@ -1,3 +1,4 @@
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
 import { sellerUserCanAccess } from "./seller-access";
@@ -19,9 +20,9 @@ export async function getServerSellerContext() {
   if (!sessionUser?.id) return null;
   const user = await db.user.findUnique({
     where: { id: sessionUser.id },
-    select: { id: true, role: true, status: true, deletedAt: true },
+    select: { id: true, role: true, status: true, deletedAt: true, sessionsValidAfter: true },
   });
-  if (!user || !SELLER_ROLES.has(user.role)) return null;
+  if (!user || !SELLER_ROLES.has(user.role) || !requireDurableSessionGate(session, user)) return null;
 
   if (user.role === "SELLER_OWNER") {
     const seller = await db.sellerProfile.findUnique({ where: { userId: user.id } });

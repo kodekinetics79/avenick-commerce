@@ -17,8 +17,7 @@ import { createRfqForBuyer } from "./rfq-service";
  * make that button dead for every consumer who taps it. `createRFQ` takes
  * `companyId` as OPTIONAL and the seed itself holds a personal RFQ with no
  * company, so a buyer-owned request is a state the data models and the service
- * already supports. A membership widens who else can see the request; it is not
- * the price of raising one.
+ * already supports. This personal API never attaches company scope.
  */
 export const GET = route({
   route: "/api/v1/rfqs",
@@ -40,9 +39,7 @@ export const GET = route({
   handle: async (ctx) => {
     const rfqs = await getRFQsForBuyer({
       buyerId: ctx.principal!.userId,
-      // Widens visibility to the company's requests. The service builds the
-      // predicate; this endpoint never restates it.
-      ...(ctx.principal!.companyId ? { companyId: ctx.principal!.companyId } : {}),
+      // Personal list: company requests live under /api/b2b.
     });
     return { data: (rfqs as unknown as RfqCardRow[]).map(toRfqCard) };
   },

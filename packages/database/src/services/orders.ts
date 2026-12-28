@@ -88,7 +88,7 @@ export interface CreateOrderInput {
   currency: Currency;
   // unitPrice is intentionally NOT accepted from the caller — prices are
   // resolved server-side from the catalog to prevent price tampering.
-  items: { productId: string; variantId?: string; quantity: number; sellerId: string }[];
+  items: { purchaseOrderItemId?: string; productId: string; variantId?: string; quantity: number; sellerId: string }[];
   shippingAddress: Record<string, string>;
   paymentMethod?: PaymentMethod;
   notes?: string;
@@ -101,7 +101,13 @@ export interface CreateOrderInput {
   /** Internal PO-only terms proven under the governed placement lock. */
   governedCommercial?: {
     total: number;
+    freightAmount?: number;
+    freightVatRate?: number;
+    freightVatAmount?: number;
     lines: Array<{
+      purchaseOrderItemId?: string;
+      lineSubtotal?: number;
+      vatAmount?: number;
       productId: string;
       variantId?: string | null;
       sellerId: string;
@@ -227,8 +233,10 @@ export async function createOrder(input: CreateOrderInput) {
   // established must fail before it takes a single advisory lock.
   const jurisdiction = resolveTaxJurisdiction(input.shippingAddress, input.currency);
   const productIds = [...new Set(input.items.map((i) => i.productId))];
+  const governedKey = (line: { sellerId: string; productId: string; variantId?: string | null; purchaseOrderItemId?: string }) =>
+    `${identityKey(line)}::${line.purchaseOrderItemId ?? ""}`;
   const governedByIdentity = new Map(input.governedCommercial?.lines.map((line) => [
-    identityKey(line), line,
+    governedKey(line), line,
   ]) ?? []);
   if (input.governedCommercial && governedByIdentity.size !== input.items.length) {
     throw new Error("Governed purchase-order lines do not match the checkout request");
@@ -298,8 +306,8 @@ export async function createOrder(input: CreateOrderInput) {
             ? activeVariants.find((candidate) => candidate.id === item.variantId)
             : undefined;
           if (item.variantId && !variant) throw new Error(`Selected variant is unavailable for "${product.nameEn}"`);
-          const governed = governedByIdentity.get(identityKey(item));
-          if (input.governedCommercial && (!governed || governed.quantity !== item.quantity)) {
+          const governed = governedByIdentity.get(governedKey(item));
+          if (input.governedCommercial && (!governed || governed.quantity !== item.quantity || governed.sellerId !== product.sellerId)) {
             throw new Error("Governed purchase-order lines do not match the checkout request");
           }
           const variantTier = !governed && variant
@@ -339,7 +347,8 @@ export async function createOrder(input: CreateOrderInput) {
             nameAr: variant?.nameAr ?? product.nameAr,
             quantity: item.quantity,
             unitPrice,
-            lineSubtotal: money(unitPrice * item.quantity),
+            lineSubtotal: governed?.lineSubtotal ?? money(unitPrice * item.quantity),
+            governedVatAmount: governed?.vatAmount,
             vatRate,
             sourcePriceId: governed ? governed.sourcePriceId ?? undefined : tier!.id,
             priceScope: governed ? "GOVERNED_PO" : variantTier ? "VARIANT" : "PRODUCT",
@@ -374,7 +383,7 @@ export async function createOrder(input: CreateOrderInput) {
         const itemData = pricedLines.map((line) => {
           const lineDiscount = Math.min(promotion.lineDiscounts[line.key] ?? 0, line.lineSubtotal);
           const discountedSubtotal = money(line.lineSubtotal - lineDiscount);
-          const vatAmount = money(discountedSubtotal * (line.vatRate / 100));
+          const vatAmount = line.governedVatAmount ?? money(discountedSubtotal * (line.vatRate / 100));
           subtotal += line.lineSubtotal;
           vatTotal += vatAmount;
           return {
@@ -398,14 +407,8 @@ export async function createOrder(input: CreateOrderInput) {
         const goodsVatAmount = money(vatTotal);
         const merchandiseTotal = money(subtotal - discountAmount + goodsVatAmount);
 
-        // The snapshot approved GOODS, so it is compared against the goods
-        // total. Freight is added after this check and never to a governed
-        // purchase order: an approved commercial figure that silently grows by
-        // a delivery charge is no longer the figure anybody approved.
-        if (input.governedCommercial && Math.round(merchandiseTotal * 100) !== Math.round(input.governedCommercial.total * 100)) {
-          throw new Error("Governed purchase-order total does not match the approved commercial snapshot");
-        }
-
+        // Quote-backed POs carry negotiated freight; catalog POs default to zero.
+        // Validate the entire approved amount after composing goods and freight.
         /*
           Delivery, priced server-side by zone and weight.
 
@@ -421,7 +424,7 @@ export async function createOrder(input: CreateOrderInput) {
           about a real destination, and shipping a parcel nobody priced is a
           loss the buyer never agreed to.
         */
-        let shippingAmount = 0;
+        let shippingAmount = input.governedCommercial?.freightAmount ?? 0;
         if (!input.governedCommercial) {
           const destination = typeof input.shippingAddress?.["country"] === "string"
             ? String(input.shippingAddress["country"])
@@ -461,9 +464,8 @@ export async function createOrder(input: CreateOrderInput) {
           downstream by invoicing and settlement. It scales with the freight
           bill, so the heaviest orders were the most wrong.
 
-          A governed purchase order never reaches this with a non-zero freight
-          figure (shipping is skipped entirely above), so its approved total is
-          unaffected and the snapshot comparison above still governs it.
+          Governed purchase orders use their captured freight and freight VAT;
+          a later shipping-zone or tax-rate change cannot reprice an accepted quote.
 
           `jurisdiction.rate` is used rather than any per-line rate on purpose:
           the delivery is a supply by the PLATFORM to the buyer, so it follows
@@ -475,9 +477,14 @@ export async function createOrder(input: CreateOrderInput) {
           discountAmount,
           goodsVatAmount,
           shippingAmount,
-          vatRatePercent: jurisdiction.rate,
+          vatRatePercent: input.governedCommercial?.freightVatRate ?? jurisdiction.rate,
         });
-        const { vatAmount, total } = totals;
+        const freightVatAmount = input.governedCommercial?.freightVatAmount;
+        const vatAmount = freightVatAmount == null ? totals.vatAmount : money(goodsVatAmount + freightVatAmount);
+        const total = freightVatAmount == null ? totals.total : money(merchandiseTotal + shippingAmount + freightVatAmount);
+        if (input.governedCommercial && Math.round(total * 100) !== Math.round(input.governedCommercial.total * 100)) {
+          throw new Error("Governed purchase-order total does not match the approved commercial snapshot");
+        }
 
         const initialStockRows = await Promise.all(input.items.map((item) => tx.inventoryStock.findMany({
           where: inventoryStockIdentityWhere(item.productId, item.variantId),
@@ -628,7 +635,11 @@ export async function createOrder(input: CreateOrderInput) {
           const created = createdByIdentity.get(key)?.shift();
           if (!created) throw new Error("Unable to correlate created order line for price trace");
           const lineDiscount = money(promotion.lineDiscounts[line.key] ?? 0);
-          const finalUnitPrice = Number(((line.lineSubtotal - lineDiscount) / line.quantity).toFixed(4));
+          // A governed line already has its approved unit price. Dividing its
+          // cent-rounded subtotal by quantity would change negotiated precision.
+          const finalUnitPrice = input.governedCommercial
+            ? line.unitPrice
+            : Number(((line.lineSubtotal - lineDiscount) / line.quantity).toFixed(4));
           await tx.orderLinePriceTrace.create({
             data: {
               orderItemId: created.id,

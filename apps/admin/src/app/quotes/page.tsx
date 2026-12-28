@@ -1,10 +1,11 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { db, Prisma, RFQStatus } from "@avenick/database";
+import { getAdminQuotes, ADMIN_QUOTE_STATUSES, type AdminQuoteStatus } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
-import { format } from "date-fns";
+import { getLocale, getTranslations } from "next-intl/server";
+
 import {
   Quote,
   CheckCircle,
@@ -38,27 +39,12 @@ export async function generateMetadata() {
 export const dynamic = "force-dynamic";
 
 /**
- * A "quote" in this platform is not its own model: it is an RFQRequest that a
- * seller has priced through submitQuote(), which claims the RFQ, stamps
- * totalQuoted and bumps quoteVersion. quoteVersion > 0 is therefore the only
- * exact marker of "a supplier quote exists" — status alone is not, because a
- * quoted RFQ later moves to ACCEPTED / REJECTED / EXPIRED / CANCELLED.
- *
- * There is deliberately no margin column: the platform records what a seller
- * quotes, never what the goods cost the seller, so margin is not derivable and
- * must not be approximated.
- */
-const QUOTED: Prisma.RFQRequestWhereInput = { quoteVersion: { gt: 0 } };
-
-/**
- * Nine statuses, four tones. The old map spent seven hues on nine states, which
- * left "under review" (purple) and "negotiating" (orange) looking like different
- * kinds of thing when they are both simply "still open".
+ * Four tones distinguish open, decided and closed quote states.
  *
  * Only the tone and the icon live here; each label is translated under
  * `adminCommerce.quotes.status`, keyed by the enum value.
  */
-const STATUS_CONFIG: Record<RFQStatus, { tone: PillTone; icon: typeof CheckCircle }> = {
+const STATUS_CONFIG: Record<AdminQuoteStatus, { tone: PillTone; icon: typeof CheckCircle }> = {
   DRAFT: { tone: "neutral", icon: FileText },
   SUBMITTED: { tone: "neutral", icon: FileText },
   UNDER_REVIEW: { tone: "neutral", icon: FileText },
@@ -68,79 +54,37 @@ const STATUS_CONFIG: Record<RFQStatus, { tone: PillTone; icon: typeof CheckCircl
   REJECTED: { tone: "danger", icon: XCircle },
   EXPIRED: { tone: "neutral", icon: CircleOff },
   CANCELLED: { tone: "neutral", icon: Ban },
+  SUPERSEDED: { tone: "neutral", icon: CircleOff },
+  WITHDRAWN: { tone: "neutral", icon: Ban },
 };
 
 /** Statuses a quoted RFQ can legitimately sit in, in lifecycle order. */
-const CORE_TABS: RFQStatus[] = ["QUOTED", "NEGOTIATING", "ACCEPTED", "REJECTED"];
-const CLOSED_TABS: RFQStatus[] = ["EXPIRED", "CANCELLED"];
+const CORE_TABS: AdminQuoteStatus[] = ["QUOTED", "NEGOTIATING", "ACCEPTED", "REJECTED"];
+const CLOSED_TABS: AdminQuoteStatus[] = ["EXPIRED", "CANCELLED", "SUPERSEDED", "WITHDRAWN"];
 
 interface PageProps {
   searchParams: Promise<{ status?: string; search?: string; page?: string }>;
 }
 
 export default async function QuotesPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.quotes");
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
+  const locale = await getLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
   const limit = 25;
-  const status = Object.values(RFQStatus).includes(searchParams.status as RFQStatus)
-    ? (searchParams.status as RFQStatus)
+  const status = ADMIN_QUOTE_STATUSES.includes(searchParams.status as AdminQuoteStatus)
+    ? (searchParams.status as AdminQuoteStatus)
     : undefined;
   const search = searchParams.search?.trim() || undefined;
 
-  const where: Prisma.RFQRequestWhereInput = {
-    ...QUOTED,
-    ...(status ? { status } : {}),
-    ...(search
-      ? {
-          OR: [
-            { rfqNumber: { contains: search, mode: "insensitive" } },
-            { company: { nameEn: { contains: search, mode: "insensitive" } } },
-            { seller: { businessNameEn: { contains: search, mode: "insensitive" } } },
-          ],
-        }
-      : {}),
-  };
+  const { quotes, total, statusCounts, acceptedSums, buyers } = await getAdminQuotes({ page, limit, status, search });
 
-  const [quotes, total, statusCounts, acceptedSums] = await Promise.all([
-    db.rFQRequest.findMany({
-      where,
-      // No quotedAt column exists, so updatedAt is the closest true ordering key
-      // for "most recent quote activity" — it is labelled as such in the table.
-      orderBy: { updatedAt: "desc" },
-      skip: (page - 1) * limit,
-      take: limit,
-      include: {
-        company: { select: { nameEn: true } },
-        seller: { select: { businessNameEn: true } },
-        items: { select: { id: true, nameEn: true, quantity: true, unitQuoted: true } },
-        _count: { select: { messages: true } },
-      },
-    }),
-    db.rFQRequest.count({ where }),
-    db.rFQRequest.groupBy({ by: ["status"], where: QUOTED, _count: { _all: true } }),
-    // Accepted value is summed in the database per currency: the platform holds
-    // no FX rates, so quotes in different currencies must never be added up.
-    db.rFQRequest.groupBy({
-      by: ["currency"],
-      where: { ...QUOTED, status: "ACCEPTED" },
-      _sum: { totalQuoted: true },
-    }),
-  ]);
-
-  // RFQRequest.buyerId has no relation — resolve buyer identities in one query.
-  const buyerIds = [...new Set(quotes.map((q) => q.buyerId))];
-  const buyers = buyerIds.length
-    ? await db.user.findMany({
-        where: { id: { in: buyerIds } },
-        select: { id: true, firstName: true, lastName: true, email: true },
-      })
-    : [];
   const buyerMap = new Map(buyers.map((b) => [b.id, b]));
 
-  const countFor = (statuses: RFQStatus[]) =>
+  const countFor = (statuses: AdminQuoteStatus[]) =>
     statusCounts.filter((c) => statuses.includes(c.status)).reduce((s, c) => s + c._count._all, 0);
 
   const totalQuotes = statusCounts.reduce((s, c) => s + c._count._all, 0);
@@ -161,7 +105,7 @@ export default async function QuotesPage(props: PageProps) {
     return qs ? `/quotes?${qs}` : "/quotes";
   };
 
-  const tabs: (RFQStatus | undefined)[] = [
+  const tabs: (AdminQuoteStatus | undefined)[] = [
     undefined,
     ...CORE_TABS,
     ...CLOSED_TABS.filter((s) => countFor([s]) > 0),
@@ -287,7 +231,7 @@ export default async function QuotesPage(props: PageProps) {
                         {q.rfqNumber}
                       </Link>
                       <p className="u-meta mt-0.5 text-ink-3">
-                        {t("raised", { date: format(q.createdAt, "MMM d, yyyy") })}
+                        {t("raised", { date: date.format(q.createdAt) })}
                         {q._count.messages > 0 && (
                           <span className="ms-2 inline-flex items-center gap-1">
                             <MessageSquare className="h-3 w-3" aria-hidden="true" />{" "}
@@ -389,12 +333,21 @@ export default async function QuotesPage(props: PageProps) {
                   },
                 },
                 {
+                  key: "purchaseOrder",
+                  label: t("columns.purchaseOrder"),
+                  render: (q) => q.sourcePurchaseOrder ? (
+                    <Link className="u-focus underline" href={`/audit?entityType=PurchaseOrder&entityId=${encodeURIComponent(q.sourcePurchaseOrder.id)}`}>
+                      {q.sourcePurchaseOrder.poNumber}
+                    </Link>
+                  ) : <span className="u-meta text-ink-3">—</span>,
+                },
+                {
                   key: "updatedAt",
                   label: t("columns.updated"),
                   hideOnMobile: true,
                   render: (q) => (
                     <span className="whitespace-nowrap text-ink-2">
-                      {format(q.updatedAt, "MMM d, yyyy")}
+                      {date.format(q.updatedAt)}
                     </span>
                   ),
                 },

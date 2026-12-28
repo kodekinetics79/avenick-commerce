@@ -1,8 +1,9 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { db, SellerStatus } from "@avenick/database";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import Link from "next/link";
-import { format } from "date-fns";
+
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   Button,
@@ -111,10 +112,11 @@ function isSellerStatus(value: unknown): value is SellerStatus {
 export default async function SellersPage(props: {
   searchParams: Promise<{ status?: string; page?: string }>;
 }) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminReview");
   const locale = await getLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
   const numberLocale = locale === "ar" ? "ar-u-nu-latn" : "en-AE";
   const status = isSellerStatus(searchParams.status) ? searchParams.status : undefined;
   const where = { ...(status ? { status } : {}), deletedAt: null } as const;
@@ -324,7 +326,7 @@ export default async function SellersPage(props: {
               hideOnMobile: true,
               render: (seller) => (
                 <span className="u-meta tnum text-ink-3">
-                  {format(seller.createdAt, "MMM d, yyyy")}
+                  {date.format(seller.createdAt)}
                 </span>
               ),
             },

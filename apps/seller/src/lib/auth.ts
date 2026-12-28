@@ -1,3 +1,4 @@
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { auth } from "@/lib/auth-instance";
 import { redirect } from "next/navigation";
 import { db, type SellerProfile, type SellerStatus } from "@avenick/database";
@@ -46,9 +47,9 @@ export async function requireSellerSession(options: SellerSessionOptions = {}) {
   const sessionUser = session.user as { id: string; role: string };
   const user = await db.user.findUnique({
     where: { id: sessionUser.id },
-    select: { id: true, role: true, status: true, deletedAt: true },
+    select: { id: true, role: true, status: true, deletedAt: true, sessionsValidAfter: true },
   });
-  if (!user || !["SELLER_OWNER", "SELLER_STAFF"].includes(user.role)) redirect("/login");
+  if (!user || !["SELLER_OWNER", "SELLER_STAFF"].includes(user.role) || !requireDurableSessionGate(session, user)) redirect("/login");
 
   if (user.role === "SELLER_OWNER") {
     const seller = await db.sellerProfile.findUnique({ where: { userId: user.id } });
@@ -122,9 +123,9 @@ export async function getSellerAccountState(): Promise<SellerAccountState | null
   const sessionUser = session.user as { id: string };
   const user = await db.user.findUnique({
     where: { id: sessionUser.id },
-    select: { id: true, email: true, firstName: true, lastName: true, role: true, status: true, deletedAt: true },
+    select: { id: true, email: true, firstName: true, lastName: true, role: true, status: true, deletedAt: true, sessionsValidAfter: true },
   });
-  if (!user || !["SELLER_OWNER", "SELLER_STAFF"].includes(user.role)) return null;
+  if (!user || !["SELLER_OWNER", "SELLER_STAFF"].includes(user.role) || !requireDurableSessionGate(session, user)) return null;
 
   const account = { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, role: user.role, status: user.status };
 

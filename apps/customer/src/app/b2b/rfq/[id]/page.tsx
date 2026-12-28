@@ -23,6 +23,7 @@ import { RFQ_STATUS } from "@/components/b2b/rfq-status";
 import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import type { B2BKey } from "@/components/b2b/messages";
 import { fetchB2BJson } from "@/lib/b2b";
+import type { DeliverySiteOption } from "@/components/b2b/delivery-site-select";
 import { AwardQuoteControl } from "./award-quote-control";
 
 export async function generateMetadata() {
@@ -37,6 +38,11 @@ const QUOTE_TONE: Record<string, PillTone> = {
   WITHDRAWN: "neutral",
   EXPIRED: "danger",
   SUPERSEDED: "neutral",
+};
+const PO_LABEL: Record<string, B2BKey> = {
+  DRAFT: "po.status.draft", PENDING_APPROVAL: "po.status.pending",
+  APPROVED: "po.status.approved", PLACING: "po.status.placing", ORDERED: "po.status.ordered",
+  REJECTED: "po.status.rejected", CANCELLED: "po.status.cancelled",
 };
 const BRASS_TIERS = new Set(["VERIFIED", "GOLD", "PLATINUM"]);
 const QUOTE_LABEL: Record<string, B2BKey> = {
@@ -77,6 +83,7 @@ export default async function RFQDealLedgerPage(props: {
     redirect("/b2b/register");
   }
 
+  const { deliverySites } = await fetchB2BJson<{ deliverySites: DeliverySiteOption[] }>("/api/b2b/context");
   const { t, f, locale } = await getB2B();
   const cfg = RFQ_STATUS[rfq.status as keyof typeof RFQ_STATUS] ?? RFQ_STATUS.SUBMITTED;
   const currentQuotes = rfq.quotes.filter((quote) =>
@@ -133,8 +140,14 @@ export default async function RFQDealLedgerPage(props: {
                   {t("rfq.deal.award.doneBody", { po: acceptedPO.poNumber })}
                 </p>
                 <Dateline className="mt-1">{t("rfq.deal.award.doneBasis")}</Dateline>
+                <p className="u-ui mt-2">{PO_LABEL[acceptedPO.status] ? t(PO_LABEL[acceptedPO.status]!) : acceptedPO.status}</p>
+                {acceptedPO.status === "PENDING_APPROVAL" && (
+                  <Button asChild variant="secondary" size="sm" className="mt-3 me-2">
+                    <Link href="/b2b/approvals">{t("nav.approvals")}</Link>
+                  </Button>
+                )}
                 <Button asChild variant="secondary" size="sm" className="mt-3">
-                  <Link href="/b2b/purchase-orders">
+                  <Link href={`/b2b/purchase-orders#po-${acceptedPO.id}`}>
                     <FileCheck2 className="h-4 w-4" aria-hidden="true" />{" "}
                     {t("rfq.deal.award.viewPo")}
                   </Link>
@@ -402,6 +415,7 @@ export default async function RFQDealLedgerPage(props: {
                       </div>
                       {awardable && (
                         <AwardQuoteControl
+                          deliverySites={deliverySites}
                           rfqId={rfq.id}
                           quoteId={quote.id}
                           expectedFingerprint={quote.commercialFingerprint}
@@ -413,7 +427,7 @@ export default async function RFQDealLedgerPage(props: {
                       )}
                       {quote.purchaseOrder && (
                         <Button asChild variant="secondary" size="sm">
-                          <Link href="/b2b/purchase-orders">
+                          <Link href={`/b2b/purchase-orders#po-${quote.purchaseOrder.id}`}>
                             {t("rfq.deal.poLinked", { po: quote.purchaseOrder.poNumber })}
                           </Link>
                         </Button>

@@ -1,3 +1,4 @@
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
 import { redirect } from "next/navigation";
@@ -15,9 +16,9 @@ export async function getCurrentAdmin() {
   const sessionUser = session.user as { id: string };
   const user = await db.user.findUnique({
     where: { id: sessionUser.id },
-    select: { id: true, role: true, status: true, deletedAt: true },
+    select: { id: true, role: true, status: true, deletedAt: true, sessionsValidAfter: true },
   });
-  if (!isDurableAdmin(user)) {
+  if (!isDurableAdmin(user) || !requireDurableSessionGate(session, user)) {
     return null;
   }
   return { session, userId: user.id, role: user.role };

@@ -1,3 +1,5 @@
+import { isSessionRevoked, sessionIssuedAtSeconds } from "@avenick/auth/session-revocation";
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
@@ -34,6 +36,15 @@ export async function GET() {
     const session = await auth();
     const userId = session?.user?.id as string | undefined;
     if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+
+    // Keep the existing ticket visibility rules; only add the session cutoff.
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: { sessionsValidAfter: true },
+    });
+    if (isSessionRevoked(sessionIssuedAtSeconds(session), user?.sessionsValidAfter)) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
 
     const tickets = await db.supportTicket.findMany({
       where: {
@@ -103,9 +114,9 @@ export async function POST(req: NextRequest) {
     // suspension.
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { role: true, status: true, deletedAt: true },
+      select: { role: true, status: true, deletedAt: true, sessionsValidAfter: true },
     });
-    if (!user || user.status !== "ACTIVE" || user.deletedAt) {
+    if (!user || !requireDurableSessionGate(session, user)) {
       return NextResponse.json({ success: false, error: "An active account is required to open a ticket." }, { status: 403 });
     }
 

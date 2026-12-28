@@ -1,3 +1,4 @@
+import { listPersonalRfqSellers } from "@avenick/database";
 import { redirect } from "next/navigation";
 
 import { PersonalRfqForm } from "./personal-rfq-form";
@@ -13,5 +14,6 @@ export default async function NewPersonalRfqPage(props: {
 
   const { product } = await props.searchParams;
   const seed = await getPersonalRfqProductSeed(product);
-  return <PersonalRfqForm product={seed} />;
+  const sellers = await listPersonalRfqSellers();
+  return <PersonalRfqForm product={seed} sellers={sellers} />;
 }

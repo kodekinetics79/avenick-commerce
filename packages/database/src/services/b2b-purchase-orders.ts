@@ -15,6 +15,13 @@ import {
   requireCurrentCompanyActor,
 } from "./checkout-invariants";
 
+import {
+  deliverySiteShippingAddress,
+  governingPolicy,
+  quoteApprovalEvidence,
+  resolveDeliverySite,
+} from "./purchase-order-snapshots";
+
 export interface PurchaseOrderLineInput {
   productId: string;
   variantId?: string;
@@ -150,20 +157,6 @@ async function pricePOLines(
   });
 
   return { lines, net: money(net), vat: money(vat), gross: money(net + vat) };
-}
-
-type PolicyClient = Pick<Prisma.TransactionClient, "approvalPolicy">;
-
-async function governingPolicy(
-  client: PolicyClient,
-  companyId: string,
-  currency: Currency,
-  total: number,
-) {
-  return client.approvalPolicy.findFirst({
-    where: { companyId, isActive: true, currency, thresholdAmount: { lte: total } },
-    orderBy: { thresholdAmount: "desc" },
-  });
 }
 
 function approvalEvidence(
@@ -463,6 +456,7 @@ export async function createGovernedPurchaseOrder(input: {
   items: PurchaseOrderLineInput[];
   notes?: string;
   requiredDate?: Date;
+  deliverySiteId?: string;
   /** Deterministic seam after company and requester commerce locks are held. */
   afterGovernanceLocks?: () => Promise<void>;
 }) {
@@ -496,6 +490,7 @@ export async function createGovernedPurchaseOrder(input: {
       lockedPolicy,
       requesterSpendLimit,
     );
+    const deliverySite = await resolveDeliverySite(tx, input.companyId, input.deliverySiteId);
     const purchaseOrder = await tx.purchaseOrder.create({
       data: {
         poNumber,
@@ -505,6 +500,8 @@ export async function createGovernedPurchaseOrder(input: {
         currency: input.currency,
         total: priced.gross,
         requiredDate: input.requiredDate,
+        deliverySiteId: input.deliverySiteId,
+        deliverySite,
         notes: input.notes,
         ...(!lockedNeedsApproval
           ? {
@@ -640,13 +637,9 @@ export async function transitionGovernedPurchaseOrder(input: {
         : input.action === "reject"
           ? "REJECTED"
           : "CANCELLED";
-    const evidence = approvalEvidence(
-      po.currency,
-      Number(po.total),
-      po.items,
-      policy,
-      requesterSpendLimit,
-    );
+    const evidence = po.sourceRfqQuoteId
+      ? await quoteApprovalEvidence(tx, po.sourceRfqQuoteId, requesterSpendLimit, po.requiredDate)
+      : approvalEvidence(po.currency, Number(po.total), po.items, policy, requesterSpendLimit);
     const claimed = await tx.purchaseOrder.updateMany({
       where: { id: po.id, status: po.status },
       data: {
@@ -701,6 +694,7 @@ export async function placeGovernedPurchaseOrder(input: {
   purchaseOrderId: string;
   companyId: string;
   actorId: string;
+  deliverySiteId?: string;
   /** Deterministic post-claim seam used only by PostgreSQL race regressions. */
   afterPlacementClaim?: () => Promise<void>;
   /** Deterministic seam after both approval locks are held. */
@@ -728,6 +722,20 @@ export async function placeGovernedPurchaseOrder(input: {
       ["COMPANY_ADMIN", "COMPANY_APPROVER"].includes(actor.role);
     if (!canPlace)
       throw new Error("Only the requester or a current approver can place this purchase order");
+    if (
+      input.deliverySiteId !== undefined &&
+      po.deliverySite !== null &&
+      input.deliverySiteId !== po.deliverySiteId
+    ) {
+      throw new Error("Purchase order delivery site is already fixed");
+    }
+    if (
+      input.deliverySiteId !== undefined &&
+      po.deliverySite === null &&
+      po.status !== "APPROVED"
+    ) {
+      throw new Error("Delivery site must be selected before placement is claimed");
+    }
     const existing = await tx.order.findFirst({
       where: { purchaseOrderId: po.id },
       orderBy: { createdAt: "asc" },
@@ -744,27 +752,41 @@ export async function placeGovernedPurchaseOrder(input: {
       );
     }
 
-    const current = await pricePOLines(
-      po.currency,
-      po.items.map((line) => ({
-        productId: line.productId,
-        variantId: line.variantId ?? undefined,
-        quantity: line.quantity,
-      })),
-      tx,
-    );
+    // OrderItem.unitPrice must have the RFQ precision migration applied before
+    // placement: the accepted unit price and the cent-rounded line subtotal
+    // are independent commercial facts and must both survive unchanged.
+    const current = po.sourceRfqQuoteId
+      ? {
+          gross: Number(po.total),
+          lines: po.items.map((line) => ({
+            ...line,
+            unitPrice: Number(line.unitPrice),
+            vatRate: Number(line.vatRate),
+          })),
+        }
+      : await pricePOLines(
+          po.currency,
+          po.items.map((line) => ({
+            productId: line.productId,
+            variantId: line.variantId ?? undefined,
+            quantity: line.quantity,
+          })),
+          tx,
+        );
     const currentByKey = new Map(
       current.lines.map((line) => [`${line.productId}::${line.variantId ?? ""}`, line]),
     );
-    const changed = po.items.find((approved) => {
-      const now = currentByKey.get(`${approved.productId}::${approved.variantId ?? ""}`);
-      return (
-        !now ||
-        now.priceSourceId !== approved.priceSourceId ||
-        Math.abs(now.unitPrice - Number(approved.unitPrice)) > 0.0001 ||
-        Math.abs(now.vatRate - Number(approved.vatRate)) > 0.0001
-      );
-    });
+    const changed = po.sourceRfqQuoteId
+      ? undefined
+      : po.items.find((approved) => {
+          const now = currentByKey.get(`${approved.productId}::${approved.variantId ?? ""}`);
+          return (
+            !now ||
+            now.priceSourceId !== approved.priceSourceId ||
+            Math.abs(now.unitPrice - Number(approved.unitPrice)) > 0.0001 ||
+            Math.abs(now.vatRate - Number(approved.vatRate)) > 0.0001
+          );
+        });
     const currentPolicy = await tx.approvalPolicy.findFirst({
       where: {
         companyId: po.companyId,
@@ -784,13 +806,9 @@ export async function placeGovernedPurchaseOrder(input: {
           ? null
           : Number(membership.spendLimit)
         : null;
-    const evidence = approvalEvidence(
-      po.currency,
-      current.gross,
-      current.lines,
-      currentPolicy,
-      spendLimit,
-    );
+    const evidence = po.sourceRfqQuoteId
+      ? await quoteApprovalEvidence(tx, po.sourceRfqQuoteId, spendLimit, po.requiredDate)
+      : approvalEvidence(po.currency, current.gross, current.lines, currentPolicy, spendLimit);
     const evidenceChanged =
       Boolean(changed) ||
       po.approvedCommercialFingerprint !== evidence.commercialFingerprint ||
@@ -832,6 +850,15 @@ export async function placeGovernedPurchaseOrder(input: {
       });
       return { kind: "invalidated" as const, detail };
     }
+    if (po.deliverySite === null && input.deliverySiteId !== undefined) {
+      const deliverySite = await resolveDeliverySite(tx, po.companyId, input.deliverySiteId);
+      await tx.purchaseOrder.update({
+        where: { id: po.id },
+        data: { deliverySiteId: input.deliverySiteId, deliverySite },
+      });
+      po.deliverySiteId = input.deliverySiteId;
+      po.deliverySite = deliverySite!;
+    }
     if (po.status === "APPROVED") {
       // PLACING is a durable, retryable claim. A process death here no longer
       // lies that the PO was ordered; the next request safely resumes through
@@ -861,23 +888,35 @@ export async function placeGovernedPurchaseOrder(input: {
     type: "B2B" as const,
     currency: po.currency,
     items: po.items.map((line) => ({
+      purchaseOrderItemId: line.id,
       productId: line.productId,
       variantId: line.variantId ?? undefined,
       quantity: line.quantity,
     })),
-    shippingAddress: {
-      label: po.company.nameEn,
-      line1: po.company.nameEn,
-      city: po.company.city,
-      country: po.company.country,
-    },
+    shippingAddress:
+      po.deliverySite !== null
+        ? deliverySiteShippingAddress(po.deliverySite)
+        : {
+            label: po.company.nameEn,
+            line1: po.company.nameEn,
+            city: po.company.city,
+            country: po.company.country,
+          },
     paymentMethod: "BANK_TRANSFER" as const,
     notes: po.notes ?? undefined,
     purchaseOrderId: po.id,
     idempotencyKey: `po:${po.id}`,
     governedCommercial: {
       total: Number(po.total),
+      freightAmount: Number(po.freightAmount ?? 0),
+      freightVatRate: Number(po.freightVatRate ?? 0),
+      freightVatAmount: Number(po.freightVatAmount ?? 0),
       lines: po.items.map((line) => ({
+        purchaseOrderItemId: line.id,
+        lineSubtotal: Number(line.lineSubtotal),
+        vatAmount: po.sourceRfqQuoteId
+          ? Number(line.lineSubtotal.mul(line.vatRate).div(100).toDecimalPlaces(2))
+          : undefined,
         productId: line.productId,
         variantId: line.variantId,
         sellerId: line.sellerId,
@@ -909,15 +948,17 @@ export async function placeGovernedPurchaseOrder(input: {
         if (!linked) {
           let stillApproved = false;
           try {
-            const fresh = await pricePOLines(
-              po.currency,
-              po.items.map((line) => ({
-                productId: line.productId,
-                variantId: line.variantId ?? undefined,
-                quantity: line.quantity,
-              })),
-              tx,
-            );
+            const fresh = po.sourceRfqQuoteId
+              ? { gross: Number(po.total), lines: po.items }
+              : await pricePOLines(
+                  po.currency,
+                  po.items.map((line) => ({
+                    productId: line.productId,
+                    variantId: line.variantId ?? undefined,
+                    quantity: line.quantity,
+                  })),
+                  tx,
+                );
             const policy = await governingPolicy(tx, po.companyId, po.currency, fresh.gross);
             const membership = await tx.companyMember.findUnique({
               where: { userId: po.requesterId },
@@ -929,13 +970,9 @@ export async function placeGovernedPurchaseOrder(input: {
                   ? null
                   : Number(membership.spendLimit)
                 : null;
-            const evidence = approvalEvidence(
-              po.currency,
-              fresh.gross,
-              fresh.lines,
-              policy,
-              spendLimit,
-            );
+            const evidence = po.sourceRfqQuoteId
+              ? await quoteApprovalEvidence(tx, po.sourceRfqQuoteId, spendLimit, po.requiredDate)
+              : approvalEvidence(po.currency, fresh.gross, fresh.lines, policy, spendLimit);
             stillApproved =
               po.approvedCommercialFingerprint === evidence.commercialFingerprint &&
               approvalSnapshotsMatch(po.approvalSnapshot, evidence.snapshot);

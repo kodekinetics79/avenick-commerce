@@ -1,3 +1,4 @@
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
@@ -8,7 +9,7 @@ import { readableOrderScope } from "@/lib/order-access";
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await auth();
-    if (!session?.user?.id)
+    if (!session?.user?.id || !(await hasDurableCustomerSession(session)))
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     const { id } = await params;

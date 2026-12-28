@@ -92,7 +92,7 @@ export interface ErasureResult {
 export async function eraseUserData(
   subjectId: string,
   actorId: string,
-  options: { afterGovernanceLocks?: () => Promise<void> } = {},
+  options: { requiredRole?: "SUPER_ADMIN"; afterGovernanceLocks?: () => Promise<void> } = {},
 ): Promise<ErasureResult> {
   return db.$transaction(async (tx) => {
     // Resolve the immutable company identity before taking advisory locks, then
@@ -113,7 +113,7 @@ export async function eraseUserData(
       tx.user.findUnique({ where: { id: actorId }, select: { role: true, status: true, deletedAt: true } }),
     ]);
     if (!user) throw new Error(`No user ${subjectId} to erase`);
-    if (!actor || actor.status !== "ACTIVE" || actor.deletedAt || !["ADMIN", "SUPER_ADMIN"].includes(actor.role)) {
+    if (!actor || actor.status !== "ACTIVE" || actor.deletedAt || !["ADMIN", "SUPER_ADMIN"].includes(actor.role) || (options.requiredRole && actor.role !== options.requiredRole)) {
       throw new Error("An active platform administrator is required to erase user data");
     }
 

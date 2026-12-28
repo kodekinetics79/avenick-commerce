@@ -15,7 +15,7 @@ const requirements = "Subject: Pumps · Category: Industrial · Delivery: Riyadh
 function initialState() {
   return {
     rfq: {
-      id: "rfq", buyerId: "buyer", companyId: "company", sellerId: null as string | null,
+      invitations: [], id: "rfq", buyerId: "buyer", companyId: "company", sellerId: null as string | null,
       status: "SUBMITTED", currency: "SAR", notes: requirements, quoteVersion: 0,
       totalQuoted: null as number | null,
       items: [

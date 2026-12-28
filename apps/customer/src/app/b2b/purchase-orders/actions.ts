@@ -19,7 +19,7 @@ type Action = "approve" | "reject" | "order" | "cancel";
  * The outcome is now carried back in the query string and rendered as a banner.
  * Silence is not an acceptable answer for a financial transition.
  */
-async function transition(id: string, action: Action, returnTo: string) {
+async function transition(id: string, action: Action, returnTo: string, deliverySiteId?: string) {
   let failure = "";
 
   // A malformed id cannot come from the rendered page — every button binds an
@@ -39,7 +39,7 @@ async function transition(id: string, action: Action, returnTo: string) {
     await fetchB2BJson(`/api/b2b/purchase-orders/${encodeURIComponent(id)}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, deliverySiteId }),
     });
   } catch (error) {
     // Surface the server's own reason where there is one — "already approved"
@@ -79,8 +79,9 @@ export async function rejectPO(id: string) {
 }
 
 /** Place an approved line-based PO through governed checkout. */
-export async function markOrdered(id: string) {
-  await transition(id, "order", "/b2b/purchase-orders");
+export async function markOrdered(id: string, formData: FormData) {
+  const deliverySiteId = String(formData.get("deliverySiteId") ?? "").trim() || undefined;
+  await transition(id, "order", "/b2b/purchase-orders", deliverySiteId);
 }
 
 export async function cancelPO(id: string) {

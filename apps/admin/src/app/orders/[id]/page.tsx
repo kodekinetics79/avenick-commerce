@@ -2,10 +2,10 @@ import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { db, ORDER_INTERNAL_NOTE_ENTITY, type OrderStatus } from "@avenick/database";
 import { formatCurrency, isRecordId } from "@avenick/utils";
-import { format } from "date-fns";
+
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   MapPin,
   Package,
@@ -69,6 +69,9 @@ const CHAIN_RANK = new Map(TIMELINE_STEPS.map((step, index) => [step.status, ind
 export default async function AdminOrderDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   await requireAdminSession();
+  const locale = await getLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   const t = await getTranslations("adminCommerce.orderDetail");
   const ts = await getTranslations("adminCommerce.orders.status");
   if (!isRecordId(params.id)) notFound();
@@ -99,7 +102,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
   // can hold a staff-only remark.
   const internalNotes = await db.auditLog.findMany({
     where: { entityType: ORDER_INTERNAL_NOTE_ENTITY, entityId: order.id },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     include: { actor: { select: { firstName: true, lastName: true, email: true } } },
   });
 
@@ -121,7 +124,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
           ]}
           eyebrow={t("eyebrow")}
           title={order.orderNumber}
-          dateline={t("placed", { date: format(order.createdAt, "MMM d, yyyy 'at' h:mm a") })}
+          dateline={t("placed", { date: dateTime.format(order.createdAt) + " UTC" })}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={STATUS_TONE[order.status]}>{statusLabel}</StatusPill>
@@ -228,7 +231,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
                         </p>
                         <p className="u-meta mt-0.5 text-ink-3">
                           {entry
-                            ? `${format(entry.createdAt, "MMM d, h:mm a")}${entry.message ? ` · ${entry.message}` : ""}`
+                            ? `${dateTime.format(entry.createdAt) + " UTC"}${entry.message ? ` · ${entry.message}` : ""}`
                             : isReached
                               ? t("timeline.noTimestamp")
                               : t("timeline.notYet")}
@@ -246,7 +249,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
                       .filter((h) => CHAIN_RANK.get(h.status) === undefined)
                       .map((h) => (
                         <li key={h.id} className="u-meta text-ink-2">
-                          {format(h.createdAt, "MMM d, h:mm a")} · {ts(h.status)}
+                          {dateTime.format(h.createdAt) + " UTC"} · {ts(h.status)}
                           {h.message ? ` · ${h.message}` : ""}
                         </li>
                       ))}
@@ -370,7 +373,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
                   [t("info.currency"), order.currency],
                   [t("info.paymentMethod"), order.paymentMethod ?? "—"],
                   [t("info.paymentStatus"), t(`paymentStatus.${order.paymentStatus}`)],
-                  [t("info.created"), format(order.createdAt, "MMM d, yyyy")],
+                  [t("info.created"), date.format(order.createdAt)],
                 ].map(([k, v]) => (
                   <div key={k} className="flex items-baseline justify-between gap-3">
                     <dt className="u-meta text-ink-3">{k}</dt>
@@ -415,7 +418,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
                           {typeof note === "string" ? note : ""}
                         </p>
                         <Dateline className="mt-0.5">
-                          {author} · {format(entry.createdAt, "MMM d, yyyy h:mm a")}
+                          {author} · {dateTime.format(entry.createdAt) + " UTC"}
                         </Dateline>
                       </li>
                     );

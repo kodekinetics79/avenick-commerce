@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
 import type { RfqCardSchema, RfqDetailSchema, RfqItemSchema } from "@avenick/contracts";
-import type { Prisma } from "@avenick/database";
+import type { Prisma, getRFQForBuyer } from "@avenick/database";
 
 import { toMoney, toTimestamp } from "../_lib/dto";
 
@@ -107,6 +107,8 @@ export type RfqDetailRow = RfqRow & {
   expiresAt: Date | null;
   updatedAt: Date;
   messageTotal: number;
+  acceptedQuoteId?: string | null;
+  supplierQuotes?: NonNullable<Awaited<ReturnType<typeof getRFQForBuyer>>>["supplierQuotes"];
 };
 
 export function toRfqDetail(rfq: RfqDetailRow): RfqDetail {
@@ -114,12 +116,19 @@ export function toRfqDetail(rfq: RfqDetailRow): RfqDetail {
     ...common(rfq, rfq.messageTotal),
     items: rfq.items.map(toRfqItem),
     notes: rfq.notes,
-    /**
-     * `RFQRequest.expiresAt` is a real column that NOTHING WRITES. Null is its
-     * truthful value everywhere; it is carried because the column exists, and
-     * the contract says plainly that an app must not print "expires in N days"
-     * from it.
-     */
+    acceptedQuoteId: rfq.acceptedQuoteId ?? null,
+    supplierQuotes: (rfq.supplierQuotes ?? []).map((quote) => ({
+      id: quote.id, revision: quote.revision, status: quote.status as "SUBMITTED" | "ACCEPTED",
+      commercialFingerprint: quote.commercialFingerprint, seller: toRfqSeller(quote.seller)!,
+      total: toMoney(quote.total), subtotal: toMoney(quote.subtotal), vatAmount: toMoney(quote.vatAmount),
+      freightAmount: toMoney(quote.freightAmount), freightVatAmount: toMoney(quote.freightVatAmount),
+      validUntil: toTimestamp(quote.validUntil), leadTimeDays: quote.leadTimeDays,
+      paymentTermsDays: quote.paymentTermsDays, notes: quote.notes,
+      items: quote.items.map((item) => ({
+        rfqItemId: item.rfqItemId, productId: item.productId, sku: item.sku, nameEn: item.nameEn,
+        quantity: item.quantity, unitPrice: Number(item.unitPrice.toString()), lineTotal: toMoney(item.lineTotal),
+      })),
+    })),
     expiresAt: rfq.expiresAt ? toTimestamp(rfq.expiresAt) : null,
     updatedAt: toTimestamp(rfq.updatedAt),
   };

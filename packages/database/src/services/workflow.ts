@@ -38,6 +38,11 @@ export async function getAdminRFQs(filters: AdminRFQFilters) {
       include: {
         company: { select: { nameEn: true } },
         seller: { select: { businessNameEn: true } },
+        invitations: { select: { sellerId: true } },
+        quotes: {
+          where: { status: { not: "DRAFT" } },
+          select: { id: true, status: true, total: true, currency: true },
+        },
         items: { select: { id: true, nameEn: true, quantity: true, unitQuoted: true } },
         _count: { select: { messages: true } },
       },

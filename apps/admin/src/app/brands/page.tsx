@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { db } from "@avenick/database";
@@ -32,7 +33,7 @@ interface PageProps {
 const SEARCH_ID = "brand-search";
 
 export default async function BrandsPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminReview");
 

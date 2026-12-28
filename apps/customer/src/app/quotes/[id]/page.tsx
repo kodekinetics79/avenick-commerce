@@ -51,7 +51,7 @@ export default async function PersonalRfqDetailPage(props: { params: Promise<{ i
           {rfq.notes && <p className="mt-5 border-t border-hairline pt-4 text-sm whitespace-pre-line text-ink-2">{rfq.notes}</p>}
         </section>
 
-        <section className="rounded-xl border border-hairline bg-surface p-5">
+        {rfq.invitations.length === 0 && <section className="rounded-xl border border-hairline bg-surface p-5">
           <h2 className="text-lg font-semibold text-ink-1">Supplier quote</h2>
           {rfq.seller ? (
             <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
@@ -64,9 +64,26 @@ export default async function PersonalRfqDetailPage(props: { params: Promise<{ i
           ) : (
             <p className="mt-2 text-ink-2">We will show the supplier and price here when a quote arrives.</p>
           )}
-        </section>
+        </section>}
 
-        {canDecide && <PersonalRfqDecision rfqId={rfq.id} quoteVersion={rfq.quoteVersion} />}
+        {rfq.invitations.length > 0 && rfq.supplierQuotes.length === 0 && (
+          <p role="status" className="text-ink-2">Waiting for your invited suppliers to respond.</p>
+        )}
+        {rfq.supplierQuotes.map((quote) => (
+          <section key={quote.id} className="rounded-xl border border-hairline bg-surface p-5">
+            <h2 className="text-lg font-semibold text-ink-1">{quote.seller.businessNameEn}</h2>
+            <p className="mt-2 text-ink-2">Revision {quote.revision} · {quote.status.toLowerCase()} · Valid until {quote.validUntil.toLocaleString()}</p>
+            <ul className="mt-3 space-y-2 text-ink-2">
+              {quote.items.map((item) => <li key={item.id}>{item.quantity}× {item.nameEn} ({item.sku}) — {money(item.lineTotal, quote.currency)}</li>)}
+            </ul>
+            <p className="mt-3 text-sm text-ink-2">Subtotal {money(quote.subtotal, quote.currency)} · VAT {money(quote.vatAmount, quote.currency)} · Freight {money(quote.freightAmount, quote.currency)} + VAT {money(quote.freightVatAmount, quote.currency)}</p>
+            <p className="mt-2 text-lg font-semibold text-ink-1">Total {money(quote.total, quote.currency)}</p>
+            <p className="mt-2 text-sm text-ink-2">Lead time: {quote.leadTimeDays} days · Payment terms: {quote.paymentTermsDays} days</p>
+            {quote.notes && <p className="mt-2 whitespace-pre-line text-ink-2">{quote.notes}</p>}
+            {canDecide && quote.status === "SUBMITTED" && <PersonalRfqDecision rfqId={rfq.id} quoteVersion={rfq.quoteVersion} quoteId={quote.id} fingerprint={quote.commercialFingerprint} />}
+          </section>
+        ))}
+        {canDecide && rfq.invitations.length === 0 && <PersonalRfqDecision rfqId={rfq.id} quoteVersion={rfq.quoteVersion} />}
 
         <section className="rounded-xl border border-hairline bg-surface p-5">
           <h2 className="text-lg font-semibold text-ink-1">Conversation</h2>

@@ -1,3 +1,4 @@
+import { db } from "@avenick/database";
 import { NextResponse } from "next/server";
 import { getServerB2BContext, B2B_APPROVER_ROLES } from "@/lib/b2b-server";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
@@ -13,6 +14,7 @@ export async function GET() {
   return NextResponse.json({
     success: true,
     data: {
+      deliverySites: await db.address.findMany({ where: { companyId: ctx.companyId }, select: { id: true, label: true, line1: true, city: true }, orderBy: [{ isDefault: "desc" }, { label: "asc" }] }),
       companyId: ctx.companyId,
       companyName: ctx.company.nameEn,
       country: ctx.company.country,

@@ -103,7 +103,7 @@ export function Pager({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span>{summary}</span>
-      {totalPages > 1 && (
+      {(totalPages > 1 || page > 1) && (
         <div className="flex items-center gap-2">
           <span className="u-meta text-ink-3">
             {t.rich("pageOf", {
@@ -113,7 +113,7 @@ export function Pager({
             })}
           </span>
           {page > 1 && (
-            <Link href={hrefFor(page - 1)} className={step}>
+            <Link href={hrefFor(Math.min(totalPages, page - 1))} className={step}>
               {/* rtl:rotate-180 — a direction-implying icon must flip in Arabic. */}
               <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />{" "}
               {t("previous")}

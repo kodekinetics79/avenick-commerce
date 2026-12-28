@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  user: vi.fn(),
   getServerB2BContext: vi.fn(),
   orderFindMany: vi.fn(),
   orderFindFirst: vi.fn(),
@@ -14,6 +15,7 @@ vi.mock("@/lib/b2b-server", () => ({
 }));
 vi.mock("@avenick/database", () => ({
   db: {
+    user: { findUnique: mocks.user },
     order: {
       findMany: mocks.orderFindMany,
       findFirst: mocks.orderFindFirst,
@@ -41,6 +43,7 @@ import { GET as getReadableOrder } from "../[id]/route";
 describe("orders API account boundaries", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.user.mockResolvedValue({ role: "CONSUMER", status: "ACTIVE", deletedAt: null, sessionsValidAfter: null });
     mocks.auth.mockResolvedValue({ user: { id: "member-2" } });
     mocks.orderFindMany.mockResolvedValue([]);
     mocks.orderFindFirst.mockResolvedValue(null);

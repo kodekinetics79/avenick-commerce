@@ -20,7 +20,7 @@ export type CredentialsSignInResult = {
  * to a different host. Relative requests keep the CSRF and session cookies on the exact portal
  * deployment while its /api rewrite continues to use the governed backend.
  */
-export async function signInWithCredentials(
+async function attemptCredentialsSignIn(
   email: string,
   password: string,
   callbackUrl = "/",
@@ -50,4 +50,14 @@ export async function signInWithCredentials(
   const code = resultUrl.searchParams.get("code") ?? undefined;
 
   return { ok: response.ok && !error, error, code };
+}
+
+/** A session bootstrap can replace the first CSRF cookie while sign-in is starting. */
+export async function signInWithCredentials(email: string, password: string, callbackUrl = "/"): Promise<CredentialsSignInResult> {
+  const result = await attemptCredentialsSignIn(email, password, callbackUrl);
+  // MissingCSRF is rejected before credential verification. Obtain a fresh token
+  // and retry once; credential, access and throttle refusals are never replayed.
+  return result.error === "MissingCSRF"
+    ? attemptCredentialsSignIn(email, password, callbackUrl)
+    : result;
 }

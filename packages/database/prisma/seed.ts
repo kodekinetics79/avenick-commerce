@@ -138,7 +138,10 @@ async function main() {
       firstName: "Seller",
       lastName: "Fulfillment",
       title: "Fulfillment specialist",
-      permissions: ["orders.view", "orders.fulfill"],
+      // Catalog staff read inventory but cannot adjust it; the readiness
+      // certification requires a staff fixture that can reach /inventory and
+      // still sees no "Adjust stock" control.
+      permissions: ["orders.view", "orders.fulfill", "inventory.view"],
     },
     {
       email: "seller-a-catalog@avenick.test",

@@ -16,6 +16,7 @@ const CreatePOSchema = z.object({
   currency: CurrencySchema,
   notes: z.string().trim().max(2000).optional(),
   requiredDate: z.string().date().optional(),
+  deliverySiteId: z.string().min(1).max(128).optional(),
 });
 
 export async function GET() {
@@ -47,6 +48,7 @@ export async function GET() {
       spendLimit: ctx.member.spendLimit,
       isApprover: B2B_APPROVER_ROLES.includes(ctx.member.role),
       purchaseOrders,
+      deliverySites: await db.address.findMany({ where: { companyId: ctx.companyId }, select: { id: true, label: true, line1: true, city: true }, orderBy: [{ isDefault: "desc" }, { label: "asc" }] }),
       policies,
       requesters: users,
     },
@@ -86,6 +88,7 @@ export async function POST(request: Request) {
       currency: parsed.data.currency as Currency,
       items: parsed.data.items,
       notes: parsed.data.notes,
+      deliverySiteId: parsed.data.deliverySiteId,
       requiredDate: parsed.data.requiredDate ? new Date(parsed.data.requiredDate) : undefined,
     });
 

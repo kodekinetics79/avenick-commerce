@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getSettlementBoard, Prisma, PayoutStatus, type Currency } from "@avenick/database";
@@ -73,11 +74,12 @@ interface PageProps {
     heldAccruals?: string;
     failed?: string;
     refusals?: string;
+    payoutError?: string;
   }>;
 }
 
 export default async function SettlementsPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.settlements");
 
@@ -112,6 +114,7 @@ export default async function SettlementsPage(props: PageProps) {
       heldAccruals: undefined,
       failed: undefined,
       refusals: undefined,
+      payoutError: undefined,
       ...params,
     };
     const qs = new URLSearchParams(
@@ -152,6 +155,9 @@ export default async function SettlementsPage(props: PageProps) {
           dateline={t("dateline")}
         />
 
+        {searchParams.payoutError && (
+          <Surface role="alert" tone="danger" className="p-4">{searchParams.payoutError.slice(0, 500)}</Surface>
+        )}
         {ran && (
           // The outcome of one run. A refusal is the loudest thing on the page,
           // because a refused seller means the ledger did not reconcile.

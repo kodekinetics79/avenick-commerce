@@ -1,3 +1,4 @@
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
 import {
@@ -116,7 +117,7 @@ async function repairInternalPaymentIfNeeded(order: {
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user?.id) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    if (!session?.user?.id || !(await hasDurableCustomerSession(session))) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     const rl = await checkRateLimit(RATE_LIMITS.orderCreate, session.user.id);
     if (!rl.ok) {
@@ -236,7 +237,7 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user?.id) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    if (!session?.user?.id || !(await hasDurableCustomerSession(session))) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     const rawStatus = req.nextUrl.searchParams.get("status")?.trim();
     const parsedStatus = rawStatus ? OrderStatusSchema.safeParse(rawStatus) : null;

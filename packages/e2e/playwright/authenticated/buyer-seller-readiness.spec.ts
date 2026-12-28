@@ -115,7 +115,10 @@ test.describe("buyer and seller release readiness (read-only)", () => {
 
       const staffPage = await staff.newPage();
       await load(staffPage, "seller", "/inventory");
-      expect(new URL(staffPage.url()).pathname).toBe("/forbidden");
+      // Seed grants this staff fixture catalog-order read scope including
+      // inventory VIEW; the invariant under test is the WRITE control: staff
+      // without inventory.manage never sees "Adjust stock".
+      expect(new URL(staffPage.url()).pathname).toBe("/inventory");
       await expect(staffPage.getByRole("button", { name: "Adjust stock" })).toHaveCount(0);
     } finally {
       await Promise.all([owner.close(), staff.close()]);

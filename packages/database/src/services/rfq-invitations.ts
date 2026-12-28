@@ -54,6 +54,13 @@ function validateCreateInput(input: CreateInvitedRFQInput) {
   if (sellerIds.length !== input.sellerIds.length || sellerIds.some((id) => !id || id.length > 128)) {
     throw new Error("Invited suppliers must be distinct valid records");
   }
+  validateInvitedRFQRequirements(input);
+  return { creationKey, sellerIds };
+}
+
+/** Shared deadlines and requirements for company and personal invitations. */
+export function validateInvitedRFQRequirements(input: Pick<CreateInvitedRFQInput, "items" | "notes" | "responseDueAt" | "awardByAt" | "requiredBy">) {
+  if (!input.items.length || input.items.length > 50) throw new Error("An RFQ must contain between 1 and 50 items");
   for (const item of input.items) {
     const name = item.nameEn.trim();
     if (name.length < 2 || name.length > 300) throw new Error("RFQ item descriptions must be between 2 and 300 characters");
@@ -74,7 +81,6 @@ function validateCreateInput(input: CreateInvitedRFQInput) {
   if (input.requiredBy && (Number.isNaN(input.requiredBy.getTime()) || input.requiredBy.getTime() <= input.awardByAt.getTime())) {
     throw new Error("Required delivery date must be later than the award deadline");
   }
-  return { creationKey, sellerIds };
 }
 
 function sameReplay(

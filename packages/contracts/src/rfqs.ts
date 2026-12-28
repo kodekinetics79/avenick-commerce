@@ -4,47 +4,9 @@ import { CurrencySchema, RfqStatusSchema } from "./enums";
 import { IdSchema, MoneySchema, TimestampSchema } from "./primitives";
 import { successEnvelope } from "./envelope";
 
-/**
- * REQUEST FOR QUOTE — the other half of a quote-only catalogue.
- *
- * Almost nothing in this catalogue is consumer-sellable, so for most products
- * the app's primary action is "Request a quote" rather than "Add to cart". That
- * makes this the buying journey for the majority of the surface, not a B2B
- * side-door.
- *
- * ONE RFQ IS ONE SUPPLIER. THIS IS A SCHEMA CONSTRAINT, NOT A PREFERENCE.
- *
- * `RFQRequest.sellerId` is a single nullable foreign key, and `submitQuote` is
- * its only writer: the first seller to quote CLAIMS the request (under an
- * advisory lock) and moves it to QUOTED in the same update. So an RFQ's life is
- *
- *     SUBMITTED, unclaimed  →  one seller quotes it  →  QUOTED  →  ACCEPTED/REJECTED
- *
- * and at no point does it hold more than one supplier's price. There is
- * therefore no "compare three quotes" screen this data can fill, and this
- * contract does not describe one: no `quotes` array, no `sellers` list, no
- * per-supplier totals. A buyer who wants three prices raises three RFQs today.
- *
- * Modelling a comparison here would be the worst kind of contract defect — the
- * generated Dart client would carry a `List<Quote>` that is always length one,
- * every screen built on it would look correct in review, and the feature would
- * be discovered missing only after the app shipped. Building it for real means
- * a join table (an `RFQQuote` per seller, with the claim moved onto it) and a
- * broadcast/fan-out step; that is a schema change, and it is flagged in the
- * report rather than faked here.
- */
-
-/**
- * The supplier who quoted, as much of them as the buyer services expose.
- *
- * `getRFQsForBuyer` and `getRFQForBuyer` select exactly `businessNameEn` and
- * `tier` — no id — so the app can NAME the supplier but cannot deep-link to
- * them. That is a gap in the service's `select`, not in this contract; it is
- * flagged rather than filled with a value from somewhere else.
- *
- * Null until a seller claims the request, which is the normal state of a
- * freshly submitted RFQ and must render as "waiting for a supplier" rather than
- * as a missing name.
+/** Personal RFQs can invite up to three public marketplace suppliers.
+ * Legacy request-level prices remain readable; invitation awards name an
+ * immutable quote and fingerprint rather than silently selecting a supplier.
  */
 export const RfqSellerSchema = z
   .object({
@@ -91,6 +53,13 @@ export const RfqItemSchema = z
  * THE LEAN RFQ CARD. A list row draws a number, a state, a supplier and a
  * price; the lines are a request away.
  */
+// Supplier snapshots store totals at Decimal(14,2), beyond legacy request totals.
+const RfqMoneySchema = z.number().finite().min(0).max(999_999_999_999.99)
+  .refine((value) => Number(value.toFixed(2)) === value, "RFQ totals have at most two decimals");
+const RfqUnitPriceSchema = z.number().finite().min(0).max(9_999_999_999.9999)
+  .refine((value) => Number(value.toFixed(4)) === value, "RFQ unit prices have at most four decimals");
+export const PersonalRfqSellersSchema = z.array(z.object({ id: IdSchema, businessNameEn: z.string() }).strict()).max(100);
+
 export const RfqCardSchema = z
   .object({
     id: IdSchema,
@@ -98,10 +67,10 @@ export const RfqCardSchema = z
     status: RfqStatusSchema,
     currency: CurrencySchema,
     itemCount: z.number().int().positive(),
-    /** The supplier's quoted total. Null until somebody has quoted. */
-    totalQuoted: MoneySchema.nullable(),
+    /** Latest supplier response total, or the accepted total after award. Null before a response. */
+    totalQuoted: RfqMoneySchema.nullable(),
     /**
-     * Bumped by every `submitQuote`. It is not decoration: `decideRFQ` takes it
+     * Bumped by every personal supplier response and legacy `submitQuote`. It is not decoration: `decideRFQ` takes it
      * back as `expectedQuoteVersion` and refuses a decision made against a
      * quote the supplier has since revised — so a buyer cannot accept a price
      * that changed while the screen was open.
@@ -123,6 +92,27 @@ export const RfqCardSchema = z
 
 export type RfqCard = z.infer<typeof RfqCardSchema>;
 
+export const RfqSupplierQuoteSchema = z.object({
+  id: IdSchema,
+  revision: z.number().int().positive(),
+  status: z.enum(["SUBMITTED", "ACCEPTED"]),
+  commercialFingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
+  seller: RfqSellerSchema,
+  total: RfqMoneySchema,
+  subtotal: RfqMoneySchema,
+  vatAmount: RfqMoneySchema,
+  freightAmount: RfqMoneySchema,
+  freightVatAmount: RfqMoneySchema,
+  validUntil: TimestampSchema,
+  leadTimeDays: z.number().int().nonnegative(),
+  paymentTermsDays: z.number().int().nonnegative(),
+  notes: z.string().nullable(),
+  items: z.array(z.object({
+    rfqItemId: IdSchema, productId: IdSchema, nameEn: z.string(), sku: z.string(),
+    quantity: z.number().int().positive(), unitPrice: RfqUnitPriceSchema, lineTotal: RfqMoneySchema,
+  }).strict()).min(1).max(50),
+}).strict();
+
 /** THE FAT RFQ. Everything the request screen draws, in one call. */
 export const RfqDetailSchema = z
   .object({
@@ -131,7 +121,7 @@ export const RfqDetailSchema = z
     status: RfqStatusSchema,
     currency: CurrencySchema,
     itemCount: z.number().int().positive(),
-    totalQuoted: MoneySchema.nullable(),
+    totalQuoted: RfqMoneySchema.nullable(),
     quoteVersion: z.number().int().min(0),
     seller: RfqSellerSchema.nullable(),
     requiredBy: TimestampSchema.nullable(),
@@ -139,11 +129,10 @@ export const RfqDetailSchema = z
     messageCount: z.number().int().min(0),
     items: z.array(RfqItemSchema).min(1).max(50),
     notes: z.string().max(2000).nullable(),
+    acceptedQuoteId: IdSchema.nullable().optional(),
+    supplierQuotes: z.array(RfqSupplierQuoteSchema).max(3).optional(),
     /**
-     * `RFQRequest.expiresAt` is a real column that NOTHING WRITES — no service
-     * sets it and the seed does not either. It is carried because it exists and
-     * null is its truthful value, not because a quote is known to expire.
-     * An app must not present "expires in N days" from it.
+     * Invitation RFQs expire at their award deadline; legacy rows may be null.
      */
     expiresAt: TimestampSchema.nullable(),
     updatedAt: TimestampSchema,
@@ -184,6 +173,9 @@ export const CreateRfqRequestFieldsSchema = z
     currency: CurrencySchema,
     notes: z.string().trim().max(2000).optional(),
     requiredBy: TimestampSchema.optional(),
+    inviteSellerIds: z.array(IdSchema).min(1).max(3).refine((ids) => new Set(ids).size === ids.length, "Suppliers must be distinct").optional(),
+    responseDueAt: TimestampSchema.optional(),
+    awardByAt: TimestampSchema.optional(),
   })
   .strict();
 
@@ -213,8 +205,13 @@ export const RfqDecisionRequestSchema = z
   .object({
     decision: z.enum(["ACCEPTED", "REJECTED"]),
     expectedQuoteVersion: z.number().int().min(0),
+    quoteId: IdSchema.optional(),
+    expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
   })
-  .strict();
+  .strict()
+  .refine((body) => Boolean(body.quoteId) === Boolean(body.expectedFingerprint)
+    && (!body.quoteId || body.decision === "ACCEPTED"),
+    "A personal supplier award requires a quote ID, fingerprint and ACCEPTED decision");
 
 /**
  * Returned whole, uncursored, and capped.

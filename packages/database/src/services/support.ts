@@ -126,3 +126,17 @@ export async function replyToSellerSupportTicket(input: {
     return message;
   });
 }
+
+/** Independent pages keep older open requests reachable when newer tickets close. */
+export async function getAdminSupportQueue(page = 1, settledPage = 1) {
+  const limit = 25;
+  const offset = (value: number) => (Math.max(1, Math.min(10000, Number.isFinite(value) ? Math.floor(value) : 1)) - 1) * limit;
+  const include = { user: { select: { firstName: true, lastName: true, email: true } } } as const;
+  const orderBy = [{ createdAt: "desc" }, { id: "desc" }] as const;
+  const [live, settled, counts] = await Promise.all([
+    db.supportTicket.findMany({ where: { status: { in: ["OPEN", "IN_PROGRESS"] } }, orderBy: [...orderBy], skip: offset(page), take: limit, include }),
+    db.supportTicket.findMany({ where: { status: { in: ["RESOLVED", "CLOSED"] } }, orderBy: [...orderBy], skip: offset(settledPage), take: limit, include }),
+    db.supportTicket.groupBy({ by: ["status"], _count: { _all: true } }),
+  ]);
+  return { live, settled, counts, limit };
+}

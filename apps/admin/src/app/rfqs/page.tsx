@@ -1,10 +1,12 @@
+import { getLocale, getTranslations } from "next-intl/server";
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getAdminRFQs, RFQStatus } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
 import { FilterTabs, Pager, ConsoleSearch, queryHref } from "@/components/console/chrome";
 import { FileQuestion, MessageSquare } from "lucide-react";
-import { format } from "date-fns";
+
 import Link from "next/link";
 import {
   Button,
@@ -17,7 +19,7 @@ import {
   type PillTone,
 } from "@avenick/ui";
 
-export const metadata = { title: "RFQ Management" };
+export async function generateMetadata() { const tr = await getTranslations("adminRfqs"); return { title: tr("title") }; }
 export const dynamic = "force-dynamic";
 
 const STATUS_CONFIG: Record<RFQStatus, { label: string; tone: PillTone }> = {
@@ -49,8 +51,11 @@ interface PageProps {
 type Rfq = Awaited<ReturnType<typeof getAdminRFQs>>["rfqs"][number];
 
 export default async function RFQsPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
+  const tr = await getTranslations("adminRfqs");
+  const locale = await getLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const limit = 25;
@@ -74,30 +79,30 @@ export default async function RFQsPage(props: PageProps) {
     <AdminLayout>
       <div className="space-y-block">
         <PageHeader
-          eyebrow="B2B trade"
-          title="Requests for quote"
-          description="Every request a buyer has raised, live from the RFQ workflow."
-          dateline="Counts in the band below are of the whole register by status; the table shows one page of it. Quoted totals are shown in each request's own recorded currency and are never converted."
+          eyebrow={tr("B2B_trade")}
+          title={tr("Requests_for_quote")}
+          description={tr("Every_request_a_buyer_has_raised_live_from_the_RFQ_workflow")}
+          dateline={tr("Counts_in_the_band_below_are_of_the_whole_register_by_status_the_table_shows_one_page_of_i")}
         />
 
         <CellGrid cols={{ base: 2, lg: 4 }} density="compact">
           <Stat
-            label="Awaiting a supplier"
+            label={tr("Awaiting_a_supplier")}
             value={open}
             icon={FileQuestion}
             chip={open > 0 ? "warning" : "neutral"}
-            note="Submitted or under review"
+            note={tr("Submitted_or_under_review")}
             href={href({ status: RFQStatus.SUBMITTED })}
             linkComponent={Link}
           />
           <Stat
-            label="Quoted or negotiating"
+            label={tr("Quoted_or_negotiating")}
             value={countFor(["QUOTED", "NEGOTIATING"])}
             icon={FileQuestion}
           />
-          <Stat label="Accepted" value={countFor(["ACCEPTED"])} icon={FileQuestion} />
+          <Stat label={tr("Accepted")} value={countFor(["ACCEPTED"])} icon={FileQuestion} />
           <Stat
-            label="Rejected or expired"
+            label={tr("Rejected_or_expired")}
             value={countFor(["REJECTED", "EXPIRED"])}
             icon={FileQuestion}
           />
@@ -105,12 +110,12 @@ export default async function RFQsPage(props: PageProps) {
 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <FilterTabs
-            label="Filter requests by status"
+            label={tr("Filter_requests_by_status")}
             tabs={[
-              { href: href({ status: undefined }), label: "All", count: allCount, active: !status },
+              { href: href({ status: undefined }), label: tr("All"), count: allCount, active: !status },
               ...FILTERS.map((s) => ({
                 href: href({ status: s }),
-                label: STATUS_CONFIG[s].label,
+                label: tr(`status.${s}`),
                 count: countFor([s]),
                 active: status === s,
               })),
@@ -118,8 +123,8 @@ export default async function RFQsPage(props: PageProps) {
           />
           <ConsoleSearch
             action="/rfqs"
-            label="Search requests by number or company"
-            placeholder="RFQ number or company…"
+            label={tr("Search_requests_by_number_or_company")}
+            placeholder={tr("RFQ_number_or_company")}
             defaultValue={search}
             preserve={{ status }}
             clearHref={href({ search: undefined })}
@@ -133,7 +138,7 @@ export default async function RFQsPage(props: PageProps) {
           columns={[
             {
               key: "rfq",
-              label: "Request",
+              label: tr("Request"),
               width: "160px",
               render: (r) => (
                 <>
@@ -141,7 +146,7 @@ export default async function RFQsPage(props: PageProps) {
                   {r._count.messages > 0 && (
                     <span className="u-meta inline-flex items-center gap-1 text-ink-3">
                       <MessageSquare className="h-3 w-3" aria-hidden="true" />
-                      <span className="fig">{r._count.messages}</span> messages
+                      <span className="fig">{r._count.messages}</span> {tr("messages")}
                     </span>
                   )}
                 </>
@@ -149,11 +154,11 @@ export default async function RFQsPage(props: PageProps) {
             },
             {
               key: "buyer",
-              label: "Buyer",
+              label: tr("Buyer"),
               render: (r) => (
                 <>
                   <span className="block truncate text-ink-1">
-                    {r.company?.nameEn ?? "Individual buyer"}
+                    {r.company?.nameEn ?? tr("Individual_buyer")}
                   </span>
                   {r.buyer && (
                     <span className="u-meta block truncate text-ink-3">{r.buyer.email}</span>
@@ -163,7 +168,7 @@ export default async function RFQsPage(props: PageProps) {
             },
             {
               key: "items",
-              label: "Lines",
+              label: tr("Lines"),
               hideOnMobile: true,
               render: (r) => {
                 const shown = r.items
@@ -173,10 +178,10 @@ export default async function RFQsPage(props: PageProps) {
                 return (
                   <>
                     <span className="block truncate text-ink-2">
-                      {shown || "No lines recorded"}
+                      {shown || tr("No_lines_recorded")}
                     </span>
                     {r.items.length > 2 && (
-                      <span className="u-meta block text-ink-3">and {r.items.length - 2} more</span>
+                      <span className="u-meta block text-ink-3">{tr("more", { count: r.items.length - 2 })}</span>
                     )}
                   </>
                 );
@@ -184,54 +189,60 @@ export default async function RFQsPage(props: PageProps) {
             },
             {
               key: "seller",
-              label: "Supplier",
+              label: tr("Supplier"),
               hideOnMobile: true,
               width: "168px",
               render: (r) =>
-                r.seller ? (
+                r.invitations.length > 0 ? (
+                  <span className="text-ink-2">{tr("invited", { count: r.invitations.length })}</span>
+                ) : r.seller ? (
                   <span className="block truncate text-ink-2">{r.seller.businessNameEn}</span>
                 ) : (
-                  // "Unassigned" is a state a person acts on, so it carries a
+                  // tr("Unassigned") is a state a person acts on, so it carries a
                   // mark rather than sitting in the same grey as a supplier name.
-                  <StatusPill tone="warning">Unassigned</StatusPill>
+                  <StatusPill tone="warning">{tr("Unassigned")}</StatusPill>
                 ),
             },
             {
               key: "quoted",
-              label: "Quoted",
+              label: tr("Quoted"),
               numeric: true,
               width: "136px",
               render: (r) =>
-                r.totalQuoted ? (
+                r.quotes.length > 0 ? (
+                  <Link className="u-focus underline" href={`/quotes?search=${encodeURIComponent(r.rfqNumber)}`}>
+                    {tr("responses", { count: r.quotes.length })}
+                  </Link>
+                ) : r.totalQuoted ? (
                   formatCurrency(Number(r.totalQuoted), r.currency as never)
                 ) : (
-                  <span className="u-meta text-ink-3">Not quoted</span>
+                  <span className="u-meta text-ink-3">{tr("Not_quoted")}</span>
                 ),
             },
             {
               key: "status",
-              label: "Status",
+              label: tr("Status"),
               width: "132px",
               render: (r) => (
                 <StatusPill
                   tone={STATUS_CONFIG[r.status].tone}
                   dot={r.status === "SUBMITTED" || r.status === "UNDER_REVIEW"}
                 >
-                  {STATUS_CONFIG[r.status].label}
+                  {tr(`status.${r.status}`)}
                 </StatusPill>
               ),
             },
             {
               key: "requiredBy",
-              label: "Required by",
+              label: tr("Required_by"),
               hideOnMobile: true,
               align: "end",
               width: "112px",
               render: (r) =>
                 r.requiredBy ? (
-                  <span className="tnum text-ink-2">{format(r.requiredBy, "d MMM yyyy")}</span>
+                  <span className="tnum text-ink-2">{date.format(r.requiredBy)}</span>
                 ) : (
-                  <span className="u-meta text-ink-3">No date</span>
+                  <span className="u-meta text-ink-3">{tr("No_date")}</span>
                 ),
             },
           ]}
@@ -240,18 +251,18 @@ export default async function RFQsPage(props: PageProps) {
               page={page}
               totalPages={totalPages}
               hrefFor={(p) => href({ page: String(p), search, status })}
-              summary={`${total.toLocaleString()} ${total === 1 ? "request" : "requests"}${filtered ? " match these filters" : ""}`}
+              summary={tr("summary", { count: total, filtered: filtered ? "yes" : "no" })}
             />
           }
           empty={
             filtered ? (
               <EmptyState
-                eyebrow="No match"
-                headline="No request matches the filters currently applied."
-                body="Clearing the search or the status filter returns the full register."
+                eyebrow={tr("No_match")}
+                headline={tr("No_request_matches_the_filters_currently_applied")}
+                body={tr("Clearing_the_search_or_the_status_filter_returns_the_full_register")}
                 action={
                   <Button variant="secondary" size="sm" asChild>
-                    <Link href="/rfqs">Clear the filters</Link>
+                    <Link href="/rfqs">{tr("Clear_the_filters")}</Link>
                   </Button>
                 }
               />
@@ -259,12 +270,12 @@ export default async function RFQsPage(props: PageProps) {
               <EmptyState
                 variant="certificate"
                 glyph={<FileQuestion />}
-                eyebrow="Nothing requested"
-                headline="No buyer has raised a request for quote yet."
-                body="A request appears here the moment a company submits one from the buyer suite, and stays through every step until it is accepted, rejected or expires."
+                eyebrow={tr("Nothing_requested")}
+                headline={tr("No_buyer_has_raised_a_request_for_quote_yet")}
+                body={tr("A_request_appears_here_the_moment_a_company_submits_one_from_the_buyer_suite_and_stays_thr")}
                 action={
                   <Button variant="secondary" size="sm" asChild>
-                    <Link href="/companies">Review buyer companies</Link>
+                    <Link href="/companies">{tr("Review_buyer_companies")}</Link>
                   </Button>
                 }
               />

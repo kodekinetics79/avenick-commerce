@@ -308,12 +308,12 @@
           "evidence": "Database-backed marketplace RFQ register."
         },
         "/quotes": {
-          "availability": "simulated",
-          "limitation": "Static example quotes; not an operational marketplace register."
+          "availability": "read_only",
+          "limitation": "Live supplier quote revisions and legacy quotes; buyers retain award authority."
         },
         "/approvals": {
-          "availability": "read_only",
-          "limitation": "Cross-company approval oversight; buyer companies make decisions."
+          "availability": "operational",
+          "evidence": "Governed listing decisions and links to supplier and compliance review queues."
         },
         "/sellers": {
           "availability": "operational",

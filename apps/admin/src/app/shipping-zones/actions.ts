@@ -54,7 +54,7 @@ function optionalNumber(form: FormData, key: string): number | null {
 }
 
 export async function createZoneAction(form: FormData): Promise<ActionResult> {
-  await requireAdminSession();
+  const { userId } = await requireAdminSession();
   const t = await getTranslations("adminCommerce");
   const parsed = zoneSchema(t).safeParse({
     code: read(form, "code"),
@@ -79,7 +79,7 @@ export async function createZoneAction(form: FormData): Promise<ActionResult> {
   }
 
   try {
-    await createShippingZone(parsed.data);
+    await createShippingZone(parsed.data, userId);
     revalidatePath("/shipping-zones");
     return { ok: true };
   } catch (error) {
@@ -103,7 +103,7 @@ const rateSchema = z.object({
 });
 
 export async function saveRateAction(form: FormData): Promise<ActionResult> {
-  await requireAdminSession();
+  const { userId } = await requireAdminSession();
   const t = await getTranslations("adminCommerce");
   const parsed = rateSchema.safeParse({
     zoneId: read(form, "zoneId"),
@@ -117,7 +117,7 @@ export async function saveRateAction(form: FormData): Promise<ActionResult> {
     return { ok: false, error: parsed.error.issues[0]?.message ?? t("actions.shipping.invalid") };
   }
   try {
-    await upsertShippingRate(read(form, "rateId") || null, parsed.data);
+    await upsertShippingRate(read(form, "rateId") || null, parsed.data, userId);
     revalidatePath("/shipping-zones");
     return { ok: true };
   } catch (error) {

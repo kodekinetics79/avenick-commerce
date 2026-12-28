@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 const AwardSchema = z.object({
   quoteId: z.string().regex(RECORD_ID),
+  deliverySiteId: z.string().regex(RECORD_ID).optional(),
   expectedFingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
 });
 
@@ -17,6 +18,8 @@ const AwardSchema = z.object({
 // diagnostics can contain these words too; substring matching is not a boundary.
 const AWARD_REFUSALS = new Map<string, number>([
   ["Supplier quote not found", 404],
+  ["Delivery site not found for this company", 404],
+  ["Purchase order delivery site is already fixed", 409],
   ["Only a company admin may award another buyer's RFQ", 403],
   ["An active current company membership is required", 403],
   ["Current company role required: COMPANY_ADMIN or COMPANY_BUYER", 403],
@@ -66,6 +69,7 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
       companyId: ctx.companyId,
       actorId: ctx.userId,
       expectedFingerprint: parsed.data.expectedFingerprint,
+      deliverySiteId: parsed.data.deliverySiteId,
     });
     return NextResponse.json({
       success: true,

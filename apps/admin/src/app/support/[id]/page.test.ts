@@ -1,0 +1,40 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import en from "../../../../messages/en.json";
+import { createTranslator } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), ticket: vi.fn() }));
+vi.stubGlobal("React", React);
+vi.mock("@/lib/auth", () => ({ requireAdminSession: mocks.auth }));
+vi.mock("@avenick/database", () => ({ getSupportTicket: mocks.ticket }));
+vi.mock("@/components/layout/admin-layout", () => ({ AdminLayout: "main" }));
+vi.mock("../actions", () => ({ replyToSupportTicket: vi.fn(), setTicketStatus: vi.fn() }));
+vi.mock("@avenick/ui", () => ({ Button: "button", CellGrid: "div", Dateline: "p", Eyebrow: "p", FieldWell: "div", PageHeader: "header", Stat: "div", StatusPill: "span", Surface: "section", Textarea: "textarea" }));
+vi.mock("next-intl/server", () => ({ getLocale: async () => "en", getTranslations: async (namespace: string) => createTranslator({ locale: "en", messages: en, namespace: namespace as never }) }));
+vi.mock("next-intl/server", async () => {
+  const { createTranslator } = await import("next-intl");
+  const { default: messages } = await import("../../../../messages/en.json");
+  return { getLocale: async () => "en", getTranslations: async (namespace: string) => createTranslator({ locale: "en", messages, namespace: namespace as keyof typeof messages }) };
+});
+vi.mock("next/link", () => ({ default: "a" }));
+import Page from "./page";
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.ticket.mockResolvedValue({ id: "ticket", ticketNumber: "T-1", subject: "Customer help", description: "Help", status: "OPEN", priority: "NORMAL", category: "OTHER", orderRef: null, createdAt: new Date(), updatedAt: new Date(), user: { firstName: "Buyer", lastName: "One", email: "buyer@example.test", role: "CONSUMER" }, replies: [] });
+});
+describe("support reply feedback", () => {
+  it("displays the persisted reply acknowledgement for customer and seller conversations", async () => {
+    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "ticket" }), searchParams: Promise.resolve({ reply: "recorded" }) }));
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Your reply is recorded");
+    expect(html).toContain("Reply to the requester");
+    expect(html).not.toContain("Reply to seller");
+    expect(mocks.auth).toHaveBeenCalledOnce();
+  });
+  it("renders validation feedback returned by the action", async () => {
+    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "ticket" }), searchParams: Promise.resolve({ replyError: "invalid" }) }));
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("between 1 and 5,000 characters");
+    expect(html).not.toContain("Your reply is recorded");
+  });
+});

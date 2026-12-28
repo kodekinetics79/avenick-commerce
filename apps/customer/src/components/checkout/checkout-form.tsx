@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Info, ShoppingCart, TicketPercent } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { useSession } from "next-auth/react";
 import { Button, Dateline, EmptyState, Eyebrow, Input, Skeleton, StatusPill, Surface } from "@avenick/ui";
 import { cn, formatCurrency } from "@avenick/utils";
 import { cartItemsForChannel, cartQuantityChangeHref, useCartStore, type CartItem } from "@/stores/cart";
@@ -39,6 +40,7 @@ import {
   type ServerQuote,
 } from "@/lib/checkout-quote";
 import type { ShippingCoverage } from "@/lib/checkout-shipping-coverage";
+import { checkoutIntentSignature, loadStoredCheckoutAttempt, serializeCheckoutDraft, type CheckoutIntentInput } from "./checkout-attempt";
 import { CheckoutField } from "./checkout-field";
 import { CheckoutSummary, type QuoteStatus } from "./checkout-summary";
 import { CheckoutTrustStrip } from "./checkout-trust-strip";
@@ -90,28 +92,41 @@ interface CheckoutDraft {
   address: CheckoutAddress;
   paymentMethod: string;
   couponCode: string;
+  /** Null when the draft carries no live idempotency attempt. */
+  attemptSignature: string | null;
 }
 
-function readDraft(): CheckoutDraft | null {
+function readDraft(ownerId: string | null): (CheckoutDraft & { idempotencyKey: string | null }) | null {
   try {
     const raw = sessionStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CheckoutDraft>;
-    const a = parsed.address;
-    if (!a || typeof a.label !== "string" || typeof a.line1 !== "string" || typeof a.city !== "string" || typeof a.country !== "string") return null;
+    const attempt = loadStoredCheckoutAttempt(raw, ownerId);
+    if (!attempt) return null;
     return {
-      address: { label: a.label, line1: a.line1, city: a.city, country: a.country },
-      paymentMethod: typeof parsed.paymentMethod === "string" ? parsed.paymentMethod : "",
-      couponCode: typeof parsed.couponCode === "string" ? parsed.couponCode : "",
+      address: attempt.address,
+      paymentMethod: attempt.paymentMethod,
+      couponCode: attempt.couponCode,
+      idempotencyKey: attempt.idempotencyKey,
+      attemptSignature: attempt.attemptSignature,
     };
   } catch {
     return null;
   }
 }
 
-function writeDraft(draft: CheckoutDraft) {
+function writeDraft(
+  draft: CheckoutDraft & { idempotencyKey: string | null; attemptSignature?: string | null },
+  ownerId: string | null,
+) {
   try {
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    sessionStorage.setItem(DRAFT_KEY, serializeCheckoutDraft({
+      ownerId,
+      idempotencyKey: draft.idempotencyKey,
+      address: draft.address,
+      paymentMethod: draft.paymentMethod,
+      couponCode: draft.couponCode,
+      attemptSignature: draft.attemptSignature ?? null,
+    }));
   } catch {
     /* storage unavailable: the form still works, it just does not remember */
   }
@@ -145,6 +160,7 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
   const t = useTranslations();
   const c = copyFrom(t);
   const locale = useLocale() === "ar" ? "ar" : "en";
+  const { data: session } = useSession();
   const { items: allItems, clearCart, setActiveChannel } = useCartStore();
   const items = cartItemsForChannel(allItems, "B2C");
   useEffect(() => setActiveChannel("B2C"), [setActiveChannel]);
@@ -187,24 +203,35 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
   const cityRef = useRef<HTMLInputElement>(null);
   const countryRef = useRef<HTMLSelectElement>(null);
 
+  // The signed-in owner's id, read once at mount. The NextAuth session is the
+  // server's identity, but the attempt key belongs to the browser session; it
+  // is only reused when it was raised by the same account (or the same guest)
+  // within this tab.
+  const initialOwnerRef = useRef<string | null>(session?.user?.id ?? null);
+  const initialKeyRef = useRef<string | null>(null);
+  const storedAttemptSignatureRef = useRef<string | null>(null);
   useEffect(() => {
-    const draft = readDraft();
+    const draft = readDraft(initialOwnerRef.current);
     if (draft) {
       setAddress(draft.address);
       setCouponCode(draft.couponCode);
+      initialKeyRef.current = draft.idempotencyKey;
+      idempotencyKeyRef.current = draft.idempotencyKey;
+      storedAttemptSignatureRef.current = draft.attemptSignature;
       if (paymentMethods.some((method) => method.id === draft.paymentMethod && method.enabled)) {
         setPaymentMethod(draft.paymentMethod);
+      }
+    } else {
+      try {
+        sessionStorage.removeItem(DRAFT_KEY);
+      } catch {
+        /* nothing to clear */
       }
     }
     setHydrated(true);
     // Runs once, on mount: the draft is read before the first interactive paint.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (!hydrated || step === "success") return;
-    writeDraft({ address, paymentMethod, couponCode });
-  }, [hydrated, step, address, paymentMethod, couponCode]);
 
   // Moving between steps swaps the whole panel, which unmounts the button the
   // buyer just pressed; focus would fall to <body>. It moves to the new step's
@@ -226,6 +253,30 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
   const summary = summarizeCartCommercial(items);
   // No fallback currency: an invalid cart never reaches the order call.
   const checkoutCurrency = summary.valid ? summary.currency : null;
+
+  // The key was minted under one exact intent. If the buyer edits anything the
+  // order fingerprint covers, the stored key is retired first, so the next
+  // submission describes the new intent to the server with a fresh attempt.
+  const attemptSignature = useMemo(
+    () =>
+      checkoutIntentSignature({
+        items: items.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.qty })),
+        currency: checkoutCurrency ?? "",
+        paymentMethod,
+        couponCode,
+        shippingAddress: address,
+      }),
+    [items, checkoutCurrency, paymentMethod, couponCode, address],
+  );
+  useEffect(() => {
+    if (!hydrated || step === "success") return;
+    if (idempotencyKeyRef.current && storedAttemptSignatureRef.current !== null && storedAttemptSignatureRef.current !== attemptSignature) {
+      idempotencyKeyRef.current = null;
+      storedAttemptSignatureRef.current = null;
+    }
+    writeDraft({ address, paymentMethod, couponCode, idempotencyKey: idempotencyKeyRef.current, attemptSignature: idempotencyKeyRef.current ? attemptSignature : null }, initialOwnerRef.current);
+  }, [hydrated, step, address, paymentMethod, couponCode, attemptSignature]);
+
 
   /* ── THE CATALOGUE'S OWN FACTS ─────────────────────────────────────────
      Each line is re-read from /api/products/[slug] — the projection the
@@ -596,6 +647,7 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
       if (!checkoutCurrency) throw new Error("Cart items must use one currency per checkout");
       if (!idempotencyKeyRef.current) {
         idempotencyKeyRef.current = globalThis.crypto?.randomUUID?.() ?? `checkout-${Date.now()}-${Math.random()}`;
+        storedAttemptSignatureRef.current = attemptSignature;
       }
 
       const res = await fetch("/api/orders", {
@@ -631,6 +683,7 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
           paymentMethod,
         });
         clearDraft();
+        idempotencyKeyRef.current = null;
         clearCart();
         setStep("success");
       } else {

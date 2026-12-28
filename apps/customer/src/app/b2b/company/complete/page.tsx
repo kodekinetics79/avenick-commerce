@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { redirect } from "next/navigation";
 import { Building2 } from "lucide-react";
 import { Button, Eyebrow, StatusPill } from "@avenick/ui";
@@ -20,7 +21,7 @@ export default async function CompleteCompanyPage() {
   if (!userId) redirect("/login?callbackUrl=%2Fb2b%2Fcompany%2Fcomplete");
   const member = await db.companyMember.findUnique({
     where: { userId },
-    include: { company: true, user: { select: { role: true, status: true, deletedAt: true } } },
+    include: { company: true, user: { select: { role: true, status: true, deletedAt: true, sessionsValidAfter: true } } },
   });
   if (
     !member ||
@@ -29,7 +30,7 @@ export default async function CompleteCompanyPage() {
     !["CONSUMER", "COMPANY_ADMIN", "COMPANY_BUYER", "COMPANY_APPROVER"].includes(
       member.user.role,
     ) ||
-    member.user.status !== "ACTIVE" ||
+    !requireDurableSessionGate(session, member.user) ||
     member.user.deletedAt ||
     member.company.deletedAt
   )

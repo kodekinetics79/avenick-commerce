@@ -54,6 +54,7 @@ export default async function PersonalQuotesPage() {
                     </div>
                     <div className="text-right">
                       <span className="inline-flex rounded-full bg-neutral-soft px-2.5 py-1 text-xs font-semibold text-ink-2">{rfq.status.replaceAll("_", " ")}</span>
+                      {rfq.supplierQuotes.length > 0 && <p className="mt-2 text-xs text-ink-3">{rfq.acceptedQuoteId ? "Accepted quote" : "Latest supplier response"}</p>}
                       <p className="mt-2 text-sm font-medium text-ink-1">{money(rfq.totalQuoted, rfq.currency)}</p>
                     </div>
                   </div>

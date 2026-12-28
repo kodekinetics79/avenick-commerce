@@ -23,12 +23,15 @@ export const POST = guarded(
     if (!bodyResult.ok) throw new ApiError(bodyResult.error, bodyResult.status);
     const body = BodySchema.parse(bodyResult.data);
     try {
-      const result = await eraseUserData(params.id, userId);
+      const result = await eraseUserData(params.id, userId, { requiredRole: "SUPER_ADMIN" });
       log.warn("data erasure executed", { subjectId: params.id, reason: body.reason });
       return jsonOk(result);
     } catch (e) {
       if (e instanceof Error && /No user/.test(e.message)) {
         throw new ApiError("User not found", 404);
+      }
+      if (e instanceof Error && /active platform administrator is required/.test(e.message)) {
+        throw new ApiError("Forbidden", 403);
       }
       throw e;
     }

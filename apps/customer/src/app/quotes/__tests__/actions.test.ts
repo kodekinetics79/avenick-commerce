@@ -46,12 +46,16 @@ describe("personal RFQ actions", () => {
     data.set("nameEn", "Forged product name");
     data.set("quantity", "25");
     data.set("currency", "SAR");
+    data.set("inviteSellerIds", "seller_a");
+    data.set("responseDueAt", new Date(Date.now() + 86400000).toISOString());
+    data.set("awardByAt", new Date(Date.now() + 172800000).toISOString());
 
     await expect(submitPersonalRfq({}, data)).resolves.toEqual({ rfqId: "rfq_1" });
     expect(mocks.fetchBackendJson).toHaveBeenCalledWith("/api/v1/rfqs", expect.objectContaining({ method: "POST" }));
     const body = JSON.parse(mocks.fetchBackendJson.mock.calls[0]![1].body);
     expect(body).toMatchObject({
       currency: "SAR",
+      inviteSellerIds: ["seller_a"],
       items: [expect.objectContaining({ productId: "product_1", nameEn: "Industrial cable", quantity: 25 })],
     });
     expect(body).not.toHaveProperty("companyId");
@@ -77,6 +81,15 @@ describe("personal RFQ actions", () => {
         body: JSON.stringify({ decision: "ACCEPTED", expectedQuoteVersion: 2 }),
       }),
     );
+  });
+
+  it("passes the exact displayed supplier revision identity for a personal award", async () => {
+    signedIn();
+    const data = new FormData();
+    data.set("rfqId", "rfq_1"); data.set("expectedQuoteVersion", "2"); data.set("decision", "ACCEPTED");
+    data.set("quoteId", "quote_1"); data.set("expectedFingerprint", "a".repeat(64));
+    await expect(decidePersonalRfq({}, data)).resolves.toEqual({ decided: "ACCEPTED" });
+    expect(JSON.parse(mocks.fetchBackendJson.mock.calls[0]![1].body)).toEqual({ decision: "ACCEPTED", expectedQuoteVersion: 2, quoteId: "quote_1", expectedFingerprint: "a".repeat(64) });
   });
 
   it("does not create for a missing or inactive session", async () => {

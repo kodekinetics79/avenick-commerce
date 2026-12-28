@@ -16,7 +16,7 @@ it("sweeps a non-empty status set", () => {
   expect(ALL_STATUSES).toEqual(expect.arrayContaining(["SUBMITTED", "UNDER_REVIEW", "QUOTED"]));
 });
 
-type Row = { sellerId: string | null; status: RFQStatus };
+type Row = { sellerId: string | null; status: RFQStatus; invited?: boolean; personal?: boolean };
 
 /**
  * Evaluates only the shapes SELLER_RFQ_INBOX_WHERE is allowed to use: a
@@ -26,7 +26,11 @@ type Row = { sellerId: string | null; status: RFQStatus };
  */
 function matches(where: Prisma.RFQRequestWhereInput, row: Row): boolean {
   const keys = Object.keys(where);
-  expect(keys).toEqual(["OR"]);
+  expect(keys).toEqual(["isPersonal", "invitations", "OR"]);
+  expect(where.isPersonal).toBe(false);
+  if (row.personal) return false;
+  expect(where.invitations).toEqual({ none: {} });
+  if (row.invited) return false;
   const arms = where.OR;
   if (!Array.isArray(arms)) throw new Error("expected OR to be an array");
   return arms.some((arm) => {
@@ -59,6 +63,12 @@ describe("SELLER_RFQ_INBOX_WHERE", () => {
       const open = (UNASSIGNED_RFQ_OPEN_STATUSES as readonly RFQStatus[]).includes(status);
       expect(matches(where, { sellerId: null, status }), status).toBe(open);
     }
+  });
+
+  it("excludes invited RFQs from every legacy claim arm", () => {
+    expect(matches(where, { sellerId: null, status: "SUBMITTED", invited: true })).toBe(false);
+    expect(matches(where, { sellerId: null, status: "SUBMITTED", personal: true })).toBe(false);
+    expect(matches(where, { sellerId: me, status: "QUOTED", invited: true })).toBe(false);
   });
 
   it("names exactly the two pre-quote statuses as open", () => {

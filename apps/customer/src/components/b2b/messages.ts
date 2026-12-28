@@ -355,22 +355,22 @@ const en = {
   "rfq.deal.expired": "This revision is past its validity time and cannot be awarded.",
   "rfq.deal.readOnly":
     "Only the RFQ requester or a current company administrator may award this quote.",
-  "rfq.deal.poLinked": "Draft PO {po}",
+  "rfq.deal.poLinked": "Purchase order {po}",
   "rfq.deal.legacy.eyebrow": "Legacy quote record",
   "rfq.deal.legacy.body":
-    "This earlier single-supplier record remains readable, but it has no immutable commercial fingerprint and cannot be awarded into a draft PO.",
+    "This earlier single-supplier record remains readable, but it has no immutable commercial fingerprint and cannot be awarded into a governed PO.",
   "rfq.deal.award.open": "Award this quote",
   "rfq.deal.award.title": "Confirm this supplier award",
   "rfq.deal.award.description": "Award {seller}'s exact current revision, valid until {validity}.",
-  "rfq.deal.award.effectTitle": "This creates a draft purchase order only.",
+  "rfq.deal.award.effectTitle": "This creates a purchase order with the agreed terms.",
   "rfq.deal.award.effectBody":
-    "It does not place an order, approve company spend, or take payment. Competing current quotes close when the draft is recorded.",
-  "rfq.deal.award.confirm": "Award and create draft PO",
+    "Company approval rules apply before placement. Competing quotes close when this offer is awarded.",
+  "rfq.deal.award.confirm": "Award and create purchase order",
   "rfq.deal.award.doneTitle": "Supplier award recorded.",
-  "rfq.deal.award.doneBody": "Draft purchase order {po} now carries the accepted quote exactly.",
+  "rfq.deal.award.doneBody": "Purchase order {po} now carries the accepted quote exactly.",
   "rfq.deal.award.doneBasis":
-    "No order was placed and no payment was taken · the draft remains in the purchase-order register",
-  "rfq.deal.award.viewPo": "View draft purchase order",
+    "Continue to approval or placement from the purchase-order register. Negotiated prices are preserved.",
+  "rfq.deal.award.viewPo": "View purchase order",
   "rfq.deal.award.errorTitle": "The quote was not awarded.",
   "rfq.deal.award.error.expired":
     "The quote or its award window has expired. Ask the supplier for a new revision.",
@@ -378,7 +378,7 @@ const en = {
     "The commercial terms changed or another quote was already awarded. Review the refreshed Deal Ledger.",
   "rfq.deal.award.error.forbidden": "Your current company role cannot award this RFQ.",
   "rfq.deal.award.error.failed":
-    "The award could not be recorded. No draft PO was created; review the ledger and try again.",
+    "The award could not be recorded. Review the ledger and try again.",
 
   /* ── New RFQ ────────────────────────────────────────────────────────────── */
   "newRfq.breadcrumbOverview": "Overview",
@@ -474,7 +474,7 @@ const en = {
   "newRfq.done.step1": "The request is recorded against this company",
   "newRfq.done.step2": "Only the suppliers you selected receive an invitation",
   "newRfq.done.step3": "Submitted offers appear together in the Deal Ledger",
-  "newRfq.done.step4": "Awarding one exact offer creates a draft purchase order",
+  "newRfq.done.step4": "Awarding one exact offer creates a purchase order for company approval or placement",
   "newRfq.done.viewQuotes": "View quotes",
   "newRfq.done.backToOverview": "Back to overview",
 
@@ -506,6 +506,8 @@ const en = {
   "po.lines.count.other": "{count} product lines",
   "po.noDate": "No date set",
   "po.place": "Place order",
+  "po.resume": "Resume placement",
+  "po.status.placing": "Placement in progress",
   "po.empty.eyebrow": "Nothing recorded",
   "po.empty.headline": "This company has raised no purchase order.",
   "po.empty.body":
@@ -521,6 +523,8 @@ const en = {
   "po.error.identity":
     "That purchase order could not be identified. Reload the page and try again.",
   "po.error.failed": "The request could not be completed. Please try again.",
+  "po.deliverySite": "Delivery site",
+  "po.deliverySite.fallback": "Company address (no site selected)",
   "po.status.draft": "Draft",
   "po.status.pending": "Pending approval",
   "po.status.approved": "Approved",
@@ -1476,22 +1480,22 @@ const ar: Record<B2BKey, string> = {
   "rfq.deal.vatRate": "نسبة الضريبة",
   "rfq.deal.expired": "تجاوزت هذه المراجعة مدة الصلاحية ولا يمكن منحها.",
   "rfq.deal.readOnly": "لا يمنح هذا العرض إلا منشئ الطلب أو مدير حالي للشركة.",
-  "rfq.deal.poLinked": "مسودة أمر الشراء {po}",
+  "rfq.deal.poLinked": "أمر الشراء {po}",
   "rfq.deal.legacy.eyebrow": "سجل عرض قديم",
   "rfq.deal.legacy.body":
-    "يبقى هذا السجل السابق لمورّد واحد مقروءًا، لكنه بلا بصمة تجارية ثابتة ولا يمكن منحه إلى مسودة أمر شراء.",
+    "يبقى هذا السجل السابق لمورّد واحد مقروءًا، لكنه بلا بصمة تجارية ثابتة ولا يمكن منحه إلى أمر شراء خاضع للاعتماد.",
   "rfq.deal.award.open": "منح هذا العرض",
   "rfq.deal.award.title": "تأكيد منح الطلب لهذا المورّد",
   "rfq.deal.award.description":
     "امنح الطلب للمراجعة الحالية الدقيقة من {seller}، الصالحة حتى {validity}.",
-  "rfq.deal.award.effectTitle": "ينشئ هذا مسودة أمر شراء فقط.",
+  "rfq.deal.award.effectTitle": "ينشئ هذا أمر شراء بالشروط المتفق عليها.",
   "rfq.deal.award.effectBody":
-    "لا يضع طلبًا ولا يعتمد إنفاق الشركة ولا يأخذ دفعة. وتُغلق العروض الحالية المنافسة عند تسجيل المسودة.",
-  "rfq.deal.award.confirm": "المنح وإنشاء مسودة أمر شراء",
+    "تُطبق قواعد اعتماد الشركة قبل تنفيذ الطلب. وتُغلق العروض المنافسة عند المنح.",
+  "rfq.deal.award.confirm": "المنح وإنشاء أمر شراء",
   "rfq.deal.award.doneTitle": "سُجّل منح الطلب للمورّد.",
-  "rfq.deal.award.doneBody": "تحمل مسودة أمر الشراء {po} الآن العرض المقبول كما هو.",
-  "rfq.deal.award.doneBasis": "لم يوضع طلب ولم تؤخذ دفعة · تبقى المسودة في سجل أوامر الشراء",
-  "rfq.deal.award.viewPo": "عرض مسودة أمر الشراء",
+  "rfq.deal.award.doneBody": "يحمل أمر الشراء {po} الآن العرض المقبول كما هو.",
+  "rfq.deal.award.doneBasis": "تابع الاعتماد أو التنفيذ من سجل أوامر الشراء. تُحفظ الأسعار المتفق عليها.",
+  "rfq.deal.award.viewPo": "عرض أمر الشراء",
   "rfq.deal.award.errorTitle": "لم يُمنح العرض.",
   "rfq.deal.award.error.expired":
     "انتهت صلاحية العرض أو نافذة المنح. اطلب مراجعة جديدة من المورّد.",
@@ -1499,7 +1503,7 @@ const ar: Record<B2BKey, string> = {
     "تغيّرت الشروط التجارية أو مُنح عرض آخر بالفعل. راجع سجل الصفقة المحدّث.",
   "rfq.deal.award.error.forbidden": "دورك الحالي في الشركة لا يجيز منح هذا الطلب.",
   "rfq.deal.award.error.failed":
-    "تعذّر تسجيل المنح. لم تُنشأ مسودة أمر شراء؛ راجع السجل وحاول مجددًا.",
+    "تعذّر تسجيل المنح. راجع السجل وحاول مجددًا.",
 
   /* ── New RFQ ────────────────────────────────────────────────────────────── */
   "newRfq.breadcrumbOverview": "نظرة عامة",
@@ -1586,7 +1590,7 @@ const ar: Record<B2BKey, string> = {
   "newRfq.done.step1": "يُسجَّل الطلب باسم هذه الشركة",
   "newRfq.done.step2": "لا تصل الدعوة إلا إلى المورّدين الذين اخترتهم",
   "newRfq.done.step3": "تظهر العروض المقدمة معًا في سجل الصفقة",
-  "newRfq.done.step4": "منح عرض محدد ينشئ مسودة أمر شراء",
+  "newRfq.done.step4": "منح عرض محدد ينشئ أمر شراء للاعتماد أو التنفيذ",
   "newRfq.done.viewQuotes": "عرض الأسعار",
   "newRfq.done.backToOverview": "العودة إلى النظرة العامة",
 
@@ -1617,6 +1621,8 @@ const ar: Record<B2BKey, string> = {
   "po.lines.count.other": "{count} بنود منتجات",
   "po.noDate": "بلا تاريخ",
   "po.place": "وضع الطلب",
+  "po.resume": "متابعة تنفيذ الطلب",
+  "po.status.placing": "جارٍ تنفيذ الطلب",
   "po.empty.eyebrow": "لا يوجد مسجَّل",
   "po.empty.headline": "لم تُصدِر هذه الشركة أي أمر شراء.",
   "po.empty.body":
@@ -1631,6 +1637,8 @@ const ar: Record<B2BKey, string> = {
   "po.done.cancel": "أُلغي أمر الشراء.",
   "po.error.identity": "تعذّر تحديد أمر الشراء هذا. أعد تحميل الصفحة وحاول مرة أخرى.",
   "po.error.failed": "تعذّر إتمام الطلب. حاول مرة أخرى.",
+  "po.deliverySite": "موقع التسليم",
+  "po.deliverySite.fallback": "عنوان الشركة (لم يُحدد موقع)",
   "po.status.draft": "مسودة",
   "po.status.pending": "بانتظار الاعتماد",
   "po.status.approved": "معتمَد",

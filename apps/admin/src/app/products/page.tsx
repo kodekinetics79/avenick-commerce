@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { db, ProductStatus } from "@avenick/database";
 import { AdminLayout } from "@/components/layout/admin-layout";
@@ -54,7 +55,7 @@ function isProductStatus(value: unknown): value is ProductStatus {
 export default async function AdminProductsPage(props: {
   searchParams: Promise<{ status?: string; page?: string }>;
 }) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminReview");
   const locale = await getLocale();

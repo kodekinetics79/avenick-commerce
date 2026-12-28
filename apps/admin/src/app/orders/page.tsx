@@ -1,8 +1,9 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { db, OrderStatus, OrderType } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
-import { format } from "date-fns";
+
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
@@ -83,10 +84,11 @@ const PAGE_SIZE = 100;
 export default async function AdminOrdersPage(props: {
   searchParams: Promise<{ status?: string; type?: string; page?: string }>;
 }) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.orders");
   const locale = await getLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
   const numberLocale = locale === "ar" ? "ar-u-nu-latn" : "en-AE";
 
   // Unknown filter values are stale links, not queries to run.
@@ -234,7 +236,7 @@ export default async function AdminOrdersPage(props: {
               hideOnMobile: true,
               render: (order) => (
                 <span className="whitespace-nowrap text-ink-2">
-                  {format(order.createdAt, "MMM d, yyyy")}
+                  {date.format(order.createdAt)}
                 </span>
               ),
             },

@@ -72,6 +72,7 @@ import {
   RfqItemSchema,
   RfqPathParamsSchema,
   RfqSellerSchema,
+  PersonalRfqSellersSchema,
 } from "../rfqs";
 import {
   AccountDeletionSchema,
@@ -149,6 +150,7 @@ export const V1_ENDPOINTS = [
   "POST /v1/orders",
   "GET /v1/orders/{id}",
   "GET /v1/rfqs",
+  "GET /v1/rfqs/sellers",
   "POST /v1/rfqs",
   "GET /v1/rfqs/{id}",
   "POST /v1/rfqs/{id}/decision",
@@ -494,6 +496,14 @@ export function buildOpenApiDocument() {
     responses: { 200: ok(OrderDetail, "The full order."), ...errorResponses([401, 403, 404, 429]) },
   });
 
+  registry.registerPath({
+    method: "get", path: "/v1/rfqs/sellers", tags: ["rfqs"],
+    summary: "Public supplier choices for personal quote invitations",
+    description: "Up to 100 active public marketplace suppliers, ordered by name. Company directories are never consulted.",
+    security,
+    responses: { 200: ok(PersonalRfqSellersSchema, "Public seller identities."), ...errorResponses([401, 429]) },
+  });
+
   // ── rfqs ─────────────────────────────────────────────────────────────────
   registry.registerPath({
     method: "get",
@@ -501,7 +511,7 @@ export function buildOpenApiDocument() {
     tags: ["rfqs"],
     summary: "The buyer's requests for quote",
     description:
-      "The caller's own RFQs, plus their company's when they hold an active membership. Returned whole and capped at 50: the buyer service reads a fixed page with no cursor.",
+      "The caller's personal RFQs only, including when they hold a company membership. Returned whole and capped at 50. Company requests use the B2B API.",
     security,
     responses: { 200: ok(z.array(RfqCard), "The buyer's RFQs, newest first."), ...errorResponses([401, 429]) },
   });
@@ -512,7 +522,7 @@ export function buildOpenApiDocument() {
     tags: ["rfqs"],
     summary: "Ask for a quote",
     description:
-      "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. One RFQ is answered by at most one supplier — see the RfqDetail description.",
+      "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. Optionally invite 1–3 distinct public marketplace sellers from GET /v1/rfqs/sellers. Company scope and creation keys are not accepted. Invitation requests default to a response deadline in seven days and an award deadline seven days later; expiresAt equals awardByAt.",
     security,
     request: { body: json(CreateRfqRequestSchema, "The lines, the currency to be quoted in, and when they are needed.") },
     responses: { 200: ok(RfqDetail, "The submitted request."), ...errorResponses([400, 401, 404, 429]) },
@@ -524,7 +534,7 @@ export function buildOpenApiDocument() {
     tags: ["rfqs"],
     summary: "One request, with its quoted lines",
     description:
-      "RFQRequest.sellerId is a single nullable supplier and submitQuote is its only writer, so a request carries at most ONE supplier's prices. There is no multi-supplier comparison to return, and this surface does not pretend otherwise.",
+      "Personal invitation responses include each current submitted supplier revision, or the accepted immutable winner. totalQuoted reflects the latest response until award, then the winner. Legacy request-level prices remain available for older RFQs.",
     security,
     request: { params: RfqPathParamsSchema },
     responses: { 200: ok(RfqDetail, "The request and its lines."), ...errorResponses([401, 404, 429]) },
@@ -536,7 +546,7 @@ export function buildOpenApiDocument() {
     tags: ["rfqs"],
     summary: "Accept or reject a quote",
     description:
-      "expectedQuoteVersion is compared against the stored version under the RFQ's advisory lock, so a decision made against a quote the supplier has since revised is refused rather than binding the buyer to a price they never saw.",
+      "Legacy decisions compare expectedQuoteVersion under the RFQ lock. Invited personal RFQs require ACCEPTED with an explicit quoteId and expectedFingerprint; only the owner can award a current submitted revision. Personal awards record the immutable winner without creating a purchase order.",
     security,
     request: { params: RfqPathParamsSchema, body: json(RfqDecisionRequestSchema, "The decision and the quote version it was made against.") },
     responses: { 200: ok(RfqDetail, "The request after the decision."), ...errorResponses([400, 401, 404, 409, 429]) },

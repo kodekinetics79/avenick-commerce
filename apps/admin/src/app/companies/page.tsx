@@ -1,3 +1,5 @@
+import { getLocale, getTranslations } from "next-intl/server";
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getAdminCompanies, CompanyStatus } from "@avenick/database";
@@ -5,7 +7,7 @@ import { CompanyStatusActions } from "./company-actions";
 import { CompanyCreateForm } from "./company-create-form";
 import { FilterTabs, Pager, ConsoleSearch, queryHref } from "@/components/console/chrome";
 import { Building2, Users, ShoppingCart, FileText } from "lucide-react";
-import { format } from "date-fns";
+
 import Link from "next/link";
 import {
   Button,
@@ -18,7 +20,7 @@ import {
   type PillTone,
 } from "@avenick/ui";
 
-export const metadata = { title: "B2B Companies" };
+export async function generateMetadata() { const tr = await getTranslations("adminCompanies"); return { title: tr("title") }; }
 export const dynamic = "force-dynamic";
 
 /*
@@ -46,8 +48,11 @@ interface PageProps {
 type Company = Awaited<ReturnType<typeof getAdminCompanies>>["companies"][number];
 
 export default async function CompaniesPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
+  const tr = await getTranslations("adminCompanies");
+  const locale = await getLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const limit = 20;
@@ -74,34 +79,34 @@ export default async function CompaniesPage(props: PageProps) {
     <AdminLayout>
       <div className="space-y-block">
         <PageHeader
-          eyebrow="B2B trade"
-          title="Buyer companies"
-          description="Verify, activate and suspend buyer organisations. Every status change is written to the audit stream."
-          dateline="Registered companies, newest first. Counts in the band below are of the whole register; the table shows one page of it."
+          eyebrow={tr("B2B_trade")}
+          title={tr("Buyer_companies")}
+          description={tr("Verify_activate_and_suspend_buyer_organisations_Every_status_change_is_written_to_the_audi")}
+          dateline={tr("Registered_companies_newest_first_Counts_in_the_band_below_are_of_the_whole_register_the_t")}
         />
 
         <CompanyCreateForm />
 
         <CellGrid cols={{ base: 2, lg: 4 }} density="compact">
-          <Stat label="Registered" value={allCount} icon={Building2} />
-          <Stat label="Active" value={countFor(CompanyStatus.ACTIVE)} icon={Building2} />
+          <Stat label={tr("Registered")} value={allCount} icon={Building2} />
+          <Stat label={tr("Active")} value={countFor(CompanyStatus.ACTIVE)} icon={Building2} />
           <Stat
-            label="Pending verification"
+            label={tr("Pending_verification")}
             value={countFor(CompanyStatus.PENDING_VERIFICATION)}
             icon={Building2}
             chip={countFor(CompanyStatus.PENDING_VERIFICATION) > 0 ? "warning" : "neutral"}
           />
-          <Stat label="Suspended" value={countFor(CompanyStatus.SUSPENDED)} icon={Building2} />
+          <Stat label={tr("Suspended")} value={countFor(CompanyStatus.SUSPENDED)} icon={Building2} />
         </CellGrid>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <FilterTabs
-            label="Filter companies by status"
+            label={tr("Filter_companies_by_status")}
             tabs={[
-              { href: href({ status: undefined }), label: "All", count: allCount, active: !status },
+              { href: href({ status: undefined }), label: tr("All"), count: allCount, active: !status },
               ...Object.values(CompanyStatus).map((s) => ({
                 href: href({ status: s }),
-                label: STATUS_CONFIG[s].label,
+                label: tr(`status.${s}`),
                 count: countFor(s),
                 active: status === s,
               })),
@@ -109,8 +114,8 @@ export default async function CompaniesPage(props: PageProps) {
           />
           <ConsoleSearch
             action="/companies"
-            label="Search companies by name or CR number"
-            placeholder="Name or CR number…"
+            label={tr("Search_companies_by_name_or_CR_number")}
+            placeholder={tr("Name_or_CR_number")}
             defaultValue={search}
             preserve={{ status }}
             clearHref={href({ search: undefined })}
@@ -121,11 +126,11 @@ export default async function CompaniesPage(props: PageProps) {
           rows={companies}
           getRowKey={(c) => c.id}
           stickyHead
-          dateline="Credit limits are stored without a currency and are shown exactly as recorded. Payment terms are in days."
+          dateline={tr("Credit_limits_are_stored_without_a_currency_and_are_shown_exactly_as_recorded_Payment_term")}
           columns={[
             {
               key: "company",
-              label: "Company",
+              label: tr("Company"),
               render: (c) => (
                 <>
                   <span className="block truncate font-medium text-ink-1">{c.nameEn}</span>
@@ -139,7 +144,7 @@ export default async function CompaniesPage(props: PageProps) {
             },
             {
               key: "registration",
-              label: "CR / VAT",
+              label: tr("CR_VAT"),
               hideOnMobile: true,
               width: "152px",
               render: (c) => (
@@ -148,7 +153,7 @@ export default async function CompaniesPage(props: PageProps) {
                       recorded is stated as not recorded, never as an em dash
                       that could be read as zero. */}
                   <span className="u-mono u-meta block text-ink-2">
-                    {c.crNumber ?? "No CR recorded"}
+                    {c.crNumber ?? tr("No_CR_recorded")}
                   </span>
                   {c.vatNumber && (
                     <span className="u-mono u-meta block text-ink-3">{c.vatNumber}</span>
@@ -158,7 +163,7 @@ export default async function CompaniesPage(props: PageProps) {
             },
             {
               key: "location",
-              label: "Location",
+              label: tr("Location"),
               hideOnMobile: true,
               width: "144px",
               render: (c) => (
@@ -169,22 +174,22 @@ export default async function CompaniesPage(props: PageProps) {
             },
             {
               key: "activity",
-              label: "Activity",
+              label: tr("Activity"),
               width: "168px",
               render: (c) => (
                 <span className="u-meta flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-ink-2">
                   <span className="inline-flex items-center gap-1">
                     <Users className="h-3 w-3 text-ink-3" aria-hidden="true" />
-                    <span className="fig">{c._count.members}</span> members
+                    <span className="fig">{c._count.members}</span> {tr("members")}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <ShoppingCart className="h-3 w-3 text-ink-3" aria-hidden="true" />
-                    <span className="fig">{c._count.orders}</span> orders
+                    <span className="fig">{c._count.orders}</span> {tr("orders")}
                   </span>
                   {c._count.rfqRequests > 0 && (
                     <span className="inline-flex items-center gap-1">
                       <FileText className="h-3 w-3 text-ink-3" aria-hidden="true" />
-                      <span className="fig">{c._count.rfqRequests}</span> RFQs
+                      <span className="fig">{c._count.rfqRequests}</span> {tr("rfqs")}
                     </span>
                   )}
                 </span>
@@ -192,7 +197,7 @@ export default async function CompaniesPage(props: PageProps) {
             },
             {
               key: "credit",
-              label: "Credit",
+              label: tr("Credit"),
               numeric: true,
               width: "136px",
               render: (c) =>
@@ -201,34 +206,34 @@ export default async function CompaniesPage(props: PageProps) {
                     <span className="block text-ink-1">
                       {Number(c.creditLimit).toLocaleString()}
                     </span>
-                    <span className="u-meta block text-ink-3">{c.paymentTerms}d terms</span>
+                    <span className="u-meta block text-ink-3">{tr("terms", { days: c.paymentTerms })}</span>
                   </>
                 ) : (
-                  <span className="u-meta text-ink-3">No limit set</span>
+                  <span className="u-meta text-ink-3">{tr("No_limit_set")}</span>
                 ),
             },
             {
               key: "status",
-              label: "Status",
+              label: tr("Status"),
               width: "144px",
               render: (c) => (
                 <StatusPill tone={STATUS_CONFIG[c.status].tone} dot={c.status !== "ACTIVE"}>
-                  {STATUS_CONFIG[c.status].label}
+                  {tr(`status.${c.status}`)}
                 </StatusPill>
               ),
             },
             {
               key: "joined",
-              label: "Joined",
+              label: tr("Joined"),
               hideOnMobile: true,
               width: "104px",
               render: (c) => (
-                <span className="tnum text-ink-2">{format(c.createdAt, "d MMM yyyy")}</span>
+                <span className="tnum text-ink-2">{date.format(c.createdAt)}</span>
               ),
             },
             {
               key: "decision",
-              label: "Decision",
+              label: tr("Decision"),
               align: "end",
               width: "176px",
               render: (c) => (
@@ -241,18 +246,18 @@ export default async function CompaniesPage(props: PageProps) {
               page={page}
               totalPages={totalPages}
               hrefFor={(p) => href({ page: String(p), search, status })}
-              summary={`${total.toLocaleString()} ${total === 1 ? "company" : "companies"}${filtered ? " match these filters" : " registered"}`}
+              summary={tr("summary", { count: total, filtered: filtered ? "yes" : "no" })}
             />
           }
           empty={
             filtered ? (
               <EmptyState
-                eyebrow="No match"
-                headline="No company matches the filters currently applied."
-                body="Clearing the search or the status filter returns the full register."
+                eyebrow={tr("No_match")}
+                headline={tr("No_company_matches_the_filters_currently_applied")}
+                body={tr("Clearing_the_search_or_the_status_filter_returns_the_full_register")}
                 action={
                   <Button variant="secondary" size="sm" asChild>
-                    <Link href="/companies">Clear the filters</Link>
+                    <Link href="/companies">{tr("Clear_the_filters")}</Link>
                   </Button>
                 }
               />
@@ -260,12 +265,12 @@ export default async function CompaniesPage(props: PageProps) {
               <EmptyState
                 variant="certificate"
                 glyph={<Building2 />}
-                eyebrow="Nothing registered"
-                headline="No buyer organisation has registered on the platform yet."
-                body="A company appears here as soon as one completes B2B registration, and arrives awaiting verification. Nothing is filtered out of this view."
+                eyebrow={tr("Nothing_registered")}
+                headline={tr("No_buyer_organisation_has_registered_on_the_platform_yet")}
+                body={tr("A_company_appears_here_as_soon_as_one_completes_B2B_registration_and_arrives_awaiting_veri")}
                 action={
                   <Button variant="secondary" size="sm" asChild>
-                    <Link href="/users">Review registered users</Link>
+                    <Link href="/users">{tr("Review_registered_users")}</Link>
                   </Button>
                 }
               />

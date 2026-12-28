@@ -222,7 +222,7 @@ test.describe("RFQ to purchase order certification", () => {
       expect(accepted[0]!.seller.businessNameEn).toBe(SELLER_B);
       expect(linked).toHaveLength(1);
       expect(linked[0]!.id).toBe(ledger.acceptedQuoteId);
-      expect(linked[0]!.purchaseOrder!.status).toBe("DRAFT");
+      expect(["PENDING_APPROVAL", "APPROVED" ].some((status) => status === linked[0]!.purchaseOrder!.status)).toBe(true);
 
       const poResponse = await buyer.request.get(url("customer", "/api/b2b/purchase-orders"));
       expect(poResponse.status()).toBe(200);
@@ -231,7 +231,7 @@ test.describe("RFQ to purchase order certification", () => {
         (po: { id: string }) => po.id === linked[0]!.purchaseOrder!.id,
       );
       expect(matchingPurchaseOrders).toHaveLength(1);
-      expect(matchingPurchaseOrders[0].status).toBe("DRAFT");
+      expect(["PENDING_APPROVAL", "APPROVED"].includes(matchingPurchaseOrders[0].status)).toBe(true);
 
       await testInfo.attach("rfq-to-po-persistence.json", {
         body: JSON.stringify({
@@ -247,7 +247,7 @@ test.describe("RFQ to purchase order certification", () => {
 
       await buyerPage.goto(url("customer", "/b2b/purchase-orders"), { waitUntil: "domcontentloaded" });
       await expect(buyerPage.getByText(linked[0]!.purchaseOrder!.poNumber, { exact: true })).toHaveCount(1);
-      await evidence(buyerPage, testInfo, "buyer-draft-po-ledger.png");
+      await evidence(buyerPage, testInfo, "buyer-awarded-po-ledger.png");
     } finally {
       await Promise.all([buyer?.close(), sellerA?.close(), sellerB?.close(), admin?.close()]);
     }

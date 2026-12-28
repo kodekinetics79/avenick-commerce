@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
 import type { CreateRfqRequestSchema, RfqDetailSchema } from "@avenick/contracts";
-import { PUBLIC_CATALOG_SELLER, createRFQ, db, getRFQForBuyer } from "@avenick/database";
+import { PUBLIC_CATALOG_SELLER, createRFQ, db, getRFQForBuyer, listPersonalRfqSellers } from "@avenick/database";
 
 import { V1Error, notFound } from "../_lib/errors";
 import type { Principal } from "../_lib/principal";
@@ -16,7 +16,7 @@ type RfqDetail = z.infer<typeof RfqDetailSchema>;
  * `createRFQ`, `getRFQsForBuyer` and `getRFQForBuyer` are the wired buyer
  * services and they own the writes, the ordering, the message window and — the
  * part that matters most — the visibility predicate. Nothing here re-states
- * "this RFQ is mine or my company's"; the services take the ids and build it,
+ * "this personal RFQ is mine"; the services take the ids and build it,
  * which is why there is exactly one definition of who may read an RFQ.
  */
 
@@ -39,9 +39,7 @@ const QUOTABLE_PRODUCT = {
 /**
  * Read one RFQ through the buyer service, or answer nothing.
  *
- * `companyId` WIDENS visibility to the caller's company; it never narrows it.
- * The principal only carries one for an active membership in an active company,
- * which is the same rule `getServerB2BContext` applies on the web.
+ * This personal API deliberately ignores company membership. Company RFQs use /api/b2b.
  */
 export async function readRfqDetail(input: {
   rfqId: string;
@@ -50,7 +48,7 @@ export async function readRfqDetail(input: {
   const rfq = await getRFQForBuyer({
     rfqId: input.rfqId,
     buyerId: input.principal.userId,
-    ...(input.principal.companyId ? { companyId: input.principal.companyId } : {}),
+
   });
   return rfq ? toRfqDetail(rfq as unknown as RfqDetailRow) : null;
 }
@@ -97,17 +95,29 @@ export async function createRfqForBuyer(input: {
     return { productId: line.productId, nameEn, quantity: line.quantity, notes: line.notes };
   });
 
+  // The same company-neutral public choices back the browser selector and API.
+  if (request.inviteSellerIds) {
+    const publicSellers = await listPersonalRfqSellers();
+    if (request.inviteSellerIds.some((id) => !publicSellers.some((seller) => seller.id === id))) {
+      throw notFound("An invited supplier is not available in the public marketplace.");
+    }
+  }
   const created = await createRFQ({
     buyerId: principal.userId,
-    // Attaching the company makes the request visible to colleagues, which is
-    // what `getRFQsForBuyer`'s company arm exists for. A consumer with no
-    // membership raises a personal RFQ — the service allows one, and the
-    // quote-only catalogue means a consumer is the common case, not the rare one.
-    ...(principal.companyId ? { companyId: principal.companyId } : {}),
+    // Personal provenance: membership never attaches company scope.
+    inviteSellerIds: request.inviteSellerIds,
+    ...(request.responseDueAt ? { responseDueAt: new Date(request.responseDueAt) } : {}),
+    ...(request.awardByAt ? { awardByAt: new Date(request.awardByAt) } : {}),
     currency: request.currency,
     notes: request.notes,
     ...(request.requiredBy ? { requiredBy: new Date(request.requiredBy) } : {}),
     items,
+  }).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "";
+    if (/deadline|delivery date|distinct valid suppliers|active in the public marketplace/i.test(message)) {
+      throw new V1Error("validation_failed", message);
+    }
+    throw error;
   });
 
   // Re-read rather than project the create's return value: `createRFQ` includes

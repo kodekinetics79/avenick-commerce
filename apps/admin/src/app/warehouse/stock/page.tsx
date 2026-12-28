@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { db } from "@avenick/database";
@@ -53,7 +54,7 @@ function stockHref(filter: string, search: string): string {
 export default async function StockPage(props: {
   searchParams: Promise<{ filter?: string; search?: string }>;
 }) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.stock");
 

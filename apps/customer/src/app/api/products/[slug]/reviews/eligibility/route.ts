@@ -1,3 +1,4 @@
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authFromCookie } from "@/lib/auth-instance";
@@ -60,9 +61,9 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
     // than being shown a form the POST would reject.
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { status: true, deletedAt: true },
+      select: { role: true, status: true, deletedAt: true, sessionsValidAfter: true },
     });
-    if (!user || user.status !== "ACTIVE" || user.deletedAt) {
+    if (!user || !requireDurableSessionGate(session, user)) {
       return NextResponse.json(
         { success: false, error: "An active account is required to write a review." },
         { status: 403, headers: NO_STORE },

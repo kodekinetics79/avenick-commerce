@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 const TransitionSchema = z.object({
   action: z.enum(["approve", "reject", "order", "cancel"]),
+  deliverySiteId: z.string().min(1).max(128).optional(),
 });
 
 export async function PATCH(request: Request, props: { params: Promise<{ id: string }> }) {
@@ -129,6 +130,7 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
     try {
       const order = await placeGovernedPurchaseOrder({
         purchaseOrderId: po.id,
+        deliverySiteId: parsed.data.deliverySiteId,
         companyId: ctx.companyId,
         actorId: ctx.userId,
       });

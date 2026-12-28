@@ -2014,7 +2014,8 @@
               "CREDIT_CARD",
               "BANK_TRANSFER",
               "STC_PAY",
-              "MOCK"
+              "MOCK",
+              null
             ]
           },
           "type": {
@@ -2248,7 +2249,7 @@
               "null"
             ],
             "minimum": 0,
-            "maximum": 9999999999.99
+            "maximum": 999999999999.99
           },
           "quoteVersion": {
             "type": "integer",
@@ -2347,7 +2348,7 @@
               "null"
             ],
             "minimum": 0,
-            "maximum": 9999999999.99
+            "maximum": 999999999999.99
           },
           "quoteVersion": {
             "type": "integer",
@@ -2395,6 +2396,157 @@
               "null"
             ],
             "maxLength": 2000
+          },
+          "acceptedQuoteId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "supplierQuotes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "revision": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "SUBMITTED",
+                    "ACCEPTED"
+                  ]
+                },
+                "commercialFingerprint": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$/i"
+                },
+                "seller": {
+                  "$ref": "#/components/schemas/RfqSeller"
+                },
+                "total": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 999999999999.99
+                },
+                "subtotal": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 999999999999.99
+                },
+                "vatAmount": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 999999999999.99
+                },
+                "freightAmount": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 999999999999.99
+                },
+                "freightVatAmount": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 999999999999.99
+                },
+                "validUntil": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "leadTimeDays": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "paymentTermsDays": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "notes": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rfqItemId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "productId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "nameEn": {
+                        "type": "string"
+                      },
+                      "sku": {
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0
+                      },
+                      "unitPrice": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9999999999.9999
+                      },
+                      "lineTotal": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 999999999999.99
+                      }
+                    },
+                    "required": [
+                      "rfqItemId",
+                      "productId",
+                      "nameEn",
+                      "sku",
+                      "quantity",
+                      "unitPrice",
+                      "lineTotal"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 50
+                }
+              },
+              "required": [
+                "id",
+                "revision",
+                "status",
+                "commercialFingerprint",
+                "seller",
+                "total",
+                "subtotal",
+                "vatAmount",
+                "freightAmount",
+                "freightVatAmount",
+                "validUntil",
+                "leadTimeDays",
+                "paymentTermsDays",
+                "notes",
+                "items"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 3
           },
           "expiresAt": {
             "type": [
@@ -4609,6 +4761,19 @@
             "schema": {
               "type": "string",
               "enum": [
+                "personal",
+                "company"
+              ],
+              "default": "personal"
+            },
+            "required": false,
+            "name": "scope",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
                 "PENDING_PAYMENT",
                 "PAYMENT_CONFIRMED",
                 "CONFIRMED",
@@ -5005,13 +5170,97 @@
         }
       }
     },
+    "/v1/rfqs/sellers": {
+      "get": {
+        "tags": [
+          "rfqs"
+        ],
+        "summary": "Public supplier choices for personal quote invitations",
+        "description": "Up to 100 active public marketplace suppliers, ordered by name. Company directories are never consulted.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public seller identities.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          },
+                          "businessNameEn": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "businessNameEn"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or expired credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Throttled. Honour the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Report the requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/rfqs": {
       "get": {
         "tags": [
           "rfqs"
         ],
         "summary": "The buyer's requests for quote",
-        "description": "The caller's own RFQs, plus their company's when they hold an active membership. Returned whole and capped at 50: the buyer service reads a fixed page with no cursor.",
+        "description": "The caller's personal RFQs only, including when they hold a company membership. Returned whole and capped at 50. Company requests use the B2B API.",
         "security": [
           {
             "bearerAuth": []
@@ -5077,7 +5326,7 @@
           "rfqs"
         ],
         "summary": "Ask for a quote",
-        "description": "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. One RFQ is answered by at most one supplier — see the RfqDetail description.",
+        "description": "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. Optionally invite 1–3 distinct public marketplace sellers from GET /v1/rfqs/sellers. Company scope and creation keys are not accepted. Invitation requests default to a response deadline in seven days and an award deadline seven days later; expiresAt equals awardByAt.",
         "security": [
           {
             "bearerAuth": []
@@ -5141,6 +5390,24 @@
                     "maxLength": 2000
                   },
                   "requiredBy": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "inviteSellerIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "minItems": 1,
+                    "maxItems": 3
+                  },
+                  "responseDueAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "awardByAt": {
                     "type": "string",
                     "format": "date-time"
                   }
@@ -5233,7 +5500,7 @@
           "rfqs"
         ],
         "summary": "One request, with its quoted lines",
-        "description": "RFQRequest.sellerId is a single nullable supplier and submitQuote is its only writer, so a request carries at most ONE supplier's prices. There is no multi-supplier comparison to return, and this surface does not pretend otherwise.",
+        "description": "Personal invitation responses include each current submitted supplier revision, or the accepted immutable winner. totalQuoted reflects the latest response until award, then the winner. Legacy request-level prices remain available for older RFQs.",
         "security": [
           {
             "bearerAuth": []
@@ -5320,7 +5587,7 @@
           "rfqs"
         ],
         "summary": "Accept or reject a quote",
-        "description": "expectedQuoteVersion is compared against the stored version under the RFQ's advisory lock, so a decision made against a quote the supplier has since revised is refused rather than binding the buyer to a price they never saw.",
+        "description": "Legacy decisions compare expectedQuoteVersion under the RFQ lock. Invited personal RFQs require ACCEPTED with an explicit quoteId and expectedFingerprint; only the owner can award a current submitted revision. Personal awards record the immutable winner without creating a purchase order.",
         "security": [
           {
             "bearerAuth": []
@@ -5356,6 +5623,15 @@
                   "expectedQuoteVersion": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "quoteId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "expectedFingerprint": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$/i"
                   }
                 },
                 "required": [

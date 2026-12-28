@@ -18,7 +18,7 @@ describe("supplier award response boundary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.context.mockResolvedValue({ userId: "buyer", companyId: "company" });
-    mocks.award.mockResolvedValue({ quote: { id: quoteId }, purchaseOrder: { id: "po", poNumber: "PO-1", status: "DRAFT" } });
+    mocks.award.mockResolvedValue({ quote: { id: quoteId }, purchaseOrder: { id: "po", poNumber: "PO-1", status: "PENDING_APPROVAL" } });
   });
   it.each([
     "Database connection failed at private-db.internal:5432",
@@ -46,8 +46,17 @@ describe("supplier award response boundary", () => {
   it("derives company and actor from the session and returns the bounded PO result", async () => {
     const response = await request({ quoteId, expectedFingerprint: fingerprint, companyId: "foreign", actorId: "foreign" });
     expect(response.status).toBe(200);
-    expect(mocks.award).toHaveBeenCalledWith({ rfqId, quoteId, expectedFingerprint: fingerprint, companyId: "company", actorId: "buyer" });
-    expect(await response.json()).toEqual({ success: true, data: { quoteId, purchaseOrder: { id: "po", poNumber: "PO-1", status: "DRAFT" } } });
+    expect(mocks.award).toHaveBeenCalledWith({ rfqId, quoteId, expectedFingerprint: fingerprint, companyId: "company", actorId: "buyer", deliverySiteId: undefined });
+    expect(await response.json()).toEqual({ success: true, data: { quoteId, purchaseOrder: { id: "po", poNumber: "PO-1", status: "PENDING_APPROVAL" } } });
+  });
+  it("passes a selected site with session-derived ownership to the transaction boundary", async () => {
+    const deliverySiteId = "csite000000000000001";
+    expect((await request({ quoteId, expectedFingerprint: fingerprint, deliverySiteId })).status).toBe(200);
+    expect(mocks.award).toHaveBeenCalledWith({ rfqId, quoteId, expectedFingerprint: fingerprint, companyId: "company", actorId: "buyer", deliverySiteId });
+    mocks.award.mockRejectedValue(new Error("Delivery site not found for this company"));
+    const response = await request({ quoteId, expectedFingerprint: fingerprint, deliverySiteId });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ success: false, error: "Delivery site not found for this company" });
   });
   it("denies a missing company context and malformed input before persistence", async () => {
     mocks.context.mockResolvedValue(null);

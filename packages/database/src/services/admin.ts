@@ -542,7 +542,7 @@ export async function setCompanyStatus(opts: {
         },
       });
       await tx.auditLog.createMany({ data: affected.map((po) => ({
-        actorId: opts.actorId, entityType: "PurchaseOrder", entityId: po.id,
+        actorId: opts.actorId, companyId: opts.companyId, entityType: "PurchaseOrder", entityId: po.id,
         action: AuditAction.STATUS_CHANGE,
         before: { status: "APPROVED", approvalVersion: po.approvalVersion },
         after: { status: "PENDING_APPROVAL", reason: "COMPANY_STATUS_CHANGED" },
@@ -550,6 +550,7 @@ export async function setCompanyStatus(opts: {
     }
     await tx.auditLog.create({ data: {
         actorId: opts.actorId,
+        companyId: opts.companyId,
         entityType: "Company",
         entityId: opts.companyId,
         action:

@@ -1,5 +1,5 @@
 import { RfqDecisionRequestSchema, RfqDetailSchema, RfqPathParamsSchema } from "@avenick/contracts";
-import { decideRFQ } from "@avenick/database";
+import { acceptPersonalSupplierQuote, decideRFQ } from "@avenick/database";
 
 import { V1Error, conflict, notFound } from "../../../_lib/errors";
 import { route } from "../../../_lib/handler";
@@ -23,7 +23,7 @@ import { readRfqDetail } from "../../rfq-service";
  * one 409; here the three distinguishable outcomes stay distinguishable.
  */
 const NOT_FOUND = /not found/i;
-const STATE_CONFLICT = /only quoted|changed since|changed concurrently|required/i;
+const STATE_CONFLICT = /only quoted|changed since|changed concurrently|required|submitted|awardable|expired|deadline|no longer|already|different|fingerprint/i;
 
 export const POST = route({
   route: "/api/v1/rfqs/[id]/decision",
@@ -40,16 +40,17 @@ export const POST = route({
   handle: async (ctx) => {
     const principal = ctx.principal!;
     try {
-      await decideRFQ({
-        rfqId: ctx.params.id,
-        buyerId: principal.userId,
-        // The service builds the visibility predicate from these two, so a
-        // decision on somebody else's RFQ is refused by the same rule that
-        // hides it from the read.
-        ...(principal.companyId ? { companyId: principal.companyId } : {}),
-        decision: ctx.body.decision,
-        expectedQuoteVersion: ctx.body.expectedQuoteVersion,
-      });
+      if (ctx.body.quoteId && ctx.body.expectedFingerprint) {
+        await acceptPersonalSupplierQuote({
+          rfqId: ctx.params.id, quoteId: ctx.body.quoteId, buyerId: principal.userId,
+          expectedFingerprint: ctx.body.expectedFingerprint,
+        });
+      } else {
+        await decideRFQ({
+          rfqId: ctx.params.id, buyerId: principal.userId,
+          decision: ctx.body.decision, expectedQuoteVersion: ctx.body.expectedQuoteVersion,
+        });
+      }
     } catch (error) {
       if (error instanceof V1Error) throw error;
       const message = error instanceof Error ? error.message : "";

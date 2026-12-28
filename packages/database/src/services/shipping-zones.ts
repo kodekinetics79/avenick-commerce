@@ -1,4 +1,6 @@
 import { db, type Currency, type Prisma } from "../index";
+import { requireCurrentAdminActor } from "./checkout-invariants";
+import { logAudit } from "./audit";
 
 /**
  * Delivery pricing, the way a carrier prices it: by ZONE and by WEIGHT.
@@ -258,10 +260,15 @@ export async function listShippingZones() {
   });
 }
 
-export async function createShippingZone(input: ZoneInput) {
+export async function createShippingZone(input: ZoneInput, actorId?: string) {
   return db.$transaction(async (tx) => {
-    const countries = await assertNoOverlap(tx, input.countries);
-    return tx.shippingZone.create({ data: { ...input, countries } });
+    if (actorId !== undefined) await requireCurrentAdminActor(tx, actorId);
+    // Fence the country-overlap check across concurrent administrator saves.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('shipping-zone-configuration', 0))`;
+    const countries = input.isActive ? await assertNoOverlap(tx, input.countries) : input.countries.map((c) => c.trim().toUpperCase());
+    const zone = await tx.shippingZone.create({ data: { ...input, countries } });
+    if (actorId !== undefined) await logAudit({ actorId, entityType: "ShippingZone", entityId: zone.id, action: "CREATE", after: { ...input, countries } }, tx);
+    return zone;
   });
 }
 
@@ -298,11 +305,14 @@ export class ShippingBandInvalidError extends Error {
  * mistakes that only show up as a wrong or missing price much later, so they
  * are refused at the point of entry.
  */
-export async function upsertShippingRate(rateId: string | null, input: RateInput) {
+export async function upsertShippingRate(rateId: string | null, input: RateInput, actorId?: string) {
   if (input.maxWeightKg != null && input.maxWeightKg <= input.minWeightKg) {
     throw new ShippingBandInvalidError("A band's upper bound must be above its lower bound");
   }
   return db.$transaction(async (tx) => {
+    if (actorId !== undefined) await requireCurrentAdminActor(tx, actorId);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('shipping-rate-configuration', 0))`;
+    const before = rateId ? await tx.shippingRate.findUniqueOrThrow({ where: { id: rateId } }) : null;
     const siblings = await tx.shippingRate.findMany({
       where: {
         zoneId: input.zoneId, currency: input.currency, isActive: true,
@@ -310,7 +320,7 @@ export async function upsertShippingRate(rateId: string | null, input: RateInput
       },
       select: { minWeightKg: true, maxWeightKg: true },
     });
-    for (const sibling of siblings) {
+    for (const sibling of input.isActive ? siblings : []) {
       const otherMin = Number(sibling.minWeightKg);
       const otherMax = sibling.maxWeightKg == null ? Number.POSITIVE_INFINITY : Number(sibling.maxWeightKg);
       const thisMax = input.maxWeightKg ?? Number.POSITIVE_INFINITY;
@@ -323,9 +333,15 @@ export async function upsertShippingRate(rateId: string | null, input: RateInput
       }
     }
     const data = { ...input };
-    return rateId
+    const rate = await (rateId
       ? tx.shippingRate.update({ where: { id: rateId }, data })
-      : tx.shippingRate.create({ data });
+      : tx.shippingRate.create({ data }));
+    if (actorId !== undefined) await logAudit({
+      actorId, entityType: "ShippingRate", entityId: rate.id, action: before ? "UPDATE" : "CREATE",
+      before: before ? { zoneId: before.zoneId, currency: before.currency, minWeightKg: String(before.minWeightKg), maxWeightKg: before.maxWeightKg == null ? null : String(before.maxWeightKg), price: String(before.price), isActive: before.isActive } : undefined,
+      after: { ...input },
+    }, tx);
+    return rate;
   });
 }
 

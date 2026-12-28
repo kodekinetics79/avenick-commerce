@@ -131,7 +131,7 @@ type AwardResponse = {
 };
 
 /** Award one immutable supplier quote and return to its Deal Ledger receipt. */
-export async function awardSupplierQuote(id: string, quoteId: string, expectedFingerprint: string) {
+export async function awardSupplierQuote(id: string, quoteId: string, expectedFingerprint: string, formData: FormData) {
   assertRecordId(id);
   assertRecordId(quoteId);
   if (!/^[a-f0-9]{64}$/i.test(expectedFingerprint)) {
@@ -143,7 +143,7 @@ export async function awardSupplierQuote(id: string, quoteId: string, expectedFi
     const awarded = await fetchB2BJson<AwardResponse>(`/api/b2b/rfqs/${encodeURIComponent(id)}/award`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ quoteId, expectedFingerprint }),
+      body: JSON.stringify({ quoteId, expectedFingerprint, deliverySiteId: String(formData.get("deliverySiteId") ?? "").trim() || undefined }),
     });
     if (!RECORD_ID.test(awarded.purchaseOrder.id)) throw new Error("Invalid purchase order response");
   } catch (error) {
@@ -160,5 +160,6 @@ export async function awardSupplierQuote(id: string, quoteId: string, expectedFi
   revalidatePath(`/b2b/rfq/${id}`);
   revalidatePath("/b2b/quotes");
   revalidatePath("/b2b/purchase-orders");
+  revalidatePath("/b2b/approvals");
   redirect(`/b2b/rfq/${encodeURIComponent(id)}?${errorCode ? `awardError=${errorCode}` : "award=done"}`);
 }

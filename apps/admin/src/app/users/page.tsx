@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import type { ElementType } from "react";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
@@ -72,7 +73,7 @@ interface PageProps {
 type AdminUser = Awaited<ReturnType<typeof getAdminUsers>>["users"][number];
 
 export default async function UsersPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   const { userId: currentUserId } = await requireAdminSession();
   const t = await getTranslations("adminShell.users");
   const locale = await getLocale();

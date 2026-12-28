@@ -3,7 +3,7 @@ import { db } from "../index";
 import { createInvitedRFQ } from "../services/rfq-invitations";
 import { getSellerRfqQuoteWorkspace, listSellerQuoteRevisions, listSellerRfqInvitations } from "../services/seller-rfq-read";
 import { integrationSuite } from "../testing/integration-db";
-import { acceptSupplierQuote, decideRFQ, submitSupplierQuote, type SubmitSupplierQuoteInput } from "../services/rfq";
+import { acceptPersonalSupplierQuote, createRFQ, getRFQForBuyer, getRFQsForBuyer, getRFQsForSeller, submitQuote, acceptSupplierQuote, decideRFQ, submitSupplierQuote, type SubmitSupplierQuoteInput } from "../services/rfq";
 
 const run = integrationSuite();
 const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
@@ -64,9 +64,9 @@ run("multi-supplier RFQ commercial foundation", () => {
     categoryId = category.id;
 
     const [productA, productB, productC] = await Promise.all([
-      db.product.create({ data: { sellerId: sellerA.id, categoryId: category.id, sku: `RFQA-${stamp}`, slug: `rfqa-${stamp}`, nameEn: "Supplier A pump", nameAr: "مضخة أ", status: "ACTIVE", isB2BEnabled: true } }),
-      db.product.create({ data: { sellerId: sellerB.id, categoryId: category.id, sku: `RFQB-${stamp}`, slug: `rfqb-${stamp}`, nameEn: "Supplier B pump", nameAr: "مضخة ب", status: "ACTIVE", isB2BEnabled: true } }),
-      db.product.create({ data: { sellerId: sellerC.id, categoryId: category.id, sku: `RFQC-${stamp}`, slug: `rfqc-${stamp}`, nameEn: "Supplier C pump", nameAr: "مضخة ج", status: "ACTIVE", isB2BEnabled: true } }),
+      db.product.create({ data: { sellerId: sellerA.id, categoryId: category.id, sku: `RFQA-${stamp}`, slug: `rfqa-${stamp}`, nameEn: "Supplier A pump", nameAr: "مضخة أ", status: "ACTIVE", isB2BEnabled: true, isPubliclyDiscoverable: true } }),
+      db.product.create({ data: { sellerId: sellerB.id, categoryId: category.id, sku: `RFQB-${stamp}`, slug: `rfqb-${stamp}`, nameEn: "Supplier B pump", nameAr: "مضخة ب", status: "ACTIVE", isB2BEnabled: true, isPubliclyDiscoverable: true } }),
+      db.product.create({ data: { sellerId: sellerC.id, categoryId: category.id, sku: `RFQC-${stamp}`, slug: `rfqc-${stamp}`, nameEn: "Supplier C pump", nameAr: "مضخة ج", status: "ACTIVE", isB2BEnabled: true, isPubliclyDiscoverable: true } }),
     ]);
     productAId = productA.id;
     productBId = productB.id;
@@ -90,11 +90,11 @@ run("multi-supplier RFQ commercial foundation", () => {
       if (companyId) {
         await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrder: { companyId } } });
         await tx.purchaseOrder.deleteMany({ where: { companyId } });
-        await tx.rFQQuoteItem.deleteMany({ where: { quote: { rfq: { companyId } } } });
-        await tx.rFQQuote.deleteMany({ where: { rfq: { companyId } } });
-        await tx.rFQSupplierInvitation.deleteMany({ where: { rfq: { companyId } } });
-        await tx.rFQItem.deleteMany({ where: { rfq: { companyId } } });
-        await tx.rFQRequest.deleteMany({ where: { companyId } });
+        await tx.rFQQuoteItem.deleteMany({ where: { quote: { rfq: { buyerId: { in: [buyerAId, buyerBId] } } } } });
+        await tx.rFQQuote.deleteMany({ where: { rfq: { buyerId: { in: [buyerAId, buyerBId] } } } });
+        await tx.rFQSupplierInvitation.deleteMany({ where: { rfq: { buyerId: { in: [buyerAId, buyerBId] } } } });
+        await tx.rFQItem.deleteMany({ where: { rfq: { buyerId: { in: [buyerAId, buyerBId] } } } });
+        await tx.rFQRequest.deleteMany({ where: { buyerId: { in: [buyerAId, buyerBId] } } });
       }
       if (productIds.length) await tx.product.deleteMany({ where: { id: { in: productIds } } });
       if (categoryId) await tx.category.deleteMany({ where: { id: categoryId } });
@@ -159,6 +159,122 @@ run("multi-supplier RFQ commercial foundation", () => {
       paymentTermsDays: 30,
     };
   }
+
+  function personalInput() {
+    return {
+      buyerId: buyerAId,
+      inviteSellerIds: [sellerAId, sellerBId],
+      responseDueAt: new Date(Date.now() + 3_600_000),
+      awardByAt: new Date(Date.now() + 7_200_000),
+      items: [{ nameEn: "Personal pump", quantity: 2 }],
+    };
+  }
+
+  it("personal invitations persist buyer provenance and stay outside company and legacy inboxes", async () => {
+    const rfq = await createRFQ(personalInput());
+    expect(rfq.companyId).toBeNull();
+    expect(rfq.expiresAt).toEqual(rfq.awardByAt);
+    const invitations = await db.rFQSupplierInvitation.findMany({ where: { rfqId: rfq.id } });
+    expect(invitations).toHaveLength(2);
+    for (const invitation of invitations) expect(invitation).toMatchObject({ invitedById: buyerAId, isBuyerInitiated: true });
+    expect((await getRFQsForBuyer({ buyerId: buyerAId })).some((row) => row.id === rfq.id)).toBe(true);
+    for (const buyerId of [buyerAId, buyerBId, adminId]) {
+      expect((await getRFQsForBuyer({ buyerId, companyId })).some((row) => row.id === rfq.id)).toBe(false);
+      expect(await getRFQForBuyer({ rfqId: rfq.id, buyerId, companyId })).toBeNull();
+    }
+    expect(await getRFQForBuyer({ rfqId: rfq.id, buyerId: buyerBId })).toBeNull();
+    expect((await getRFQsForSeller(sellerCId)).some((row) => row.id === rfq.id)).toBe(false);
+    expect((await listSellerRfqInvitations(sellerAId)).some((row) => row.rfq.id === rfq.id)).toBe(true);
+    expect(await getSellerRfqQuoteWorkspace({ rfqId: rfq.id, sellerId: sellerCId })).toBeNull();
+    await expect(submitQuote({ rfqId: rfq.id, sellerId: sellerAId, actorId: sellerAOwnerId,
+      items: rfq.items.map((item) => ({ itemId: item.id, unitQuoted: 10 })) })).rejects.toThrow(/invitation/);
+  });
+
+  it("keeps a new personal RFQ private even when the optional supplier list is omitted", async () => {
+    const rfq = await createRFQ({ buyerId: buyerAId, items: [{ nameEn: "Private request", quantity: 1 }] });
+    expect(rfq).toMatchObject({ companyId: null, isPersonal: true, status: "SUBMITTED" });
+    expect(rfq.expiresAt).toEqual(rfq.awardByAt);
+    expect((await getRFQsForSeller(sellerAId)).some((row) => row.id === rfq.id)).toBe(false);
+    await expect(submitQuote({ rfqId: rfq.id, sellerId: sellerAId, actorId: sellerAOwnerId,
+      items: [{ itemId: rfq.items[0]!.id, unitQuoted: 10 }] })).rejects.toThrow(/invitation/);
+    await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { companyId } })).rejects.toThrow(/personal_scope/);
+    await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { isPersonal: false } })).rejects.toThrow(/provenance/);
+    await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { buyerId: buyerBId } })).rejects.toThrow(/provenance/);
+  });
+
+  it("personal creation rejects oversized, duplicate, inactive sellers, company scope, keys and invalid deadlines", async () => {
+    const input = personalInput();
+    for (const override of [
+      { inviteSellerIds: [sellerAId, sellerBId, sellerCId, "fourth"] },
+      { inviteSellerIds: [sellerAId, sellerAId] },
+      { inviteSellerIds: ["missing"] },
+      { companyId }, { creationKey: "" }, { creationKey: "personal-key" },
+      { responseDueAt: new Date(0) }, { awardByAt: input.responseDueAt },
+      { requiredBy: input.awardByAt },
+    ]) await expect(createRFQ({ ...input, ...override })).rejects.toThrow();
+    await db.sellerProfile.update({ where: { id: sellerBId }, data: { deletedAt: new Date() } });
+    try { await expect(createRFQ(input)).rejects.toThrow(/active/); }
+    finally { await db.sellerProfile.update({ where: { id: sellerBId }, data: { deletedAt: null } }); }
+  });
+
+  it("migration defaults old invitations to false and refuses forged or rewritten personal provenance", async () => {
+    const companyRfq = await createRfq("PROVENANCE");
+    const old = await db.rFQSupplierInvitation.findFirstOrThrow({ where: { rfqId: companyRfq.id } });
+    expect(old.isBuyerInitiated).toBe(false);
+    await expect(db.rFQSupplierInvitation.update({ where: { id: old.id }, data: { isBuyerInitiated: true } })).rejects.toThrow(/provenance/);
+    const personal = await createRFQ({ ...personalInput(), inviteSellerIds: [sellerAId, sellerBId, sellerCId] });
+    const invitation = await db.rFQSupplierInvitation.findFirstOrThrow({ where: { rfqId: personal.id } });
+    await expect(db.rFQSupplierInvitation.update({ where: { id: invitation.id }, data: { invitedById: buyerBId } })).rejects.toThrow(/provenance/);
+    await expect(db.rFQSupplierInvitation.create({ data: { rfqId: companyRfq.id, sellerId: sellerCId, invitedById: buyerAId, isBuyerInitiated: true } })).rejects.toThrow(/personal RFQ buyer/);
+    const legacy = await createRFQ({ buyerId: buyerAId, items: [{ nameEn: "Old personal request", quantity: 1 }] });
+    await db.rFQSupplierInvitation.create({ data: { rfqId: legacy.id, sellerId: sellerAId, invitedById: buyerAId } });
+    await expect(submitSupplierQuote(quoteInput(legacy, "A", "unmarked-personal"))).rejects.toThrow(/buyer-initiated/);
+  });
+
+  it("personal invitation responses reach the buyer and award an immutable snapshot without a PO", async () => {
+    const rfq = await createRFQ(personalInput());
+    await expect(submitSupplierQuote(quoteInput(rfq, "C", "personal-uninvited"))).rejects.toThrow(/invitation/);
+    const original = await submitSupplierQuote(quoteInput(rfq, "A", "personal-original"));
+    const revised = await submitSupplierQuote(quoteInput(rfq, "A", "personal-revised", 12));
+    const other = await submitSupplierQuote(quoteInput(rfq, "B", "personal-other", 14));
+    const detail = await getRFQForBuyer({ rfqId: rfq.id, buyerId: buyerAId });
+    expect(detail).toMatchObject({ status: "QUOTED", quoteVersion: 3 });
+    expect(detail!.supplierQuotes.map((quote) => quote.id).sort()).toEqual([revised.id, other.id].sort());
+    expect(Number(detail!.totalQuoted)).toBe(Number(other.total));
+    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, decision: "ACCEPTED", expectedQuoteVersion: 3 })).rejects.toThrow(/explicit supplier/);
+    const accept = (quote = revised, buyerId = buyerAId) => acceptPersonalSupplierQuote({
+      rfqId: rfq.id, quoteId: quote.id, buyerId, expectedFingerprint: quote.commercialFingerprint,
+    });
+    await expect(accept(revised, buyerBId)).rejects.toThrow(/not found/);
+    await expect(accept(original)).rejects.toThrow(/submitted/);
+    await expect(acceptPersonalSupplierQuote({ rfqId: rfq.id, quoteId: revised.id, buyerId: buyerAId, expectedFingerprint: "0".repeat(64) })).rejects.toThrow(/fingerprint|different/);
+    await db.product.update({ where: { id: productAId }, data: { nameEn: "Changed catalogue description" } });
+    const accepted = await accept();
+    expect(accepted.status).toBe("ACCEPTED");
+    expect(accepted.items).toEqual(revised.items);
+    expect(accepted.total).toEqual(revised.total);
+    expect((await accept()).id).toBe(revised.id);
+    await expect(accept(other)).rejects.toThrow(/already/);
+    expect(await db.purchaseOrder.count({ where: { sourceRfqQuoteId: { in: [original.id, revised.id, other.id] } } })).toBe(0);
+    expect(await getRFQForBuyer({ rfqId: rfq.id, buyerId: buyerAId })).toMatchObject({ status: "ACCEPTED", acceptedQuoteId: revised.id, totalQuoted: revised.total });
+    await expect(db.rFQQuoteItem.update({ where: { id: revised.items[0]!.id }, data: { unitPrice: 1 } })).rejects.toThrow(/immutable/);
+    await expect(acceptSupplierQuote({ rfqId: rfq.id, quoteId: revised.id, actorId: buyerAId, companyId, expectedFingerprint: revised.commercialFingerprint })).rejects.toThrow(/not found/);
+  });
+
+  it("personal awards cannot target company RFQs or expired quotes and serialize competing winners", async () => {
+    const companyRfq = await createRfq("PERSONAL-CANNOT-AWARD-COMPANY");
+    const companyQuote = await submitSupplierQuote(quoteInput(companyRfq, "A", "company-award-personal"));
+    await expect(acceptPersonalSupplierQuote({ rfqId: companyRfq.id, quoteId: companyQuote.id, buyerId: buyerAId, expectedFingerprint: companyQuote.commercialFingerprint })).rejects.toThrow(/not found/);
+    const rfq = await createRFQ(personalInput());
+    const quotes = await Promise.all([submitSupplierQuote(quoteInput(rfq, "A", "personal-race-a")), submitSupplierQuote(quoteInput(rfq, "B", "personal-race-b"))]);
+    const results = await Promise.allSettled(quotes.map((quote) => acceptPersonalSupplierQuote({ rfqId: rfq.id, quoteId: quote.id, buyerId: buyerAId, expectedFingerprint: quote.commercialFingerprint })));
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(await db.purchaseOrder.count({ where: { sourceRfqQuoteId: { in: quotes.map((quote) => quote.id) } } })).toBe(0);
+    const expired = await createRFQ(personalInput());
+    const quote = await submitSupplierQuote(quoteInput(expired, "A", "personal-expired"));
+    await db.rFQRequest.update({ where: { id: expired.id }, data: { responseDueAt: new Date(0), awardByAt: new Date(1) } });
+    await expect(acceptPersonalSupplierQuote({ rfqId: expired.id, quoteId: quote.id, buyerId: buyerAId, expectedFingerprint: quote.commercialFingerprint })).rejects.toThrow(/deadline/);
+  });
 
   it("keeps invited workspaces and revision history seller-scoped", async () => {
     const rfq = await createRfq("READ-SCOPE");
@@ -315,10 +431,10 @@ run("multi-supplier RFQ commercial foundation", () => {
       rfqId: rfq.id, quoteId: quote.id, companyId, actorId: adminId,
       expectedFingerprint: quote.commercialFingerprint,
     });
-    expect(accepted.purchaseOrder).toMatchObject({ status: "DRAFT", requesterId: buyerBId, sourceRfqQuoteId: quote.id });
+    expect(accepted.purchaseOrder).toMatchObject({ status: "PENDING_APPROVAL", requesterId: buyerBId, sourceRfqQuoteId: quote.id });
   });
 
-  it("gives concurrent awards one winner and creates one exact draft PO snapshot", async () => {
+  it("gives concurrent awards one winner and creates one exact governed PO snapshot", async () => {
     const rfq = await createRfq("AWARD-RACE");
     const [quoteA, quoteB] = await Promise.all([
       submitSupplierQuote(quoteInput(rfq, "A", "award-a", 30)),
@@ -339,7 +455,7 @@ run("multi-supplier RFQ commercial foundation", () => {
       where: { sourceRfqQuoteId: acceptedQuote.id }, include: { items: { orderBy: { sourceRfqQuoteItemId: "asc" } } },
     });
     expect(po).toMatchObject({
-      status: "DRAFT", requesterId: buyerAId, currency: acceptedQuote.currency,
+      status: "PENDING_APPROVAL", requesterId: buyerAId, currency: acceptedQuote.currency,
       sourceRfqQuoteId: acceptedQuote.id,
     });
     expect(po.total.toFixed(2)).toBe(acceptedQuote.total.toFixed(2));

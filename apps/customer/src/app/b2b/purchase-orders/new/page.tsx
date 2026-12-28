@@ -15,6 +15,7 @@ import {
   Surface,
   Textarea,
 } from "@avenick/ui";
+import { DeliverySiteSelect, type DeliverySiteOption } from "@/components/b2b/delivery-site-select";
 import { B2BShell } from "@/components/b2b/b2b-shell";
 import { Money } from "@/components/b2b/money";
 import { TextField } from "@/components/b2b/controls";
@@ -52,6 +53,7 @@ function formatCartCurrency(amount: number, currency: string, unknown: string) {
 }
 
 type CompanyContext = {
+  deliverySites: DeliverySiteOption[];
   companyName: string;
   country: string;
   currency: SupportedCurrency;
@@ -77,6 +79,7 @@ export default function NewPurchaseOrderPage() {
   const [contextError, setContextError] = useState("");
   const [requiredDate, setRequiredDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [deliverySiteId, setDeliverySiteId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedPO | null>(null);
@@ -123,6 +126,7 @@ export default function NewPurchaseOrderPage() {
           })),
           requiredDate: requiredDate || undefined,
           notes: notes.trim() || undefined,
+          deliverySiteId: deliverySiteId || undefined,
         }),
       });
       const body = await response.json();
@@ -163,7 +167,7 @@ export default function NewPurchaseOrderPage() {
                 </div>
               </div>
               <StatusPill tone="warning" className="shrink-0 whitespace-nowrap">
-                {t("po.status.pending")}
+                {t(created.status === "APPROVED" ? "po.status.approved" : "po.status.pending")}
               </StatusPill>
             </div>
           </Surface>
@@ -306,6 +310,7 @@ export default function NewPurchaseOrderPage() {
               {/* Both labels used to wrap their control with no htmlFor, so
                   clicking the label did nothing and neither field had an
                   accessible name. */}
+              <DeliverySiteSelect id="po-delivery-site" sites={context.deliverySites} value={deliverySiteId} onChange={setDeliverySiteId} />
               <Field label={t("newPo.field.requiredBy")} htmlFor="po-required-date">
                 <TextField
                   id="po-required-date"

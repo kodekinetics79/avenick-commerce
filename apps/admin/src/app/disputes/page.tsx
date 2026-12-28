@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getAdminReturns, ReturnStatus } from "@avenick/database";
@@ -40,7 +41,7 @@ interface PageProps {
 type ReturnRow = Awaited<ReturnType<typeof getAdminReturns>>["returns"][number];
 
 export default async function DisputesPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);

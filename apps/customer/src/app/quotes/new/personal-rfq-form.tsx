@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -9,7 +9,8 @@ import type { PersonalRfqProductSeed } from "../personal-rfq";
 
 const INITIAL_STATE: PersonalRfqActionState = {};
 
-export function PersonalRfqForm({ product }: { product: PersonalRfqProductSeed | null }) {
+export function PersonalRfqForm({ product, sellers }: { product: PersonalRfqProductSeed | null; sellers: Array<{ id: string; businessNameEn: string }> }) {
+  const [selected, setSelected] = useState<string[]>([]);
   const router = useRouter();
   const [state, action, pending] = useActionState(submitPersonalRfq, INITIAL_STATE);
 
@@ -80,9 +81,31 @@ export function PersonalRfqForm({ product }: { product: PersonalRfqProductSeed |
           </div>
         </section>
 
+        <fieldset className="border-t border-hairline pt-6">
+          <legend className="text-lg font-semibold text-ink-1">Invite suppliers</legend>
+          <p className="mb-3 text-sm text-ink-2">Choose 1–3 public marketplace suppliers. Only these suppliers receive your request.</p>
+          {sellers.length === 0 && <p role="status">No suppliers are currently available.</p>}
+          {sellers.map((seller) => (
+            <label key={seller.id} className="flex min-h-11 items-center gap-3">
+              <input type="checkbox" name="inviteSellerIds" value={seller.id} checked={selected.includes(seller.id)}
+                disabled={pending || (selected.length === 3 && !selected.includes(seller.id))}
+                onChange={(event) => setSelected(event.target.checked ? [...selected, seller.id] : selected.filter((id) => id !== seller.id))} />
+              {seller.businessNameEn}
+            </label>
+          ))}
+        </fieldset>
+
         <section aria-labelledby="request-details-heading" className="border-t border-hairline pt-6">
           <h2 id="request-details-heading" className="text-lg font-semibold text-ink-1">Request details</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-sm font-medium text-ink-1">Supplier response deadline</span>
+              <input name="responseDueAt" type="date" required defaultValue={new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)} className="mt-1 w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-ink-1" />
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium text-ink-1">Award deadline</span>
+              <input name="awardByAt" type="date" required defaultValue={new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10)} className="mt-1 w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-ink-1" />
+            </label>
             <label className="block">
               <span className="text-sm font-medium text-ink-1">Required by <span className="font-normal text-ink-3">(optional)</span></span>
               <input name="requiredBy" type="date" className="mt-1 w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-ink-1" />
@@ -95,7 +118,7 @@ export function PersonalRfqForm({ product }: { product: PersonalRfqProductSeed |
         </section>
 
         {state.error && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{state.error}</p>}
-        <button type="submit" disabled={pending} className="rounded-lg bg-primary px-4 py-2.5 font-medium text-primary-foreground disabled:opacity-60">
+        <button type="submit" disabled={pending || selected.length === 0} className="rounded-lg bg-primary px-4 py-2.5 font-medium text-primary-foreground disabled:opacity-60">
           {pending ? "Submitting request…" : "Request quote"}
         </button>
       </form>

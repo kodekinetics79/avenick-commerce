@@ -1,10 +1,10 @@
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { db } from "@avenick/database";
+import { db, getPriceChangeAudit } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
 import { Coins, Layers, Store } from "lucide-react";
-import { format } from "date-fns";
-import { getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader, CellGrid, LedgerTable, EmptyState, StatusPill, Surface, Num, Eyebrow, Dateline,
 } from "@avenick/ui";
@@ -19,6 +19,8 @@ export const dynamic = "force-dynamic";
 export default async function PricingPage() {
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.pricing");
+  const locale = await getLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
   const [priceStats, sellers, recentPriceChanges, tieredProducts] = await Promise.all([
     db.productPrice.groupBy({
@@ -38,12 +40,7 @@ export default async function PricingPage() {
       },
       orderBy: { commissionRate: "desc" },
     }),
-    db.auditLog.findMany({
-      where: { action: "PRICE_CHANGE" },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      include: { actor: { select: { firstName: true, lastName: true } } },
-    }),
+    getPriceChangeAudit(10),
     db.product.findMany({
       where: { deletedAt: null, prices: { some: { isActive: true, minQty: { gt: 1 } } } },
       select: {
@@ -156,8 +153,11 @@ export default async function PricingPage() {
                           </span>
                         ) : null}
                         {before["price"] !== undefined && after["price"] !== undefined ? " · " : ""}
-                        {format(c.createdAt, "MMM d, yyyy HH:mm")}
+                        {date.format(c.createdAt)} UTC
                       </p>
+                      <Link className="u-focus u-meta text-primary-ink underline" href={`/audit?entityType=${encodeURIComponent(c.entityType)}&entityId=${encodeURIComponent(c.entityId)}`}>
+                        {t("changes.evidence")}
+                      </Link>
                     </li>
                   );
                 })}

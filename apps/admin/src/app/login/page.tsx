@@ -2,7 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { signInWithCredentials } from "@avenick/auth/client";
-import { messageForSignInError as messageForError } from "@avenick/auth/sign-in-messages";
+import { useTranslations } from "next-intl";
 import { safeReturnTo } from "@avenick/auth/safe-redirect";
 import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff, FileSearch2, Landmark, ShieldCheck, Store } from "lucide-react";
@@ -10,6 +10,8 @@ import { Button, Input, PortalAccessShell } from "@avenick/ui";
 import { platformName } from "@avenick/utils/portal-config";
 
 export default function AdminLoginPage() {
+  const t = useTranslations("adminLogin");
+  const messageForError = (code: string | null | undefined) => !code ? "" : t(code === "rate_limited" ? "rateLimited" : "invalidCredentials");
   const searchParams = useSearchParams();
   const urlError = searchParams.get("code") ?? searchParams.get("error");
   const [email, setEmail] = useState("");
@@ -29,11 +31,11 @@ export default function AdminLoginPage() {
     const trimmedEmail = email.trim();
     const nextErrors = {
       ...(!trimmedEmail
-        ? { email: "Enter your admin email." }
+        ? { email: t("emailRequired") }
         : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
-          ? { email: "Enter a valid email address." }
+          ? { email: t("emailInvalid") }
           : {}),
-      ...(!password ? { password: "Enter your password." } : {}),
+      ...(!password ? { password: t("passwordRequired") } : {}),
     };
     setFieldErrors(nextErrors);
     if (nextErrors.email || nextErrors.password) {
@@ -55,7 +57,7 @@ export default function AdminLoginPage() {
         window.location.assign(callbackUrl);
       }
     } catch {
-      setError("Sign-in could not be completed. Check your connection and try again.");
+      setError(t("connectionError"));
       setLoading(false);
     }
   }
@@ -63,42 +65,42 @@ export default function AdminLoginPage() {
   const capabilities = [
     {
       icon: <Store className="h-4 w-4" />,
-      title: "Marketplace oversight",
-      body: "Review the operational state of customers, sellers, products, and orders.",
+      title: t("marketplaceTitle"),
+      body: t("marketplaceBody"),
     },
     {
       icon: <ShieldCheck className="h-4 w-4" />,
-      title: "Seller review",
-      body: "Work through supplier applications and compliance records.",
+      title: t("sellerTitle"),
+      body: t("sellerBody"),
     },
     {
       icon: <Landmark className="h-4 w-4" />,
-      title: "Settlement control",
-      body: "Inspect payout, commission, and order exceptions by currency.",
+      title: t("settlementTitle"),
+      body: t("settlementBody"),
     },
     {
       icon: <FileSearch2 className="h-4 w-4" />,
-      title: "Documented actions",
-      body: "Keep operational decisions attached to the marketplace record.",
+      title: t("auditTitle"),
+      body: t("auditBody"),
     },
   ];
 
   return (
     <PortalAccessShell
       brand={brand}
-      portalName={`${brand} Admin Console`}
-      title="Operate the marketplace from one accountable command surface."
-      description="Review suppliers, orders, settlements, risk, and marketplace performance without losing the evidence behind an action."
+      portalName={t("portalName", { brand })}
+      title={t("title")}
+      description={t("description")}
       capabilities={capabilities}
-      accessTitle="Sign in to platform operations"
-      accessDescription="Use the administrator account issued by platform operations."
-      provenance="Administrator accounts are provisioned by platform operations. Password reset is not available from this screen."
+      accessTitle={t("accessTitle")}
+      accessDescription={t("accessDescription")}
+      provenance={t("provenance")}
     >
-      <form onSubmit={handleLogin} className="space-y-4" aria-label="Admin sign in" noValidate>
+      <form onSubmit={handleLogin} className="space-y-4" aria-label={t("formLabel")} noValidate>
         <Input
           ref={emailRef}
           id="login-email"
-          label="Admin email"
+          label={t("email")}
           name="email"
           type="email"
           inputMode="email"
@@ -114,7 +116,7 @@ export default function AdminLoginPage() {
         <Input
           ref={passwordRef}
           id="login-password"
-          label="Password"
+          label={t("password")}
           name="password"
           type={showPassword ? "text" : "password"}
           autoComplete="current-password"
@@ -130,7 +132,7 @@ export default function AdminLoginPage() {
             <button
               type="button"
               onClick={() => setShowPassword((value) => !value)}
-              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-label={showPassword ? t("hidePassword") : t("showPassword")}
               aria-pressed={showPassword}
               className="u-focus grid h-10 w-10 cursor-pointer place-items-center rounded-nested text-ink-3 hover:bg-ink-1/[0.06] hover:text-ink-1"
             >
@@ -153,7 +155,7 @@ export default function AdminLoginPage() {
           className="w-full bg-ink-1 text-ink-inv [--key-edge:var(--ink-edge)] hover:bg-ink-1/90 active:bg-ink-1/90"
           loading={loading}
         >
-          Sign in
+          {t("submit")}
         </Button>
       </form>
     </PortalAccessShell>

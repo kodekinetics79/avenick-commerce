@@ -51,7 +51,7 @@ export async function findSessionCookie(context: BrowserContext, portal: PortalN
  * Signs `persona` in through the real login form of its portal and returns the
  * session cookie the portal issued. Throws, with the reason, otherwise.
  */
-export async function signIn(page: Page, persona: SignInPersona, password: string): Promise<Cookie> {
+export async function signIn(page: Page, persona: SignInPersona, password: string, timeoutMs = 20_000): Promise<Cookie> {
   const loginUrl = url(persona.portal, "/login");
   await page.goto(loginUrl, { waitUntil: "domcontentloaded" });
 
@@ -91,7 +91,7 @@ export async function signIn(page: Page, persona: SignInPersona, password: strin
   // successful sign-in calls window.location.assign(), which destroys the
   // execution context and rejects any pending locator instantly.
   await page
-    .waitForURL((current) => !isLoginPath(current.pathname), { timeout: 20_000 })
+    .waitForURL((current) => !isLoginPath(current.pathname), { timeout: timeoutMs, waitUntil: "domcontentloaded" })
     .catch(() => {
       /* Still on /login — explained below. */
     });

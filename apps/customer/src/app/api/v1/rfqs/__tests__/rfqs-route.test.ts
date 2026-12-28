@@ -3,25 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ErrorEnvelopeSchema, RfqDetailSchema, RfqListResponseSchema, RfqResponseSchema } from "@avenick/contracts";
 
-/**
- * /api/v1/rfqs — the buying journey for a quote-only catalogue.
- *
- * Almost nothing here is consumer-sellable, so "Request a quote" is the primary
- * action on most product pages rather than a B2B side-door. Three properties
- * carry this file:
- *
- *  1. A CONSUMER CAN RAISE ONE. `/api/b2b/rfqs` refuses anyone without a
- *     company; that gate would make the button dead for every consumer who taps
- *     it, so it is deliberately absent here and tested for.
- *  2. OWNER SCOPING. The buyer services build `buyerId = me` (widened to the
- *     caller's company) into the query, so another buyer's RFQ is never read.
- *     The tests assert the ids handed to the service, not just the 404 — a
- *     version that read first and compared afterwards would pass on the status
- *     alone.
- *  3. ONE RFQ, ONE SUPPLIER. `RFQRequest.sellerId` is a single nullable column,
- *     so there is no comparison of competing quotes and the contract refuses to
- *     describe one.
- */
+/** Consumer and company-member personal RFQs share the owner-only API. */
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   findUniqueUser: vi.fn(),
@@ -30,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   getRFQsForBuyer: vi.fn(),
   getRFQForBuyer: vi.fn(),
   decideRFQ: vi.fn(),
+  acceptPersonalSupplierQuote: vi.fn(),
+  listPersonalRfqSellers: vi.fn(),
   logError: vi.fn(),
 }));
 
@@ -50,9 +34,12 @@ vi.mock("@avenick/database", () => ({
   getRFQsForBuyer: mocks.getRFQsForBuyer,
   getRFQForBuyer: mocks.getRFQForBuyer,
   decideRFQ: mocks.decideRFQ,
+  acceptPersonalSupplierQuote: mocks.acceptPersonalSupplierQuote,
+  listPersonalRfqSellers: mocks.listPersonalRfqSellers,
 }));
 
 import { POST as DECIDE } from "../[id]/decision/route";
+import { GET as GET_SELLERS } from "../sellers/route";
 import { GET as GET_ONE } from "../[id]/route";
 import { GET as GET_LIST, POST as CREATE } from "../route";
 
@@ -122,6 +109,7 @@ beforeEach(() => {
   mocks.auth.mockResolvedValue(null);
   mocks.getRFQsForBuyer.mockResolvedValue([listRow()]);
   mocks.getRFQForBuyer.mockResolvedValue(detailRow());
+  mocks.listPersonalRfqSellers.mockResolvedValue([{ id: "seller_a", businessNameEn: "Public supplier" }]);
   mocks.createRFQ.mockResolvedValue({ id: "rfq_1" });
   mocks.findManyProducts.mockResolvedValue([{ id: "prod_1", nameEn: "OPC Portland Cement 50kg" }]);
 });
@@ -148,10 +136,11 @@ describe("who may use the quote journey", () => {
     expect(mocks.createRFQ.mock.calls[0]![0].companyId).toBeUndefined();
   });
 
-  it("attaches a live company so colleagues can see the request", async () => {
+  it("keeps a company member personal request company-neutral", async () => {
     signedIn("usr_b2b", "comp_1");
     await CREATE(send("/api/v1/rfqs", { items: [{ productId: "prod_1", quantity: 500 }], currency: "AED" }));
-    expect(mocks.createRFQ.mock.calls[0]![0]).toMatchObject({ buyerId: "usr_b2b", companyId: "comp_1" });
+    expect(mocks.createRFQ.mock.calls[0]![0]).toMatchObject({ buyerId: "usr_b2b" });
+    expect(mocks.createRFQ.mock.calls[0]![0].companyId).toBeUndefined();
   });
 });
 
@@ -159,7 +148,7 @@ describe("owner scoping", () => {
   it("reads the list with the caller's own ids", async () => {
     signedIn("usr_a", "comp_1");
     await GET_LIST(get("/api/v1/rfqs"));
-    expect(mocks.getRFQsForBuyer).toHaveBeenCalledWith({ buyerId: "usr_a", companyId: "comp_1" });
+    expect(mocks.getRFQsForBuyer).toHaveBeenCalledWith({ buyerId: "usr_a" });
   });
 
   it("does not widen a consumer's list to any company", async () => {
@@ -236,7 +225,7 @@ describe("the list", () => {
   });
 });
 
-describe("one request, and the single supplier it can carry", () => {
+describe("legacy detail and invitation responses", () => {
   beforeEach(() => signedIn("usr_a"));
 
   const read = () => GET_ONE(get("/api/v1/rfqs/rfq_1"), { params: { id: "rfq_1" } });
@@ -264,16 +253,15 @@ describe("one request, and the single supplier it can carry", () => {
     expect(Object.keys(data.items[0]!)).not.toContain("lineTotal");
   });
 
-  it("carries no competing quotes, because the schema holds ONE supplier", async () => {
+  it("keeps legacy detail compatible when no supplier revisions exist", async () => {
     const { data } = RfqResponseSchema.parse(await (await read()).json());
     expect(Object.keys(data)).not.toContain("quotes");
-    // RFQRequest.sellerId is a single nullable column: null until one seller
-    // claims the request, and never a list.
+    expect(data.supplierQuotes).toEqual([]);
     expect(data.seller).toBeNull();
     expect(RfqDetailSchema.safeParse({ ...data, quotes: [] }).success).toBe(false);
   });
 
-  it("reports expiresAt as null, because nothing writes that column", async () => {
+  it("preserves null expiry on a legacy request", async () => {
     const { data } = RfqResponseSchema.parse(await (await read()).json());
     expect(data.expiresAt).toBeNull();
   });
@@ -421,5 +409,69 @@ describe("deciding a quote", () => {
     expect(response.status).toBe(500);
     expect((await errorOf(response)).message).not.toMatch(/ECONNREFUSED/);
     expect(mocks.logError).toHaveBeenCalled();
+  });
+});
+
+
+describe("personal invitations at the API boundary", () => {
+  beforeEach(() => signedIn("usr_a", "comp_1"));
+  const body = { items: [{ nameEn: "Cable", quantity: 2 }], currency: "AED", inviteSellerIds: ["seller_a"] };
+  it("serves company-neutral public seller choices without consulting membership", async () => {
+    const response = await GET_SELLERS(get("/api/v1/rfqs/sellers"));
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual([{ id: "seller_a", businessNameEn: "Public supplier" }]);
+    expect(mocks.listPersonalRfqSellers).toHaveBeenCalledWith();
+  });
+  it("forwards public seller choices without company scope or a creation key", async () => {
+    const response = await CREATE(send("/api/v1/rfqs", body));
+    expect(response.status).toBe(200);
+    expect(mocks.listPersonalRfqSellers).toHaveBeenCalledWith();
+    const input = mocks.createRFQ.mock.calls[0]![0];
+    expect(input.inviteSellerIds).toEqual(["seller_a"]);
+    expect(input.companyId).toBeUndefined();
+    expect(input.creationKey).toBeUndefined();
+    expect(mocks.getRFQForBuyer).toHaveBeenCalledWith({ rfqId: "rfq_1", buyerId: "usr_a" });
+  });
+  it("rejects duplicate/oversized invitations and client-supplied tenancy/provenance", async () => {
+    for (const extra of [
+      { inviteSellerIds: ["seller_a", "seller_a"] },
+      { inviteSellerIds: ["a", "b", "c", "d"] },
+      { companyId: "comp_1" }, { creationKey: "key" }, { isBuyerInitiated: true }, { invitedById: "usr_b" },
+    ]) expect((await CREATE(send("/api/v1/rfqs", { ...body, ...extra }))).status).toBe(400);
+    expect(mocks.createRFQ).not.toHaveBeenCalled();
+  });
+  it("refuses a company-private or unavailable seller", async () => {
+    expect((await CREATE(send("/api/v1/rfqs", { ...body, inviteSellerIds: ["private_supplier"] }))).status).toBe(404);
+    expect(mocks.createRFQ).not.toHaveBeenCalled();
+  });
+  it("routes an explicit supplier acceptance only to the personal award service", async () => {
+    const response = await DECIDE(send("/api/v1/rfqs/rfq_1/decision", {
+      decision: "ACCEPTED", expectedQuoteVersion: 3, quoteId: "quote_1", expectedFingerprint: "a".repeat(64),
+    }), { params: { id: "rfq_1" } });
+    expect(response.status).toBe(200);
+    expect(mocks.acceptPersonalSupplierQuote).toHaveBeenCalledWith({ rfqId: "rfq_1", quoteId: "quote_1", buyerId: "usr_a", expectedFingerprint: "a".repeat(64) });
+    expect(mocks.decideRFQ).not.toHaveBeenCalled();
+  });
+  it("requires an explicit complete quote identity and reports stale supplier quotes as conflicts", async () => {
+    const base = { decision: "ACCEPTED", expectedQuoteVersion: 1, quoteId: "quote_1" };
+    expect((await DECIDE(send("/api/v1/rfqs/rfq_1/decision", base), { params: { id: "rfq_1" } })).status).toBe(400);
+    mocks.acceptPersonalSupplierQuote.mockRejectedValue(new Error("Only a submitted supplier quote can be accepted"));
+    expect((await DECIDE(send("/api/v1/rfqs/rfq_1/decision", { ...base, expectedFingerprint: "a".repeat(64) }), { params: { id: "rfq_1" } })).status).toBe(409);
+    expect(mocks.decideRFQ).not.toHaveBeenCalled();
+  });
+  it("delivers immutable supplier terms and accepted identity in the buyer DTO", async () => {
+    mocks.getRFQForBuyer.mockResolvedValue(detailRow({
+      status: "ACCEPTED", acceptedQuoteId: "quote_1", quoteVersion: 2, totalQuoted: dec("22.05"),
+      supplierQuotes: [{ id: "quote_1", revision: 2, status: "ACCEPTED", commercialFingerprint: "a".repeat(64),
+        seller: { businessNameEn: "Public supplier", tier: "STANDARD" },
+        total: dec("22.05"), subtotal: dec("20"), vatAmount: dec("1"), freightAmount: dec("1"), freightVatAmount: dec("0.05"),
+        validUntil: new Date("2027-01-01T00:00:00Z"), leadTimeDays: 7, paymentTermsDays: 0, notes: "Ready",
+        items: [{ rfqItemId: "item_1", productId: "prod_1", sku: "SKU", nameEn: "Cable", quantity: 2, unitPrice: dec("10.1234"), lineTotal: dec("21.26") }],
+      }],
+    }));
+    const response = await GET_ONE(get("/api/v1/rfqs/rfq_1"), { params: { id: "rfq_1" } });
+    const { data } = RfqResponseSchema.parse(await response.json());
+    expect(data.acceptedQuoteId).toBe("quote_1");
+    expect(data.supplierQuotes![0]).toMatchObject({ revision: 2, total: 22.05, commercialFingerprint: "a".repeat(64), items: [{ unitPrice: 10.1234, lineTotal: 21.26 }] });
   });
 });

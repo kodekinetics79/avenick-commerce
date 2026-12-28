@@ -1,3 +1,4 @@
+import { DeliverySiteSelect, type DeliverySiteOption } from "@/components/b2b/delivery-site-select";
 import Link from "next/link";
 import { B2BShell } from "@/components/b2b/b2b-shell";
 import { Money, CurrencyLedger } from "@/components/b2b/money";
@@ -43,6 +44,7 @@ const STATUS: Record<string, { labelKey: B2BKey; tone: PillTone; icon: typeof Cl
   DRAFT: { labelKey: "po.status.draft", tone: "neutral", icon: FileEdit },
   PENDING_APPROVAL: { labelKey: "po.status.pending", tone: "warning", icon: Clock },
   APPROVED: { labelKey: "po.status.approved", tone: "primary", icon: CheckCircle2 },
+  PLACING: { labelKey: "po.status.placing", tone: "warning", icon: Clock },
   ORDERED: { labelKey: "po.status.ordered", tone: "success", icon: Truck },
   REJECTED: { labelKey: "po.status.rejected", tone: "danger", icon: XCircle },
   CANCELLED: { labelKey: "po.status.cancelled", tone: "neutral", icon: XCircle },
@@ -61,6 +63,7 @@ export default async function PurchaseOrdersPage(props: {
     total: string | number;
     notes: string | null;
     requiredDate: string | null;
+    deliverySite: { label: string; line1: string; city: string; country: string } | null;
     createdAt: string;
     items: Array<{ id: string; sku: string; nameEn: string; quantity: number }>;
   };
@@ -68,6 +71,7 @@ export default async function PurchaseOrdersPage(props: {
     company: { nameEn: string; country: string };
     isApprover: boolean;
     purchaseOrders: PurchaseOrderRow[];
+    deliverySites: DeliverySiteOption[];
     requesters: Array<{ id: string; firstName: string; lastName: string }>;
   };
 
@@ -193,7 +197,7 @@ export default async function PurchaseOrdersPage(props: {
           // The same three pixels as the approval queue and the quotes list, so
           // a buyer scanning a hundred rows can see whose move each one is
           // before reading a single word of it.
-          rowProps={(po) => ({ className: toneRule((STATUS[po.status] ?? STATUS.DRAFT!).tone) })}
+          rowProps={(po) => ({ id: `po-${po.id}`, className: toneRule((STATUS[po.status] ?? STATUS.DRAFT!).tone) })}
           columns={[
             {
               key: "poNumber",
@@ -230,6 +234,13 @@ export default async function PurchaseOrdersPage(props: {
                     </p>
                   </div>
                 ),
+            },
+            {
+              key: "deliverySite",
+              label: t("po.deliverySite"),
+              render: (po) => po.deliverySite
+                ? <span className="u-meta">{po.deliverySite.label} · {po.deliverySite.line1}, {po.deliverySite.city}</span>
+                : <span className="u-meta text-ink-3">{t("po.deliverySite.fallback")}</span>,
             },
             {
               key: "requester",
@@ -299,15 +310,16 @@ export default async function PurchaseOrdersPage(props: {
                       </form>
                     </>
                   )}
-                  {po.status === "APPROVED" && po.items.length > 0 && (
+                  {["APPROVED", "PLACING"].includes(po.status) && po.items.length > 0 && (
                     <form action={markOrdered.bind(null, po.id)}>
+                      {po.status === "APPROVED" && !po.deliverySite && <DeliverySiteSelect id={`site-${po.id}`} sites={data.deliverySites} />}
                       <Button
                         type="submit"
                         variant="ghost"
                         size="xs"
                         className="text-primary-ink hover:bg-primary-soft hover:text-primary-ink"
                       >
-                        {t("po.place")}
+                        {t(po.status === "PLACING" ? "po.resume" : "po.place")}
                       </Button>
                     </form>
                   )}

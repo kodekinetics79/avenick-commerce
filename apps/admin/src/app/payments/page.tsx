@@ -1,3 +1,4 @@
+import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { db, getPayments, PaymentStatus, Prisma } from "@avenick/database";
@@ -173,7 +174,7 @@ const OUTCOME_PARAMS = {
 };
 
 export default async function PaymentsPage(props: PageProps) {
-  const searchParams = await props.searchParams;
+  const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.payments");
 

@@ -22,7 +22,7 @@ const REFUSAL_TEXT_LIMIT = 1500;
 function parseDay(raw: string, edge: "start" | "end", t: (key: string, values?: Record<string, string>) => string): Date {
   if (!DAY.test(raw)) throw new Error(t("periodRequired"));
   const date = new Date(`${raw}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`);
-  if (Number.isNaN(date.getTime())) throw new Error(t("invalidDate", { value: raw }));
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw) throw new Error(t("invalidDate", { value: raw }));
   return date;
 }
 
@@ -61,6 +61,15 @@ export async function generatePayoutsForPeriod(formData: FormData) {
   );
 }
 
+/** Keep expected ledger refusals on the review page; unexpected failures still surface. */
+function payoutRefusal(error: unknown): never {
+  const message = error instanceof Error ? error.message : "";
+  if (/cannot move|settlement reference|transfer reference|already recorded|bank details|beneficiary|payout not found/i.test(message)) {
+    redirect(`/settlements?${new URLSearchParams({ payoutError: message })}`);
+  }
+  throw error;
+}
+
 /**
  * Both payout transitions delegate to finance.setPayoutStatus, which owns the
  * legal-transition table, the seller/payout advisory fences, the audit entry and
@@ -70,7 +79,9 @@ export async function startPayoutProcessing(payoutId: string) {
   const { userId } = await requireAdminSession();
   const t = await getTranslations("adminCommerce.settlementActions");
   if (!payoutId) throw new Error(t("payoutRequired"));
-  await setPayoutStatus({ payoutId, status: "PROCESSING", actorId: userId });
+  try {
+    await setPayoutStatus({ payoutId, status: "PROCESSING", actorId: userId });
+  } catch (error) { payoutRefusal(error); }
   revalidatePath("/settlements");
 }
 
@@ -81,7 +92,9 @@ export async function markPayoutPaid(payoutId: string, formData: FormData) {
   const reference = value(formData, "reference");
   // setPayoutStatus rejects a paid payout without a reference; refuse here too
   // so the admin sees why instead of an error page after the round trip.
-  if (!reference) throw new Error(t("referenceRequired"));
-  await setPayoutStatus({ payoutId, status: "PAID", actorId: userId, reference });
+  if (!reference) redirect(`/settlements?${new URLSearchParams({ payoutError: t("referenceRequired") })}`);
+  try {
+    await setPayoutStatus({ payoutId, status: "PAID", actorId: userId, reference });
+  } catch (error) { payoutRefusal(error); }
   revalidatePath("/settlements");
 }

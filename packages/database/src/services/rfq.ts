@@ -6,9 +6,12 @@ import {
   assertRequiredVariantSelection,
   lockCompanyApprovalRows,
   lockProductCommercialRows,
+  lockUserCommerceRows,
   requireCurrentCompanyActor,
   requireCurrentSellerActor,
 } from "./checkout-invariants";
+import { quoteApprovalEvidence, resolveDeliverySite } from "./purchase-order-snapshots";
+import { validateInvitedRFQRequirements } from "./rfq-invitations";
 import { assertMatchingIdempotencyFingerprint } from "./commerce-governance";
 
 function generateRfqNumber(): string {
@@ -24,6 +27,10 @@ export interface CreateRFQInput {
   buyerId: string;
   companyId?: string;
   creationKey?: string;
+  /** Personal buyer invitation only; never combine with company scope. */
+  inviteSellerIds?: string[];
+  responseDueAt?: Date;
+  awardByAt?: Date;
   currency?: Currency;
   notes?: string;
   requiredBy?: Date;
@@ -33,8 +40,51 @@ export interface CreateRFQInput {
 export async function createRFQ(input: CreateRFQInput) {
   if (input.items.length === 0) throw new Error("An RFQ must contain at least one item");
   const creationKey = input.creationKey?.trim();
-  if (creationKey && !input.companyId) throw new Error("An RFQ creation key requires company scope");
+  if (input.creationKey !== undefined && !input.companyId) throw new Error("An RFQ creation key requires company scope");
   if (creationKey && creationKey.length > 200) throw new Error("RFQ creation key is limited to 200 characters");
+
+  if (input.inviteSellerIds !== undefined && input.companyId) throw new Error("Personal invitations cannot use company scope");
+  if (!input.companyId) {
+    const sellerIds = input.inviteSellerIds ?? [];
+    if ((input.inviteSellerIds !== undefined && !sellerIds.length) || sellerIds.length > 3 || new Set(sellerIds).size !== sellerIds.length
+      || sellerIds.some((id) => !id.trim() || id.length > 128)) {
+      throw new Error("Select between 1 and 3 distinct valid suppliers");
+    }
+    const responseDueAt = input.responseDueAt ?? new Date(Date.now() + 7 * 86_400_000);
+    const awardByAt = input.awardByAt ?? new Date(responseDueAt.getTime() + 7 * 86_400_000);
+    validateInvitedRFQRequirements({ ...input, responseDueAt, awardByAt });
+    return db.$transaction(async (tx) => {
+      const sellers = await tx.sellerProfile.findMany({
+        where: { ...PERSONAL_RFQ_PUBLIC_SELLER, id: { in: sellerIds } },
+        select: { id: true, userId: true },
+      });
+      if (sellers.length !== sellerIds.length) throw new Error("Every invited supplier must be active in the public marketplace");
+      const productIds = [...new Set(input.items.flatMap((item) => item.productId ? [item.productId] : []))];
+      if (productIds.length && await tx.product.count({ where: {
+        id: { in: productIds }, status: "ACTIVE", deletedAt: null, isPubliclyDiscoverable: true,
+        seller: { status: "ACTIVE", deletedAt: null },
+      } }) !== productIds.length) throw new Error("Referenced RFQ products must be active in the public marketplace");
+      const rfq = await tx.rFQRequest.create({
+        data: {
+          rfqNumber: generateRfqNumber(), buyerId: input.buyerId, companyId: null, isPersonal: true,
+          status: "SUBMITTED", currency: input.currency ?? "AED", notes: input.notes?.trim() || null,
+          responseDueAt, awardByAt, expiresAt: awardByAt, requiredBy: input.requiredBy,
+          items: { create: input.items.map((item) => ({ ...item, nameEn: item.nameEn.trim(), notes: item.notes?.trim() || null })) },
+          invitations: { create: sellerIds.map((sellerId) => ({ sellerId, invitedById: input.buyerId, isBuyerInitiated: true })) },
+        },
+        include: { items: true },
+      });
+      await tx.auditLog.create({ data: {
+        actorId: input.buyerId, entityType: "RFQRequest", entityId: rfq.id, action: AuditAction.CREATE,
+        after: { status: rfq.status, isBuyerInitiated: true, invitationCount: sellerIds.length },
+      } });
+      await tx.notification.createMany({ data: sellers.map((seller) => ({
+        userId: seller.userId, type: "RFQ" as const, titleEn: "New personal RFQ invitation",
+        bodyEn: `You have been invited to quote ${rfq.rfqNumber}.`, data: { rfqId: rfq.id },
+      })) });
+      return rfq;
+    });
+  }
 
   return db.rFQRequest.create({
     data: {
@@ -59,22 +109,55 @@ export async function createRFQ(input: CreateRFQInput) {
   });
 }
 
-/** RFQs visible to a buyer: their own, plus their company's when applicable. */
-export async function getRFQsForBuyer(opts: { buyerId: string; companyId?: string }) {
-  const where: Prisma.RFQRequestWhereInput = opts.companyId
-    ? { OR: [{ buyerId: opts.buyerId }, { companyId: opts.companyId }] }
-    : { buyerId: opts.buyerId };
+/** Public seller choices never depend on the buyer's company or supplier directory. */
+const PERSONAL_RFQ_PUBLIC_SELLER = {
+  status: "ACTIVE", deletedAt: null,
+  products: { some: { status: "ACTIVE", deletedAt: null, isPubliclyDiscoverable: true, isB2BEnabled: true } },
+} satisfies Prisma.SellerProfileWhereInput;
 
-  return db.rFQRequest.findMany({
+export async function listPersonalRfqSellers() {
+  return db.sellerProfile.findMany({
+    where: PERSONAL_RFQ_PUBLIC_SELLER, orderBy: [{ businessNameEn: "asc" }, { id: "asc" }], take: 100,
+    select: { id: true, businessNameEn: true },
+  });
+}
+
+/** A company workspace and the buyer's personal workspace are disjoint. */
+function buyerRfqScope(opts: { buyerId: string; companyId?: string }): Prisma.RFQRequestWhereInput {
+  return opts.companyId ? { companyId: opts.companyId } : { buyerId: opts.buyerId, companyId: null };
+}
+
+const buyerQuoteInclude = {
+  where: { status: { in: ["SUBMITTED", "ACCEPTED"] } },
+  orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+  include: { seller: { select: { businessNameEn: true, tier: true } }, items: true },
+} satisfies Prisma.RFQQuoteFindManyArgs;
+
+/** Project the latest response (or immutable winner), without changing legacy prices. */
+function withSupplierResponse<T extends {
+  acceptedQuoteId: string | null; totalQuoted: Prisma.Decimal | null;
+  quotes: Array<{ id: string; total: Prisma.Decimal }>;
+}>(rfq: T) {
+  const quote = rfq.quotes.find((row) => row.id === rfq.acceptedQuoteId) ?? rfq.quotes[0];
+  const { quotes, ...rest } = rfq;
+  return { ...rest, totalQuoted: quote?.total ?? rfq.totalQuoted, supplierQuotes: quotes as T["quotes"] };
+}
+
+export async function getRFQsForBuyer(opts: { buyerId: string; companyId?: string }) {
+  const where = buyerRfqScope(opts);
+
+  const rows = await db.rFQRequest.findMany({
     where,
     orderBy: { createdAt: "desc" },
     take: 50,
     include: {
       items: true,
+      quotes: buyerQuoteInclude,
       seller: { select: { businessNameEn: true, tier: true } },
       _count: { select: { messages: true } },
     },
   });
+  return rows.map(withSupplierResponse);
 }
 
 /**
@@ -97,12 +180,12 @@ export async function getRFQForBuyer(opts: { rfqId: string; buyerId: string; com
   const rfq = await db.rFQRequest.findFirst({
     where: {
       id: opts.rfqId,
-      ...(opts.companyId
-        ? { OR: [{ buyerId: opts.buyerId }, { companyId: opts.companyId }] }
-        : { buyerId: opts.buyerId }),
+      ...buyerRfqScope(opts),
     },
     include: {
       items: true,
+      quotes: buyerQuoteInclude,
+      invitations: { select: { id: true } },
       seller: {
         select: {
           businessNameEn: true,
@@ -132,7 +215,7 @@ export async function getRFQForBuyer(opts: { rfqId: string; buyerId: string; com
   const { _count, messages, seller, ...rest } = rfq;
   const reviewed = seller?.documents[0];
   return {
-    ...rest,
+    ...withSupplierResponse(rest),
     seller: seller
       ? {
           businessNameEn: seller.businessNameEn,
@@ -164,15 +247,13 @@ export async function decideRFQ(opts: {
     const rfq = await tx.rFQRequest.findFirst({
       where: {
         id: opts.rfqId,
-        ...(opts.companyId
-          ? { OR: [{ buyerId: opts.buyerId }, { companyId: opts.companyId }] }
-          : { buyerId: opts.buyerId }),
+        ...buyerRfqScope(opts),
       },
       select: { id: true, status: true, quoteVersion: true, totalQuoted: true, invitations: { take: 1, select: { id: true } } },
     });
     if (!rfq) throw new Error("RFQ not found");
-    // Invited RFQs must select an immutable supplier revision and create its PO
-    // atomically. The legacy request-level decision cannot represent an award.
+    // Invited RFQs must select an immutable supplier revision. Company awards
+    // create a PO; personal awards never do. Legacy decisions represent neither.
     if (rfq.invitations.length) throw new Error("An explicit supplier quote award is required for an invited RFQ");
     if (!["QUOTED", "NEGOTIATING"].includes(rfq.status)) {
       throw new Error("Only quoted RFQs can be accepted or rejected");
@@ -211,7 +292,7 @@ export async function decideRFQ(opts: {
 // ─── SELLER SIDE ──────────────────────────────────────────────────────────────
 
 /**
- * Statuses in which an unclaimed RFQ is still open to any seller's quote.
+ * Statuses in which an unclaimed legacy RFQ is still open to a seller quote.
  * submitQuote is the only writer of RFQRequest.sellerId, and it moves the row
  * to QUOTED in the same update, so "claimed and still in one of these" is
  * empty by construction — which is why the claimed arm below has no status.
@@ -219,14 +300,16 @@ export async function decideRFQ(opts: {
 export const UNASSIGNED_RFQ_OPEN_STATUSES = ["SUBMITTED", "UNDER_REVIEW"] as const satisfies readonly RFQStatus[];
 
 /**
- * The seller inbox predicate: RFQs nobody has claimed yet and that are still
- * open to quotes, plus every RFQ this seller has claimed (whatever its status
+ * The legacy seller inbox predicate: excludes personal and invitation RFQs.
+ * Includes open unclaimed legacy requests, plus every legacy RFQ this seller has claimed (whatever its status
  * now, so a quoted or accepted one stays reachable). getRFQsForSeller lists
  * with it and getSellerDashboard (services/products.ts) counts with it, so
  * the badge can never disagree with the list it opens onto.
  */
 export function SELLER_RFQ_INBOX_WHERE(sellerId: string): Prisma.RFQRequestWhereInput {
   return {
+    isPersonal: false,
+    invitations: { none: {} },
     OR: [
       { status: { in: [...UNASSIGNED_RFQ_OPEN_STATUSES] }, sellerId: null },
       { sellerId },
@@ -249,7 +332,7 @@ export const SELLER_RFQ_INBOX_LIMIT = 50;
  */
 export const SELLER_QUOTE_HISTORY_LIMIT = 100;
 
-/** RFQs a seller can quote: open + unassigned, or already assigned to them. */
+/** Legacy RFQs only: open + unassigned, or already assigned to this seller. */
 export async function getRFQsForSeller(sellerId: string) {
   return db.rFQRequest.findMany({
     where: SELLER_RFQ_INBOX_WHERE(sellerId),
@@ -284,9 +367,10 @@ export async function submitQuote(input: SubmitQuoteInput) {
 
     const rfq = await tx.rFQRequest.findUnique({
       where: { id: input.rfqId },
-      include: { items: true },
+      include: { items: true, invitations: { take: 1, select: { id: true } } },
     });
     if (!rfq) throw new Error("RFQ not found");
+    if (rfq.isPersonal || rfq.invitations.length) throw new Error("An invitation-scoped supplier quote is required");
     if (rfq.sellerId && rfq.sellerId !== input.sellerId) {
       throw new Error("This RFQ is assigned to another seller");
     }
@@ -404,6 +488,7 @@ export interface AcceptSupplierQuoteInput {
   companyId: string;
   actorId: string;
   expectedFingerprint: string;
+  deliverySiteId?: string;
   /** Deterministic seam proving acceptance, PO, audit and notifications roll back together. */
   faultAfterPurchaseOrderCreate?: () => void;
 }
@@ -509,7 +594,9 @@ export async function submitSupplierQuote(input: SubmitSupplierQuoteInput) {
       throw new Error("An open supplier invitation is required");
     }
     const rfq = invitation.rfq;
-    if (!rfq.companyId) throw new Error("A company-scoped RFQ is required");
+    if (!rfq.companyId && (!rfq.isPersonal || !invitation.isBuyerInitiated || invitation.invitedById !== rfq.buyerId || rfq.creationKey)) {
+      throw new Error("A buyer-initiated personal invitation is required");
+    }
     if (!["SUBMITTED", "UNDER_REVIEW", "QUOTED", "NEGOTIATING"].includes(rfq.status) || rfq.acceptedQuoteId) {
       throw new Error("This RFQ is no longer open for supplier quotes");
     }
@@ -642,8 +729,8 @@ export async function submitSupplierQuote(input: SubmitSupplierQuoteInput) {
       where: { id: invitation.id },
       data: { status: "QUOTED", respondedAt: invitation.respondedAt ?? now },
     });
-    if (["SUBMITTED", "UNDER_REVIEW", "NEGOTIATING"].includes(rfq.status)) {
-      await tx.rFQRequest.update({ where: { id: rfq.id }, data: { status: "QUOTED" } });
+    if (!rfq.companyId || ["SUBMITTED", "UNDER_REVIEW", "NEGOTIATING"].includes(rfq.status)) {
+      await tx.rFQRequest.update({ where: { id: rfq.id }, data: { status: "QUOTED", ...(!rfq.companyId ? { quoteVersion: { increment: 1 } } : {}) } });
     }
     await tx.auditLog.create({
       data: {
@@ -677,7 +764,7 @@ export async function submitSupplierQuote(input: SubmitSupplierQuoteInput) {
   });
 }
 
-/** Atomically award one immutable quote and create its exact draft PO snapshot. */
+/** Atomically award one immutable quote and create its governed commercial PO snapshot. */
 export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
   if (!/^[a-f0-9]{64}$/i.test(input.expectedFingerprint)) throw new Error("Expected quote fingerprint is required");
   return db.$transaction(async (tx) => {
@@ -710,39 +797,20 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
       const existing = await tx.purchaseOrder.findUnique({
         where: { sourceRfqQuoteId: quote.id }, include: { items: true },
       });
-      if (!existing) throw new Error("Accepted quote is missing its draft purchase order");
+      if (!existing) throw new Error("Accepted quote is missing its purchase order");
+      if (input.deliverySiteId !== undefined && input.deliverySiteId !== existing.deliverySiteId) {
+        throw new Error("Purchase order delivery site is already fixed");
+      }
       return { quote, purchaseOrder: existing };
     }
-    const now = new Date();
-    if (!["QUOTED", "NEGOTIATING"].includes(quote.rfq.status)) {
-      throw new Error("This RFQ is no longer open for a supplier award");
-    }
-    if (quote.status !== "SUBMITTED") throw new Error("Only a submitted supplier quote can be accepted");
-    if (quote.invitation.status !== "QUOTED") throw new Error("The supplier invitation is no longer awardable");
-    if (quote.validUntil <= now) throw new Error("This supplier quote has expired");
-    if (quote.rfq.expiresAt && quote.rfq.expiresAt <= now) throw new Error("This RFQ has expired");
-    if (quote.rfq.awardByAt && quote.rfq.awardByAt <= now) throw new Error("The RFQ award deadline has passed");
-    if (quote.seller.status !== "ACTIVE" || quote.seller.deletedAt) throw new Error("The quoted seller is no longer active");
-    const currentRequirementById = new Map(quote.rfq.items.map((item) => [item.id, item.quantity]));
-    if (quote.items.length !== quote.rfq.items.length
-      || quote.items.some((item) => currentRequirementById.get(item.rfqItemId) !== item.quantity)) {
-      throw new Error("RFQ requirements changed after this quote was submitted");
-    }
-
-    await lockProductCommercialRows(tx, quote.items.map((item) => item.productId));
-    const currentProducts = await tx.product.findMany({
-      where: { id: { in: quote.items.map((item) => item.productId) } },
-      include: { variants: true },
-    });
-    const currentById = new Map(currentProducts.map((product) => [product.id, product]));
-    for (const line of quote.items) {
-      const product = currentById.get(line.productId);
-      const variant = line.variantId ? product?.variants.find((candidate) => candidate.id === line.variantId) : undefined;
-      if (!product || product.sellerId !== quote.sellerId || product.deletedAt || product.status !== "ACTIVE" || !product.isB2BEnabled
-        || (line.variantId && (!variant || !variant.isActive))) {
-        throw new Error("A mapped seller product is no longer available for this quote");
-      }
-    }
+    await lockUserCommerceRows(tx, [input.actorId, quote.rfq.buyerId]);
+    await requireCurrentCompanyActor(tx, input, ["COMPANY_ADMIN", "COMPANY_BUYER"]);
+    const requester = await requireCurrentCompanyActor(tx, { companyId: input.companyId, actorId: quote.rfq.buyerId });
+    const spendLimit = requester.spendLimit == null ? null : Number(requester.spendLimit);
+    const evidence = await quoteApprovalEvidence(tx, quote.id, spendLimit, quote.rfq.requiredBy);
+    const autoApproved = !evidence.policy && spendLimit != null && spendLimit >= Number(quote.total);
+    const deliverySite = await resolveDeliverySite(tx, input.companyId, input.deliverySiteId);
+    const now = await validateSupplierAward(tx, quote);
 
     const accepted = await tx.rFQQuote.updateMany({
       where: { id: quote.id, status: "SUBMITTED" },
@@ -767,7 +835,13 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
         poNumber: `PO-RFQ-${quote.id}`,
         companyId: input.companyId,
         requesterId: quote.rfq.buyerId,
-        status: "DRAFT",
+        status: autoApproved ? "APPROVED" : "PENDING_APPROVAL",
+        approvalSnapshot: evidence.snapshot,
+        approvedCommercialFingerprint: evidence.commercialFingerprint,
+        approvalVersion: 1,
+        approvedAt: autoApproved ? now : null,
+        deliverySiteId: input.deliverySiteId,
+        deliverySite,
         currency: quote.currency,
         subtotal: quote.subtotal,
         vatAmount: quote.vatAmount,
@@ -826,7 +900,7 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
         entityId: purchaseOrder.id,
         action: AuditAction.CREATE,
         after: {
-          status: "DRAFT", sourceRfqQuoteId: quote.id, currency: quote.currency,
+          status: purchaseOrder.status, sourceRfqQuoteId: quote.id, currency: quote.currency,
           total: quote.total.toFixed(2), commercialFingerprint: quote.commercialFingerprint,
         },
       },
@@ -841,11 +915,11 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
         return {
           userId,
           type: "RFQ" as const,
-          titleEn: winner ? "Your quote was accepted" : buyer ? "Draft purchase order created" : "RFQ closed",
+          titleEn: winner ? "Your quote was accepted" : buyer ? "Purchase order created" : "RFQ closed",
           bodyEn: winner
             ? `${quote.rfq.rfqNumber} was awarded to your company.`
             : buyer
-              ? `${quote.rfq.rfqNumber} was awarded and a draft purchase order is ready.`
+              ? `${quote.rfq.rfqNumber} was awarded and a purchase order is ready for approval or placement.`
               : `${quote.rfq.rfqNumber} has been awarded and closed.`,
           data: winner
             ? { rfqId: quote.rfqId, quoteId: quote.id, purchaseOrderId: purchaseOrder.id }
@@ -858,5 +932,85 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
 
     const finalQuote = await tx.rFQQuote.findUniqueOrThrow({ where: { id: quote.id }, include: { items: true } });
     return { quote: finalQuote, purchaseOrder };
+  });
+}
+
+// Shared commercial checks; the personal caller has no company or PO capability.
+type AwardQuote = Prisma.RFQQuoteGetPayload<{ include: {
+  items: true; invitation: true; seller: true; rfq: { include: { items: true } };
+} }>;
+async function validateSupplierAward(tx: Prisma.TransactionClient, quote: {
+  status: AwardQuote["status"]; validUntil: Date; sellerId: string;
+  items: AwardQuote["items"];
+  invitation: Pick<AwardQuote["invitation"], "status">;
+  seller: Pick<AwardQuote["seller"], "status" | "deletedAt">;
+  rfq: Pick<AwardQuote["rfq"], "status" | "expiresAt" | "awardByAt"> & { items: Array<{ id: string; quantity: number }> };
+}) {
+  const now = new Date();
+  if (!["QUOTED", "NEGOTIATING"].includes(quote.rfq.status)) {
+    throw new Error("This RFQ is no longer open for a supplier award");
+  }
+  if (quote.status !== "SUBMITTED") throw new Error("Only a submitted supplier quote can be accepted");
+  if (quote.invitation.status !== "QUOTED") throw new Error("The supplier invitation is no longer awardable");
+  if (quote.validUntil <= now) throw new Error("This supplier quote has expired");
+  if (quote.rfq.expiresAt && quote.rfq.expiresAt <= now) throw new Error("This RFQ has expired");
+  if (quote.rfq.awardByAt && quote.rfq.awardByAt <= now) throw new Error("The RFQ award deadline has passed");
+  if (quote.seller.status !== "ACTIVE" || quote.seller.deletedAt) throw new Error("The quoted seller is no longer active");
+  const currentRequirementById = new Map(quote.rfq.items.map((item) => [item.id, item.quantity]));
+  if (quote.items.length !== quote.rfq.items.length
+    || quote.items.some((item) => currentRequirementById.get(item.rfqItemId) !== item.quantity)) {
+    throw new Error("RFQ requirements changed after this quote was submitted");
+  }
+
+  await lockProductCommercialRows(tx, quote.items.map((item) => item.productId));
+  const currentProducts = await tx.product.findMany({
+    where: { id: { in: quote.items.map((item) => item.productId) } },
+    include: { variants: true },
+  });
+  const currentById = new Map(currentProducts.map((product) => [product.id, product]));
+  for (const line of quote.items) {
+    const product = currentById.get(line.productId);
+    const variant = line.variantId ? product?.variants.find((candidate) => candidate.id === line.variantId) : undefined;
+    if (!product || product.sellerId !== quote.sellerId || product.deletedAt || product.status !== "ACTIVE" || !product.isB2BEnabled
+      || (line.variantId && (!variant || !variant.isActive))) {
+      throw new Error("A mapped seller product is no longer available for this quote");
+    }
+  }
+
+  return now;
+}
+
+/** Owner-only personal award. Records the immutable winner; never creates a PO. */
+export async function acceptPersonalSupplierQuote(input: {
+  rfqId: string; quoteId: string; buyerId: string; expectedFingerprint: string;
+}) {
+  if (!/^[a-f0-9]{64}$/i.test(input.expectedFingerprint)) throw new Error("Expected quote fingerprint is required");
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`rfq-award:${input.rfqId}`}))`);
+    const quote = await tx.rFQQuote.findFirst({
+      where: { id: input.quoteId, rfqId: input.rfqId, rfq: { buyerId: input.buyerId, companyId: null, creationKey: null, isPersonal: true },
+        invitation: { isBuyerInitiated: true, invitedById: input.buyerId } },
+      include: { items: true, seller: true, invitation: true, rfq: { include: { items: true } } },
+    });
+    if (!quote) throw new Error("Supplier quote not found");
+    assertMatchingIdempotencyFingerprint(quote.commercialFingerprint, input.expectedFingerprint);
+    if (quote.rfq.acceptedQuoteId) {
+      if (quote.rfq.acceptedQuoteId !== quote.id) throw new Error("Another supplier quote has already been accepted");
+      return quote;
+    }
+    const now = await validateSupplierAward(tx, quote);
+    const accepted = await tx.rFQQuote.update({ where: { id: quote.id },
+      data: { status: "ACCEPTED", acceptedById: input.buyerId, acceptedAt: now }, include: { items: true } });
+    await tx.rFQRequest.update({ where: { id: input.rfqId }, data: { status: "ACCEPTED", acceptedQuoteId: quote.id } });
+    await tx.rFQQuote.updateMany({ where: { rfqId: input.rfqId, id: { not: quote.id }, status: "SUBMITTED" }, data: { status: "REJECTED" } });
+    await tx.rFQSupplierInvitation.updateMany({ where: { rfqId: input.rfqId, status: { in: ["INVITED", "VIEWED", "QUOTED"] } }, data: { status: "CLOSED", closedAt: now } });
+    await tx.auditLog.create({ data: {
+      actorId: input.buyerId, sellerId: quote.sellerId, entityType: "RFQQuote", entityId: quote.id, action: AuditAction.APPROVE,
+      before: { status: quote.status }, after: { status: "ACCEPTED", rfqId: input.rfqId, commercialFingerprint: quote.commercialFingerprint, personal: true },
+    } });
+    await tx.notification.createMany({ data: [input.buyerId, quote.seller.userId].map((userId) => ({
+      userId, type: "RFQ" as const, titleEn: "Personal quote accepted", bodyEn: `${quote.rfq.rfqNumber} has been accepted.`, data: { rfqId: input.rfqId, quoteId: quote.id },
+    })) });
+    return accepted;
   });
 }

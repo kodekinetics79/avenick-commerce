@@ -11,6 +11,8 @@ const CUSTOMER_ROLES = new Set<UserRole>([
 ]);
 
 export interface SecureCheckoutItemInput {
+  /** Internal governed PO line identity; keeps repeated SKUs at their negotiated prices. */
+  purchaseOrderItemId?: string;
   productId: string;
   variantId?: string;
   quantity: number;
@@ -31,7 +33,13 @@ export interface SecureCheckoutInput {
   /** Internal-only immutable terms carried from the locked governed PO claim. */
   governedCommercial?: {
     total: number;
+    freightAmount?: number;
+    freightVatRate?: number;
+    freightVatAmount?: number;
     lines: Array<{
+      purchaseOrderItemId?: string;
+      lineSubtotal?: number;
+      vatAmount?: number;
       productId: string;
       variantId?: string | null;
       sellerId: string;
@@ -122,7 +130,7 @@ export async function secureCreateOrder(input: SecureCheckoutInput) {
     },
   });
   const productMap = new Map(products.map((p) => [p.id, p]));
-  const trustedByLine = new Map<string, { productId: string; variantId?: string; quantity: number; sellerId: string }>();
+  const trustedByLine = new Map<string, { purchaseOrderItemId?: string; productId: string; variantId?: string; quantity: number; sellerId: string }>();
 
   for (const item of input.items) {
     const product = productMap.get(item.productId);
@@ -147,11 +155,12 @@ export async function secureCreateOrder(input: SecureCheckoutInput) {
       }
     }
 
-    const key = `${item.productId}::${item.variantId ?? ""}`;
+    const key = `${item.productId}::${item.variantId ?? ""}::${input.governedCommercial ? item.purchaseOrderItemId ?? "" : ""}`;
     const existing = trustedByLine.get(key);
     const quantity = (existing?.quantity ?? 0) + item.quantity;
     if (quantity > 100000) throw new Error(`Requested quantity for "${product.nameEn}" exceeds checkout limit`);
     trustedByLine.set(key, {
+      purchaseOrderItemId: input.governedCommercial ? item.purchaseOrderItemId : undefined,
       productId: item.productId,
       variantId: item.variantId,
       quantity,

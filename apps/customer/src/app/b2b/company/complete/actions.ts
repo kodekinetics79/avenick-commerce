@@ -1,5 +1,6 @@
 "use server";
 
+import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { AuditAction, Country, db, lockCompanyApprovalRows } from "@avenick/database";
@@ -69,7 +70,7 @@ export async function completeCompanyAction(formData: FormData): Promise<Complet
         where: { userId: actorId },
         include: {
           company: true,
-          user: { select: { email: true, role: true, status: true, deletedAt: true } },
+          user: { select: { email: true, role: true, status: true, deletedAt: true, sessionsValidAfter: true } },
         },
       });
       if (
@@ -79,7 +80,7 @@ export async function completeCompanyAction(formData: FormData): Promise<Complet
         !["CONSUMER", "COMPANY_ADMIN", "COMPANY_BUYER", "COMPANY_APPROVER"].includes(
           member.user.role,
         ) ||
-        member.user.status !== "ACTIVE" ||
+        !requireDurableSessionGate(session, member.user) ||
         member.user.deletedAt
       ) {
         throw new Error("NOT_ALLOWED");

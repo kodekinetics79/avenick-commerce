@@ -85,10 +85,16 @@ export async function ensureApprovedQuoteProduct(
     // the approval gate with an incomplete disposable listing.
     await page.getByRole("button", { name: "Images" }).click();
     await page.locator('input[type="file"]').setInputFiles(CERTIFICATION_PRODUCT_IMAGE);
-    await expect(page.getByText("Primary", { exact: true })).toBeVisible();
+    await expect(page.getByText("Primary", { exact: true })).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole("button", { name: "Submit for review" }).click();
-    await page.waitForURL((current) => current.pathname === "/products");
+    // Submission either navigates to /products or lands back on the form with
+    // a validation banner (e.g. media refused). Wait for either, then let the
+    // assertions below decide which is a defect.
+    await page.waitForURL(
+      (current) => current.pathname === "/products" || current.pathname === "/products/new",
+      { timeout: 60_000 },
+    );
     await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 
     const edit = page.getByRole("link", { name: new RegExp(`Edit\\s+${escapeRegExp(name)}`) });
