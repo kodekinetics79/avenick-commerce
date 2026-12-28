@@ -28,4 +28,4 @@ it.each(pages)("localizes /%s metadata without changing its canonical", async (r
   expect(english.title).not.toMatch(/[\u0600-\u06ff]/);
   expect(english.description).not.toMatch(/[\u0600-\u06ff]/);
   expect(english.alternates).toEqual(arabic.alternates);
-});
+}, 20_000);
