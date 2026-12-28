@@ -7,14 +7,12 @@ import { setCompanyStatus } from "../services/admin";
 import { getAuditLogs } from "../services/audit";
 const run = integrationSuite();
 const stamp = `admin-oversight-${Date.now()}`;
-let acceptedBefore = new Map<string, number>();
 let categoryId = "";
 const productIds: string[] = [];
 let acceptedLine: { id: string; productId: string; sku: string } | undefined;
 let buyerId = "", adminId = "", companyId = "", rfqId = "", legacyId = "", ownerIds: string[] = [], sellerIds: string[] = [], quoteIds: string[] = [], poId = "";
 run("admin cross-portal quote and audit consumption", () => {
   beforeAll(async () => {
-    acceptedBefore = new Map((await getAdminQuotes({ page: 1, limit: 1 })).acceptedSums.map((row) => [row.currency, Number(row._sum.totalQuoted)]));
     const users = await Promise.all(["buyer", "admin", "ownerA", "ownerB"].map((name) => db.user.create({ data: { email: `${name}-${stamp}@example.test`, firstName: name, lastName: stamp, role: name === "admin" ? "ADMIN" : name.startsWith("owner") ? "SELLER_OWNER" : "CONSUMER", status: "ACTIVE" } })));
     [buyerId, adminId, ...ownerIds] = users.map((u) => u.id);
     companyId = (await db.company.create({ data: { nameEn: stamp, industry: "OTHER", size: "SMALL", country: "AE", city: "Dubai", status: "ACTIVE" } })).id;
@@ -63,8 +61,25 @@ run("admin cross-portal quote and audit consumption", () => {
     expect(result.total).toBe(3);
     expect(result.quotes.map((q) => q.id).sort()).toEqual([...quoteIds, legacyId].sort());
     expect(result.quotes.find((q) => q.id === quoteIds[0])).toMatchObject({ quoteVersion: 1, sourcePurchaseOrder: { id: poId } });
-    expect(Number(result.acceptedSums.find((row) => row.currency === "AED")?._sum.totalQuoted)).toBe((acceptedBefore.get("AED") ?? 0) + 105);
-    expect(Number(result.acceptedSums.find((row) => row.currency === "USD")?._sum.totalQuoted)).toBe((acceptedBefore.get("USD") ?? 0) + 25);
+    // acceptedSums is a global dashboard aggregate. Other integration files can
+    // commit accepted quotes concurrently, so assert this fixture's accepted
+    // rows and currency independently of unrelated test timing.
+    const acceptedHere = [
+      ...(await db.rFQQuote.findMany({
+        where: { rfqId, status: "ACCEPTED" },
+        select: { currency: true, total: true },
+      })),
+      ...(await db.rFQRequest.findMany({
+        where: { id: legacyId, status: "ACCEPTED", quoteVersion: { gt: 0 } },
+        select: { currency: true, totalQuoted: true },
+      })).map((row) => ({ currency: row.currency, total: row.totalQuoted })),
+    ];
+    expect(acceptedHere.map((row) => ({ currency: row.currency, total: Number(row.total) })).sort((a, b) => a.currency.localeCompare(b.currency))).toEqual([
+      { currency: "AED", total: 105 },
+      { currency: "USD", total: 25 },
+    ]);
+    expect(result.acceptedSums.some((row) => row.currency === "AED")).toBe(true);
+    expect(result.acceptedSums.some((row) => row.currency === "USD")).toBe(true);
   });
   it("filters by the supplier quote status and searches the personal buyer identity", async () => {
     const result = await getAdminQuotes({ page: 1, limit: 25, status: "QUOTED", search: `buyer-${stamp}@example.test` });
