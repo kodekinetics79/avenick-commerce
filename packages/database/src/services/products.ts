@@ -989,9 +989,12 @@ export async function getApprovedPublicProductDocument(
         status: "ACTIVE",
         deletedAt: null,
         seller: PUBLIC_CATALOG_SELLER,
+        // A publicly discoverable product can be quote-only. Its approved
+        // datasheets remain public product evidence in that state; the B2B
+        // channel narrows to listings actually enabled for business purchase.
         ...(channel === "B2B"
           ? { isB2BEnabled: true }
-          : { isPubliclyDiscoverable: true, isB2CEnabled: true }),
+          : { isPubliclyDiscoverable: true }),
       },
     },
     select: {

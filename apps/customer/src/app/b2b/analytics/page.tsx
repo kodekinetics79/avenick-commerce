@@ -133,9 +133,11 @@ export default async function SpendAnalyticsPage() {
                     <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" /> {t("analytics.thisMonth")}
                   </Eyebrow>
                 </dt>
-                <dd className="mt-1.5"><Money amount={monthSpend} currency={currency} /></dd>
-                {/* No prior-month figure is computed here, so none is shown. */}
-                <Dateline className="mt-1">{t("analytics.thisMonth.basis")}</Dateline>
+                <dd className="mt-1.5">
+                  <Money amount={monthSpend} currency={currency} />
+                  {/* No prior-month figure is computed here, so none is shown. */}
+                  <Dateline className="mt-1">{t("analytics.thisMonth.basis")}</Dateline>
+                </dd>
               </div>
               <div>
                 <dt>
@@ -143,8 +145,10 @@ export default async function SpendAnalyticsPage() {
                     <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {t("analytics.awaiting")}
                   </Eyebrow>
                 </dt>
-                <dd className="mt-1.5"><Money amount={pendingValue} currency={currency} /></dd>
-                <Dateline className="mt-1">{t("analytics.awaiting.basis")}</Dateline>
+                <dd className="mt-1.5">
+                  <Money amount={pendingValue} currency={currency} />
+                  <Dateline className="mt-1">{t("analytics.awaiting.basis")}</Dateline>
+                </dd>
               </div>
             </dl>
           </div>

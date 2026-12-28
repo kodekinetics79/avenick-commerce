@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
 import { db } from "@avenick/database";
 import { isDurableB2BMember } from "@/lib/b2b-access";
+import { readableOrderScope } from "@/lib/order-access";
 import { log } from "@avenick/observability";
 // Narrow subpath on purpose: the package barrel pulls in next-auth, which is
 // unnecessary here and breaks tests that never touch authentication.
@@ -155,10 +156,7 @@ export async function POST(req: NextRequest) {
       const order = await db.order.findFirst({
         where: {
           orderNumber: orderRef,
-          OR: [
-            { userId },
-            ...(durableCompany?.companyId ? [{ companyId: durableCompany.companyId }] : []),
-          ],
+          ...readableOrderScope(userId, durableCompany?.companyId),
           items: { some: {} },
         },
         select: { items: { select: { sellerId: true }, take: 1 } },

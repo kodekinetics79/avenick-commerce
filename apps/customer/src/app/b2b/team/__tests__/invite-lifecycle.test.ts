@@ -91,6 +91,15 @@ beforeEach(() => {
   deliver.mockClear();
 });
 
+it.each(["Infinity", "1e309"])("rejects non-finite invitation spending limit %s", async (spendLimit) => {
+  const form = new FormData();
+  form.set("name", "Invited Buyer");
+  form.set("email", "buyer@example.test");
+  form.set("spendLimit", spendLimit);
+  expect(await inviteMember({}, form)).toEqual({ error: "act.team.spendPositive" });
+  expect(deliver).not.toHaveBeenCalled();
+});
+
 describe("resending an outstanding invitation", () => {
   it("posts it again and leaves the only record there is of having done so", async () => {
     expect(await outcomeOf(resendInvite("member-1"))).toBe("/b2b/team?invite=sent");

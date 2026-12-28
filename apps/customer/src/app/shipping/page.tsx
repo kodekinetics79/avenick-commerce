@@ -5,11 +5,14 @@ import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
-export const metadata = {
-  ...canonicalFor("/shipping"),
-  title: "Delivery",
-  description: `${platformName()} delivery — coverage, how charges and timing are confirmed, and what to do if an order arrives damaged.`,
-};
+export async function generateMetadata() {
+  const isAr = (await cookies()).get("AVENICK_LOCALE")?.value === "ar";
+  return {
+    ...canonicalFor("/shipping"),
+    title: isAr ? "التوصيل" : "Delivery",
+    description: isAr ? "كيف تُحدَّد التغطية والمدة والرسوم، وكيف تتابع طلبك، وماذا تفعل إذا وصل شيء تالفًا." : `${platformName()} delivery — coverage, how charges and timing are confirmed, and what to do if an order arrives damaged.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 

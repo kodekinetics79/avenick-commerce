@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLocale } from "next-intl";
 
 export interface FloatingPanelProps extends React.HTMLAttributes<HTMLDivElement> {
   /** Unique panel key used for session-scoped placement. */
@@ -34,6 +35,10 @@ export function FloatingPanel({
   style,
   ...props
 }: FloatingPanelProps) {
+  const ar = useLocale() === "ar";
+  const copy = ar
+    ? { pause: "إيقاف مؤقت", play: "تشغيل", close: "إغلاق", closePanel: "إغلاق اللوحة", show: "عرض المنتجات", move: "اضغط مفاتيح الأسهم لتحريك هذه اللوحة." }
+    : { pause: "Pause", play: "Play", close: "Close", closePanel: "Close panel", show: "Show product promo", move: "Press arrow keys to move this panel." };
   const host = React.useRef<HTMLDivElement>(null);
   const [open, setOpen] = React.useState(true);
   React.useEffect(() => {
@@ -129,7 +134,7 @@ export function FloatingPanel({
         className="floating-panel-reopen u-focus"
         aria-haspopup="dialog"
       >
-        Show product promo
+        {copy.show}
       </button>
     );
   }
@@ -144,15 +149,15 @@ export function FloatingPanel({
       style={style}
       {...props}
     >
-      <div className="floating-panel-handle" onPointerDown={start} onPointerMove={move} onPointerUp={end} onKeyDown={keyboardMove} tabIndex={0} aria-grabbed="false" role="button" aria-label={`${label}. Press arrow keys to move this panel.`}>
-        <span>{label}</span>
+      <div className="floating-panel-handle" onPointerDown={start} onPointerMove={move} onPointerUp={end}>
+        <span className="u-focus" onKeyDown={keyboardMove} tabIndex={0} role="button" aria-label={`${label}. ${copy.move}`}>{label}</span>
         <div className="floating-panel-actions">
           {onTogglePlay && (
-            <button type="button" onClick={() => onTogglePlay()} aria-pressed={playing}>{playing ? "Pause" : "Play"}</button>
+            <button type="button" onClick={() => onTogglePlay()} aria-pressed={playing}>{playing ? copy.pause : copy.play}</button>
           )}
           {actions}
           {onClose && (
-            <button type="button" onClick={() => setOpen(false)} aria-label="Close panel">Close</button>
+            <button type="button" onClick={() => setOpen(false)} aria-label={copy.closePanel}>{copy.close}</button>
           )}
         </div>
       </div>

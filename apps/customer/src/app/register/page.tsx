@@ -37,6 +37,7 @@ export default function RegisterPage() {
   const t = identityCopy(locale).register;
 
   const [mode, setMode] = useState<Mode>("select");
+  const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   /*
@@ -52,6 +53,7 @@ export default function RegisterPage() {
    */
   const [signInHref, setSignInHref] = useState("/login");
   useEffect(() => {
+    setHydrated(true);
     const returnTo = safeReturnTo(new URLSearchParams(window.location.search).get("callbackUrl"), "");
     if (returnTo) setSignInHref(`/login?callbackUrl=${encodeURIComponent(returnTo)}`);
   }, []);
@@ -185,7 +187,7 @@ export default function RegisterPage() {
     >
       {mode === "select" && (
         <div role="group" aria-label={t.chooserLabel} className="border-t border-hairline">
-          <button type="button" onClick={() => setMode("consumer")} className={CHOOSER_ROW}>
+          <button type="button" disabled={!hydrated} onClick={() => setMode("consumer")} className={CHOOSER_ROW}>
             {rowContent(User, t.consumerTitle, t.consumerBody)}
           </button>
           <Link href="/b2b/register" className={CHOOSER_ROW}>
@@ -205,7 +207,7 @@ export default function RegisterPage() {
             {t.changeType}
           </button>
 
-          <form onSubmit={handleSubmit} className="space-y-3">
+          <form method="post" onSubmit={handleSubmit} className="space-y-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 id="reg-first-name"

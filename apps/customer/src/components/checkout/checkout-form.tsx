@@ -10,6 +10,7 @@ import { Button, Dateline, EmptyState, Eyebrow, Input, Skeleton, StatusPill, Sur
 import { cn, formatCurrency } from "@avenick/utils";
 import { cartItemsForChannel, cartQuantityChangeHref, useCartStore, type CartItem } from "@/stores/cart";
 import { summarizeCartCommercial } from "@/lib/cart-commercial";
+import { COMMERCE_OWNER_KEY } from "@/lib/commerce-storage-scope";
 import { emptyMarketAddress, SUPPORTED_COUNTRIES } from "@/lib/market-context";
 import { copyFrom, LineFrame } from "@/app/cart/_money-path";
 import {
@@ -119,6 +120,11 @@ function writeDraft(
   ownerId: string | null,
 ) {
   try {
+    // Sign-out clears the cart before its asynchronous navigation completes.
+    // That store update can re-run this form's effect with the old session.
+    const storageOwner = localStorage.getItem(COMMERCE_OWNER_KEY);
+    const expectedOwner = ownerId ? `user:${ownerId}` : "guest";
+    if (storageOwner && storageOwner !== expectedOwner) return;
     sessionStorage.setItem(DRAFT_KEY, serializeCheckoutDraft({
       ownerId,
       idempotencyKey: draft.idempotencyKey,
@@ -156,11 +162,19 @@ export interface CheckoutFormProps {
   mockPaymentsEnabled: boolean;
 }
 
-export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProps) {
+export function CheckoutForm(props: CheckoutFormProps) {
+  const { data: session, status } = useSession();
+  // SessionProvider resolves asynchronously. Never read or overwrite an owned
+  // draft as a guest while that identity is still loading.
+  if (status === "loading") return <Skeleton className="mx-auto mt-8 h-80 max-w-6xl" />;
+  const ownerId = session?.user?.id ?? null;
+  return <OwnedCheckoutForm key={ownerId ?? "guest"} {...props} ownerId={ownerId} />;
+}
+
+function OwnedCheckoutForm({ coverage, mockPaymentsEnabled, ownerId }: CheckoutFormProps & { ownerId: string | null }) {
   const t = useTranslations();
   const c = copyFrom(t);
   const locale = useLocale() === "ar" ? "ar" : "en";
-  const { data: session } = useSession();
   const { items: allItems, clearCart, setActiveChannel } = useCartStore();
   const items = cartItemsForChannel(allItems, "B2C");
   useEffect(() => setActiveChannel("B2C"), [setActiveChannel]);
@@ -196,6 +210,7 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
   const [hydrated, setHydrated] = useState(false);
 
   const idempotencyKeyRef = useRef<string | null>(null);
+  const submittingRef = useRef(false);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLInputElement>(null);
@@ -207,7 +222,7 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
   // server's identity, but the attempt key belongs to the browser session; it
   // is only reused when it was raised by the same account (or the same guest)
   // within this tab.
-  const initialOwnerRef = useRef<string | null>(session?.user?.id ?? null);
+  const initialOwnerRef = useRef<string | null>(ownerId);
   const initialKeyRef = useRef<string | null>(null);
   const storedAttemptSignatureRef = useRef<string | null>(null);
   useEffect(() => {
@@ -641,6 +656,8 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
   }
 
   async function placeOrder() {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
     setSubmitError(null);
     try {
@@ -650,6 +667,9 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
         storedAttemptSignatureRef.current = attemptSignature;
       }
 
+      // Persist synchronously BEFORE sending: a ref change does not re-run
+      // the draft effect, and the response may be lost after the DB commits.
+      writeDraft({ address, paymentMethod, couponCode, idempotencyKey: idempotencyKeyRef.current, attemptSignature }, ownerId);
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: {
@@ -694,6 +714,7 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
     } catch {
       setSubmitError(c("checkout.orderFailedRetry", "Order failed. Please try again."));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
@@ -777,6 +798,10 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
     );
   }
 
+  // A prior request may already own the remaining stock or coupon redemption.
+  // Replay the SAME intent/key so the server can recover its recorded order;
+  // present-day preflight facts must not prevent that lookup.
+  const canReplayAttempt = Boolean(idempotencyKeyRef.current && storedAttemptSignatureRef.current === attemptSignature);
   const stepIndex = STEPS.findIndex((s) => s.id === step);
   const hasRefusals = preflight.refusals.length > 0 || serverRefusal != null;
   const serverRefusalAction: Action | undefined = serverRefusal
@@ -1215,7 +1240,7 @@ export function CheckoutForm({ coverage, mockPaymentsEnabled }: CheckoutFormProp
                     className="flex-1"
                     size="lg"
                     loading={loading}
-                    disabled={!preflight.canSubmit || serverRefusal != null}
+                    disabled={!canReplayAttempt && (!preflight.canSubmit || serverRefusal != null)}
                     aria-describedby={hasRefusals ? "checkout-preflight" : undefined}
                     onClick={placeOrder}
                   >

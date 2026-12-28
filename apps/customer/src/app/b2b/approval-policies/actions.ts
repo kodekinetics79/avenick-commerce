@@ -9,7 +9,7 @@ import { companyCurrencyForCountry } from "@/lib/company-currency";
 const APPROVER_ROLES = ["COMPANY_ADMIN", "COMPANY_APPROVER"] as const;
 
 export async function createPolicy(_prev: B2BActionState, formData: FormData): Promise<B2BActionState> {
-  const t = actionT();
+  const t = await actionT();
   const ctx = await getB2BContext();
   if (!ctx || ctx.member.role !== "COMPANY_ADMIN") return { error: t("act.policies.adminOnly") };
 
@@ -18,7 +18,7 @@ export async function createPolicy(_prev: B2BActionState, formData: FormData): P
   const approverRole = String(formData.get("approverRole") ?? "COMPANY_APPROVER") as (typeof APPROVER_ROLES)[number];
 
   if (!name) return { error: t("act.policies.needName") };
-  if (!threshold || Number.isNaN(threshold) || threshold <= 0) return { error: t("act.policies.needThreshold") };
+  if (!Number.isFinite(threshold) || threshold <= 0) return { error: t("act.policies.needThreshold") };
 
   await createGovernedApprovalPolicy({
     companyId: ctx.companyId,

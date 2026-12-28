@@ -41,17 +41,24 @@ export async function POST(request: Request) {
   const byId = new Map(products.map((product) => [product.id, product]));
 
   try {
+    const quantities = new Map<string, number>();
+    for (const item of parsed.data.items) {
+      const quantity = (quantities.get(item.productId) ?? 0) + item.quantity;
+      if (quantity > 100000) throw new Error("Combined requisition quantity exceeds the checkout limit");
+      quantities.set(item.productId, quantity);
+    }
     const lines = parsed.data.items.map((item) => {
+      const quantity = quantities.get(item.productId)!;
       const product = byId.get(item.productId);
       if (!product || product.status !== "ACTIVE" || !product.isB2BEnabled || product.seller.status !== "ACTIVE" || product.seller.deletedAt) {
         throw new Error("A requisition product is no longer available for B2B ordering");
       }
       if (product.variants.length > 0) throw new Error(`Select a variant for "${product.nameEn}" before reordering`);
-      if (item.quantity < product.moq) throw new Error(`Minimum order quantity for "${product.nameEn}" is ${product.moq}`);
+      if (quantity < product.moq) throw new Error(`Minimum order quantity for "${product.nameEn}" is ${product.moq}`);
       const available = product.inventory.reduce((sum, stock) => sum + stock.qty - stock.reservedQty, 0);
-      if (available < item.quantity) throw new Error(`Insufficient stock for "${product.nameEn}"`);
+      if (available < quantity) throw new Error(`Insufficient stock for "${product.nameEn}"`);
       const tier = product.prices
-        .filter((price) => price.minQty <= item.quantity && (price.maxQty == null || item.quantity <= price.maxQty))
+        .filter((price) => price.minQty <= quantity && (price.maxQty == null || quantity <= price.maxQty))
         .sort((a, b) => b.minQty - a.minQty)[0];
       if (!tier) throw new Error(`No active B2B ${currency} price for "${product.nameEn}"`);
       return {

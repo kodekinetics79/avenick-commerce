@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
 import type { CreateRfqRequestSchema, RfqDetailSchema } from "@avenick/contracts";
-import { PUBLIC_CATALOG_SELLER, createRFQ, db, getRFQForBuyer, listPersonalRfqSellers } from "@avenick/database";
+import { PUBLIC_CATALOG_SELLER, createRFQ, findPersonalRfqCreationReplay, db, getRFQForBuyer, listPersonalRfqSellers } from "@avenick/database";
 
 import { V1Error, notFound } from "../_lib/errors";
 import type { Principal } from "../_lib/principal";
@@ -54,10 +54,26 @@ export async function readRfqDetail(input: {
 }
 
 export async function createRfqForBuyer(input: {
+  creationKey?: string;
   request: CreateRfqRequest;
   principal: Principal;
 }): Promise<RfqDetail> {
   const { request, principal } = input;
+
+  // Check the submitted intent before resolving mutable catalogue names/sellers.
+  // Catalogue names are not fingerprinted; a product rename cannot change intent.
+  const replay = input.creationKey ? await findPersonalRfqCreationReplay({
+    ...request, buyerId: principal.userId, creationKey: input.creationKey,
+    items: request.items.map((line) => ({ ...line, nameEn: line.nameEn ?? "" })),
+    requiredBy: request.requiredBy ? new Date(request.requiredBy) : undefined,
+    responseDueAt: request.responseDueAt ? new Date(request.responseDueAt) : undefined,
+    awardByAt: request.awardByAt ? new Date(request.awardByAt) : undefined,
+  }).catch(mapCreationError) : null;
+  if (replay) {
+    const detail = await readRfqDetail({ rfqId: replay.id, principal });
+    if (!detail) throw notFound();
+    return detail;
+  }
 
   /*
     NAMES FOR CATALOGUE LINES COME FROM THE CATALOGUE.
@@ -104,6 +120,7 @@ export async function createRfqForBuyer(input: {
   }
   const created = await createRFQ({
     buyerId: principal.userId,
+    creationKey: input.creationKey,
     // Personal provenance: membership never attaches company scope.
     inviteSellerIds: request.inviteSellerIds,
     ...(request.responseDueAt ? { responseDueAt: new Date(request.responseDueAt) } : {}),
@@ -112,13 +129,7 @@ export async function createRfqForBuyer(input: {
     notes: request.notes,
     ...(request.requiredBy ? { requiredBy: new Date(request.requiredBy) } : {}),
     items,
-  }).catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : "";
-    if (/deadline|delivery date|distinct valid suppliers|active in the public marketplace/i.test(message)) {
-      throw new V1Error("validation_failed", message);
-    }
-    throw error;
-  });
+  }).catch(mapCreationError);
 
   // Re-read rather than project the create's return value: `createRFQ` includes
   // the items but neither the seller nor the message count, and one projection
@@ -129,4 +140,13 @@ export async function createRfqForBuyer(input: {
     throw new V1Error("internal", "Something went wrong. Quote the request id.");
   }
   return detail;
+}
+
+function mapCreationError(error: unknown): never {
+  const message = error instanceof Error ? error.message : "";
+  if (message === "Idempotency-Key was already used for a different request") throw new V1Error("conflict", message);
+  if (/deadline|delivery date|distinct valid suppliers|active in the public marketplace/i.test(message)) {
+    throw new V1Error("validation_failed", message);
+  }
+  throw error;
 }

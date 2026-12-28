@@ -130,11 +130,12 @@ export function quoteOnlyAction(
   product: Pick<StorefrontProduct, "prices" | "variants" | "inventory">,
   selectedVariantId: string | undefined,
   hasSelection: boolean,
+  channelEnabled = true,
 ): "REQUEST_QUOTE" | "REQUEST_AVAILABILITY" | null {
-  if (hasSelection) return null;
+  if (channelEnabled && hasSelection) return null;
   const hasChannelPrice = product.prices.length > 0
     || product.variants.some((variant) => (variant.prices ?? []).length > 0);
-  if (hasChannelPrice) return null;
+  if (channelEnabled && hasChannelPrice) return null;
   const variant = selectedVariantId ? product.variants.find((candidate) => candidate.id === selectedVariantId) : undefined;
   const inStock = variant ? variant.inStock === true : product.inventory[0]?.inStock === true;
   // The tile passes the availability STATUS as well as the boolean, and so must

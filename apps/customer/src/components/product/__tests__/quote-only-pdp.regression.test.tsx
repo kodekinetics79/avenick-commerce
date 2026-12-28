@@ -55,6 +55,11 @@ describe("quoteOnlyAction separates a quote-only product from a band gap", () =>
       .toBe("REQUEST_QUOTE");
   });
 
+  it("offers a quote for a disabled channel even when a retained price resolves", () => {
+    expect(quoteOnlyAction({ ...noPrices, prices: [band], inventory: [{ inStock: true, availableQty: 20 }] }, undefined, true, false)).toBe("REQUEST_QUOTE");
+    expect(quoteOnlyAction({ ...noPrices, prices: [band], inventory: [{ inStock: false, availableQty: 0, status: "OUT_OF_STOCK" as const }] }, undefined, true, false)).toBe("REQUEST_AVAILABILITY");
+  });
+
   it("is null whenever a selection resolved", () => {
     expect(quoteOnlyAction(noPrices, undefined, true)).toBeNull();
   });

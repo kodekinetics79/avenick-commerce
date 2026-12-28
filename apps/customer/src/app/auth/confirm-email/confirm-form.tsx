@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@avenick/ui";
@@ -22,6 +22,8 @@ type Result = { companyName: string; administratorsNotified: number };
 export function ConfirmEmailForm({ locale, token }: { locale: IdentityLocale; token: string }) {
   const t = identityCopy(locale).confirmEmail;
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [formError, setFormError] = useState("");
   const [tokenDead, setTokenDead] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -83,9 +85,9 @@ export function ConfirmEmailForm({ locale, token }: { locale: IdentityLocale; to
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
+    <form method="post" onSubmit={handleSubmit} className="space-y-3">
       <FormErrorSlot message={formError} />
-      <Button type="submit" size="lg" className="w-full" loading={loading}>
+      <Button type="submit" disabled={!hydrated} size="lg" className="w-full" loading={loading}>
         {t.submit}
       </Button>
       <p className="u-meta text-ink-3">{t.whatNext}</p>

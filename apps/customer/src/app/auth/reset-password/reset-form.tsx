@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { RegisterConsumerSchema } from "@avenick/types/schemas";
@@ -42,6 +42,8 @@ export function ResetForm({
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [passwordError, setPasswordError] = useState("");
   const [confirmError, setConfirmError] = useState("");
   const [formError, setFormError] = useState("");
@@ -135,7 +137,7 @@ export function ResetForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3" aria-label={t.formLabel}>
+    <form method="post" onSubmit={handleSubmit} className="space-y-3" aria-label={t.formLabel}>
       <Input
         id="reset-password"
         name="password"
@@ -169,7 +171,7 @@ export function ResetForm({
         required
       />
       <FormErrorSlot message={formError} />
-      <Button type="submit" size="lg" className="w-full" loading={loading}>
+      <Button type="submit" disabled={!hydrated} size="lg" className="w-full" loading={loading}>
         {t.submit}
       </Button>
     </form>

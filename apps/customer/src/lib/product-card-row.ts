@@ -46,7 +46,7 @@ export function toCardRow(p: any, locale: "en" | "ar"): CardRow {
     nameEn: p.nameEn,
     nameAr: p.nameAr,
     imageUrl: p.images?.[0]?.url,
-    price: p.cardPrice?.amount,
+    price: p.sellableInChannel === false ? undefined : p.cardPrice?.amount,
     currency: p.cardPrice?.currency,
     vatRate: p.cardPrice?.vatRate,
     priceIsFrom: p.cardPrice?.isFrom === true,

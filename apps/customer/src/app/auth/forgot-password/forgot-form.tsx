@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Input, Button } from "@avenick/ui";
 import { AuthNotice, FormErrorSlot } from "../auth-shell";
@@ -25,6 +25,8 @@ export function ForgotForm({
   const t = identityCopy(locale).forgot;
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
 
@@ -56,7 +58,7 @@ export function ForgotForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" aria-label={t.formLabel}>
+    <form method="post" onSubmit={handleSubmit} className="space-y-4" aria-label={t.formLabel}>
       <Input
         id="forgot-email"
         name="email"
@@ -69,7 +71,7 @@ export function ForgotForm({
         required
       />
       <FormErrorSlot message={error} />
-      <Button type="submit" size="lg" className="w-full" loading={loading}>
+      <Button type="submit" disabled={!hydrated} size="lg" className="w-full" loading={loading}>
         {t.submit}
       </Button>
     </form>

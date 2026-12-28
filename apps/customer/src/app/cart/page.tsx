@@ -71,12 +71,7 @@ function lineNotice(
   if (item.vatRate == null || !Number.isFinite(item.vatRate) || item.vatRate < 0) {
     return { tone: "danger", key: "cart.notice.noVat", fallback: "VAT rate not recorded" };
   }
-  // summarizeCartCommercial filters falsy currencies out before it counts them,
-  // so a line with no currency at all is folded into whatever the other lines
-  // are priced in and never blocks the total. That silence is the reason it has
-  // to be said on the line: warning rather than danger, because the cart is
-  // still checkoutable and a danger pill beside an enabled button is a lie
-  // about which state the buyer is in.
+  // Identify the incomplete line as well as blocking the aggregate total.
   if (!item.currency) return { tone: "warning", key: "cart.notice.noCurrency", fallback: "Currency not recorded" };
   if (mixedCurrency) return { tone: "warning", key: "cart.notice.pricedIn", fallback: `Priced in ${item.currency}`, values: { currency: item.currency } };
   if (!item.channel) return { tone: "warning", key: "cart.notice.noChannel", fallback: "Sales channel not recorded" };
@@ -282,7 +277,7 @@ function CartLine({
       </Link>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="min-w-0">
             <h3 className="u-body font-medium">
               <Link href={href} className="u-focus line-clamp-2 rounded-nested text-ink-1 transition-colors duration-press ease-standard hover:text-primary-ink">
@@ -300,7 +295,7 @@ function CartLine({
               dashboard stat size. Money is ink, never indigo: the primary fill
               is reserved for the one action that commits the order. */}
           <PriceStack
-            className="shrink-0 items-end text-end"
+            className="shrink-0 items-start text-start sm:items-end sm:text-end"
             amount={lineMoney(item, item.unitPrice * item.qty, locale)}
             // One meta run under the figure rather than two stacked ones: the
             // unit price and the VAT rate are read together — "thirty dirhams
@@ -383,10 +378,8 @@ export default function CartPage() {
   // Computed once for the whole list: a line is only "the odd currency" or "the
   // odd channel" relative to the rest of the cart, so the test cannot live
   // inside the row.
-  // .filter(Boolean) matches summarizeCartCommercial, which drops falsy
-  // currencies before it counts them. Without it, one line missing a currency
-  // made the set size 2 and every OTHER line was labelled "Priced in AED" — a
-  // mixed-currency warning on a cart the summariser had just priced happily.
+  // Missing currencies have their own notice; do not label valid lines as
+  // mixed-currency merely because another line has no recorded currency.
   const mixedCurrency = new Set(items.map((i) => i.currency).filter(Boolean)).size > 1;
   const mixedChannel = new Set(items.map((i) => i.channel)).size > 1;
   const money = (value: number) => (summary.valid ? formatCurrency(value, summary.currency as never, locale) : "—");

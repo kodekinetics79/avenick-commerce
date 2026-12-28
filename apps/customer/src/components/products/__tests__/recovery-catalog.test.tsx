@@ -43,8 +43,17 @@ vi.mock("@avenick/database", () => ({
   TRENDING_WINDOW_DAYS: 7,
   getTrendingProducts: vi.fn(async () => []),
 }));
-vi.mock("@/lib/backend", () => ({
-  fetchBackendJson: (...args: unknown[]) => state.fetch(...args),
+vi.mock("@/lib/catalog-page-data", () => ({
+  readCatalogPage: async (input: { params: Record<string, unknown>; channel: "B2C" | "B2B"; currency?: string }) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(input.params)) {
+      if (value !== undefined && value !== null && value !== false) query.set(key, String(value));
+    }
+    // The public HTTP route omits the default sort; mirror that in the fixture.
+    if (query.get("sort") === "newest") query.delete("sort");
+    const result = await state.fetch(`/api/products?${query.toString()}`);
+    return { ...result, page: Number(input.params.page ?? 1), limit: Number(input.params.limit ?? 24) };
+  },
 }));
 vi.mock("@/lib/b2b-server", () => ({
   getServerB2BContext: async () => ({ company: { country: "SA" } }),

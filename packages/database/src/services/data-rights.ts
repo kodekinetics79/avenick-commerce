@@ -24,7 +24,7 @@ export interface UserDataExport {
   subjectId: string;
   user: unknown;
   addresses: unknown[];
-  orders: unknown[];
+  orders: Array<Prisma.OrderGetPayload<{ include: { items: true } }> & { scope: "personal" | "company" }>;
   supportTickets: unknown[];
   reviews: unknown[];
   notifications: unknown[];
@@ -47,7 +47,36 @@ export async function exportUserData(subjectId: string, actorId: string): Promis
       },
     }),
     db.address.findMany({ where: { userId: subjectId } }),
-    db.order.findMany({ where: { userId: subjectId }, include: { items: true } }),
+    // A placing user id does not grant enduring access to company records.
+    // Resolve membership in the order query itself so each export uses current
+    // authority. Keep this personal export limited to the subject's own orders;
+    // a company ledger export must not pull colleagues' PII into this file.
+    db.order.findMany({
+      where: {
+        userId: subjectId,
+        OR: [
+          { type: "B2C", companyId: null },
+          {
+            type: "B2B",
+            company: {
+              status: "ACTIVE",
+              deletedAt: null,
+              members: { some: {
+                userId: subjectId,
+                isActive: true,
+                role: { in: ["COMPANY_ADMIN", "COMPANY_BUYER", "COMPANY_APPROVER"] },
+                user: {
+                  status: "ACTIVE",
+                  deletedAt: null,
+                  role: { in: ["CONSUMER", "COMPANY_ADMIN", "COMPANY_BUYER", "COMPANY_APPROVER"] },
+                },
+              } },
+            },
+          },
+        ],
+      },
+      include: { items: true },
+    }),
     db.supportTicket.findMany({ where: { userId: subjectId } }),
     db.productReview.findMany({ where: { userId: subjectId } }),
     db.notification.findMany({ where: { userId: subjectId } }),
@@ -69,7 +98,7 @@ export async function exportUserData(subjectId: string, actorId: string): Promis
     subjectId,
     user,
     addresses,
-    orders,
+    orders: orders.map((order) => ({ ...order, scope: order.companyId === null ? "personal" : "company" })),
     supportTickets,
     reviews,
     notifications,

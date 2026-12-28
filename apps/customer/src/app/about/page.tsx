@@ -6,11 +6,14 @@ import { companyHeadquarters, formatAddress, gccOffices } from "@/lib/company";
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
-export const metadata = {
-  ...canonicalFor("/about"),
-  title: "About",
-  description: `What ${platformName()} is, how buying works, and who operates the platform.`,
-};
+export async function generateMetadata() {
+  const isAr = (await cookies()).get("AVENICK_LOCALE")?.value === "ar";
+  return {
+    ...canonicalFor("/about"),
+    title: isAr ? "عن المنصة" : "About",
+    description: isAr ? "ما تقوم به المنصة، وكيف يُقدَّم الطلب، ومن يشغّلها." : `What ${platformName()} is, how buying works, and who operates the platform.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 

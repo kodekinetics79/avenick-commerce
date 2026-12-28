@@ -170,6 +170,16 @@ run("multi-supplier RFQ commercial foundation", () => {
     };
   }
 
+  it("deduplicates personal invitation retries and their notification/audit side effects", async () => {
+    const input = { ...personalInput(), creationKey: `personal-retry-${stamp}` };
+    const [first, retry] = await Promise.all([createRFQ(input), createRFQ(input)]);
+    expect(retry.id).toBe(first.id);
+    expect(first).toMatchObject({ companyId: null, isPersonal: true, creationKey: null, buyerCreationKey: input.creationKey });
+    expect(await db.rFQSupplierInvitation.count({ where: { rfqId: first.id } })).toBe(2);
+    expect(await db.notification.count({ where: { data: { path: ["rfqId"], equals: first.id } } })).toBe(2);
+    expect(await db.auditLog.count({ where: { entityId: first.id, action: "CREATE" } })).toBe(1);
+  });
+
   it("personal invitations persist buyer provenance and stay outside company and legacy inboxes", async () => {
     const rfq = await createRFQ(personalInput());
     expect(rfq.companyId).toBeNull();
@@ -202,13 +212,13 @@ run("multi-supplier RFQ commercial foundation", () => {
     await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { buyerId: buyerBId } })).rejects.toThrow(/provenance/);
   });
 
-  it("personal creation rejects oversized, duplicate, inactive sellers, company scope, keys and invalid deadlines", async () => {
+  it("personal creation rejects oversized, duplicate, inactive sellers, company scope, invalid keys and invalid deadlines", async () => {
     const input = personalInput();
     for (const override of [
       { inviteSellerIds: [sellerAId, sellerBId, sellerCId, "fourth"] },
       { inviteSellerIds: [sellerAId, sellerAId] },
       { inviteSellerIds: ["missing"] },
-      { companyId }, { creationKey: "" }, { creationKey: "personal-key" },
+      { companyId }, { creationKey: "" }, { creationKey: "x".repeat(201) },
       { responseDueAt: new Date(0) }, { awardByAt: input.responseDueAt },
       { requiredBy: input.awardByAt },
     ]) await expect(createRFQ({ ...input, ...override })).rejects.toThrow();

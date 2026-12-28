@@ -184,7 +184,7 @@ export function CartDrawer({ completions, loadCompletions }: CartDrawerProps) {
 
   const footer = (
     <div className="flex w-full flex-col gap-2">
-      {destination.valid ? (
+      {summary.valid && destination.valid ? (
         <Button asChild variant="primary" size="lg" className="w-full">
           <Link href={destination.href} onClick={close}>
             {isPurchaseOrder ? t("drawer.purchaseOrder") : t("checkout")}

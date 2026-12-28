@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   company: vi.fn(),
   duplicate: vi.fn(),
   audit: vi.fn(),
+  locale: "en",
 }));
 vi.stubGlobal("React", React);
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
@@ -49,7 +50,12 @@ vi.mock("@/components/b2b/validated-form", () => ({
   ValidatedTextField: "input",
 }));
 vi.mock("@/components/b2b/i18n", () => ({
-  getB2B: async () => ({ t: (key: string) => key, f: { date: () => "date" }, locale: "en" }),
+  getB2B: async () => ({
+    t: mocks.locale === "ar"
+      ? (await vi.importActual<typeof import("@/components/b2b/messages")>("@/components/b2b/messages")).b2bT("ar")
+      : (key: string) => key,
+    f: { date: () => "date" }, locale: mocks.locale,
+  }),
 }));
 vi.mock("@/components/b2b/messages", () => ({ b2bT: () => (key: string) => key }));
 vi.mock("@/lib/backend", () => ({ backendUrl: vi.fn(), requestBaseUrl: vi.fn() }));
@@ -102,6 +108,7 @@ function form() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.locale = "en";
   mocks.auth.mockResolvedValue({ user: { id: "owner" }, authAt: at + 1 });
   mocks.member.mockResolvedValue(null);
   mocks.user.mockResolvedValue(user);
@@ -119,6 +126,19 @@ beforeEach(() => {
       auditLog: { createMany: mocks.audit },
     }),
   );
+});
+it("explains the information-requested company state in Arabic", async () => {
+  mocks.locale = "ar";
+  mocks.member.mockResolvedValue({ ...member, company: { ...member.company, status: "INFO_REQUESTED" } });
+  const visibleText = (node: ReactNode): string => Array.isArray(node)
+    ? node.map(visibleText).join(" ")
+    : React.isValidElement<{ children?: ReactNode }>(node)
+      ? visibleText(node.props.children)
+      : typeof node === "string" ? node : "";
+  const text = visibleText(await page());
+  expect(text).toContain("يلزم اتخاذ إجراء");
+  expect(text).not.toContain("Information needed");
+  expect(text).not.toContain("Complete company profile");
 });
 describe("registration page session cutoff", () => {
   it.each([at - 1, undefined])(

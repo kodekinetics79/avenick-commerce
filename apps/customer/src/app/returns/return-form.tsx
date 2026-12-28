@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Send } from "lucide-react";
 import { Button, Surface, Textarea } from "@avenick/ui";
+import { cn } from "@avenick/utils";
 import { createReturnRequest, type ReturnActionState } from "./actions";
 import {
   IDENTITY_CONTROL_CLASS,
@@ -19,7 +20,7 @@ interface OrderOption {
   currency: string;
   createdAt: string;
   summary: string;
-  items: Array<{ id: string; nameEn: string; quantity: number; total: number }>;
+  items: Array<{ id: string; nameEn: string; nameAr?: string | null; quantity: number; total: number }>;
 }
 
 /**
@@ -39,6 +40,8 @@ export function ReturnForm({ locale, orders }: { locale: IdentityLocale; orders:
   const t = accountCopy(locale).returns.form;
   const [state, setState] = useState<ReturnActionState>({});
   const [pending, setPending] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [orderId, setOrderId] = useState("");
   const selectedOrder = orders.find((order) => order.id === orderId);
 
@@ -64,6 +67,7 @@ export function ReturnForm({ locale, orders }: { locale: IdentityLocale; orders:
     <form action={handle} className="space-y-4">
       <IdentitySelect
         id="return-order"
+        disabled={!hydrated}
         name="orderId"
         label={t.order}
         required
@@ -100,7 +104,7 @@ export function ReturnForm({ locale, orders }: { locale: IdentityLocale; orders:
                   className="u-focus h-4 w-4 shrink-0 rounded-sm accent-primary"
                 />
                 <label htmlFor={`return-item-${item.id}`} className="u-body min-w-0 flex-1 text-ink-1">
-                  {item.nameEn}
+                  {locale === "ar" ? item.nameAr || item.nameEn : item.nameEn || item.nameAr}
                 </label>
                 <input
                   type="number"
@@ -109,9 +113,9 @@ export function ReturnForm({ locale, orders }: { locale: IdentityLocale; orders:
                   min={1}
                   max={item.quantity}
                   defaultValue={1}
-                  className={`${IDENTITY_CONTROL_CLASS} w-20 shrink-0 text-end`}
+                  className={cn(IDENTITY_CONTROL_CLASS, "w-20 shrink-0 text-end")}
                   style={{ height: "var(--control-h-sm)" }}
-                  aria-label={t.quantityFor(item.nameEn)}
+                  aria-label={t.quantityFor((locale === "ar" ? item.nameAr || item.nameEn : item.nameEn || item.nameAr) ?? "")}
                 />
               </div>
             ))}
@@ -148,7 +152,7 @@ export function ReturnForm({ locale, orders }: { locale: IdentityLocale; orders:
         )}
       </div>
 
-      <Button type="submit" loading={pending}>
+      <Button type="submit" disabled={!hydrated} loading={pending}>
         {pending ? (
           t.submitting
         ) : (

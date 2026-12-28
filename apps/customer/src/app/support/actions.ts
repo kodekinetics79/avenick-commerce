@@ -61,7 +61,7 @@ export async function createTicket(_prev: State, formData: FormData): Promise<St
 
     revalidatePath("/support");
     return { ok: true, message: result.message ?? m.submitted };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : m.failed };
+  } catch {
+    return { error: m.failed };
   }
 }

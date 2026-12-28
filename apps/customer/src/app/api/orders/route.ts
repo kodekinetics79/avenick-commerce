@@ -4,6 +4,9 @@ import { auth } from "@/lib/auth-instance";
 import {
   assertGenericCheckoutHasNoPurchaseOrder,
   secureCreateOrder,
+  ShippingZoneUnavailableError,
+  ShippingZoneAmbiguousError,
+  ShippingRateUnavailableError,
   finalizeInternalOrderPayment,
   db,
 } from "@avenick/database";
@@ -228,7 +231,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, data: orderResponse(order) });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Failed to create order";
-    const isBusinessError = /price|stock|unavailable|at least one item|account|company|purchase order|B2B|B2C|permitted|coupon|promotion|quantity|payment|idempotency/i.test(message);
+    const isBusinessError = e instanceof ShippingZoneUnavailableError
+      || e instanceof ShippingZoneAmbiguousError
+      || e instanceof ShippingRateUnavailableError
+      || /price|stock|unavailable|at least one item|account|company|purchase order|B2B|B2C|permitted|coupon|promotion|quantity|payment|idempotency|select a product variant/i.test(message);
     if (!isBusinessError) log.error("orders.create failed", e, { path: "/api/orders" });
     return NextResponse.json({ success: false, error: message }, { status: isBusinessError ? 409 : 500 });
   }

@@ -5,11 +5,14 @@ import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
-export const metadata = {
-  ...canonicalFor("/returns-policy"),
-  title: "Returns and refunds",
-  description: `${platformName()} returns and refunds policy — eligibility, the request process, and how refunds are issued.`,
-};
+export async function generateMetadata() {
+  const isAr = (await cookies()).get("AVENICK_LOCALE")?.value === "ar";
+  return {
+    ...canonicalFor("/returns-policy"),
+    title: isAr ? "الإرجاع واسترداد المبالغ" : "Returns and refunds",
+    description: isAr ? "ما يمكن إرجاعه، وكيف تقدّم طلب الإرجاع، ومن يتحمل الأجرة، وكيف تُردّ المبالغ." : `${platformName()} returns and refunds policy — eligibility, the request process, and how refunds are issued.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 

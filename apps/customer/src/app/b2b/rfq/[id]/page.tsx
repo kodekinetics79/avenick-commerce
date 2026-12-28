@@ -375,7 +375,7 @@ export default async function RFQDealLedgerPage(props: {
                           label: t("rfq.deal.unitNet"),
                           numeric: true,
                           render: (line) => (
-                            <Money amount={Number(line.unitPrice)} currency={quote.currency} />
+                            <Money amount={Number(line.unitPrice)} currency={quote.currency} unitPrice />
                           ),
                         },
                         {

@@ -51,6 +51,9 @@ const en = {
 
   /* ── Company profile completion ───────────────────────────────────────── */
   "companyComplete.eyebrow": "Company onboarding",
+  "status.info.description": "The platform administrator created this company record. Complete the missing legal details to send it for verification.",
+  "status.info.actionTitle": "Your action is required",
+  "status.info.actionBody": "Check the company name, registration, VAT, industry and size. The buyer workspace stays closed until an administrator verifies the completed profile.",
   "companyComplete.title": "Complete {company}",
   "companyComplete.status": "Information needed",
   "companyComplete.description":
@@ -895,6 +898,7 @@ const en = {
      ./action-i18n.ts. */
   "act.list.noCompany": "Sign in with a company account to create requisition lists.",
   "act.list.needName": "Give the list a name.",
+  "act.list.quantityInvalid": "Enter a whole quantity between 1 and 100,000.",
   "act.list.created": "The list “{name}” has been created.",
   "act.list.skuUnavailable":
     "{sku} is no longer available for B2B ordering, so it was not added to the list.",
@@ -923,6 +927,7 @@ const en = {
     "{email} has been added and shows as invited until they set a password. No invitation email was sent, because email delivery is not configured on this deployment.",
   "act.sites.adminOnly": "Only a company administrator can manage delivery sites.",
   "act.sites.required": "A site name, an address line and a city are all required.",
+  "act.sites.countryInvalid": "Choose a supported delivery country.",
   "act.sites.added": "“{label}” has been added as a delivery site.",
   "act.policies.adminOnly": "Only a company administrator can manage approval policies.",
   "act.policies.needName": "Give the policy a name.",
@@ -1190,6 +1195,9 @@ const ar: Record<B2BKey, string> = {
 
   /* ── Company profile completion ───────────────────────────────────────── */
   "companyComplete.eyebrow": "تهيئة حساب الشركة",
+  "status.info.description": "أنشأ مسؤول المنصة سجل هذه الشركة. أكمل البيانات القانونية الناقصة لإرسالها للتحقق.",
+  "status.info.actionTitle": "يلزم اتخاذ إجراء",
+  "status.info.actionBody": "تحقق من اسم الشركة والسجل التجاري والرقم الضريبي والقطاع والحجم. تبقى مساحة المشتريات مغلقة حتى يتحقق المسؤول من الملف المكتمل.",
   "companyComplete.title": "استكمال بيانات {company}",
   "companyComplete.status": "بيانات مطلوبة",
   "companyComplete.description":
@@ -1983,6 +1991,7 @@ const ar: Record<B2BKey, string> = {
   /* ── Server-action outcomes ────────────────────────────────────────────── */
   "act.list.noCompany": "سجّل الدخول بحساب شركة لإنشاء قوائم الطلب المتكرر.",
   "act.list.needName": "أعطِ القائمة اسمًا.",
+  "act.list.quantityInvalid": "أدخل كمية صحيحة بين 1 و100,000.",
   "act.list.created": "أُنشئت القائمة «{name}».",
   "act.list.skuUnavailable": "لم يعد {sku} متاحًا للطلب عبر حسابات الأعمال، فلم يُضَف إلى القائمة.",
   "act.list.itemAdded": "أُضيف {name} إلى القائمة.",
@@ -2010,6 +2019,7 @@ const ar: Record<B2BKey, string> = {
     "أُضيف {email} ويظهر بحالة «مدعو» حتى يعيّن كلمة مرور. لم تُرسَل رسالة دعوة لأن إرسال البريد غير مهيّأ في هذا النشر.",
   "act.sites.adminOnly": "لا يستطيع إدارة مواقع التسليم إلا مدير الشركة.",
   "act.sites.required": "اسم الموقع وسطر العنوان والمدينة مطلوبة جميعًا.",
+  "act.sites.countryInvalid": "اختر دولة تسليم مدعومة.",
   "act.sites.added": "أُضيف «{label}» موقعَ تسليم.",
   "act.policies.adminOnly": "لا يستطيع إدارة سياسات الاعتماد إلا مدير الشركة.",
   "act.policies.needName": "أعطِ السياسة اسمًا.",

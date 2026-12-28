@@ -37,11 +37,43 @@ export interface CreateRFQInput {
   items: Array<{ nameEn: string; quantity: number; notes?: string; productId?: string }>;
 }
 
+/** Omitted deadlines represent server defaults, not a new intent on each retry.
+ * Catalogue names are resolved by the server and are not buyer intent.
+ */
+function personalRfqFingerprint(input: CreateRFQInput): string {
+  const canonical = JSON.stringify({
+    buyerId: input.buyerId, isPersonal: true, currency: input.currency ?? "AED",
+    notes: input.notes?.trim() || null, requiredBy: input.requiredBy?.toISOString() ?? null,
+    responseDueAt: input.responseDueAt?.toISOString() ?? null, awardByAt: input.awardByAt?.toISOString() ?? null,
+    sellers: [...(input.inviteSellerIds ?? [])].sort(),
+    items: input.items.map((item) => ({ productId: item.productId ?? null,
+      nameEn: item.productId ? null : item.nameEn.trim(), quantity: item.quantity, notes: item.notes?.trim() || null,
+    })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+  });
+  return bytesToHex(sha256(new TextEncoder().encode(canonical)));
+}
+
+/** Read an existing identity before mutable catalogue validation at API boundaries.
+ * Creation still repeats this check under its transaction lock, so this read
+ * is an optimization, never the uniqueness fence.
+ */
+export async function findPersonalRfqCreationReplay(input: CreateRFQInput, client: Pick<Prisma.TransactionClient, "rFQRequest"> = db) {
+  const creationKey = input.creationKey?.trim();
+  if (input.companyId || !creationKey) return null;
+  const existing = await client.rFQRequest.findUnique({
+    where: { buyerId_buyerCreationKey: { buyerId: input.buyerId, buyerCreationKey: creationKey } },
+    include: { items: true },
+  });
+  if (existing) assertMatchingIdempotencyFingerprint(existing.requestFingerprint, personalRfqFingerprint(input));
+  return existing;
+}
+
 export async function createRFQ(input: CreateRFQInput) {
   if (input.items.length === 0) throw new Error("An RFQ must contain at least one item");
   const creationKey = input.creationKey?.trim();
-  if (input.creationKey !== undefined && !input.companyId) throw new Error("An RFQ creation key requires company scope");
-  if (creationKey && creationKey.length > 200) throw new Error("RFQ creation key is limited to 200 characters");
+  if (input.creationKey !== undefined && (!creationKey || input.creationKey.length > 200)) {
+    throw new Error("A bounded RFQ creation key is required");
+  }
 
   if (input.inviteSellerIds !== undefined && input.companyId) throw new Error("Personal invitations cannot use company scope");
   if (!input.companyId) {
@@ -52,8 +84,15 @@ export async function createRFQ(input: CreateRFQInput) {
     }
     const responseDueAt = input.responseDueAt ?? new Date(Date.now() + 7 * 86_400_000);
     const awardByAt = input.awardByAt ?? new Date(responseDueAt.getTime() + 7 * 86_400_000);
-    validateInvitedRFQRequirements({ ...input, responseDueAt, awardByAt });
+    const requestFingerprint = creationKey ? personalRfqFingerprint(input) : null;
     return db.$transaction(async (tx) => {
+      if (creationKey) {
+        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`personal-rfq-create:${JSON.stringify([input.buyerId, creationKey])}`}))`);
+        const existing = await findPersonalRfqCreationReplay(input, tx);
+        if (existing) return existing;
+      }
+      // Replays do not revalidate elapsed deadlines or mutable catalogue facts.
+      validateInvitedRFQRequirements({ ...input, responseDueAt, awardByAt });
       const sellers = await tx.sellerProfile.findMany({
         where: { ...PERSONAL_RFQ_PUBLIC_SELLER, id: { in: sellerIds } },
         select: { id: true, userId: true },
@@ -67,6 +106,7 @@ export async function createRFQ(input: CreateRFQInput) {
       const rfq = await tx.rFQRequest.create({
         data: {
           rfqNumber: generateRfqNumber(), buyerId: input.buyerId, companyId: null, isPersonal: true,
+          buyerCreationKey: creationKey, requestFingerprint,
           status: "SUBMITTED", currency: input.currency ?? "AED", notes: input.notes?.trim() || null,
           responseDueAt, awardByAt, expiresAt: awardByAt, requiredBy: input.requiredBy,
           items: { create: input.items.map((item) => ({ ...item, nameEn: item.nameEn.trim(), notes: item.notes?.trim() || null })) },

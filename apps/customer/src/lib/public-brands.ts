@@ -12,6 +12,7 @@ const PUBLICLY_VISIBLE = {
   status: "ACTIVE",
   deletedAt: null,
   isPubliclyDiscoverable: true,
+  seller: { is: { deletedAt: null, status: "ACTIVE" } },
 } as const;
 
 export interface PublicBrand {

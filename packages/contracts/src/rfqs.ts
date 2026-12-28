@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { IdempotencyKeySchema } from "./orders";
+
+/** Required for cookie/browser creation; omitted only by legacy bearer clients. */
+export const CreateRfqHeadersSchema = z.object({ "idempotency-key": IdempotencyKeySchema.optional() });
 
 import { CurrencySchema, RfqStatusSchema } from "./enums";
 import { IdSchema, MoneySchema, TimestampSchema } from "./primitives";

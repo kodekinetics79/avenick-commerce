@@ -522,10 +522,10 @@ export function buildOpenApiDocument() {
     tags: ["rfqs"],
     summary: "Ask for a quote",
     description:
-      "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. Optionally invite 1–3 distinct public marketplace sellers from GET /v1/rfqs/sellers. Company scope and creation keys are not accepted. Invitation requests default to a response deadline in seven days and an award deadline seven days later; expiresAt equals awardByAt.",
+      "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. Optionally invite 1–3 distinct public marketplace sellers from GET /v1/rfqs/sellers. Company scope is not accepted. Idempotency-Key (1–128 characters) is required for cookie/browser creation and optional only for legacy bearer clients. A matching buyer/key/intent returns the original RFQ; changed intent returns 409. Keyless legacy calls have no retry guarantee. Invitation requests default to a response deadline in seven days and an award deadline seven days later; expiresAt equals awardByAt.",
     security,
-    request: { body: json(CreateRfqRequestSchema, "The lines, the currency to be quoted in, and when they are needed.") },
-    responses: { 200: ok(RfqDetail, "The submitted request."), ...errorResponses([400, 401, 404, 429]) },
+    request: { headers: z.object({ "Idempotency-Key": IdempotencyKeySchema.optional() }), body: json(CreateRfqRequestSchema, "The lines, the currency to be quoted in, and when they are needed.") },
+    responses: { 200: ok(RfqDetail, "The submitted request or original retry result."), ...errorResponses([400, 401, 404, 409, 429]) },
   });
 
   registry.registerPath({

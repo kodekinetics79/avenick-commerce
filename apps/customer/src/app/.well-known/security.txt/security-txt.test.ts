@@ -15,8 +15,13 @@ describe("security.txt", () => {
     expect(body).toMatch(/Expires: \d{4}-\d{2}-\d{2}T/);
   });
 
-  it("fails closed when nobody is configured to receive reports", async () => {
+  it("keeps a valid reporting route when no support mailbox is configured", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPPORT_EMAIL", "");
-    expect((await GET()).status).toBe(404);
+    vi.stubEnv("NEXT_PUBLIC_CUSTOMER_PORTAL_URL", "https://shop.example.test");
+    const response = await GET();
+    const body = await response.text();
+    expect(response.status).toBe(200);
+    expect(body).toContain("Contact: https://shop.example.test/support");
+    expect(body).toMatch(/Expires: \d{4}-\d{2}-\d{2}T/);
   });
 });

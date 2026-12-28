@@ -8,11 +8,14 @@ import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 import { CookieSettingsButton } from "@/components/legal/cookie-consent";
 
-export const metadata = {
-  ...canonicalFor("/cookies"),
-  title: `Cookies Policy`,
-  description: `${platformName()} cookies policy, user tracking management, and data settings.`,
-};
+export async function generateMetadata() {
+  const isAr = (await cookies()).get("AVENICK_LOCALE")?.value === "ar";
+  return {
+    ...canonicalFor("/cookies"),
+    title: isAr ? "سياسة ملفات تعريف الارتباط" : `Cookies Policy`,
+    description: isAr ? "يوضح هذا الدليل ما تخزنه المنصة في متصفحكم ولماذا." : `${platformName()} cookies policy, user tracking management, and data settings.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 

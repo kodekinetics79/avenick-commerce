@@ -296,6 +296,43 @@ afterEach(async () => {
 });
 
 integrationSuite()("b2b-purchase-orders RFQ continuation and delivery snapshots", () => {
+  it("deduplicates concurrent catalog creation and rejects changed intent before repricing", async () => {
+    const f = await fixture();
+    const input = { companyId: f.company.id, requesterId: f.buyer.id, currency: "AED" as const,
+      items: [{ productId: f.product.id, quantity: 2 }], creationKey: "catalog-retry", deliverySiteId: f.site.id };
+    const rows = await Promise.all([createGovernedPurchaseOrder(input), createGovernedPurchaseOrder(input)]);
+    expect(rows[0].id).toBe(rows[1].id);
+    expect(await db.purchaseOrder.count({ where: { companyId: f.company.id } })).toBe(1);
+    for (const change of [ { currency: "USD" as const }, { items: [{ productId: f.product.id, quantity: 3 }] },
+      { requiredDate: new Date("2028-01-01") }, { deliverySiteId: f.foreignSite.id }, { notes: "changed" } ]) {
+      await expect(createGovernedPurchaseOrder({ ...input, ...change })).rejects.toThrow("Idempotency-Key was already used for a different request");
+    }
+    const normalized = await createGovernedPurchaseOrder({ ...input, items: [
+      { productId: f.product.id, quantity: 1 }, { productId: f.product.id, quantity: 1 }] });
+    expect(normalized.id).toBe(rows[0].id);
+    const other = await createGovernedPurchaseOrder({ ...input, requesterId: f.admin.id });
+    expect(other.id).not.toBe(rows[0].id);
+    await createGovernedApprovalPolicy({ companyId: f.company.id, actorId: f.admin.id,
+      name: "Policy changed after creation", currency: "AED", thresholdAmount: 1, approverRole: "COMPANY_ADMIN" });
+    const afterPolicy = await createGovernedPurchaseOrder(input);
+    expect(afterPolicy).toMatchObject({ id: rows[0].id, status: "PENDING_APPROVAL" });
+    await f.approve(rows[0].id);
+    const order = await f.place(rows[0].id);
+    const replay = await f.place(rows[0].id);
+    expect(replay.id).toBe(order.id);
+    expect(await db.order.count({ where: { purchaseOrderId: rows[0].id } })).toBe(1);
+    await db.productPrice.updateMany({ where: { productId: f.product.id }, data: { isActive: false } });
+    expect((await createGovernedPurchaseOrder(input)).id).toBe(rows[0].id);
+    await db.productPrice.updateMany({ where: { productId: f.product.id }, data: { isActive: true } });
+    await db.companyMember.update({ where: { userId: f.buyer.id }, data: { companyId: f.foreignSite.companyId! } });
+    const otherCompanyInput = { ...input, companyId: f.foreignSite.companyId!, deliverySiteId: f.foreignSite.id };
+    const otherCompany = await createGovernedPurchaseOrder(otherCompanyInput);
+    expect(otherCompany.id).not.toBe(rows[0].id);
+    await expect(createGovernedPurchaseOrder(input)).rejects.toThrow("An active current company membership is required");
+    await db.companyMember.update({ where: { userId: f.buyer.id }, data: { isActive: false } });
+    await expect(createGovernedPurchaseOrder(otherCompanyInput)).rejects.toThrow("An active current company membership is required");
+  });
+
   it("awards into the approvals queue with buyer membership and full negotiated provenance, then places without catalog prices", async () => {
     const f = await fixture({ spendLimit: 10, policy: true, fractionalPrices: true });
     const { purchaseOrder: po } = await f.award(f.site.id);

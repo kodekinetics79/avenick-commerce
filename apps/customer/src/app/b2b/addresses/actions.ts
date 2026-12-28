@@ -8,7 +8,7 @@ import { actionT } from "@/components/b2b/action-i18n";
 const COUNTRIES = ["AE", "SA", "QA", "KW", "OM", "BH"] as const;
 
 export async function createAddress(_prev: B2BActionState, formData: FormData): Promise<B2BActionState> {
-  const t = actionT();
+  const t = await actionT();
   const ctx = await getB2BContext();
   if (!ctx || ctx.member.role !== "COMPANY_ADMIN") return { error: t("act.sites.adminOnly") };
 
@@ -20,6 +20,7 @@ export async function createAddress(_prev: B2BActionState, formData: FormData): 
   const postalCode = String(formData.get("postalCode") ?? "").trim() || null;
 
   if (!label || !line1 || !city) return { error: t("act.sites.required") };
+  if (!COUNTRIES.includes(country)) return { error: t("act.sites.countryInvalid") };
 
   const existing = await db.address.count({ where: { companyId: ctx.companyId } });
   await db.address.create({
@@ -29,7 +30,7 @@ export async function createAddress(_prev: B2BActionState, formData: FormData): 
       line1,
       line2,
       city,
-      country: COUNTRIES.includes(country) ? country : "AE",
+      country,
       postalCode,
       isDefault: existing === 0, // first site becomes the default
     },

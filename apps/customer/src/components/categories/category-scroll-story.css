@@ -26,7 +26,7 @@
 .category-scroll-arrow { position: absolute; inset-inline-end: 1.3rem; top: 1.3rem; color: hsl(var(--ink-3)); }
 .category-scroll-step { display: flex; align-items: center; min-height: 65vh; padding-block: 3rem; }
 .category-scroll-step-inner { position: relative; min-width: 0; max-width: 30rem; }
-.category-scroll-number { display: block; margin-block-end: 1.5rem; color: hsl(var(--brass)); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.category-scroll-number { display: block; margin-block-end: 1.5rem; color: hsl(var(--brass-ink)); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .category-scroll-icon { width: 2.4rem; height: 2.4rem; margin-block-end: 1.5rem; stroke-width: 1.2; color: hsl(var(--primary-ink)); }
 .category-scroll-step h3 { font-size: clamp(1.8rem, 3.5vw, 3.5rem); letter-spacing: -.035em; font-weight: 600; line-height: 1.12; text-wrap: balance; }
 .category-scroll-step p { margin-block-start: 1.3rem; font-size: clamp(1rem, 1.4vw, 1.15rem); line-height: 1.8; color: hsl(var(--ink-2)); }
@@ -34,7 +34,11 @@
 @media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
   .category-scroll-story[data-scroll-story="active"] .category-scroll-model { transform: translateY(calc(var(--story-progress) * -30px)) scale(calc(.9 + var(--story-progress) * .18)); }
   .category-scroll-story[data-scroll-story="active"] .category-scroll-orbit { transform: rotateX(58deg) rotateZ(calc(-25deg + var(--story-progress) * 90deg)); }
-  .category-scroll-story[data-scroll-story="active"] .category-scroll-step-inner { opacity: .48; transform: translateY(28px); transition: opacity .55s ease, transform .7s cubic-bezier(.22, 1, .36, 1); }
+  /* Opacity is a contrast operation, not a motion flourish. Dimming static
+     copy by more than half put 11–18px text below 4.5:1 on the paper ground.
+     Depth alone communicates the active step; the opacity floor is .82 so
+     every step stays readable at every scroll position. */
+  .category-scroll-story[data-scroll-story="active"] .category-scroll-step-inner { opacity: .82; transform: translateY(28px); transition: opacity .55s ease, transform .7s cubic-bezier(.22, 1, .36, 1); }
   .category-scroll-story[data-scroll-story="active"] .category-scroll-step[data-current="true"] .category-scroll-step-inner { opacity: 1; transform: translateY(0); }
 }
 
@@ -100,7 +104,8 @@
 
 .category-scroll-ad-slide[data-active="false"] { pointer-events: none; }
 
-.category-scroll-ad-image { position: relative; display: block; width: 100%; }
+.category-scroll-ad-image { position: relative; display: block; width: 100%; height: 100%; }
+.category-scroll-ad-image img { object-fit: contain; }
 
 .category-scroll-ad-content {
   display: grid;

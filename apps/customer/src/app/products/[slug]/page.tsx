@@ -1,5 +1,6 @@
 "use client";
 
+import { storefrontSearchParams, type StorefrontSearchParams } from "@/lib/storefront-search-params";
 import { notFound, useRouter } from "next/navigation";
 import Link from "next/link";
 import * as React from "react";
@@ -116,10 +117,10 @@ export default function ProductPage({
   searchParams: searchParamsPromise,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ currency?: string; b2b?: string; variantId?: string; qty?: string }>;
+  searchParams: Promise<StorefrontSearchParams>;
 }) {
   const params = React.use(paramsPromise);
-  const searchParams = React.use(searchParamsPromise);
+  const searchParams = storefrontSearchParams(React.use(searchParamsPromise));
   const t = useTranslations("pdp");
   const tc = useTranslations("catalogue");
   const te = useTranslations("errorPage");
@@ -460,12 +461,14 @@ export default function ProductPage({
   const images = ((p.images as GalleryImage[]) ?? []).filter((image) => !!image?.url);
   const variants = p.variants ?? [];
   const isB2B = searchParams.b2b === "true";
+  const channelEnabled = isB2B ? p.isB2BEnabled === true : p.isB2CEnabled === true;
   const selection = resolveStorefrontSelection(
     p,
     selectedVariantId,
     qty,
     searchParams.currency?.toUpperCase() ?? defaultStorefrontCurrency(),
   );
+  const canBuy = channelEnabled && !!selection;
   const seller = p.seller as ProductSeller | undefined;
   const brand = p.brand as { nameEn?: string; nameAr?: string | null } | null | undefined;
   const inStock = selection?.inStock === true;
@@ -541,7 +544,7 @@ export default function ProductPage({
     : null;
   // The catalogue's normal state — no price row in this view at all — as
   // opposed to a null selection over bands that do exist. See quoteOnlyAction.
-  const quoteAction = quoteOnlyAction(p, selectedVariantId, !!selection);
+  const quoteAction = quoteOnlyAction(p, selectedVariantId, !!selection, channelEnabled);
   const request = quoteAction && rfqHref ? { href: rfqHref, action: quoteAction } : null;
   // The phone bar follows the buyer down the page, so it must never follow them
   // with a control that cannot be pressed. A quote-only product offers its
@@ -600,7 +603,7 @@ export default function ProductPage({
   ];
 
   const addToCart = () => {
-    if (!selection) return;
+    if (!canBuy || !selection) return;
     addItem({
       ...toStorefrontCartLine(p, selection, qty, isB2B ? "B2B" : "B2C", images[0]?.url),
       priceTiered,
@@ -628,7 +631,7 @@ export default function ProductPage({
       qty={qty}
       moq={moq}
       maxQty={selection?.availableQty ?? 0}
-      canBuy={!!selection}
+      canBuy={canBuy}
       inStock={inStock}
       added={added}
       addedToken={addedToken}
@@ -895,7 +898,7 @@ export default function ProductPage({
                   as a single instrument rather than three stacked cards. */}
               <div ref={buyBoxRef}>
                 <PricePanel
-                  selection={selection}
+                  selection={channelEnabled ? selection : null}
                   currency={displayCurrency}
                   locale={locale}
                   qty={qty}
@@ -1235,7 +1238,7 @@ export default function ProductPage({
           className="flex items-center gap-3 rounded-none border-x-0 border-b-0 px-4 py-3"
         >
           <div className="min-w-0">
-            {selection ? (
+            {canBuy && selection ? (
               <PriceStack
                 rank="card"
                 amount={formatCurrency(
@@ -1268,7 +1271,7 @@ export default function ProductPage({
               size="lg"
               variant="primary"
               className="ms-auto min-w-[9rem] flex-1"
-              disabled={!inStock || !selection || !buyBarVisible}
+              disabled={!inStock || !canBuy || !buyBarVisible}
               tabIndex={buyBarVisible ? undefined : -1}
               onClick={addToCart}
             >

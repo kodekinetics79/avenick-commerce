@@ -3,6 +3,7 @@ import { db } from "../index";
 import { secureCreateOrder } from "./secure-checkout";
 import { finalizeInternalOrderPayment } from "./payments";
 import {
+  assertMatchingIdempotencyFingerprint,
   approvalSnapshotsMatch,
   buildApprovalDecisionSnapshot,
   canonicalOrderRequest,
@@ -448,6 +449,17 @@ export async function setGovernedApprovalPolicyActive(input: {
   });
 }
 
+/** Includes actor and company, and uses the order helper's normalized line multiset. */
+export function catalogPurchaseOrderFingerprint(input: {
+  companyId: string; requesterId: string; currency: Currency; items: PurchaseOrderLineInput[];
+  notes?: string; requiredDate?: Date; deliverySiteId?: string;
+}): string {
+  return canonicalOrderRequest({ ...input, type: "CATALOG_PO", paymentMethod: "",
+    shippingAddress: { companyId: input.companyId, requesterId: input.requesterId,
+      requiredDate: input.requiredDate?.toISOString() ?? "", deliverySiteId: input.deliverySiteId ?? "" },
+  });
+}
+
 export async function createGovernedPurchaseOrder(input: {
   companyId: string;
   requesterId: string;
@@ -457,10 +469,19 @@ export async function createGovernedPurchaseOrder(input: {
   notes?: string;
   requiredDate?: Date;
   deliverySiteId?: string;
+  creationKey?: string;
+  requestFingerprint?: string;
   /** Deterministic seam after company and requester commerce locks are held. */
   afterGovernanceLocks?: () => Promise<void>;
 }) {
-  const priced = await pricePOLines(input.currency, input.items);
+  const creationKey = input.creationKey?.trim();
+  if (input.creationKey !== undefined && (!creationKey || input.creationKey.length > 128)) {
+    throw new Error("A bounded purchase order creation key is required");
+  }
+  const requestFingerprint = creationKey ? catalogPurchaseOrderFingerprint(input) : null;
+  if (input.requestFingerprint !== undefined) {
+    assertMatchingIdempotencyFingerprint(input.requestFingerprint, requestFingerprint ?? "");
+  }
 
   const stamp = Date.now().toString(36).toUpperCase().slice(-6);
   const random = Math.floor(100 + Math.random() * 900);
@@ -476,6 +497,19 @@ export async function createGovernedPurchaseOrder(input: {
       companyId: input.companyId,
       actorId: input.requesterId,
     });
+    // A replay still requires a current active company actor, but does not
+    // reprice or rerun policy approval against the already-created PO.
+    if (creationKey) {
+      const existing = await tx.purchaseOrder.findUnique({
+        where: { companyId_requesterId_creationKey: { companyId: input.companyId, requesterId: input.requesterId, creationKey } },
+        include: { items: true },
+      });
+      if (existing) {
+        assertMatchingIdempotencyFingerprint(existing.requestFingerprint, requestFingerprint!);
+        return existing;
+      }
+    }
+    const priced = await pricePOLines(input.currency, input.items, tx);
     const requesterSpendLimit = requester.spendLimit == null ? null : Number(requester.spendLimit);
     // Resolve again under the company policy lock so creation cannot race a
     // policy mutation and accidentally auto-approve under stale rules.
@@ -496,6 +530,7 @@ export async function createGovernedPurchaseOrder(input: {
         poNumber,
         companyId: input.companyId,
         requesterId: input.requesterId,
+        creationKey, requestFingerprint,
         status: lockedNeedsApproval ? "PENDING_APPROVAL" : "APPROVED",
         currency: input.currency,
         total: priced.gross,

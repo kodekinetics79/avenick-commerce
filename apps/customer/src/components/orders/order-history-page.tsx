@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth-instance";
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { db, type OrderStatus } from "@avenick/database";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -111,7 +112,9 @@ export async function OrderHistoryPage({
 }) {
   const searchParams = await searchParamsPromise;
   const session = await auth();
-  if (!session?.user?.id) redirect("/login");
+  if (!session?.user?.id || !(await hasDurableCustomerSession(session))) {
+    redirect(`/login?callbackUrl=${encodeURIComponent(scope === "company" ? "/b2b/orders" : "/account/orders")}`);
+  }
 
   const company = scope === "company" ? await getServerB2BContext() : null;
   if (scope === "company" && !company) redirect("/b2b/register");
@@ -285,7 +288,7 @@ export async function OrderHistoryPage({
                       {preview.map((item, i) => (
                         <span key={i}>
                           {i > 0 && <span className="text-ink-3"> · </span>}
-                          {item.nameEn}
+                          {locale === "ar" ? item.nameAr || item.nameEn : item.nameEn || item.nameAr}
                           {item.quantity > 1 && (
                             <span className="u-meta ms-1 text-ink-3">×{item.quantity}</span>
                           )}

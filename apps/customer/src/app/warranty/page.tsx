@@ -5,11 +5,14 @@ import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell
 import { platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
-export const metadata = {
-  ...canonicalFor("/warranty"),
-  title: "Warranty claims",
-  description: `${platformName()} warranty claims — who honours a warranty, what to send, and how a claim is handled.`,
-};
+export async function generateMetadata() {
+  const isAr = (await cookies()).get("AVENICK_LOCALE")?.value === "ar";
+  return {
+    ...canonicalFor("/warranty"),
+    title: isAr ? "مطالبات الضمان" : "Warranty claims",
+    description: isAr ? "من يلتزم بالضمان في هذا السوق، وما تحتاجه المطالبة، وكيف تُعالج." : `${platformName()} warranty claims — who honours a warranty, what to send, and how a claim is handled.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 

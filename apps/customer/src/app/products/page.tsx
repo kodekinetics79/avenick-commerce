@@ -1,4 +1,6 @@
+import { storefrontSearchParams, type StorefrontSearchParams } from "@/lib/storefront-search-params";
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -34,7 +36,6 @@ import {
   MOQ_CEILINGS,
   RATING_CHOICES,
   appliedCatalogFilters,
-  catalogApiQuery,
   catalogHref,
   formatRatingFloor,
   parseCatalogFilters,
@@ -46,12 +47,13 @@ import { categoryIcon } from "@/components/products/category-icon";
 import { ProductCard, type ProductCardPriceBand } from "@/components/products/product-card";
 import { ProductGrid, ProductGridSkeleton } from "@/components/products/product-grid";
 import { SortSelect } from "@/components/products/sort-select";
-import { fetchBackendJson } from "@/lib/backend";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
 import { browseAllHref } from "@/lib/catalog-navigation";
 import { categoryLabel } from "@/lib/catalog-categories";
 import { toCatalogListDto } from "@/lib/catalog-list-dto";
+import { catalogServiceQuery } from "@/lib/catalog-page-query";
+import { readCatalogPage } from "@/lib/catalog-page-data";
 import { findCategory, type CategoryNode } from "@/lib/category-tree";
 import { toCardRow, type CardRow } from "@/lib/product-card-row";
 import { readPublicBrands, type PublicBrand } from "@/lib/public-brands";
@@ -80,9 +82,9 @@ import { listingCanonicalFor, NOINDEX_FOLLOW } from "@/lib/page-metadata";
 // Search queries stay noindex. Valid category/brand listings and each page of
 // their results retain their own canonical URL; tracking and sort are omitted.
 export async function generateMetadata(props: {
-  searchParams: Promise<SearchParams>;
+  searchParams: Promise<SearchParams | StorefrontSearchParams>;
 }): Promise<Metadata> {
-  const searchParams = await props.searchParams;
+  const searchParams = storefrontSearchParams({ ...await props.searchParams });
   const t = await getTranslations("catalogue");
   if (searchParams.search) {
     return { title: t("title.search", { query: searchParams.search }), robots: NOINDEX_FOLLOW };
@@ -472,7 +474,9 @@ async function ProductGridSection({ searchParams }: { searchParams: SearchParams
   const currency =
     searchParams.currency?.toUpperCase() ??
     (context ? companyCurrencyForCountry(context.company.country) : undefined);
-  const page = Math.max(1, parseInt(searchParams.page ?? "1", 10));
+  const requestedPage = Number(searchParams.page);
+  const page = Number.isInteger(requestedPage) && requestedPage > 0
+    ? Math.min(requestedPage, 100_000) : 1;
   const limit = 24;
   // Parsed once, from the URL, by the same function the panel uses — so a filter
   // the panel draws as active and a filter the query actually applies cannot
@@ -480,10 +484,10 @@ async function ProductGridSection({ searchParams }: { searchParams: SearchParams
   // nowhere.
   const filters = parseCatalogFilters(searchParams);
   const applied = appliedCatalogFilters(filters);
-  const qs = catalogApiQuery(filters, {
+  const serviceQuery = catalogServiceQuery(filters, {
     page,
     limit,
-    b2b: wantsB2B,
+    wantsB2B,
     currency,
     search: searchParams.search,
   });
@@ -491,12 +495,11 @@ async function ProductGridSection({ searchParams }: { searchParams: SearchParams
   // have no dependency, and serialising them would add the signal's round
   // trips to the time this section spends as a skeleton.
   const [{ products, totalPages, total, search }, lead] = await Promise.all([
-    fetchBackendJson<{
-      products: any[];
-      total: number;
-      totalPages: number;
-      search: CatalogSearchOutcome;
-    }>(`/api/products?${qs.toString()}`),
+    readCatalogPage({
+      params: serviceQuery,
+      channel: wantsB2B ? "B2B" : "B2C",
+      ...(currency ? { currency } : {}),
+    }),
     loadCatalogueLead(filters, searchParams.search, {
       locale: cardLocale,
       wantsB2B,
@@ -504,6 +507,12 @@ async function ProductGridSection({ searchParams }: { searchParams: SearchParams
       page,
     }),
   ]);
+
+  // A stale page bookmark must not describe a populated result set as empty.
+  if (total > 0 && totalPages > 0 && page > totalPages) {
+    const query = new URLSearchParams({ ...searchParams, page: String(totalPages) });
+    redirect(`/products?${query}`);
+  }
 
   // The catalog service REFUSES a term below the name-search floor rather than
   // running it — see MIN_CATALOG_SEARCH_LENGTH. It returns zero rows, and
@@ -700,7 +709,7 @@ async function ProductGridSection({ searchParams }: { searchParams: SearchParams
               nameEn={p.nameEn}
               nameAr={p.nameAr}
               imageUrl={p.images?.[0]?.url}
-              price={p.cardPrice?.amount}
+              price={p.sellableInChannel === false ? undefined : p.cardPrice?.amount}
               currency={p.cardPrice?.currency}
               vatRate={p.cardPrice?.vatRate}
               priceIsFrom={p.cardPrice?.isFrom === true}
@@ -1200,8 +1209,8 @@ async function categoryHeading(slug: string): Promise<string> {
   return t("category.eyebrow");
 }
 
-export default async function ProductsPage(props: { searchParams: Promise<SearchParams> }) {
-  const searchParams = await props.searchParams;
+export default async function ProductsPage(props: { searchParams: Promise<SearchParams | StorefrontSearchParams> }) {
+  const searchParams = storefrontSearchParams({ ...await props.searchParams });
   const t = await getTranslations("catalogue");
 
   // The search heading says "Search:", not "Results for". This component runs

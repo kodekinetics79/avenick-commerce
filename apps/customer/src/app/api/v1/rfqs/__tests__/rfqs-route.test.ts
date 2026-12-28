@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   findUniqueUser: vi.fn(),
   findManyProducts: vi.fn(),
   createRFQ: vi.fn(),
+  findReplay: vi.fn(),
   getRFQsForBuyer: vi.fn(),
   getRFQForBuyer: vi.fn(),
   decideRFQ: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("@avenick/database", () => ({
   db: { user: { findUnique: mocks.findUniqueUser }, product: { findMany: mocks.findManyProducts } },
   PUBLIC_CATALOG_SELLER: { is: { deletedAt: null, status: "ACTIVE" } },
   createRFQ: mocks.createRFQ,
+  findPersonalRfqCreationReplay: mocks.findReplay,
   getRFQsForBuyer: mocks.getRFQsForBuyer,
   getRFQForBuyer: mocks.getRFQForBuyer,
   decideRFQ: mocks.decideRFQ,
@@ -83,7 +85,7 @@ function get(path: string) {
 function send(path: string, body: unknown) {
   return new NextRequest(`https://customer.test${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "Idempotency-Key": "rfq-route-test" },
     body: JSON.stringify(body),
   });
 }
@@ -110,11 +112,23 @@ beforeEach(() => {
   mocks.getRFQsForBuyer.mockResolvedValue([listRow()]);
   mocks.getRFQForBuyer.mockResolvedValue(detailRow());
   mocks.listPersonalRfqSellers.mockResolvedValue([{ id: "seller_a", businessNameEn: "Public supplier" }]);
+  mocks.findReplay.mockResolvedValue(null);
   mocks.createRFQ.mockResolvedValue({ id: "rfq_1" });
   mocks.findManyProducts.mockResolvedValue([{ id: "prod_1", nameEn: "OPC Portland Cement 50kg" }]);
 });
 
 describe("who may use the quote journey", () => {
+  it.each(["SELLER_OWNER", "SELLER_STAFF", "ADMIN", "SUPER_ADMIN"])("refuses the non-buyer role %s consistently with the personal pages", async (role) => {
+    signedIn("usr_a");
+    mocks.findUniqueUser.mockResolvedValue({ role, status: "ACTIVE", deletedAt: null, companyMember: null });
+    expect((await GET_LIST(get("/api/v1/rfqs"))).status).toBe(403);
+    expect((await CREATE(send("/api/v1/rfqs", { items: [{ nameEn: "Cement", quantity: 10 }], currency: "AED" }))).status).toBe(403);
+    expect((await GET_ONE(get("/api/v1/rfqs/rfq_1"), { params: { id: "rfq_1" } })).status).toBe(403);
+    expect((await DECIDE(send("/api/v1/rfqs/rfq_1/decision", { decision: "ACCEPTED", expectedQuoteVersion: 1 }), { params: { id: "rfq_1" } })).status).toBe(403);
+    expect((await GET_SELLERS(get("/api/v1/rfqs/sellers"))).status).toBe(403);
+    expect(mocks.createRFQ).not.toHaveBeenCalled();
+    expect(mocks.decideRFQ).not.toHaveBeenCalled();
+  });
   it("refuses a guest every verb", async () => {
     expect((await GET_LIST(get("/api/v1/rfqs"))).status).toBe(401);
     expect((await CREATE(send("/api/v1/rfqs", { items: [{ nameEn: "Cement", quantity: 10 }], currency: "AED" }))).status).toBe(401);
@@ -429,7 +443,7 @@ describe("personal invitations at the API boundary", () => {
     const input = mocks.createRFQ.mock.calls[0]![0];
     expect(input.inviteSellerIds).toEqual(["seller_a"]);
     expect(input.companyId).toBeUndefined();
-    expect(input.creationKey).toBeUndefined();
+    expect(input.creationKey).toBe("rfq-route-test");
     expect(mocks.getRFQForBuyer).toHaveBeenCalledWith({ rfqId: "rfq_1", buyerId: "usr_a" });
   });
   it("rejects duplicate/oversized invitations and client-supplied tenancy/provenance", async () => {
@@ -473,5 +487,21 @@ describe("personal invitations at the API boundary", () => {
     const { data } = RfqResponseSchema.parse(await response.json());
     expect(data.acceptedQuoteId).toBe("quote_1");
     expect(data.supplierQuotes![0]).toMatchObject({ revision: 2, total: 22.05, commercialFingerprint: "a".repeat(64), items: [{ unitPrice: 10.1234, lineTotal: 21.26 }] });
+  });
+});
+
+describe("RFQ creation key boundary", () => {
+  it.each([null, "", "x".repeat(129)])("rejects missing or invalid cookie key %s", async (key) => {
+    signedIn("buyer");
+    const req = send("/api/v1/rfqs", { items: [{ nameEn: "Cement", quantity: 2 }], currency: "AED" });
+    if (key === null) req.headers.delete("Idempotency-Key"); else req.headers.set("Idempotency-Key", key);
+    expect((await CREATE(req)).status).toBe(400);
+  });
+  it("returns a safe 409 for changed intent", async () => {
+    signedIn("buyer");
+    mocks.createRFQ.mockRejectedValue(new Error("Idempotency-Key was already used for a different request"));
+    const response = await CREATE(send("/api/v1/rfqs", { items: [{ nameEn: "Cement", quantity: 2 }], currency: "AED" }));
+    expect(response.status).toBe(409);
+    expect((await errorOf(response)).message).toBe("Idempotency-Key was already used for a different request");
   });
 });

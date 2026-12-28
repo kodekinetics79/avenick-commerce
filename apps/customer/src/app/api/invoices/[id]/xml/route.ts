@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth-instance";
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { getB2BContext } from "@/lib/b2b";
 import { readableOrderScope } from "@/lib/order-access";
 import { db } from "@avenick/database";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId) return Response.json({ error: "Sign in required" }, { status: 401 });
+  if (!userId || !(await hasDurableCustomerSession(session))) return Response.json({ error: "Sign in required" }, { status: 401 });
   const company = await getB2BContext();
   const { id } = await params;
   const invoice = await db.taxInvoice.findFirst({

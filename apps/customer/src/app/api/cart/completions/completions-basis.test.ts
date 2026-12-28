@@ -97,8 +97,7 @@ describe("POST /api/cart/completions", () => {
 
     const body = await (await post({ productIds: [BASKET] })).json();
 
-    expect(body.data[0].prices).toEqual([]);
-    expect(body.data[0].cardPrice).toBeNull();
+    expect(body.data).toEqual([]);
     expect(JSON.stringify(body.data)).not.toContain('"price":7');
   });
 
@@ -120,4 +119,12 @@ describe("POST /api/cart/completions", () => {
     expect(mocks.getCartCompletions).not.toHaveBeenCalled();
     expect(mocks.getRelatedProducts).not.toHaveBeenCalled();
   });
+});
+
+it('omits a consumer-disabled product even if it still has a published B2C price', async () => {
+  const disabled = { ...row(OTHER), isB2CEnabled: false, isB2BEnabled: true };
+  mocks.getCartCompletions.mockResolvedValue([disabled]);
+  mocks.getRelatedProducts.mockResolvedValue([disabled]);
+  const body = await (await post({ productIds: [BASKET], currency: 'AED' })).json();
+  expect(body.data).toEqual([]);
 });

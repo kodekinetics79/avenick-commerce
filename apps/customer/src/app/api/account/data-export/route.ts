@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { exportUserData } from "@avenick/database";
 import { log } from "@avenick/observability";
 
@@ -11,11 +12,11 @@ export const dynamic = "force-dynamic";
  * as a file attachment.
  */
 export async function GET() {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 });
-  }
   try {
+    const session = await auth();
+    if (!session?.user?.id || !(await hasDurableCustomerSession(session))) {
+      return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 });
+    }
     const data = await exportUserData(session.user.id, session.user.id);
     return new NextResponse(JSON.stringify(data, null, 2), {
       status: 200,

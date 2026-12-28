@@ -3,6 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useLocale } from "next-intl";
 import { ArrowDown, Boxes, Layers3, ScanLine } from "lucide-react";
 import { CategoryScene } from "./category-scene";
 import { FloatingPanel } from "./floating-panel";
@@ -27,6 +28,7 @@ export interface CategoryScrollStoryProps {
 
 /** A native-scroll story: text stays in the document and usable without animation. */
 export function CategoryScrollStory({ eyebrow, title, description, steps, adItems = [] }: CategoryScrollStoryProps) {
+  const ar = useLocale() === "ar";
   const adItemsSafe = adItems.slice(0, 6);
   const root = React.useRef<HTMLElement>(null);
   const headingId = React.useId();
@@ -71,6 +73,7 @@ export function CategoryScrollStory({ eyebrow, title, description, steps, adItem
       host.style.removeProperty("--story-progress");
     };
     const sync = () => {
+      if (reduced.matches) setAdPlaying(false);
       if (!desktop.matches || reduced.matches) { stop(); return; }
       host.dataset.scrollStory = "active";
       if (!listening) {
@@ -106,14 +109,14 @@ export function CategoryScrollStory({ eyebrow, title, description, steps, adItem
         {description && <p>{description}</p>}
       </header>
       <div className="category-scroll-track">
-        <div className="category-scroll-stage" aria-hidden="true">
+        <div className="category-scroll-stage">
           <div className="category-scroll-stage-inner">
             <div className="category-scroll-halo" />
             <div className="category-scroll-orbit" />
             <div className="category-scroll-model"><CategoryScene /></div>
             {adItemsSafe.length > 0 && adOpen && (
               <div className="panel-promo-host">
-              <FloatingPanel panelKey="product-promo" kind="promo" label="AVI product promo" playing={adOpen && adPlaying} onTogglePlay={() => setAdPlaying(c => !c)} onClose={() => setAdOpen(false)}>
+              <FloatingPanel panelKey="product-promo" kind="promo" label={ar ? "منتجات من الكتالوج" : "Catalogue products"} playing={adOpen && adPlaying} onTogglePlay={() => setAdPlaying(c => !c)} onClose={() => setAdOpen(false)}>
                 <div className="category-scroll-ad">
                 <div className="category-scroll-ad-window" aria-hidden="true">
                   {adItemsSafe.map((item, index) => (
@@ -129,12 +132,11 @@ export function CategoryScrollStory({ eyebrow, title, description, steps, adItem
                 <Link
                   href={`/products/${adItemsSafe[adIndex]?.slug ?? adItemsSafe[0]?.slug ?? ""}`}
                   className="category-scroll-ad-content u-focus"
-                  tabIndex={-1}
                 >
                   <span className="category-scroll-ad-label">{adItemsSafe[adIndex]?.label}</span>
                   <strong>{adItemsSafe[adIndex]?.name}</strong>
-                  {adItemsSafe[0].detail ? <small>{adItemsSafe[adIndex]?.detail}</small> : null}
-                  <span className="category-scroll-ad-cta">View product<span aria-hidden="true"> →</span></span>
+                  {adItemsSafe[adIndex]?.detail ? <small>{adItemsSafe[adIndex]?.detail}</small> : null}
+                  <span className="category-scroll-ad-cta">{ar ? "عرض المنتج" : "View product"}<span aria-hidden="true"> →</span></span>
                 </Link>
                 </div>
               </FloatingPanel>

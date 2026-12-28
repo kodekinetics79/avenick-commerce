@@ -667,6 +667,8 @@ model PurchaseOrder {
   poNumber                      String    @unique
   companyId                     String
   requesterId                   String
+  creationKey                   String?
+  requestFingerprint            String?
   approverId                    String?
   status                        POStatus  @default(DRAFT)
   currency                      Currency  @default(AED)
@@ -699,6 +701,7 @@ model PurchaseOrder {
   orders         Order[]
   items          PurchaseOrderItem[]
 
+  @@unique([companyId, requesterId, creationKey])
   @@index([companyId, status])
   @@index([requesterId])
   @@index([approverId])
@@ -1479,6 +1482,8 @@ model RFQRequest {
   companyId       String?
   sellerId        String?
   creationKey     String?
+  buyerCreationKey String?
+  requestFingerprint String?
   /// Personal API provenance, including requests with no selected suppliers yet.
   isPersonal      Boolean   @default(false)
   status          RFQStatus @default(DRAFT)
@@ -1504,6 +1509,7 @@ model RFQRequest {
   quotes        RFQQuote[]              @relation("RFQQuotes")
 
   @@unique([companyId, creationKey])
+  @@unique([buyerId, buyerCreationKey])
   @@index([buyerId, status])
   @@index([sellerId, status])
   @@index([companyId])

@@ -61,6 +61,7 @@ const ERROR_KEY: Record<string, B2BKey> = {
   identity: "po.error.identity",
   failed: "po.error.failed",
   listUnavailable: "act.list.skuUnavailable",
+  listQuantity: "act.list.quantityInvalid",
 };
 
 export async function ActionBanner({

@@ -9,7 +9,6 @@ import { Button, Dateline, EmptyState, Eyebrow, Num, PageHeader, SectionHeader }
 import { MainLayout } from "@/components/layout/main-layout";
 import { ProductCard } from "@/components/products/product-card";
 import { ProductGrid } from "@/components/products/product-grid";
-import { fetchBackendJson } from "@/lib/backend";
 import { categoryLabel } from "@/lib/catalog-categories";
 import { toCatalogListDto } from "@/lib/catalog-list-dto";
 import { categoryTrail, findCategory, type CategoryNode } from "@/lib/category-tree";
@@ -17,6 +16,7 @@ import { toCardRow, type CardRow } from "@/lib/product-card-row";
 import { CategoryExplorer } from "@/components/categories/category-explorer";
 import { canonicalFor } from "@/lib/page-metadata";
 import { readCategoryTreeOnce } from "@/components/seo/category-breadcrumb";
+import { readCatalogPage } from "@/lib/catalog-page-data";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -119,9 +119,10 @@ export default async function CategoryPage(props: Props) {
   // dependency and serialising them would add the signal's round trips to the
   // time this page spends blank.
   const [{ products, total }, moving] = await Promise.all([
-    fetchBackendJson<{ products: any[]; total: number }>(
-      `/api/products?limit=${PAGE_LIMIT}&categorySlug=${encodeURIComponent(params.slug)}`,
-    ),
+    readCatalogPage({
+      params: { page: 1, limit: PAGE_LIMIT, categorySlug: params.slug, status: "ACTIVE", publiclyDiscoverable: true, sort: "newest" },
+      channel: "B2C",
+    }),
     movingInCategory(category, locale),
   ]);
 
@@ -254,7 +255,7 @@ export default async function CategoryPage(props: Props) {
                     nameEn={p.nameEn}
                     nameAr={p.nameAr}
                     imageUrl={p.images?.[0]?.url}
-                    price={p.cardPrice?.amount}
+                    price={p.sellableInChannel === false ? undefined : p.cardPrice?.amount}
                     currency={p.cardPrice?.currency}
                     vatRate={p.cardPrice?.vatRate}
                     priceIsFrom={p.cardPrice?.isFrom === true}

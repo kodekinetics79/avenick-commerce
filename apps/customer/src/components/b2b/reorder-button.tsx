@@ -41,9 +41,14 @@ export function ReorderButton({ items }: { items: Item[] }) {
     setPending(true);
     setError(null);
     try {
+      // The cart replaces a product selection rather than adding its quantity.
+      // Price each product once at the complete saved-list quantity.
+      const quantities = new Map<string, number>();
+      for (const item of items) quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.qty);
+      const requested = [...quantities].map(([productId, quantity]) => ({ productId, quantity }));
       const response = await fetch("/api/b2b/requisition-lists/reprice", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ items: items.map(({ productId, qty }) => ({ productId, quantity: qty })) }),
+        body: JSON.stringify({ items: requested }),
       });
       const body = await response.json();
       if (!response.ok || !body.success || !Array.isArray(body.data?.lines)) {
@@ -54,7 +59,7 @@ export function ReorderButton({ items }: { items: Item[] }) {
       }
       let lines;
       try {
-        lines = canonicalRequisitionCartLines(items.length, body.data);
+        lines = canonicalRequisitionCartLines(requested.length, body.data);
       } catch {
         setError(t("lists.reorder.incomplete"));
         return;

@@ -1,6 +1,8 @@
-import { CreateRfqRequestSchema, RFQ_LIST_MAX, RfqCardSchema, RfqDetailSchema } from "@avenick/contracts";
+import { BUYER_ROLES } from "../_lib/principal";
+import { CreateRfqHeadersSchema, CreateRfqRequestSchema, RFQ_LIST_MAX, RfqCardSchema, RfqDetailSchema } from "@avenick/contracts";
 import { getRFQsForBuyer } from "@avenick/database";
 
+import { validationFailed } from "../_lib/errors";
 import { route } from "../_lib/handler";
 import { V1_RATE_LIMITS } from "../_lib/rate-limit";
 import { toRfqCard, type RfqCardRow } from "./rfq-projection";
@@ -22,6 +24,7 @@ import { createRfqForBuyer } from "./rfq-service";
 export const GET = route({
   route: "/api/v1/rfqs",
   auth: "required",
+  roles: BUYER_ROLES,
   // The mobile client authenticates with a bearer token. Opt-in per route
   // and per verb, never inferred from the header: a token accepted on a
   // route that did not ask for one is how a cookie-only surface quietly
@@ -48,6 +51,7 @@ export const GET = route({
 export const POST = route({
   route: "/api/v1/rfqs",
   auth: "required",
+  roles: BUYER_ROLES,
   // The mobile client authenticates with a bearer token. Opt-in per route
   // and per verb, never inferred from the header: a token accepted on a
   // route that did not ask for one is how a cookie-only surface quietly
@@ -56,9 +60,15 @@ export const POST = route({
   body: CreateRfqRequestSchema,
   response: RfqDetailSchema,
   rateLimit: { rule: V1_RATE_LIMITS.rfqWrite },
-  handle: async (ctx) => ({
-    data: await createRfqForBuyer({ request: ctx.body, principal: ctx.principal! }),
-  }),
+  handle: async (ctx) => {
+    const headers = CreateRfqHeadersSchema.safeParse({ "idempotency-key": ctx.req.headers.get("Idempotency-Key") ?? undefined });
+    if (!headers.success || (!headers.data["idempotency-key"] && ctx.principal!.credential !== "bearer")) {
+      throw validationFailed("A valid Idempotency-Key of 1–128 characters is required");
+    }
+    // Compatibility exception only for authenticated legacy mobile bearer clients.
+    // No key means no retry guarantee; never mint a new key for a browser retry.
+    return { data: await createRfqForBuyer({ request: ctx.body, principal: ctx.principal!, creationKey: headers.data["idempotency-key"] }) };
+  },
 });
 
 export const dynamic = "force-dynamic";

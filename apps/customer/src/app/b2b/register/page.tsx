@@ -572,22 +572,20 @@ export default async function B2BRegisterPage(props: {
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <h1 className="u-h2 text-ink-1">{companyName}</h1>
                 <StatusPill tone="warning" dot>
-                  Information needed
+                  {t("companyComplete.status")}
                 </StatusPill>
               </div>
               <p className="u-lead mt-3 text-ink-2">
-                The platform administrator created this company record. Complete the missing legal
-                details to send it for verification.
+                {t("status.info.description")}
               </p>
             </header>
             <Surface rung={2} tone="warning" className="p-5 sm:p-6">
-              <h2 className="u-h3 text-ink-1">Your action is required</h2>
+              <h2 className="u-h3 text-ink-1">{t("status.info.actionTitle")}</h2>
               <p className="u-body mt-2 text-ink-2">
-                Check the company name, registration, VAT, industry and size. The buyer workspace
-                stays closed until an administrator verifies the completed profile.
+                {t("status.info.actionBody")}
               </p>
               <Button asChild className="mt-4">
-                <Link href="/b2b/company/complete">Complete company profile</Link>
+                <Link href="/b2b/company/complete">{t("meta.companyComplete")}</Link>
               </Button>
             </Surface>
           </div>

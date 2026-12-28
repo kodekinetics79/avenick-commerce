@@ -1,23 +1,10 @@
 import { NextResponse } from "next/server";
-import { createGovernedPurchaseOrder, db, type Currency } from "@avenick/database";
-import { z } from "zod";
+import { catalogPurchaseOrderFingerprint, createGovernedPurchaseOrder, db, type Currency } from "@avenick/database";
+import { CreatePurchaseOrderHeadersSchema, CreatePurchaseOrderRequestSchema } from "@avenick/contracts";
 import { getServerB2BContext, B2B_APPROVER_ROLES } from "@/lib/b2b-server";
 import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
-
-const CurrencySchema = z.enum(["AED", "SAR", "QAR", "KWD", "OMR", "BHD", "USD"]);
-const CreatePOSchema = z.object({
-  items: z.array(z.object({
-    productId: z.string().min(1).max(128),
-    variantId: z.string().min(1).max(128).optional(),
-    quantity: z.number().int().positive().max(100000),
-  })).min(1).max(500),
-  currency: CurrencySchema,
-  notes: z.string().trim().max(2000).optional(),
-  requiredDate: z.string().date().optional(),
-  deliverySiteId: z.string().min(1).max(128).optional(),
-});
 
 export async function GET() {
   const ctx = await getServerB2BContext();
@@ -61,6 +48,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "Active company account required" }, { status: 401 });
   }
 
+  const headers = CreatePurchaseOrderHeadersSchema.safeParse({ "idempotency-key": request.headers.get("Idempotency-Key") ?? undefined });
+  if (!headers.success) return NextResponse.json({ success: false, error: "A valid Idempotency-Key of 1–128 characters is required" }, { status: 400 });
+
   let body: unknown;
   try {
     body = await readJsonBodyLimited(request);
@@ -72,7 +62,7 @@ export async function POST(request: Request) {
     );
     throw error;
   }
-  const parsed = CreatePOSchema.safeParse(body);
+  const parsed = CreatePurchaseOrderRequestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { success: false, error: parsed.error.issues[0]?.message ?? "Invalid purchase order" },
@@ -81,7 +71,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const purchaseOrder = await createGovernedPurchaseOrder({
+    const input = {
       companyId: ctx.companyId,
       requesterId: ctx.userId,
       requesterSpendLimit: ctx.member.spendLimit == null ? null : Number(ctx.member.spendLimit),
@@ -90,7 +80,8 @@ export async function POST(request: Request) {
       notes: parsed.data.notes,
       deliverySiteId: parsed.data.deliverySiteId,
       requiredDate: parsed.data.requiredDate ? new Date(parsed.data.requiredDate) : undefined,
-    });
+    };
+    const purchaseOrder = await createGovernedPurchaseOrder({ ...input, creationKey: headers.data["idempotency-key"], requestFingerprint: catalogPurchaseOrderFingerprint(input) });
 
     return NextResponse.json({
       success: true,
@@ -102,7 +93,18 @@ export async function POST(request: Request) {
       },
     }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to create purchase order";
-    return NextResponse.json({ success: false, error: message }, { status: 409 });
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Idempotency-Key was already used for a different request") {
+      return NextResponse.json({ success: false, error: message }, { status: 409 });
+    }
+    const businessRefusal = [
+      "Delivery site not found for this company", "An active current company membership is required",
+      "Purchase order must contain at least one product line",
+      "Purchase-order quantity must be a positive whole number within the checkout limit",
+      "Combined purchase-order quantity exceeds the checkout limit",
+    ].includes(message) || /^(?:Product .+ is not available for B2B purchasing|Seller for ".+" is unavailable|No active B2B [A-Z]{3} price for ".+"|Selected variant is unavailable for ".+"|Select a product variant for ".+"|Minimum order quantity for ".+" is [0-9]+)$/.test(message);
+    if (businessRefusal) return NextResponse.json({ success: false, error: "Purchase order requirements changed; review the items and delivery site" }, { status: 409 });
+    // Do not expose Prisma, SQL, catalogue identifiers or connection details.
+    return NextResponse.json({ success: false, error: "Unable to create purchase order" }, { status: 500 });
   }
 }

@@ -237,11 +237,15 @@ export function Header() {
    * basket is adopted once. A user-to-user switch continues to clear.
    */
   React.useEffect(() => {
-    if (!commerceIdentity) return;
     try {
       const previous = window.localStorage.getItem(COMMERCE_OWNER_KEY);
-      const adoptGuestBasket = previous === "guest" && commerceIdentity.startsWith("user:");
-      claimCommerceStorage(window.localStorage, commerceIdentity, () => {
+      // Claim a fresh browser before it accepts guest interactions. Waiting for
+      // NextAuth would later mistake those new lines for unclaimed legacy data.
+      // An existing owner stays untouched until the session resolves.
+      if (!commerceIdentity && previous !== null) return;
+      const identity = commerceIdentity ?? "guest";
+      const adoptGuestBasket = previous === "guest" && identity.startsWith("user:");
+      claimCommerceStorage(window.localStorage, identity, () => {
         if (adoptGuestBasket) return;
         clearAllCarts();
         clearWishlist();
@@ -601,7 +605,7 @@ export function Header() {
         aria-expanded={suggestVisible}
         aria-controls={suggestVisible ? suggestListId : undefined}
         aria-activedescendant={
-          activeSuggestion >= 0 ? `${suggestListId}-${activeSuggestion}` : undefined
+          suggestVisible && activeSuggestion >= 0 ? `${suggestListId}-${activeSuggestion}` : undefined
         }
         autoComplete="off"
       />

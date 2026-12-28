@@ -38,6 +38,7 @@ const activeUser = {
 describe("GET /api/account/workspace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.isSessionRevoked.mockReturnValue(false);
     mocks.auth.mockResolvedValue({ user: { id: "buyer-1" } });
     mocks.findUnique.mockResolvedValue(activeUser);
   });
@@ -89,4 +90,13 @@ describe("GET /api/account/workspace", () => {
     const response = await GET();
     expect(response.status).toBe(401);
   });
+});
+
+it("returns a sanitized private response when the workspace database read fails", async () => {
+  mocks.auth.mockResolvedValue({ user: { id: "buyer-1" } });
+  mocks.findUnique.mockRejectedValueOnce(new Error("postgresql://internal/secret"));
+  const response = await GET();
+  expect(response.status).toBe(500);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(await response.json()).toEqual({ success: false, error: "Unable to load account workspace" });
 });

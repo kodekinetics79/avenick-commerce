@@ -39,16 +39,28 @@ function browserStore(): Storage | null {
 
 export function CookieConsent() {
   const [visible, setVisible] = React.useState(false);
+  const [openRequest, setOpenRequest] = React.useState(0);
+  const title = React.useRef<HTMLHeadingElement>(null);
+  const returnFocus = React.useRef<HTMLElement | null>(null);
   const [locale, setLocale] = React.useState<"en" | "ar">("en");
 
   React.useEffect(() => {
     const storage = browserStore();
     setLocale(document.documentElement.lang === "ar" ? "ar" : "en");
     setVisible(readStorageConsent(storage) === null);
-    const open = () => setVisible(true);
+    const open = () => {
+      returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setVisible(true);
+      setOpenRequest((request) => request + 1);
+    };
     window.addEventListener(OPEN_EVENT, open);
     return () => window.removeEventListener(OPEN_EVENT, open);
   }, []);
+
+  React.useEffect(() => {
+    // Only an explicit settings request moves focus and scrolls to the notice.
+    if (visible && openRequest > 0) title.current?.focus();
+  }, [visible, openRequest]);
 
   const choose = (choice: StorageConsentChoice) => {
     const storage = browserStore();
@@ -65,6 +77,8 @@ export function CookieConsent() {
       }
     }
     setVisible(false);
+    if (returnFocus.current?.isConnected) returnFocus.current.focus();
+    returnFocus.current = null;
   };
 
   if (!visible) return null;
@@ -80,7 +94,7 @@ export function CookieConsent() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-2xl">
           <p className="u-eyebrow text-ink-3">{copy.eyebrow}</p>
-          <h2 id="cookie-consent-title" className="u-h4 mt-1 text-ink-1">{copy.title}</h2>
+          <h2 ref={title} tabIndex={-1} id="cookie-consent-title" className="u-focus u-h4 mt-1 rounded-nested text-ink-1">{copy.title}</h2>
           <p id="cookie-consent-description" className="u-body mt-2 text-ink-2">{copy.body}</p>
           <Link href="/cookies" className="u-focus mt-2 inline-flex rounded-nested text-sm font-medium text-primary-ink hover:underline">
             {copy.policy}

@@ -23,11 +23,13 @@ const MESSAGES = {
     // No review-time promise: the platform measures no returns SLA.
     submitted: "Return request submitted. Track its review status below.",
     failed: "Failed to submit return request.",
+    quantityUnavailable: "The selected quantity is no longer available to return. Refresh and select the remaining units.",
     invalid: "That request is not complete. Check the order, the items and the reason.",
   },
   ar: {
     submitted: "تم إرسال طلب الإرجاع. تابع حالة مراجعته أدناه.",
     failed: "تعذّر إرسال طلب الإرجاع.",
+    quantityUnavailable: "الكمية المحددة لم تعد متاحة للإرجاع. حدّث الصفحة واختر من الكمية المتبقية.",
     invalid: "الطلب غير مكتمل. تحقّق من الطلب والمنتجات والسبب.",
   },
 } as const;
@@ -81,6 +83,9 @@ export async function createReturnRequest(
     revalidatePath("/b2b/returns");
     return { ok: true, message: result.message ?? m.submitted };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : m.failed };
+    if (error instanceof Error && error.message === MESSAGES.en.quantityUnavailable) {
+      return { error: m.quantityUnavailable };
+    }
+    return { error: m.failed };
   }
 }

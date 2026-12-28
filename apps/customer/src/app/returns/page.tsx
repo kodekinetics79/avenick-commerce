@@ -209,11 +209,12 @@ async function ReturnsWorkspacePage({ scope }: { scope: "personal" | "company" }
                       // an ISO string; calling toISOString on it threw for every
                       // buyer with an eligible order.
                       createdAt: new Date(o.createdAt).toISOString(),
-                      summary: o.items.map((i: { quantity: number; nameEn: string }) => `${i.quantity}× ${i.nameEn}`).join(", "),
-                      items: o.items.map((i: { id: string; quantity: number; nameEn: string; total: unknown }) => ({
+                      summary: o.items.map((i: { remainingQuantity: number; nameEn: string; nameAr?: string | null }) => `${i.remainingQuantity}× ${locale === "ar" ? i.nameAr || i.nameEn : i.nameEn || i.nameAr}`).join(", "),
+                      items: o.items.map((i: { id: string; remainingQuantity: number; nameEn: string; nameAr?: string | null; total: unknown }) => ({
                         id: i.id,
-                        quantity: i.quantity,
+                        quantity: i.remainingQuantity,
                         nameEn: i.nameEn,
+                        nameAr: i.nameAr,
                         total: Number(i.total),
                       })),
                     }))}

@@ -60,6 +60,14 @@ export function HomeSearchDock({ categories }: { categories: HomeSearchCategory[
         role="search"
         className="marketplace-search-form"
         noValidate
+        onSubmit={(event) => {
+          const category = String(new FormData(event.currentTarget).get("category") ?? "");
+          if (!category) return;
+          event.preventDefault();
+          const params = new URLSearchParams({ category });
+          if (query.trim()) params.set("search", query.trim());
+          router.push(`/products?${params}`);
+        }}
       >
         <div className="marketplace-search-input">
           <label className="sr-only" htmlFor="marketplace-home-search">
@@ -112,7 +120,7 @@ export function HomeSearchDock({ categories }: { categories: HomeSearchCategory[
             aria-expanded={suggestionsVisible}
             aria-controls={suggestionsVisible ? listId : undefined}
             aria-activedescendant={
-              activeSuggestion >= 0 ? `${listId}-${activeSuggestion}` : undefined
+              suggestionsVisible && activeSuggestion >= 0 ? `${listId}-${activeSuggestion}` : undefined
             }
           />
           {query ? (

@@ -4,8 +4,22 @@ import { z } from "zod";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
 import { checkRateLimit, RATE_LIMITS, readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
+import { log } from "@avenick/observability";
 
 export const dynamic = "force-dynamic";
+
+// Match exact service refusals; unexpected persistence diagnostics stay private.
+const CREATE_REFUSALS = new Map<string, number>([
+  ["Invited suppliers must be distinct valid records", 400],
+  ["Supplier response deadline must be in the future", 400],
+  ["Award deadline must be later than the supplier response deadline", 400],
+  ["Required delivery date must be later than the award deadline", 400],
+  ["An active current company membership is required", 403],
+  ["Current company role required: COMPANY_ADMIN or COMPANY_BUYER", 403],
+  ["RFQ creation key was already used for different requirements", 409],
+  ["Every invited supplier must be active", 409],
+  ["Referenced RFQ products must be active for business purchasing", 409],
+]);
 
 const CreateRFQSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
@@ -68,17 +82,25 @@ export async function POST(request: Request) {
     );
   }
 
-  const rfq = await createInvitedRFQ({
-    buyerId: ctx.userId,
-    companyId: ctx.companyId,
-    currency: companyCurrencyForCountry(ctx.company.country),
-    creationKey: parsed.data.creationKey,
-    responseDueAt: new Date(parsed.data.responseDueAt),
-    awardByAt: new Date(parsed.data.awardByAt),
-    sellerIds: parsed.data.sellerIds,
-    notes: parsed.data.notes,
-    requiredBy: new Date(parsed.data.requiredBy),
-    items: parsed.data.items,
-  });
-  return NextResponse.json({ success: true, data: { id: rfq.id } }, { status: 201 });
+  try {
+    const rfq = await createInvitedRFQ({
+      buyerId: ctx.userId,
+      companyId: ctx.companyId,
+      currency: companyCurrencyForCountry(ctx.company.country),
+      creationKey: parsed.data.creationKey,
+      responseDueAt: new Date(parsed.data.responseDueAt),
+      awardByAt: new Date(parsed.data.awardByAt),
+      sellerIds: parsed.data.sellerIds,
+      notes: parsed.data.notes,
+      requiredBy: new Date(parsed.data.requiredBy),
+      items: parsed.data.items,
+    });
+    return NextResponse.json({ success: true, data: { id: rfq.id } }, { status: 201 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const status = CREATE_REFUSALS.get(message);
+    if (status) return NextResponse.json({ success: false, error: message }, { status });
+    log.error("company RFQ creation failed", error, { path: "/api/b2b/rfqs" });
+    return NextResponse.json({ success: false, error: "Unable to create quote request" }, { status: 500 });
+  }
 }

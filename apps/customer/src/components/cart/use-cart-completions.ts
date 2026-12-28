@@ -36,12 +36,12 @@ export function useCartCompletions(loader: CartCompletionsLoader | undefined, ac
     () => [...new Set(items.map((item) => item.productId))].sort().join("\n"),
     [items],
   );
-  const requested = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     if (!loader || !active) return;
-    if (requested.current === key) return;
-    requested.current = key;
+    // The effect dependencies already deduplicate unchanged requests. A second
+    // key-only cache loses loader changes and requests cancelled on close.
+    setCompletions([]);
     if (key === "") {
       setCompletions([]);
       return;

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import * as React from "react";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ detail: vi.fn(), list: vi.fn(), actor: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ detail: vi.fn(), list: vi.fn(), actor: vi.fn(), push: vi.fn(), refresh: vi.fn(), locale: "en", submit: vi.fn() }));
+vi.mock("next-intl", () => ({ useLocale: () => mocks.locale }));
+vi.mock("next-intl/server", () => ({ getLocale: async () => mocks.locale }));
 vi.mock("@avenick/database", () => ({ getRFQForBuyer: mocks.detail, getRFQsForBuyer: mocks.list }));
 vi.mock("../personal-rfq", () => ({ getPersonalRfqActor: mocks.actor }));
-vi.mock("../actions", () => ({ submitPersonalRfq: vi.fn(), decidePersonalRfq: vi.fn() }));
+vi.mock("../actions", () => ({ submitPersonalRfq: mocks.submit, decidePersonalRfq: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }),
   redirect: () => { throw new Error("redirect"); }, notFound: () => { throw new Error("not found"); },
@@ -21,12 +23,31 @@ afterAll(() => vi.unstubAllGlobals());
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.locale = "en";
   mocks.actor.mockResolvedValue({ userId: "buyer_a" });
+});
+
+it("localizes the personal request form and both read surfaces into Arabic", async () => {
+  mocks.locale = "ar";
+  render(<PersonalRfqForm buyerId="buyer_a" product={null} sellers={[]} />);
+  expect(screen.getByRole("heading", { name: "طلب عرض سعر" })).toBeTruthy();
+  expect(screen.getByLabelText("الكمية")).toBeTruthy();
+  expect(screen.getByText("لا يوجد موردون متاحون حاليًا.")).toBeTruthy();
+  cleanup();
+  mocks.list.mockResolvedValue([]);
+  render(await PersonalQuotesPage());
+  expect(screen.getByRole("heading", { name: "طلبات عروض الأسعار الشخصية" })).toBeTruthy();
+  expect(screen.getByText("لا توجد طلبات شخصية بعد")).toBeTruthy();
+  cleanup();
+  mocks.detail.mockResolvedValue(quotedRfq());
+  render(await PersonalRfqDetailPage({ params: Promise.resolve({ id: "rfq_1" }) }));
+  expect(screen.getByRole("button", { name: "قبول عرض السعر" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Accept quote" })).toBeNull();
 });
 
 it("requires an explicit supplier selection and caps the browser picker at three", () => {
   const sellers = [1, 2, 3, 4].map((id) => ({ id: `seller_${id}`, businessNameEn: `Supplier ${id}` }));
-  const { container } = render(<PersonalRfqForm product={null} sellers={sellers} />);
+  const { container } = render(<PersonalRfqForm buyerId="buyer_a" product={null} sellers={sellers} />);
   const submit = screen.getByRole("button", { name: "Request quote" }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
   for (const seller of sellers.slice(0, 3)) fireEvent.click(screen.getByLabelText(seller.businessNameEn));
@@ -79,4 +100,55 @@ it("shows the response in the personal list and preserves the accepted snapshot 
   render(await PersonalRfqDetailPage({ params: Promise.resolve({ id: "rfq_1" }) }));
   expect(screen.getByText(/Revision 2 · accepted/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Accept quote" })).toBeNull();
+});
+
+it.each(["quote", "award", "request"])("does not offer acceptance after the %s deadline", async (deadline) => {
+  const rfq = quotedRfq();
+  const past = new Date(Date.now() - 1000);
+  mocks.detail.mockResolvedValue({ ...rfq,
+    ...(deadline === "award" ? { awardByAt: past } : {}),
+    ...(deadline === "request" ? { expiresAt: past } : {}),
+    supplierQuotes: [{ ...rfq.supplierQuotes[0], ...(deadline === "quote" ? { validUntil: past } : {}) }],
+  });
+  render(await PersonalRfqDetailPage({ params: Promise.resolve({ id: rfq.id }) }));
+  expect(screen.queryByRole("button", { name: "Accept quote" })).toBeNull();
+  expect(screen.getByText("This quote can no longer be accepted because its acceptance window has closed.")).toBeTruthy();
+});
+
+it("persists the personal request key across failed actions and remounts", async () => {
+  sessionStorage.clear();
+  mocks.submit.mockResolvedValue({ error: "Try again" });
+  const sellers = [{ id: "seller_a", businessNameEn: "Supplier A" }];
+  async function send(container: HTMLElement) {
+    fireEvent.change(container.querySelector('[name="nameEn"]')!, { target: { value: "Cement" } });
+    if (!(screen.getByLabelText("Supplier A") as HTMLInputElement).checked) fireEvent.click(screen.getByLabelText("Supplier A"));
+    fireEvent.submit(container.querySelector("form")!);
+    await screen.findByRole("alert");
+  }
+  const first = render(<PersonalRfqForm buyerId="buyer_a" product={null} sellers={sellers} />);
+  await send(first.container);
+  expect((first.container.querySelector('[name="nameEn"]') as HTMLInputElement).value).toBe("Cement");
+  const key = mocks.submit.mock.calls[0]![1].get("creationKey");
+  expect(key).toEqual(expect.any(String));
+  expect(key.length).toBeGreaterThan(0);
+  first.unmount(); const next = render(<PersonalRfqForm buyerId="buyer_a" product={null} sellers={sellers} />);
+  expect((next.container.querySelector('[name="nameEn"]') as HTMLInputElement).value).toBe("Cement");
+  expect((screen.getByLabelText("Supplier A") as HTMLInputElement).checked).toBe(true);
+  await send(next.container);
+  expect(mocks.submit.mock.calls[1]![1].get("creationKey")).toBe(key);
+});
+
+it("does not reuse a completed result after the buyer identity changes", async () => {
+  sessionStorage.clear();
+  mocks.submit.mockResolvedValueOnce({ rfqId: "rfq_a" }).mockResolvedValueOnce({ rfqId: "rfq_b" });
+  const sellers = [{ id: "seller_a", businessNameEn: "Supplier A" }];
+  const page = render(<PersonalRfqForm buyerId="buyer_a" product={null} sellers={sellers} />);
+  fireEvent.change(page.container.querySelector('[name="nameEn"]')!, { target: { value: "Cement" } });
+  fireEvent.click(screen.getByLabelText("Supplier A"));
+  fireEvent.submit(page.container.querySelector("form")!);
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/quotes/rfq_a"));
+  page.rerender(<PersonalRfqForm buyerId="buyer_b" product={null} sellers={sellers} />);
+  if (!(screen.getByLabelText("Supplier A") as HTMLInputElement).checked) fireEvent.click(screen.getByLabelText("Supplier A"));
+  fireEvent.submit(page.container.querySelector("form")!);
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/quotes/rfq_b"));
 });

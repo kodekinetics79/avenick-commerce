@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Building2, Check, UserRound } from "lucide-react";
@@ -92,6 +92,8 @@ export function LoginForm({ locale }: { locale: IdentityLocale }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [error, setError] = useState(() => localiseSignInError(urlError, locale, t));
 
   async function handleLogin(e: React.FormEvent) {
@@ -126,6 +128,7 @@ export function LoginForm({ locale }: { locale: IdentityLocale }) {
       </div>
 
       <form
+        method="post"
         onSubmit={handleLogin}
         className="space-y-4"
         aria-label={companySelected ? t.companyFormTitle : t.individualFormTitle}
@@ -172,7 +175,7 @@ export function LoginForm({ locale }: { locale: IdentityLocale }) {
           </p>
         </div>
         <FormErrorSlot message={error} />
-        <Button type="submit" size="lg" className="w-full" loading={loading}>
+        <Button type="submit" disabled={!hydrated} size="lg" className="w-full" loading={loading}>
           {companySelected ? t.companySubmit : t.individualSubmit}
         </Button>
 

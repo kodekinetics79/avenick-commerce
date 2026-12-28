@@ -7,12 +7,14 @@ const mocks = vi.hoisted(() => ({
   orderFindMany: vi.fn(),
   returnFindMany: vi.fn(),
   createReturns: vi.fn(),
+  user: vi.fn(),
 }));
 
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/b2b-server", () => ({ getServerB2BContext: mocks.b2bContext }));
 vi.mock("@avenick/database", () => ({
   db: {
+    user: { findUnique: mocks.user },
     order: { findMany: mocks.orderFindMany },
     returnRequest: { findMany: mocks.returnFindMany },
   },
@@ -26,6 +28,7 @@ describe("personal return boundaries", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({ user: { id: "buyer-1" } });
+    mocks.user.mockResolvedValue({ role: "CONSUMER", status: "ACTIVE", deletedAt: null, sessionsValidAfter: null });
     mocks.b2bContext.mockResolvedValue(null);
     mocks.orderFindMany.mockResolvedValue([]);
     mocks.returnFindMany.mockResolvedValue([]);
@@ -122,4 +125,56 @@ describe("personal return boundaries", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ success: false, error: "An active buyer account is required for this return." });
   });
+});
+
+it("offers only delivered lines with unclaimed quantities", async () => {
+  mocks.auth.mockResolvedValue({ user: { id: "buyer-1" } });
+  mocks.user.mockResolvedValue({ role: "CONSUMER", status: "ACTIVE", deletedAt: null, sessionsValidAfter: null });
+  mocks.orderFindMany.mockResolvedValue([{ id: "order", returnRequests: [{ sellerId: "seller-a", status: "REQUESTED", items: [{ orderItemId: "already-returning", quantity: 5 }] }], items: [
+    { id: "already-returning", sellerId: "seller-a", quantity: 5, status: "DELIVERED" },
+    { id: "cancelled", sellerId: "seller-b", quantity: 1, status: "CANCELLED" },
+    { id: "eligible", sellerId: "seller-b", quantity: 3, status: "DELIVERED" },
+  ] }]);
+  mocks.returnFindMany.mockResolvedValue([]);
+  const result = await GET(new NextRequest("http://localhost/api/returns"));
+  expect((await result.json()).data.eligibleOrders[0].items.map((item: { id: string }) => item.id)).toEqual(["eligible"]);
+});
+it("rejects null selections as invalid input without a server failure", async () => {
+  mocks.auth.mockResolvedValue({ user: { id: "buyer-1" } });
+  mocks.user.mockResolvedValue({ role: "CONSUMER", status: "ACTIVE", deletedAt: null, sessionsValidAfter: null });
+  const result = await POST(new NextRequest("http://localhost/api/returns", {
+    method: "POST", body: JSON.stringify({ orderId: "order", reason: "Damaged", items: [null] }),
+  }));
+  expect(result.status).toBe(400);
+});
+
+
+it("keeps the remaining units and other lines of the same seller eligible", async () => {
+  mocks.auth.mockResolvedValue({ user: { id: "buyer-1" } });
+  mocks.user.mockResolvedValue({ role: "CONSUMER", status: "ACTIVE", deletedAt: null, sessionsValidAfter: null });
+  mocks.orderFindMany.mockResolvedValue([{ id: "order", returnRequests: [
+    { sellerId: "seller-a", status: "REFUNDED", items: [{ orderItemId: "partial", quantity: 1 }] },
+    { sellerId: "seller-b", status: "REQUESTED", items: [{ orderItemId: "consumed", quantity: 2 }] },
+  ], items: [
+    { id: "partial", sellerId: "seller-a", quantity: 5, status: "DELIVERED" },
+    { id: "untouched", sellerId: "seller-a", quantity: 3, status: "DELIVERED" },
+    { id: "consumed", sellerId: "seller-b", quantity: 2, status: "DELIVERED" },
+    { id: "cancelled", sellerId: "seller-c", quantity: 1, status: "CANCELLED" },
+  ] }]);
+  mocks.returnFindMany.mockResolvedValue([]);
+  const response = await GET(new NextRequest("http://localhost/api/returns"));
+  const items = (await response.json()).data.eligibleOrders[0]?.items;
+  expect(items).toEqual([
+    expect.objectContaining({ id: "partial", quantity: 5, remainingQuantity: 4 }),
+    expect.objectContaining({ id: "untouched", quantity: 3, remainingQuantity: 3 }),
+  ]);
+});
+
+it("maps a stale quantity selection to a bounded conflict", async () => {
+  mocks.createReturns.mockRejectedValue(new Error("RETURN_QUANTITY_ALREADY_RETURNED"));
+  const response = await POST(new NextRequest("http://localhost/api/returns", {
+    method: "POST", body: JSON.stringify({ orderId: "order", reason: "Damaged", items: [{ orderItemId: "item", quantity: 1 }] }),
+  }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ success: false, code: "RETURN_QUANTITY_ALREADY_RETURNED" });
 });

@@ -1,4 +1,4 @@
-import { cookies, type UnsafeUnwrappedCookies } from "next/headers";
+import { cookies } from "next/headers";
 import { b2bT, type B2BT } from "./messages";
 
 /**
@@ -22,6 +22,6 @@ import { b2bT, type B2BT } from "./messages";
  * passed through verbatim. It is data, and replacing it with a generic
  * translated line throws away the only actionable part of the message.
  */
-export function actionT(): B2BT {
-  return b2bT((cookies() as unknown as UnsafeUnwrappedCookies).get("AVENICK_LOCALE")?.value);
+export async function actionT(): Promise<B2BT> {
+  return b2bT((await cookies()).get("AVENICK_LOCALE")?.value);
 }

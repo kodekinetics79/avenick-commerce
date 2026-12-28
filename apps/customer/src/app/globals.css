@@ -1604,11 +1604,43 @@
   }
 }
 
+/* The hero photograph is near-black at night, so a paper-coloured overlay
+   would put light text on light wash. Use the same aubergine depth as the
+   header and keep the copy readable without flattening the product image. */
+.dark .marketplace-hero-stage::after {
+  background: linear-gradient(
+    90deg,
+    hsl(281 30% 8% / 0.97) 0%,
+    hsl(281 28% 9% / 0.9) 34%,
+    hsl(281 26% 9% / 0.24) 62%,
+    transparent 80%
+  );
+}
+
+.dark [dir="rtl"] .marketplace-hero-stage::after {
+  background: linear-gradient(
+    270deg,
+    hsl(281 30% 8% / 0.97) 0%,
+    hsl(281 28% 9% / 0.9) 34%,
+    hsl(281 26% 9% / 0.24) 62%,
+    transparent 80%
+  );
+}
+
 /* The marketplace supports the system theme deliberately. Aubergine becomes
    the dark ground; copper remains reserved for conversion actions. */
 .dark .avenick-marketplace {
+  /* These portal hues replace the shared green text/soft tokens. Without the
+     dark counterparts, 11–13px aubergine links sat at 1.34–1.46:1 on the
+     aubergine ground. */
+  --primary-ink: 281 64% 78%;
+  --primary-soft: 281 30% 18%;
+  --primary-edge: 281 50% 12%;
+  --accent-ink: 30 96% 74%;
+  --accent-soft: 24 38% 17%;
+  --accent-edge: 24 82% 24%;
+  --brass-ink: 38 70% 74%;
   --accent: 24 91% 43%;
-  --accent-ink: 30 92% 72%;
   background: hsl(281 28% 7%);
 }
 
@@ -2276,4 +2308,23 @@
 
 @media (max-width: 899px) {
   .floating-panel[data-floating-panel] { position: static !important; left: auto; top: auto; }
+}
+
+/* Portal-owned dark mode: the shared sheet is portalled outside
+   .avenick-marketplace, so the document-level portal attribute owns the
+   customer brand tokens at night. */
+.dark[data-portal="customer"],
+[data-portal="customer"] [data-layer] {
+  --primary: 281 60% 66%;
+  --primary-foreground: 281 40% 9%;
+  --primary-ink: 281 64% 78%;
+  --primary-soft: 281 30% 18%;
+  --primary-edge: 281 50% 12%;
+}
+
+@media (max-width: 767px) {
+  .dark .marketplace-hero-stage::after,
+  .dark [dir="rtl"] .marketplace-hero-stage::after {
+    background: hsl(281 30% 8% / 0.84);
+  }
 }

@@ -5,11 +5,14 @@ import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell
 import { platformContacts, platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
-export const metadata = {
-  ...canonicalFor("/terms"),
-  title: `Terms of Service`,
-  description: `${platformName()} terms of service, B2B procurement rules, and regulatory guidelines.`,
-};
+export async function generateMetadata() {
+  const isAr = (await cookies()).get("AVENICK_LOCALE")?.value === "ar";
+  return {
+    ...canonicalFor("/terms"),
+    title: isAr ? "شروط الخدمة" : `Terms of Service`,
+    description: isAr ? "يرجى قراءة شروط الخدمة بعناية قبل استخدام المنصة." : `${platformName()} terms of service, B2B procurement rules, and regulatory guidelines.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 

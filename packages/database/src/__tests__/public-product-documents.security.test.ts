@@ -19,7 +19,7 @@ describe("public product document eligibility", () => {
   it.each([
     [
       "B2C",
-      { isPubliclyDiscoverable: true, isB2CEnabled: true },
+      { isPubliclyDiscoverable: true },
     ],
     ["B2B", { isB2BEnabled: true }],
   ] as const)("pins approval, current validity, seller standing, and %s listing eligibility", async (channel, channelWhere) => {
@@ -87,7 +87,6 @@ describe("public product document eligibility", () => {
 
     expect(mocks.findFirst.mock.calls[0]![0].where.product).toMatchObject({
       isPubliclyDiscoverable: true,
-      isB2CEnabled: true,
     });
   });
 });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { createCustomerReturnRequests, db } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { getServerB2BContext } from "@/lib/b2b-server";
@@ -10,7 +11,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await auth();
     const userId = session?.user?.id;
-    if (!userId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    if (!userId || !(await hasDurableCustomerSession(session))) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 
     const requestedScope = req.nextUrl.searchParams.get("scope") ?? "personal";
     if (requestedScope !== "personal" && requestedScope !== "company") {
@@ -36,8 +37,11 @@ export async function GET(req: NextRequest) {
         orderBy: { createdAt: "desc" },
         take: 20,
         include: {
-          items: { select: { id: true, nameEn: true, quantity: true, sellerId: true, total: true } },
-          returnRequests: { where: { status: { not: "REJECTED" } }, select: { sellerId: true } },
+          items: { select: { id: true, nameEn: true, nameAr: true, quantity: true, sellerId: true, total: true, status: true } },
+          returnRequests: {
+            where: { status: { not: "REJECTED" } },
+            select: { sellerId: true, items: { select: { orderItemId: true, quantity: true } } },
+          },
         },
       }),
       db.returnRequest.findMany({
@@ -47,11 +51,25 @@ export async function GET(req: NextRequest) {
       }),
     ]);
 
-    // A marketplace order remains returnable while at least one seller's lines
-    // do not already have an active return.
-    const eligibleOrders = deliveredOrders.filter((order) => {
-      const returnedSellers = new Set(order.returnRequests.map((request) => request.sellerId));
-      return order.items.some((item) => !returnedSellers.has(item.sellerId));
+    // Eligibility uses the same per-line consumption as creation. Retain the
+    // purchased quantity and expose the remaining amount separately for the UI.
+    const eligibleOrders = deliveredOrders.flatMap((order) => {
+      const claimed = new Map<string, number>();
+      for (const request of order.returnRequests) {
+        // Legacy unitemized requests authorize a seller-wide refund. Without
+        // line quantities, conservatively retain that claim until rejected.
+        const claimedItems = request.items.length ? request.items : order.items
+          .filter((item) => item.sellerId === request.sellerId)
+          .map((item) => ({ orderItemId: item.id, quantity: item.quantity }));
+        for (const item of claimedItems) {
+          claimed.set(item.orderItemId, (claimed.get(item.orderItemId) ?? 0) + item.quantity);
+        }
+      }
+      const items = order.items
+        .map((item) => ({ ...item, remainingQuantity: Math.max(0, item.quantity - (claimed.get(item.id) ?? 0)) }))
+        .filter((item) => item.status === "DELIVERED" && item.remainingQuantity > 0);
+      const { returnRequests: _claims, ...eligibleOrder } = order;
+      return items.length ? [{ ...eligibleOrder, items }] : [];
     });
 
     return NextResponse.json({ success: true, data: { eligibleOrders, myReturns } });
@@ -65,7 +83,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await auth();
     const userId = session?.user?.id;
-    if (!userId) return NextResponse.json({ success: false, error: "Sign in to request a return." }, { status: 401 });
+    if (!userId || !(await hasDurableCustomerSession(session))) return NextResponse.json({ success: false, error: "Sign in to request a return." }, { status: 401 });
 
     let body: unknown;
     try {
@@ -84,6 +102,9 @@ export async function POST(req: NextRequest) {
     const orderId = String(input.orderId ?? "").trim();
     const reason = String(input.reason ?? "").trim();
     const notes = String(input.notes ?? "").trim();
+    if (Array.isArray(input.items) && input.items.some((item) => !item || typeof item !== "object" || Array.isArray(item))) {
+      return NextResponse.json({ success: false, error: "Select valid purchased items and quantities." }, { status: 400 });
+    }
     const selections = Array.isArray(input.items)
       ? input.items.slice(0, 501).map((item: unknown) => {
           const value = item as { orderItemId?: unknown; quantity?: unknown };
@@ -128,8 +149,12 @@ export async function POST(req: NextRequest) {
         { status: 403 },
       );
     }
-    if (code === "RETURN_ALREADY_OPEN") {
-      return NextResponse.json({ success: false, error: "A return request is already open for one of the selected seller lines." }, { status: 409 });
+    if (code === "RETURN_QUANTITY_ALREADY_RETURNED") {
+      return NextResponse.json({
+        success: false,
+        code,
+        error: "The selected quantity is no longer available to return. Refresh and select the remaining units.",
+      }, { status: 409 });
     }
     if (["RETURN_ITEMS_REQUIRED", "RETURN_ITEMS_DUPLICATE", "RETURN_ITEM_NOT_FOUND", "RETURN_QUANTITY_INVALID", "RETURN_QUANTITY_EXCEEDS_PURCHASED"].includes(code)) {
       return NextResponse.json({ success: false, error: "Select valid purchased items and quantities." }, { status: 400 });

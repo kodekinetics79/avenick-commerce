@@ -20,7 +20,7 @@ const money = (value: number) => Number(value.toFixed(2));
 export function summarizeCartCommercial(lines: CommercialCartLine[]) {
   const currencies = [...new Set(lines.map((line) => line.currency).filter(Boolean))];
   const missingCommercialFact = lines.some((line) =>
-    !Number.isFinite(line.unitPrice) || !Number.isInteger(line.qty) || line.qty <= 0
+    !line.currency || !Number.isFinite(line.unitPrice) || line.unitPrice < 0 || !Number.isInteger(line.qty) || line.qty <= 0
     || line.vatRate == null || !Number.isFinite(line.vatRate) || line.vatRate < 0,
   );
   if (lines.length === 0 || currencies.length !== 1 || missingCommercialFact) {

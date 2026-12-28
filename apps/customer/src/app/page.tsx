@@ -76,7 +76,7 @@ export default async function HomePage() {
       nameEn: p.nameEn,
       nameAr: p.nameAr,
       imageUrl: p.images?.[0]?.url,
-      price: p.cardPrice?.amount,
+      price: p.sellableInChannel === false ? undefined : p.cardPrice?.amount,
       currency: p.cardPrice?.currency,
       vatRate: p.cardPrice?.vatRate,
       priceIsFrom: p.cardPrice?.isFrom === true,
@@ -143,9 +143,9 @@ export default async function HomePage() {
       }
     };
     const hotPromo: Array<Record<string, any>> = [];
-    add(railFor.trending, "Trending now");
-    add(railFor.bestSellers, "Frequently ordered");
-    if (hotPromo.length < 3) add(railFor.newArrivals, "New in catalogue", 3 - hotPromo.length);
+    add(railFor.trending, t("marketPulseTrending"));
+    add(railFor.bestSellers, t("marketPulseOrdered"));
+    if (hotPromo.length < 3) add(railFor.newArrivals, t("marketPulseNew"), 3 - hotPromo.length);
     return hotPromo;
   })();
 

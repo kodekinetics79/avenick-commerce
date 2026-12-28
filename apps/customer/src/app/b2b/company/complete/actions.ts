@@ -38,7 +38,7 @@ export type CompleteCompanyResult = {
 };
 
 export async function completeCompanyAction(formData: FormData): Promise<CompleteCompanyResult> {
-  const t = actionT();
+  const t = await actionT();
   const session = await auth();
   const actorId = (session?.user as { id?: string } | undefined)?.id;
   if (!actorId) return { ok: false, error: t("act.companyComplete.signIn") };

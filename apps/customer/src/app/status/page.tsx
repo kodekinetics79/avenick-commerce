@@ -72,6 +72,9 @@ export default function StatusPage() {
       try {
         const res = await fetch("/api/status", { cache: "no-store" });
         const json = (await res.json()) as StatusSummary;
+        if (!res.ok || !json || !Array.isArray(json.components)) {
+          throw new Error("Invalid status response");
+        }
         if (active) {
           setData(json);
           setError(false);

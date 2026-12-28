@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useFormStatus } from "react-dom";
 import { CheckCircle2, AlertCircle } from "lucide-react";
 import { Field } from "@avenick/ui";
 import { cn } from "@avenick/utils";
@@ -38,9 +39,7 @@ export type ValidatedFormState = B2BActionState & {
 const FieldErrorContext = React.createContext<Record<string, string> | undefined>(undefined);
 
 /**
- * Exported so the field wrappers can be exercised without driving a form
- * submission: this project is on React 18.3, where `<form action={fn}>` is a
- * Next-supplied capability that does not exist in a bare react-dom render.
+ * Exported so field wrappers can also be exercised independently of submission.
  */
 export function FieldErrorProvider({
   errors,
@@ -56,12 +55,16 @@ function useFieldError(name: string): string | undefined {
   return React.useContext(FieldErrorContext)?.[name];
 }
 
+function PendingFields({ children }: { children: React.ReactNode }) {
+  const { pending } = useFormStatus();
+  return <fieldset disabled={pending} aria-busy={pending} className="contents">{children}</fieldset>;
+}
+
 /**
  * Wraps a create form with inline error/success messaging.
  *
- * Note: this project runs React 18.3, where `useActionState`/`useFormState`
- * aren't available at runtime, so we drive the server action manually via a
- * client form action + useState (still progressive-friendly with JS on).
+ * A synchronous guard prevents repeated activation from invoking the same
+ * action while its first response is outstanding.
  */
 export function ValidatedForm({
   action,
@@ -81,12 +84,19 @@ export function ValidatedForm({
   rung?: 0 | 1 | 2;
 }) {
   const [state, setState] = React.useState<ValidatedFormState>({});
+  const submitting = React.useRef(false);
   const formRef = React.useRef<HTMLFormElement>(null);
 
   async function handle(formData: FormData) {
-    const result = (await action(state, formData)) ?? {};
-    setState(result);
-    if (result.ok) formRef.current?.reset();
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      const result = (await action(state, formData)) ?? {};
+      setState(result);
+      if (result.ok) formRef.current?.reset();
+    } finally {
+      submitting.current = false;
+    }
   }
 
   return (
@@ -99,7 +109,9 @@ export function ValidatedForm({
       {/* Every <ValidatedTextField> / <ValidatedSelectField> below picks its own
           message out of this, by name. A form that uses plain controls simply
           never reads it and behaves exactly as it did before. */}
-      <FieldErrorProvider errors={state.fieldErrors}>{children}</FieldErrorProvider>
+      <FieldErrorProvider errors={state.fieldErrors}>
+        <PendingFields>{children}</PendingFields>
+      </FieldErrorProvider>
       {/*
         The outcome, in the system's own COMMIT gesture rather than as a coloured
         line of text.

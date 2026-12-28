@@ -1,3 +1,4 @@
+import { storefrontSearchParams, type StorefrontSearchParams } from "@/lib/storefront-search-params";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -19,7 +20,6 @@ import { MainLayout } from "@/components/layout/main-layout";
 import { ProductCard } from "@/components/products/product-card";
 import { ProductGrid } from "@/components/products/product-grid";
 import { categoryIcon } from "@/components/products/category-icon";
-import { fetchBackendJson } from "@/lib/backend";
 import { categoryLabel, getPublicCategories, type PublicCategory } from "@/lib/catalog-categories";
 import {
   assembleRecoveryLadder,
@@ -35,6 +35,7 @@ import {
   type VerifiedBrandMatch,
 } from "@/lib/search-recovery";
 import { readPublicBrands } from "@/lib/public-brands";
+import { readCatalogPage } from "@/lib/catalog-page-data";
 import { NOINDEX_FOLLOW } from "@/lib/page-metadata";
 
 // No platform-name suffix. The root layout declares
@@ -53,9 +54,9 @@ import { NOINDEX_FOLLOW } from "@/lib/page-metadata";
 // a page. `follow` stays on so the product links still count. page-metadata.ts
 // explains why this is a meta tag and not a robots.txt rule.
 export async function generateMetadata(props: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<StorefrontSearchParams>;
 }): Promise<Metadata> {
-  const searchParams = await props.searchParams;
+  const searchParams = storefrontSearchParams(await props.searchParams);
   const t = await getTranslations("catalogue");
   const query = (searchParams.q ?? "").trim();
   return {
@@ -119,20 +120,19 @@ async function getRecoveryBrands(): Promise<RecoveryBrand[]> {
 /**
  * How many public listings each candidate brand link actually lands on.
  *
- * /api/brands counts ACTIVE, non-deleted products with no discoverability or
- * seller predicate, so its count is a candidate, not a promise. The chip links
- * to /products?brand=, and this asks that exact surface — the same predicate,
- * one row — before the chip is allowed to exist. A check that fails leaves no
- * entry, and no entry renders as no chip.
+ * Verify each candidate against the exact /products?brand= destination before
+ * offering its recovery chip. A failed read leaves no entry, so an unverified
+ * destination is never presented as a working recovery path.
  */
 async function countBrandListings(candidates: BrandMatch[]): Promise<Map<string, number>> {
   const totals = new Map<string, number>();
   await Promise.all(
     candidates.map(async (brand) => {
       try {
-        const { total } = await fetchBackendJson<CountResponse>(
-          `/api/products?limit=1&brand=${encodeURIComponent(brand.slug)}`,
-        );
+        const { total } = await readCatalogPage({
+          params: { page: 1, limit: 1, status: "ACTIVE", publiclyDiscoverable: true, brandSlug: brand.slug, sort: "newest" },
+          channel: "B2C",
+        });
         if (Number.isFinite(total)) totals.set(brand.slug, total);
       } catch (error) {
         console.error(`Unable to verify brand "${brand.slug}" for search recovery`, error);
@@ -150,9 +150,10 @@ async function countBrandListings(candidates: BrandMatch[]): Promise<Map<string,
 async function runRelaxedSearch(term: string | null): Promise<RecoveryVerification["relaxed"]> {
   if (!term) return null;
   try {
-    const { total, search } = await fetchBackendJson<CountResponse>(
-      `/api/products?limit=1&search=${encodeURIComponent(term)}`,
-    );
+    const { total, search } = await readCatalogPage({
+      params: { page: 1, limit: 1, search: term, status: "ACTIVE", publiclyDiscoverable: true, sort: "newest" },
+      channel: "B2C",
+    });
     return { status: search?.status ?? "none", total: Number.isFinite(total) ? total : 0 };
   } catch (error) {
     console.error(`Unable to verify relaxed search "${term}"`, error);
@@ -166,18 +167,19 @@ const MATCH_CHIP =
 const INLINE_LINK = "u-focus rounded-nested font-medium text-primary-ink hover:underline";
 
 export default async function SearchPage(props: {
-  searchParams: Promise<{ q?: string; sort?: string }>;
+  searchParams: Promise<StorefrontSearchParams>;
 }) {
-  const searchParams = await props.searchParams;
+  const searchParams = storefrontSearchParams(await props.searchParams);
   const query = (searchParams.q ?? "").trim();
   const locale = (await cookies()).get("AVENICK_LOCALE")?.value ?? "en";
   const t = await getTranslations("catalogue");
 
   const [{ products, total, search }, categories, brands] = await Promise.all([
     query
-      ? fetchBackendJson<SearchResponse>(
-          `/api/products?limit=${PAGE_SIZE}&search=${encodeURIComponent(query)}`,
-        )
+      ? readCatalogPage({
+          params: { page: 1, limit: PAGE_SIZE, search: query, status: "ACTIVE", publiclyDiscoverable: true, sort: "newest" },
+          channel: "B2C",
+        })
       : Promise.resolve({
           products: [] as any[],
           total: 0,
@@ -535,7 +537,7 @@ export default async function SearchPage(props: {
                     nameEn={p.nameEn}
                     nameAr={p.nameAr}
                     imageUrl={p.images?.[0]?.url}
-                    price={p.cardPrice?.amount}
+                    price={p.sellableInChannel === false ? undefined : p.cardPrice?.amount}
                     currency={p.cardPrice?.currency}
                     vatRate={p.cardPrice?.vatRate}
                     priceIsFrom={p.cardPrice?.isFrom === true}

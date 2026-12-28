@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CONSENT_KEY } from "../consent-preferences";
-import { CookieConsent } from "../cookie-consent";
+import { CookieConsent, CookieSettingsButton } from "../cookie-consent";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
@@ -60,4 +60,16 @@ describe("cookie consent", () => {
       layout.indexOf("<AuthProvider>{children}</AuthProvider>"),
     );
   });
+});
+
+it("focuses the reopened choices without taking focus on the initial notice", async () => {
+  const user = userEvent.setup();
+  render(<><CookieConsent /><CookieSettingsButton /></>);
+  const title = await screen.findByRole("heading", { name: /Choose how this browser remembers/ });
+  expect(document.activeElement).not.toBe(title);
+  await user.click(screen.getByRole("button", { name: "Essential only" }));
+  await user.click(screen.getByRole("button", { name: "Change cookie choices" }));
+  expect(document.activeElement).toBe(await screen.findByRole("heading", { name: /Choose how this browser remembers/ }));
+  await user.click(screen.getByRole("button", { name: "Allow preferences" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change cookie choices" }));
 });

@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
+import { creationAttempt, finishCreationAttempt, readCreationAttempt } from "./creation-attempt";
 import { Building2, CheckCircle2, ShoppingCart } from "lucide-react";
 import {
   Button,
@@ -53,6 +55,7 @@ function formatCartCurrency(amount: number, currency: string, unknown: string) {
 }
 
 type CompanyContext = {
+  companyId: string;
   deliverySites: DeliverySiteOption[];
   companyName: string;
   country: string;
@@ -73,6 +76,8 @@ type CreatedPO = {
 
 export default function NewPurchaseOrderPage() {
   const t = useB2BT();
+  const { data: session } = useSession();
+  const inFlight = useRef(false);
   const { items: allItems, removeItem, clearCart, setActiveChannel } = useCartStore();
   const items = cartItemsForChannel(allItems, "B2B");
   const [context, setContext] = useState<CompanyContext | null>(null);
@@ -83,6 +88,20 @@ export default function NewPurchaseOrderPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedPO | null>(null);
+
+  const scope = session?.user?.id && context?.companyId ? JSON.stringify(["catalog-po", session.user.id, context.companyId]) : null;
+  const [restoredScope, setRestoredScope] = useState<string | null>(null);
+  useEffect(() => {
+    if (!scope) return;
+    try {
+      const stored = readCreationAttempt(scope);
+      const draft = stored ? JSON.parse(stored.signature) : null;
+      setNotes(typeof draft?.notes === "string" ? draft.notes : "");
+      setRequiredDate(typeof draft?.requiredDate === "string" ? draft.requiredDate : "");
+      setDeliverySiteId(typeof draft?.deliverySiteId === "string" ? draft.deliverySiteId : "");
+      setRestoredScope(scope);
+    } catch { setError(t("po.error.failed")); }
+  }, [scope, t]);
 
   useEffect(() => {
     setActiveChannel("B2B");
@@ -110,32 +129,35 @@ export default function NewPurchaseOrderPage() {
   const displayEstimate = useMemo(() => items.reduce((sum, item) => sum + item.unitPrice * item.qty, 0), [items]);
 
   async function submit() {
-    if (!context || items.length === 0 || !allB2B || submitting) return;
+    if (!context || !scope || restoredScope !== scope || items.length === 0 || !allB2B || inFlight.current || created) return;
+    inFlight.current = true;
     setSubmitting(true);
     setError("");
     try {
+      const request = {
+        currency: context.currency,
+        items: items.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.qty }))
+          .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        requiredDate: requiredDate || undefined, notes: notes.trim() || undefined,
+        deliverySiteId: deliverySiteId || undefined,
+      };
+      const attempt = creationAttempt(scope, JSON.stringify(request));
       const response = await fetch("/api/b2b/purchase-orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currency: context.currency,
-          items: items.map((item) => ({
-            productId: item.productId,
-            variantId: item.variantId,
-            quantity: item.qty,
-          })),
-          requiredDate: requiredDate || undefined,
-          notes: notes.trim() || undefined,
-          deliverySiteId: deliverySiteId || undefined,
-        }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": attempt.key },
+        body: JSON.stringify(request),
       });
       const body = await response.json();
       if (!response.ok || !body.success) throw new Error(body.error ?? "");
-      setCreated(body.data.purchaseOrder as CreatedPO);
+      const purchaseOrder = body.data?.purchaseOrder as CreatedPO | undefined;
+      if (!purchaseOrder || typeof purchaseOrder.id !== "string" || !purchaseOrder.id) throw new Error(t("po.error.failed"));
+      finishCreationAttempt(attempt);
+      setCreated(purchaseOrder);
       clearCart();
     } catch (reason) {
       setError(reason instanceof Error && reason.message ? reason.message : t("po.error.failed"));
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -353,7 +375,7 @@ export default function NewPurchaseOrderPage() {
                 variant="primary"
                 size="lg"
                 className="mt-4 w-full"
-                disabled={items.length === 0 || !allB2B}
+                disabled={items.length === 0 || !allB2B || !scope || restoredScope !== scope}
                 loading={submitting}
                 onClick={submit}
               >

@@ -1,7 +1,10 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
+import { personalQuoteCopy } from "./personal-copy";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { IdempotencyKeySchema } from "@avenick/contracts";
 import { fetchBackendJson } from "@/lib/backend";
 
 import { getPersonalRfqActor, getPersonalRfqProductSeed } from "./personal-rfq";
@@ -13,6 +16,7 @@ export type PersonalRfqActionState = {
 };
 
 const CreatePersonalRfqSchema = z.object({
+  creationKey: IdempotencyKeySchema,
   productId: z.string().trim().max(128).optional(),
   inviteSellerIds: z.array(z.string().trim().min(1).max(128)).min(1).max(3).refine((ids) => new Set(ids).size === ids.length),
   responseDueAt: z.string().trim().min(1).max(40),
@@ -44,10 +48,12 @@ export async function submitPersonalRfq(
   _previous: PersonalRfqActionState,
   formData: FormData,
 ): Promise<PersonalRfqActionState> {
+  const c = personalQuoteCopy(await getLocale());
   const actor = await getPersonalRfqActor();
-  if (!actor) return { error: "Sign in to request a quote." };
+  if (!actor) return { error: c.signInCreate };
 
   const parsed = CreatePersonalRfqSchema.safeParse({
+    creationKey: formData.get("creationKey"),
     productId: formData.get("productId") || undefined,
     inviteSellerIds: formData.getAll("inviteSellerIds"),
     responseDueAt: formData.get("responseDueAt"),
@@ -59,24 +65,24 @@ export async function submitPersonalRfq(
     requiredBy: formData.get("requiredBy") || undefined,
     currency: formData.get("currency") || "AED",
   });
-  if (!parsed.success) return { error: "Choose 1–3 suppliers and check the item, quantity, and deadlines." };
+  if (!parsed.success) return { error: c.invalid };
 
   const requiredBy = parsed.data.requiredBy ? new Date(parsed.data.requiredBy) : undefined;
-  if (requiredBy && Number.isNaN(requiredBy.getTime())) return { error: "Enter a valid required-by date." };
+  if (requiredBy && Number.isNaN(requiredBy.getTime())) return { error: c.invalidDate };
 
   const responseDueAt = new Date(parsed.data.responseDueAt);
   const awardByAt = new Date(parsed.data.awardByAt);
   if (!Number.isFinite(responseDueAt.getTime()) || responseDueAt.getTime() <= Date.now()
     || !Number.isFinite(awardByAt.getTime()) || awardByAt <= responseDueAt
     || (requiredBy && requiredBy <= awardByAt)) {
-    return { error: "Choose a future response deadline, then an award deadline, then a later delivery date." };
+    return { error: c.deadlines };
   }
 
   let nameEn = parsed.data.nameEn;
   let productId: string | undefined;
   if (parsed.data.productId) {
     const product = await getPersonalRfqProductSeed(parsed.data.productId);
-    if (!product) return { error: "The selected product is no longer available for a quote." };
+    if (!product) return { error: c.productGone };
     nameEn = product.nameEn;
     productId = product.id;
   }
@@ -84,7 +90,7 @@ export async function submitPersonalRfq(
   try {
     const rfq = await fetchBackendJson<{ id: string }>("/api/v1/rfqs", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "Idempotency-Key": parsed.data.creationKey },
       body: JSON.stringify({
         currency: parsed.data.currency,
         inviteSellerIds: parsed.data.inviteSellerIds,
@@ -98,7 +104,7 @@ export async function submitPersonalRfq(
     revalidatePath("/quotes");
     return { rfqId: rfq.id };
   } catch (error) {
-    return { error: errorMessage(error, "We could not create that quote request. Please try again.") };
+    return { error: errorMessage(error, c.createFailed) };
   }
 }
 
@@ -107,8 +113,9 @@ export async function decidePersonalRfq(
   _previous: PersonalRfqActionState,
   formData: FormData,
 ): Promise<PersonalRfqActionState> {
+  const c = personalQuoteCopy(await getLocale());
   const actor = await getPersonalRfqActor();
-  if (!actor) return { error: "Sign in to update this quote." };
+  if (!actor) return { error: c.signInDecide };
 
   const parsed = DecidePersonalRfqSchema.safeParse({
     rfqId: formData.get("rfqId"),
@@ -117,7 +124,7 @@ export async function decidePersonalRfq(
     quoteId: formData.get("quoteId") || undefined,
     expectedFingerprint: formData.get("expectedFingerprint") || undefined,
   });
-  if (!parsed.success) return { error: "This quote could not be identified. Return to your quotes and try again." };
+  if (!parsed.success) return { error: c.identity };
 
   try {
     await fetchBackendJson(`/api/v1/rfqs/${encodeURIComponent(parsed.data.rfqId)}/decision`, {
@@ -133,6 +140,6 @@ export async function decidePersonalRfq(
     revalidatePath(`/quotes/${parsed.data.rfqId}`);
     return { decided: parsed.data.decision };
   } catch (error) {
-    return { error: errorMessage(error, "We could not update this quote. Please refresh and try again.") };
+    return { error: errorMessage(error, c.decideFailed) };
   }
 }

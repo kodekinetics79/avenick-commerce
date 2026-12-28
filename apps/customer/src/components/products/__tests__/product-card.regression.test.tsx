@@ -128,3 +128,33 @@ describe("ProductCard on a quote-only catalogue", () => {
     expect(button.className).not.toMatch(/(^|\s)(whitespace-normal|flex-wrap|h-auto)(\s|$)/);
   });
 });
+
+describe("product card price agrees with the product detail headline", () => {
+  it("shows the VAT-inclusive consumer amount", () => {
+    render(<ProductCard {...quoteOnly} price={100} currency="AED" vatRate={5} inStock />);
+    expect(screen.getByText("AED 105.00")).toBeTruthy();
+    expect(screen.getByText("inclVat")).toBeTruthy();
+  });
+  it("retains the explicitly exclusive business amount", () => {
+    render(<ProductCard {...quoteOnly} price={100} currency="AED" vatRate={5} inStock isB2B />);
+    expect(screen.getByText("AED 100.00")).toBeTruthy();
+    expect(screen.getByText('vatExcl:{"rate":"5"}')).toBeTruthy();
+  });
+});
+
+it.each(["B2C", "B2B"] as const)("does not offer a retained price for a disabled %s catalog channel", async (channel) => {
+  const { toCatalogListDto } = await import("@/lib/catalog-list-dto");
+  const { toCardRow } = await import("@/lib/product-card-row");
+  const source = {
+    id:"disabled",sellerId:"seller",sku:"DISABLED",slug:"disabled",nameEn:"Disabled product",nameAr:"منتج",
+    descriptionEn:null,descriptionAr:null,origin:null,tags:[],moq:1,
+    isPubliclyDiscoverable:true,isB2CEnabled:channel!=="B2C",isB2BEnabled:channel!=="B2B",images:[],
+    prices:[{type:channel,currency:"AED",minQty:1,maxQty:null,price:100,vatRate:5}],
+    inventory:[{variantId:null,qty:20,reservedQty:0}],variants:[],
+    category:{nameEn:"Category",nameAr:"فئة",slug:"category"},brand:null,
+    seller:{businessNameEn:"Seller",businessNameAr:null,tier:"BASIC",rating:0},
+  };
+  render(<ProductCard {...toCardRow(toCatalogListDto(source,channel),"en")} isB2B={channel==="B2B"} />);
+  expect(screen.queryByRole("button",{name:/addToCart/})).toBeNull();
+  expect(screen.getByRole("button",{name:/requestQuote/})).toBeTruthy();
+});

@@ -207,6 +207,9 @@ export default async function RequisitionListsPage(props: {
                         name="qty"
                         type="number"
                         min={1}
+                        max={100000}
+                        step={1}
+                        required
                         defaultValue={1}
                         size="sm"
                       />

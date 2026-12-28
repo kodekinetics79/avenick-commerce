@@ -70,7 +70,10 @@ export async function createCustomerReturnRequests(input: {
           where: { id: { in: ids } },
           select: { id: true, sellerId: true, quantity: true, total: true, vatAmount: true, status: true },
         },
-        returnRequests: { where: { status: { not: "REJECTED" } }, select: { sellerId: true } },
+        returnRequests: {
+          where: { status: { not: "REJECTED" } },
+          select: { sellerId: true, items: { select: { orderItemId: true, quantity: true } } },
+        },
       },
     });
     if (!order) throw new Error("RETURN_ORDER_NOT_FOUND");
@@ -80,7 +83,19 @@ export async function createCustomerReturnRequests(input: {
     // Cancelled, already refunded, or returned lines cannot authorize a refund.
     if (order.items.some((item) => item.status !== "DELIVERED")) throw new Error("RETURN_ITEM_NOT_FOUND");
 
-    const existingSellers = new Set(order.returnRequests.map((request) => request.sellerId));
+    // Both in-flight and refunded units are consumed. Rejected requests release
+    // their units. Read and create under the order lock to prevent over-claims.
+    const claimed = new Map<string, number>();
+    for (const request of order.returnRequests) {
+      // Legacy unitemized requests authorize a seller-wide refund. Without
+      // line quantities, conservatively retain that claim until rejected.
+      const claimedItems = request.items.length ? request.items : order.items
+        .filter((item) => item.sellerId === request.sellerId)
+        .map((item) => ({ orderItemId: item.id, quantity: item.quantity }));
+      for (const item of claimedItems) {
+        claimed.set(item.orderItemId, (claimed.get(item.orderItemId) ?? 0) + item.quantity);
+      }
+    }
     const selectedBySeller = new Map<string, Array<{
       orderItemId: string;
       quantity: number;
@@ -92,7 +107,9 @@ export async function createCustomerReturnRequests(input: {
       if (!Number.isInteger(selection.quantity) || selection.quantity <= 0) throw new Error("RETURN_QUANTITY_INVALID");
       const item = order.items.find((candidate) => candidate.id === selection.orderItemId)!;
       if (selection.quantity > item.quantity) throw new Error("RETURN_QUANTITY_EXCEEDS_PURCHASED");
-      if (existingSellers.has(item.sellerId)) throw new Error("RETURN_ALREADY_OPEN");
+      if (selection.quantity > item.quantity - (claimed.get(item.id) ?? 0)) {
+        throw new Error("RETURN_QUANTITY_ALREADY_RETURNED");
+      }
       const grossAmount = money(Number(item.total) * selection.quantity / item.quantity);
       const vatAmount = money(Number(item.vatAmount) * selection.quantity / item.quantity);
       const netAmount = money(grossAmount - vatAmount);

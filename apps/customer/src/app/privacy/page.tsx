@@ -5,11 +5,14 @@ import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell
 import { platformContacts, platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
-export const metadata = {
-  ...canonicalFor("/privacy"),
-  title: `Privacy Policy`,
-  description: `${platformName()} privacy policy and data protection guidelines under GCC regulations.`,
-};
+export async function generateMetadata() {
+  const isAr = (await cookies()).get("AVENICK_LOCALE")?.value === "ar";
+  return {
+    ...canonicalFor("/privacy"),
+    title: isAr ? "سياسة الخصوصية" : `Privacy Policy`,
+    description: isAr ? "تعرف على كيفية حماية بياناتك الشخصية والتجارية بموجب اللوائح الخليجية." : `${platformName()} privacy policy and data protection guidelines under GCC regulations.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 

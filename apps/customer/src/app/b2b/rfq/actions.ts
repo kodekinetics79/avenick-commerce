@@ -25,7 +25,7 @@ const CreateRFQSchema = z.object({
 });
 
 export async function submitRFQ(_prev: B2BActionState, formData: FormData): Promise<B2BActionState> {
-  const t = actionT();
+  const t = await actionT();
   let payload: z.infer<typeof CreateRFQSchema>;
   try {
     const rawPayload = String(formData.get("payload") ?? "{}");

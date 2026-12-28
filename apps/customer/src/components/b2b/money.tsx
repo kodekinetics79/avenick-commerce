@@ -40,13 +40,18 @@ export function Money({
   currency,
   rank = "inline",
   className,
+  unitPrice = false,
 }: {
   amount: number;
   currency: string;
   rank?: MoneyRank;
   className?: string;
+  /** Negotiated RFQ unit prices are stored with four decimal places. */
+  unitPrice?: boolean;
 }) {
-  const { code, figure } = moneyParts(amount, currency);
+  const { code, figure } = unitPrice
+    ? { code: currency, figure: new Intl.NumberFormat("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(amount) }
+    : moneyParts(amount, currency);
   return <Figure figure={figure} code={code} rank={rank} className={className} />;
 }
 

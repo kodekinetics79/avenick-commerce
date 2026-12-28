@@ -5,8 +5,8 @@ import { Button, EmptyState, Eyebrow, PageHeader } from "@avenick/ui";
 import { MainLayout } from "@/components/layout/main-layout";
 import { ProductCard } from "@/components/products/product-card";
 import { ProductGrid } from "@/components/products/product-grid";
-import { fetchBackendJson } from "@/lib/backend";
 import { categoryLabel, getPublicCategories } from "@/lib/catalog-categories";
+import { readCatalogPage } from "@/lib/catalog-page-data";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { canonicalFor } from "@/lib/page-metadata";
@@ -35,13 +35,16 @@ export default async function DealsPage() {
   // Filter chips are the catalog's own top-level categories (those with
   // products to show), not a list typed into this page.
   const [{ products }, categories] = await Promise.all([
-    fetchBackendJson<{ products: any[] }>(`/api/products?limit=${FEED_LIMIT}`),
+    readCatalogPage({
+      params: { page: 1, limit: FEED_LIMIT, status: "ACTIVE", publiclyDiscoverable: true, sort: "newest" },
+      channel: "B2C",
+    }),
     getPublicCategories(),
   ]);
 
   const deals = products
     .map((p) => {
-      if (!p.cardPrice) return null;
+      if (!p.cardPrice || p.sellableInChannel === false) return null;
       const stock = p.inventory?.[0];
       const available = stock?.inStock ? 1 : 0;
       return {

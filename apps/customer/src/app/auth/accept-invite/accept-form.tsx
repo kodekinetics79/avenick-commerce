@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { RegisterBusinessSchema } from "@avenick/types/schemas";
@@ -57,6 +57,8 @@ export function AcceptForm({
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [passwordError, setPasswordError] = useState("");
   const [confirmError, setConfirmError] = useState("");
   const [formError, setFormError] = useState("");
@@ -135,7 +137,7 @@ export function AcceptForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" aria-label={t.formLabel}>
+    <form method="post" onSubmit={handleSubmit} className="space-y-4" aria-label={t.formLabel}>
       <Surface rung={1} className="p-4">
         <p className="u-ui font-medium text-ink-1">{t.rulesTitle}</p>
         {/* The three checks the schema makes, in the order it makes them. */}
@@ -205,7 +207,7 @@ export function AcceptForm({
       </Field>
 
       <FormErrorSlot message={formError} />
-      <Button type="submit" size="lg" className="w-full" loading={loading}>
+      <Button type="submit" disabled={!hydrated} size="lg" className="w-full" loading={loading}>
         {t.submit}
       </Button>
     </form>

@@ -28,7 +28,10 @@ export function SupplierSelector({ selected, onChange, allowSingleSupplier }: {
 
   useEffect(() => {
     const term = query.trim();
-    if (term.length < 2) { setResults([]); setError(false); return; }
+    setResults([]);
+    setError(false);
+    setLoading(term.length >= 2);
+    if (term.length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true);
@@ -37,10 +40,10 @@ export function SupplierSelector({ selected, onChange, allowSingleSupplier }: {
         .then(async (response) => {
           const body = await response.json();
           if (!response.ok || !body.success) throw new Error(body.error ?? "search failed");
-          setResults((body.data?.suppliers ?? []) as SupplierOption[]);
+          if (!controller.signal.aborted) setResults((body.data?.suppliers ?? []) as SupplierOption[]);
         })
-        .catch((reason) => { if (reason?.name !== "AbortError") setError(true); })
-        .finally(() => setLoading(false));
+        .catch(() => { if (!controller.signal.aborted) setError(true); })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [query]);
@@ -83,7 +86,7 @@ export function SupplierSelector({ selected, onChange, allowSingleSupplier }: {
         </div>
       )}
 
-      {loading && <p className="u-meta text-ink-3">{t("newRfq.suppliers.searching")}</p>}
+      {loading && <p role="status" className="u-meta text-ink-3">{t("newRfq.suppliers.searching")}</p>}
       {error && <p className="u-meta text-danger-ink" role="alert">{t("newRfq.suppliers.searchFailed")}</p>}
       {!loading && query.trim().length >= 2 && available.length === 0 && !error && <p className="u-meta text-ink-3">{t("newRfq.suppliers.noResults")}</p>}
       {available.length > 0 && (

@@ -285,3 +285,15 @@ describe("CartDrawer", () => {
     expect(push).not.toHaveBeenCalled();
   });
 });
+
+it("blocks the drawer checkout action for a mixed-currency basket", () => {
+  render(<CartDrawer />);
+  act(() => {
+    useCartStore.getState().addItem(line);
+    useCartStore.getState().addItem({ ...line, productId: "sar-product", currency: "SAR" });
+    useCartDrawerStore.getState().openFor({ channel: "B2C", productId: "p1" });
+  });
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).queryByRole("link", { name: "checkout" })).toBeNull();
+  expect((within(dialog).getByRole("button", { name: "checkout" }) as HTMLButtonElement).disabled).toBe(true);
+});

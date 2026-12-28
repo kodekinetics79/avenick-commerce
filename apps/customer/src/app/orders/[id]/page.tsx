@@ -26,6 +26,7 @@ import {
   type PillTone,
 } from "@avenick/ui";
 import { auth } from "@/lib/auth-instance";
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { db } from "@avenick/database";
 import { cn, formatCurrency, isRecordId } from "@avenick/utils";
 import { copyFrom, MoneyRow, Receipt } from "../../cart/_money-path";
@@ -214,7 +215,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const params = await props.params;
   const session = await auth();
   const userId = session?.user?.id as string | undefined;
-  if (!userId) notFound();
+  if (!userId || !(await hasDurableCustomerSession(session))) notFound();
   if (!isRecordId(params.id)) notFound();
 
   // Membership—not the user who happened to place the order—is the authority
@@ -226,6 +227,10 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
       items: true,
       statusHistory: { orderBy: { createdAt: "asc" } },
       company: { select: { paymentTerms: true } },
+      taxInvoices: {
+        where: { submissionStatus: { in: ["REPORTED", "CLEARED"] } },
+        select: { id: true, invoiceNo: true },
+      },
     },
   });
   if (!order) notFound();
@@ -579,6 +584,20 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </Surface>
 
             {/* Actions */}
+            {order.taxInvoices.some((invoice) => invoice.invoiceNo) && (
+              <Surface rung={2} className="p-5">
+                <h2 className="u-h3 text-ink-1">
+                  {locale === "ar" ? "مراجع الفواتير الضريبية" : "Tax invoice references"}
+                </h2>
+                <ul className="mt-3 space-y-2">
+                  {order.taxInvoices.filter((invoice) => invoice.invoiceNo).map((invoice) => (
+                    <li key={invoice.id} className="u-mono u-ui break-all text-ink-1" dir="ltr">
+                      {invoice.invoiceNo}
+                    </li>
+                  ))}
+                </ul>
+              </Surface>
+            )}
             <div className="flex flex-col gap-3">
               {isDelivered && (
                 <Button asChild variant="secondary">
@@ -594,7 +613,6 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
                   {c("orders.reportIssue", "Report an issue")}
                 </Link>
               </Button>
-              {/* No "Invoice" button: nothing issues TaxInvoice rows yet, and the button it replaced did nothing when clicked. */}
             </div>
           </aside>
         </div>

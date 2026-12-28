@@ -17,7 +17,7 @@ export async function inviteMember(
   _prev: B2BActionState,
   formData: FormData,
 ): Promise<B2BActionState> {
-  const t = actionT();
+  const t = await actionT();
   const ctx = await getB2BContext();
   if (!ctx || ctx.member.role !== "COMPANY_ADMIN") return { error: t("act.team.adminOnly") };
 
@@ -33,7 +33,7 @@ export async function inviteMember(
   if (!name || !email) return { error: t("act.team.needNameEmail") };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: t("act.team.emailInvalid") };
   if (!ROLES.includes(role)) return { error: t("act.team.roleInvalid") };
-  if (spendRaw && (Number.isNaN(spendLimit) || (spendLimit ?? 0) < 0))
+  if (spendRaw && (!Number.isFinite(spendLimit) || (spendLimit ?? 0) < 0))
     return { error: t("act.team.spendPositive") };
 
   // A taken address used to be one dead end regardless of who held it, and the
@@ -222,7 +222,7 @@ export async function approveJoinRequest(
   _prev: B2BActionState,
   formData: FormData,
 ): Promise<B2BActionState> {
-  const t = actionT();
+  const t = await actionT();
   const ctx = await getB2BContext();
   if (!ctx || ctx.member.role !== "COMPANY_ADMIN") return { error: t("act.join.adminOnly") };
 
@@ -350,7 +350,7 @@ export async function rejectJoinRequest(
   _prev: B2BActionState,
   formData: FormData,
 ): Promise<B2BActionState> {
-  const t = actionT();
+  const t = await actionT();
   const ctx = await getB2BContext();
   if (!ctx || ctx.member.role !== "COMPANY_ADMIN") return { error: t("act.join.adminOnly") };
 

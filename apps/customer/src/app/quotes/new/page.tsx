@@ -15,5 +15,5 @@ export default async function NewPersonalRfqPage(props: {
   const { product } = await props.searchParams;
   const seed = await getPersonalRfqProductSeed(product);
   const sellers = await listPersonalRfqSellers();
-  return <PersonalRfqForm product={seed} sellers={sellers} />;
+  return <PersonalRfqForm buyerId={actor.userId} product={seed} sellers={sellers} />;
 }

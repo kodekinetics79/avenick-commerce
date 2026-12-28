@@ -1,3 +1,4 @@
+import { BUYER_ROLES } from "../../_lib/principal";
 import { RfqDetailSchema, RfqPathParamsSchema } from "@avenick/contracts";
 
 import { notFound } from "../../_lib/errors";
@@ -23,6 +24,7 @@ import { readRfqDetail } from "../rfq-service";
 export const GET = route({
   route: "/api/v1/rfqs/[id]",
   auth: "required",
+  roles: BUYER_ROLES,
   // The mobile client authenticates with a bearer token. Opt-in per route
   // and per verb, never inferred from the header: a token accepted on a
   // route that did not ask for one is how a cookie-only surface quietly

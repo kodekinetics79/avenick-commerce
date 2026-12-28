@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
 
     const shape = (rows: unknown[]) =>
       (rows as Array<Record<string, any>>)
-        .filter((row) => !inBasket.has(row["id"]))
+        .filter((row) => !inBasket.has(row["id"]) && (channel === "B2C" ? row["isB2CEnabled"] === true : row["isB2BEnabled"] === true))
         .map((row) => ({ ...toCatalogListDto(row as any, channel, currencyParam), rating: row["rating"] ?? null }));
 
     const bought = shape(await getCartCompletions(ids, { limit: 8 }));

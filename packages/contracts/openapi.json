@@ -5326,10 +5326,22 @@
           "rfqs"
         ],
         "summary": "Ask for a quote",
-        "description": "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. Optionally invite 1–3 distinct public marketplace sellers from GET /v1/rfqs/sellers. Company scope and creation keys are not accepted. Invitation requests default to a response deadline in seven days and an award deadline seven days later; expiresAt equals awardByAt.",
+        "description": "The action a quote-only product offers instead of Add to Cart. A line naming a catalogue product takes its name from the catalogue; a free-text line must carry its own. Optionally invite 1–3 distinct public marketplace sellers from GET /v1/rfqs/sellers. Company scope is not accepted. Idempotency-Key (1–128 characters) is required for cookie/browser creation and optional only for legacy bearer clients. A matching buyer/key/intent returns the original RFQ; changed intent returns 409. Keyless legacy calls have no retry guarantee. Invitation requests default to a response deadline in seven days and an award deadline seven days later; expiresAt equals awardByAt.",
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "required": false,
+            "name": "Idempotency-Key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -5423,7 +5435,7 @@
         },
         "responses": {
           "200": {
-            "description": "The submitted request.",
+            "description": "The submitted request or original retry result.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5463,6 +5475,16 @@
           },
           "404": {
             "description": "No such resource, or none visible to this caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request contradicts current state.",
             "content": {
               "application/json": {
                 "schema": {

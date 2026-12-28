@@ -8,7 +8,7 @@ import { actionT } from "@/components/b2b/action-i18n";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
 
 export async function createList(_prev: B2BActionState, formData: FormData): Promise<B2BActionState> {
-  const t = actionT();
+  const t = await actionT();
   const ctx = await getB2BContext();
   if (!ctx) return { error: t("act.list.noCompany") };
   const name = String(formData.get("name") ?? "").trim();
@@ -35,8 +35,11 @@ export async function addItem(listId: string, formData: FormData) {
   if (!list || list.companyId !== ctx.companyId) return;
 
   const sku = String(formData.get("sku") ?? "").trim();
-  const qty = Math.max(1, Number(String(formData.get("qty") ?? "1").trim()) || 1);
+  const qty = Number(String(formData.get("qty") ?? "").trim());
   if (!sku) return;
+  if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
+    redirect("/b2b/lists?listError=listQuantity");
+  }
 
   // Capture the reference price the way the reorder endpoint will compute it —
   // B2B, in the company's own currency (/api/b2b/requisition-lists/reprice).

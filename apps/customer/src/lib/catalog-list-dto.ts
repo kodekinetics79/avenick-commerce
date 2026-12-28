@@ -95,6 +95,7 @@ export function toCatalogListDto(
   const hasVariants = source.variants.length > 0;
   const hasInventoryEvidence = source.inventory.length > 0;
   const baseInStock = (availableByIdentity.get(null) ?? 0) >= source.moq;
+  const channelEnabled = channel === "B2B" ? source.isB2BEnabled : source.isB2CEnabled;
   const cardCandidates = hasVariants ? variantPrices : basePrices;
   const cardPrice =
     cardCandidates
@@ -136,6 +137,7 @@ export function toCatalogListDto(
     origin: source.origin,
     tags: source.tags,
     moq: source.moq,
+    sellableInChannel: channelEnabled,
     isB2CEnabled: source.isB2CEnabled,
     isB2BEnabled: source.isB2BEnabled,
     isPubliclyDiscoverable: source.isPubliclyDiscoverable,

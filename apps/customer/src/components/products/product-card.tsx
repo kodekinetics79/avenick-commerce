@@ -179,6 +179,7 @@ export function ProductCard({
 }: ProductCardProps) {
   const tp = useTranslations("products");
   const tc = useTranslations("catalogue");
+  const tPrice = useTranslations("pdp.price");
   const router = useRouter();
   const nextLocale = useLocale();
   const activeLocale = locale || (nextLocale as "en" | "ar");
@@ -193,8 +194,10 @@ export function ProductCard({
   const pricePresentation = productCardPricePresentation(price, hasVariants);
   const productHref = storefrontProductHref(slug, { currency, b2b: isB2B });
   const availability = availabilityStatus ?? (inStock ? "IN_STOCK" : "OUT_OF_STOCK");
+  const headlinePrice = price != null && !isB2B && vatRate != null
+    ? price + Number((price * vatRate / 100).toFixed(2)) : price;
   const money =
-    price != null && currency ? formatCurrency(price, currency as Currency, activeLocale) : null;
+    headlinePrice != null && currency ? formatCurrency(headlinePrice, currency as Currency, activeLocale) : null;
   // Whether the card price is the lowest of several quantity or variant bands
   // rather than THE price. It qualifies the figure; it is not part of it.
   const priceIsRange = pricePresentation === "FROM" || priceIsFrom;
@@ -585,26 +588,8 @@ export function ProductCard({
                 // figure-to-label ratio collapsing at exactly the place a shopper
                 // looks first.
                 qualifier={priceIsRange ? tc("from") : undefined}
-                // The stored unit price is VAT-EXCLUSIVE, so the card says so.
-                // A bare figure a consumer reads as the amount they will pay, when
-                // it is not, is the quiet kind of untruth this codebase spent a
-                // programme removing. The figure itself is unchanged: which number
-                // a shopper is shown is a money decision, not a design one.
-                //
-                // KNOWN DISAGREEMENT, RAISED RATHER THAN PAPERED OVER: the cart
-                // line and the checkout summary are exclusive like this card, but
-                // the product page now renders `unitPrice + vatPerUnit` with
-                // "Incl. VAT" for B2C. So a consumer sees one figure here and a
-                // larger one after the click. That is not a defect this surface
-                // can fix on its own — aligning it either way changes what a
-                // number means on three other pages — and it is in the handover.
-                //
-                // The rate goes in as a STRING on purpose: a number handed to the
-                // formatter renders in the locale's own numeral system, so the
-                // Arabic build would print ٥ beside a Western-digit price. One
-                // numeral system, Western, everywhere — the same policy <Num>
-                // states for money.
-                vat={vatRate != null ? tc("vatExcl", { rate: String(vatRate) }) : undefined}
+                // Match the PDP headline; cart lines retain the original net price.
+                vat={vatRate != null ? (isB2B ? tc("vatExcl", { rate: String(vatRate) }) : tPrice("inclVat")) : undefined}
               />
             ) : hasVariants ? (
               // Deliberately NOT a <Num>. "See options" is an instruction, and
