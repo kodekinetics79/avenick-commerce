@@ -88,7 +88,7 @@ export default defineConfig({
     {
       name: "authenticated",
       testMatch: /authenticated\/.*\.spec\.ts/,
-      testIgnore: /authenticated\/(?:rfq-to-po|catalog-to-orders)\.spec\.ts$/,
+      testIgnore: /authenticated\/(?:rfq-to-po|catalog-to-orders|product-sale-cycle)\.spec\.ts$/,
       dependencies: ["auth-setup"],
       // Same reasoning as auth-setup: every request in this project sends the
       // persona's session cookie, and a trace records it.
@@ -115,6 +115,15 @@ export default defineConfig({
       dependencies: ["auth-setup"],
       fullyParallel: false,
       timeout: 240_000,
+      use: { ...devices["Desktop Chrome"], trace: "off", navigationTimeout: 30_000 },
+    },
+
+    {
+      name: "product-sale-cycle-certification",
+      testMatch: /authenticated\/product-sale-cycle\.spec\.ts$/,
+      dependencies: ["auth-setup"],
+      fullyParallel: false,
+      timeout: 360_000,
       use: { ...devices["Desktop Chrome"], trace: "off", navigationTimeout: 30_000 },
     },
 

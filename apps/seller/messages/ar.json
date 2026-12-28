@@ -1044,7 +1044,9 @@
       "ACCEPTED": "مقبول",
       "REJECTED": "مرفوض",
       "EXPIRED": "منتهي الصلاحية",
-      "CANCELLED": "ملغى"
+      "CANCELLED": "ملغى",
+      "SUPERSEDED": "مستبدل",
+      "WITHDRAWN": "مسحوب"
     },
     "documentType": {
       "COMMERCIAL_REGISTRATION": "السجل التجاري",

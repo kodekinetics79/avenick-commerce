@@ -8,10 +8,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { Boxes, Eye, EyeOff, FileCheck2, Landmark, ScrollText } from "lucide-react";
 import { Button, Divider, Input, PortalAccessShell, Surface } from "@avenick/ui";
-import { platformName, portalUrl } from "@avenick/utils/portal-config";
+import { platformName } from "@avenick/utils/portal-config";
 
 /** Password recovery is owned by the customer portal's mail-enabled flow. */
-const FORGOT_PASSWORD_URL = portalUrl("customer", "/auth/forgot-password");
+const FORGOT_PASSWORD_URL = "/auth/forgot-password";
 
 export default function SellerLoginPage() {
   const t = useTranslations("sellerShell.login");
@@ -222,14 +222,12 @@ export default function SellerLoginPage() {
             {t("apply")}
           </Link>
         </span>
-        {FORGOT_PASSWORD_URL && (
-          <a
-            href={FORGOT_PASSWORD_URL}
-            className="u-focus u-meta inline-flex min-h-10 items-center rounded-nested font-medium text-primary-ink hover:underline"
-          >
-            {t("forgotPassword")}
-          </a>
-        )}
+        <a
+          href={FORGOT_PASSWORD_URL}
+          className="u-focus u-meta inline-flex min-h-10 items-center rounded-nested font-medium text-primary-ink hover:underline"
+        >
+          {t("forgotPassword")}
+        </a>
       </div>
     </PortalAccessShell>
   );

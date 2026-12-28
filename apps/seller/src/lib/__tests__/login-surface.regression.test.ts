@@ -16,3 +16,9 @@ describe("seller access surface", () => {
     expect(source).toContain('dir="ltr"');
   });
 });
+
+it("keeps the password-recovery link stable across seller server and client renders", () => {
+  const source = readFileSync(new URL("../../app/login/page.tsx", import.meta.url), "utf8");
+  expect(source).toContain('const FORGOT_PASSWORD_URL = "/auth/forgot-password"');
+  expect(source).not.toContain('portalUrl("customer", "/auth/forgot-password")');
+});

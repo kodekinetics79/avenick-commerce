@@ -163,7 +163,16 @@ export async function createProductReview(input: CreateProductReviewInput): Prom
         },
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      // Next's server bundle can load a second Prisma runtime, so the class
+      // identity differs even though this is the documented unique-index
+      // failure. Match the stable driver name/code without weakening any other
+      // database error into a duplicate-review answer.
+      if (
+        error instanceof Error &&
+        error.name === "PrismaClientKnownRequestError" &&
+        "code" in error &&
+        error.code === "P2002"
+      ) {
         throw new ProductReviewError("ALREADY_REVIEWED", "You have already reviewed this product");
       }
       throw error;

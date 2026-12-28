@@ -113,7 +113,7 @@ test("ADMIN decisions reach seller/customer records and retain portal boundaries
         await admin.setViewportSize({ width, height: 1000 });
         await expect.poll(() => admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         const screenshot = testInfo.outputPath(`${path.split("?")[0].replaceAll("/", "-")}-${width}.png`);
-        await admin.screenshot({ path: screenshot, fullPage: true, caret: "initial" });
+        await admin.screenshot({ path: screenshot, fullPage: true, caret: "initial", animations: "disabled" });
         await testInfo.attach(`${path.split("?")[0]}-${width}`, { path: screenshot, contentType: "image/png" });
       }
     }
@@ -125,7 +125,7 @@ test("ADMIN decisions reach seller/customer records and retain portal boundaries
       await expect(admin.locator("html")).toHaveAttribute("dir", "rtl");
       await expect.poll(() => admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       const screenshot = testInfo.outputPath(`rtl-${path.split("?")[0].slice(1)}-375.png`);
-      await admin.screenshot({ path: screenshot, fullPage: true, caret: "initial" });
+      await admin.screenshot({ path: screenshot, fullPage: true, caret: "initial", animations: "disabled" });
       await testInfo.attach(`rtl-${path.split("?")[0].slice(1)}-375`, { path: screenshot, contentType: "image/png" });
     }
     // The CSP upgrade-insecure-requests rule rewrites loopback RSC fetches to

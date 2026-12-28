@@ -1044,7 +1044,9 @@
       "ACCEPTED": "Accepted",
       "REJECTED": "Declined",
       "EXPIRED": "Expired",
-      "CANCELLED": "Cancelled"
+      "CANCELLED": "Cancelled",
+      "SUPERSEDED": "Replaced",
+      "WITHDRAWN": "Withdrawn"
     },
     "documentType": {
       "COMMERCIAL_REGISTRATION": "Commercial Registration (CR)",

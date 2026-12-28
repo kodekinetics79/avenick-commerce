@@ -143,3 +143,13 @@ describe("public catalog API discovery boundary", () => {
     expectPublicSafe(body);
   });
 });
+
+it("does not cache mutable product-detail reviews and inventory across a buyer reload", async () => {
+  mocks.getProductBySlug.mockResolvedValue(pilotProduct);
+  const response = await productDetailRoute(
+    new NextRequest("https://customer.test/api/products/pilot-mennekes"),
+    { params: Promise.resolve({ slug: "pilot-mennekes" }) },
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+});

@@ -296,7 +296,7 @@ jobs:
       # `--project=authenticated` pulls in its `auth-setup` dependency, which
       # signs all six personas in through the real login form.
       - name: Playwright — authenticated commerce certifications (headed Chrome)
-        run: E2E_ALLOW_CERTIFICATION_WRITES=1 xvfb-run --auto-servernum pnpm --filter @avenick/e2e exec playwright test --headed --workers=1 --project=authenticated --project=rfq-to-po-certification --project=catalog-to-orders-certification
+        run: E2E_ALLOW_CERTIFICATION_WRITES=1 xvfb-run --auto-servernum pnpm --filter @avenick/e2e exec playwright test --headed --workers=1 --project=authenticated --project=rfq-to-po-certification --project=catalog-to-orders-certification --project=product-sale-cycle-certification
 
       - name: Puppeteer — storefront journeys
         run: pnpm --filter @avenick/e2e run e2e:puppeteer

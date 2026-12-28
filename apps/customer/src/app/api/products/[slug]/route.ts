@@ -44,9 +44,10 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
       { success: true, data: toCatalogDetailDto(product, channel) },
       {
         headers: {
-          "Cache-Control": wantsB2B
-            ? "private, no-store"
-            : "public, s-maxage=60, stale-while-revalidate=300",
+          // Detail includes mutable stock and buyer-authored reviews. Reusing
+          // the pre-purchase response makes a verified review disappear on
+          // reload and can show stock that has already been consumed.
+          "Cache-Control": "private, no-store",
           Vary: wantsB2B ? "Cookie, Authorization" : "Accept-Encoding",
         },
       },

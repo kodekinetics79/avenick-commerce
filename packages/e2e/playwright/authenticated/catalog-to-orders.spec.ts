@@ -33,10 +33,9 @@ async function authenticatedContext(browser: Browser, persona: keyof typeof PERS
 }
 
 async function evidence(page: Page, testInfo: TestInfo, name: string) {
-  await testInfo.attach(name, {
-    body: await page.screenshot({ fullPage: true }),
-    contentType: "image/png",
-  });
+  const path = testInfo.outputPath(name);
+  await page.screenshot({ path, fullPage: true, animations: "disabled", timeout: 30_000 });
+  await testInfo.attach(name, { path, contentType: "image/png" });
 }
 
 async function assertNoSeriousA11yViolations(page: Page, testInfo: TestInfo, name: string) {
@@ -175,8 +174,12 @@ test.describe("seller listing to individual and company orders", () => {
       await evidence(sellerPage, testInfo, "seller-dual-channel-listing-ready.png");
       await assertNoSeriousA11yViolations(sellerPage, testInfo, "seller-product-create");
 
+      const productCreated = sellerPage.waitForResponse((response) =>
+        response.request().method() === "POST" && new URL(response.url()).pathname === "/products/new",
+      );
       await sellerPage.getByRole("button", { name: "Submit for review" }).click();
-      await sellerPage.waitForURL((current) => current.pathname === "/products");
+      expect((await productCreated).status()).toBeLessThan(400);
+      await sellerPage.waitForURL((current) => current.pathname === "/products", { waitUntil: "domcontentloaded" });
       await expect(sellerPage.getByText(productName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
       await expect(sellerPage.getByText("In review", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
