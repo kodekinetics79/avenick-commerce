@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { format } from "date-fns";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
+import { formatMoney } from "@/lib/localized-money";
 import { sellerNavigationAllows } from "@/lib/seller-permissions";
 import { committedReceivableWhere, db, getSellerPayoutStatements } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
-import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
 import {
   PageHeader,
   CellGrid,
@@ -44,14 +44,6 @@ const PAYOUT_STATUS_TONE: Record<string, PillTone> = {
 };
 
 /**
- * formatCurrency's own fallback prints an unrecognised code verbatim rather than
- * substituting another currency's symbol, so an unknown code is routed to it
- * deliberately instead of being coerced to a currency this row is not in.
- */
-const money = (amount: number, code: string) =>
-  formatCurrency(amount, isSupportedCurrency(code) ? code : (code as SupportedCurrency));
-
-/**
  * One figure per currency held, each carrying its own code. The old version
  * stacked `text-xl font-bold` lines in orange, green and red — three raw hues
  * carrying no information the label did not already carry, and no dark value at
@@ -62,7 +54,7 @@ const money = (amount: number, code: string) =>
  * common case and it deserves the room. A seller holding several drops to inline
  * rank so the lines stay a readable list rather than a wall of large numerals.
  */
-function MoneyLines({ totals, currencies }: { totals: Record<string, number>; currencies: string[] }) {
+function MoneyLines({ totals, currencies, locale }: { totals: Record<string, number>; currencies: string[]; locale: string }) {
   if (currencies.length === 0) return <Num value="—" rank="section" />;
   return (
     <div className="space-y-0.5">
@@ -74,7 +66,7 @@ function MoneyLines({ totals, currencies }: { totals: Record<string, number>; cu
               a code that wraps onto its own line. */}
           <Num
             className="flex-wrap"
-            value={money(totals[c] ?? 0, c)}
+            value={formatMoney(totals[c] ?? 0, c, locale)}
             rank={currencies.length === 1 ? "section" : "inline"}
           />
         </div>
@@ -85,6 +77,8 @@ function MoneyLines({ totals, currencies }: { totals: Record<string, number>; cu
 
 export default async function PayoutsPage() {
   const t = await getTranslations("sellerOps");
+  const locale = await getLocale();
+  const money = (amount: number, code: string, sign: "" | "+" | "−" = "") => formatMoney(amount, code, locale, sign);
   const { seller, membership } = await requireSellerPermission("finance.view");
   // The order page's own gate: finance.view alone lands on /forbidden there.
   const canOpenOrders = sellerNavigationAllows(membership.permissions, ["orders.view", "orders.fulfill"]);
@@ -144,7 +138,7 @@ export default async function PayoutsPage() {
           <div>
             <Eyebrow>{t("payouts.pending.label")}</Eyebrow>
             <div className="mt-1.5">
-              <MoneyLines totals={pendingByCurrency} currencies={currencies} />
+              <MoneyLines totals={pendingByCurrency} currencies={currencies} locale={locale} />
             </div>
             <Dateline className="mt-1">{t("payouts.pending.dateline")}</Dateline>
           </div>
@@ -152,7 +146,7 @@ export default async function PayoutsPage() {
           <div>
             <Eyebrow>{t("payouts.paid.label")}</Eyebrow>
             <div className="mt-1.5">
-              <MoneyLines totals={paidByCurrency} currencies={currencies} />
+              <MoneyLines totals={paidByCurrency} currencies={currencies} locale={locale} />
             </div>
             <Dateline className="mt-1">{t("payouts.paid.dateline")}</Dateline>
           </div>
@@ -168,7 +162,7 @@ export default async function PayoutsPage() {
           <div>
             <Eyebrow>{t("payouts.receivable.label")}</Eyebrow>
             <div className="mt-1.5">
-              <MoneyLines totals={receivableByCurrency} currencies={currencies} />
+              <MoneyLines totals={receivableByCurrency} currencies={currencies} locale={locale} />
             </div>
             <p className="u-meta mt-1 text-ink-2">
               {/* `count` picks the plural form; `n` is the same figure as a
@@ -245,7 +239,7 @@ export default async function PayoutsPage() {
                 // rather than red: a commission deduction is the agreed terms
                 // working, not an error state, and colour in this portal means
                 // state.
-                return <span className="text-ink-2">−{money(comm, p.currency)}</span>;
+                return <span className="text-ink-2">{money(comm, p.currency, "−")}</span>;
               },
             },
             {
@@ -373,7 +367,7 @@ export default async function PayoutsPage() {
                           key: "commission",
                           label: t("payouts.orders.col.commission"),
                           numeric: true,
-                          render: (line) => `−${money(Number(line.commission), p.currency)}`,
+                          render: (line) => money(Number(line.commission), p.currency, "−"),
                         },
                         {
                           key: "net",
@@ -390,12 +384,12 @@ export default async function PayoutsPage() {
                       {[
                         { label: t("payouts.orders.linesNet"), value: money(Number(p.linesNet), p.currency) },
                         ...(deducted > 0
-                          ? [{ label: t("payouts.orders.deduction"), value: `−${money(deducted, p.currency)}` }]
+                          ? [{ label: t("payouts.orders.deduction"), value: money(deducted, p.currency, "−") }]
                           : []),
                         ...(difference !== 0
                           ? [{
                               label: t(difference > 0 ? "payouts.orders.uncoveredRefund" : "payouts.orders.otherDifference"),
-                              value: `${difference > 0 ? "+" : "−"}${money(Math.abs(difference), p.currency)}`,
+                              value: money(Math.abs(difference), p.currency, difference > 0 ? "+" : "−"),
                             }]
                           : []),
                         { label: t("payouts.orders.amount"), value: money(Number(p.amount), p.currency) },

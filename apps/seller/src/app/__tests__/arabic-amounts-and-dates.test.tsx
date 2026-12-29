@@ -122,3 +122,29 @@ it("names a line in Arabic when the product has an Arabic name", async () => {
   expect(page).toContain("مضخة");
   expect(page).not.toContain("Pump");
 });
+
+it("shows payout amounts in Arabic, with each sign in front of its amount", async () => {
+  const page = await render(Payouts());
+  for (const figure of [signed("−", 28), signed("−", 60), signed("+", 40), sar(150), sar(278), sar(250)]) {
+    expect(page).toContain(figure);
+  }
+  // Net position: 150 pending less 500 owed.
+  expect(page).toContain(sar(-350));
+  expect(page).not.toContain("SAR ");
+});
+
+
+it("shows order amounts in Arabic, with the discount's sign in front", async () => {
+  const page = await render(OrderDetail({ params: Promise.resolve({ id: "o1" }) }));
+  // The discounted line and the summary.
+  expect(page.split(signed("−", 20))).toHaveLength(3);
+  expect(page).toContain(sar(207));
+  expect(page).not.toContain("SAR ");
+});
+
+it("keeps English amounts free of direction marks", async () => {
+  state.locale = "en";
+  const page = await render(Payouts());
+  expect(page).toContain("−SAR 28.00");
+  expect(page).not.toContain("\u200E");
+});
