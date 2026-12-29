@@ -74,3 +74,12 @@ it("says the nothing-left-to-pay refusal in Arabic", async () => {
   expect(html).toContain(ar.adminCommerce.settlements.nothingLeftToPay);
   expect(html).not.toContain("NOTHING_LEFT_TO_PAY");
 });
+
+it.each([
+  ["1", "بائع واحد ليس لديه مبلغ"],
+  ["2", "بائعان ليس لديهما مبلغ"],
+  ["3", "3 بائعين ليس لديهم مبلغ"],
+  ["11", "11 بائعًا ليس لديهم مبلغ"],
+])("counts %s sellers with nothing payable with the Arabic plural", async (unpayable, phrase) => {
+  expect(await render({ ran: "1", unpayable })).toContain(phrase);
+});

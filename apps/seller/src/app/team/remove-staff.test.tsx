@@ -64,6 +64,8 @@ it("asks before removing, naming the person", async () => {
   await press("Remove Sam Lee");
 
   expect(removeStaffAction).not.toHaveBeenCalled();
+  // The body holds the question too, so the focused element has to be the question itself.
+  expect(document.activeElement?.getAttribute("role")).toBe("group");
   expect(document.activeElement?.textContent).toContain("Remove Sam Lee?");
 });
 

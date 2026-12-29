@@ -2,9 +2,10 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { CheckCircle, XCircle, Banknote } from "lucide-react";
 import { Button, Input, Surface, Textarea } from "@avenick/ui";
+import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { DecisionNoticeInline } from "@/app/approvals/decision-notice";
 
 interface Props {
@@ -46,6 +47,7 @@ const mono = (chunks: ReactNode) => <span className="u-mono">{chunks}</span>;
 export function ReturnActions({ returnId, returnNumber, status, orderTotal, currency, resaleable, itemised }: Props) {
   const router = useRouter();
   const t = useTranslations("adminCommerce.returns.actions");
+  const locale = useLocale() as "ar" | "en";
   const [pending, setPending] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
   const [resolution, setResolution] = useState("");
@@ -111,7 +113,7 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
       return;
     }
     if (value > orderTotal) {
-      setFieldError({ on: "amount", message: t("amountCeiling", { amount: orderTotal.toFixed(2), currency }) });
+      setFieldError({ on: "amount", message: t("amountCeiling", { amount: formatCurrency(orderTotal, currency as SupportedCurrency, locale) }) });
       return;
     }
     if (reference.trim().length < 3) {
@@ -147,7 +149,7 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
                 disabled={pending}
-                hint={t("amountHint", { amount: orderTotal.toFixed(2), currency })}
+                hint={t("amountHint", { amount: formatCurrency(orderTotal, currency as SupportedCurrency, locale) })}
                 error={fieldError?.on === "amount" ? fieldError.message : undefined}
               />
               <Input

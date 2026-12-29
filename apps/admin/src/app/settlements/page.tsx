@@ -183,7 +183,7 @@ export default async function SettlementsPage(props: PageProps) {
               })}
               {" · "}
               {t("run.claimed", { value: String(counter(searchParams.claimed)) })}
-              {unpayable > 0 ? ` · ${t("run.unpayable", { value: String(unpayable) })}` : ""}
+              {unpayable > 0 ? ` · ${t("run.unpayable", { count: unpayable, value: String(unpayable) })}` : ""}
               {heldSellers > 0 ? ` · ${t("run.heldSellers", { value: String(heldSellers) })}` : ""}
               {heldAccruals > 0
                 ? ` · ${t("run.heldAccruals", { count: heldAccruals, value: String(heldAccruals) })}`
