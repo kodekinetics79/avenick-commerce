@@ -9,7 +9,11 @@ const NEXT: Record<string, "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DE
   PENDING: "PICKED_UP", PICKED_UP: "IN_TRANSIT", IN_TRANSIT: "OUT_FOR_DELIVERY", OUT_FOR_DELIVERY: "DELIVERED",
 };
 
-/** Update manually entered carrier details before pickup; reject stale edits. */
+/**
+ * Update manually entered carrier details; reject stale edits. Before pickup they
+ * can be changed. After it, a blank can be filled in until delivery, and what was
+ * recorded stays.
+ */
 export async function updateSellerShipmentDetails(input: {
   id: string; sellerId: string; actorId: string;
   carrier: string; trackingNumber: string;
@@ -32,14 +36,19 @@ export async function updateSellerShipmentDetails(input: {
     } });
     if (!shipment) throw new Error("Shipment not found");
     const active = ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"];
-    if (shipment.status !== "PENDING" || !active.includes(shipment.order.status) ||
+    const closed = "Recorded shipment details can only be changed before pickup, and missing ones added before delivery, on an active order";
+    if (shipment.status === "DELIVERED" || !active.includes(shipment.order.status) ||
         shipment.order.items.length === 0 || shipment.order.items.some((item) => !active.includes(item.status))) {
-      throw new Error("Shipment details can only be updated before pickup on an active order");
+      throw new Error(closed);
     }
     if (shipment.updatedAt.toISOString() !== input.expectedUpdatedAt || shipment.carrier !== input.expectedCarrier || shipment.trackingNumber !== input.expectedTrackingNumber) {
       throw new Error("Shipment details have changed; refresh and try again");
     }
     if (carrier === shipment.carrier && trackingNumber === shipment.trackingNumber) return;
+    if (shipment.status !== "PENDING" && ((shipment.carrier && carrier !== shipment.carrier) ||
+        (shipment.trackingNumber && trackingNumber !== shipment.trackingNumber))) {
+      throw new Error(closed);
+    }
     // Prisma timestamps have millisecond precision. Force a strictly newer
     // version even when two serialized edits happen within the same millisecond.
     const updatedAt = new Date(Math.max(Date.now(), shipment.updatedAt.getTime() + 1));
