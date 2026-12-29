@@ -14,7 +14,7 @@ import {
   Surface,
 } from "@avenick/ui";
 import { TrendingUp, ShoppingCart, Wallet, Package, Eye } from "lucide-react";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { ColumnChart } from "./column-chart";
 import { StatusPill } from "@avenick/ui";
 
@@ -32,6 +32,7 @@ const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep
 
 export default async function AnalyticsPage() {
   const { seller, membership } = await requireSellerPermission("analytics.view");
+  const locale = await getLocale();
   const t = await getTranslations("sellerShell.analytics");
   const tMonth = await getTranslations("sellerShell.months");
   const monthLabel = (index: number) => tMonth(MONTH_KEYS[index]!);
@@ -387,7 +388,7 @@ export default async function AnalyticsPage() {
                     render: (row) =>
                       row.orderedProductSales === null || !traffic.currency
                         ? "—"
-                        : formatCurrency(row.orderedProductSales, traffic.currency as never),
+                        : formatCurrency(row.orderedProductSales, traffic.currency as never, locale === "ar" ? "ar" : "en"),
                   },
                 ]}
                 // Unreachable: the branch above renders the empty state instead

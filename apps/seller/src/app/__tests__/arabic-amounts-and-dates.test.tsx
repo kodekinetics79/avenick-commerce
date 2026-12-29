@@ -133,6 +133,9 @@ it("shows payout amounts in Arabic, with each sign in front of its amount", asyn
   expect(page).not.toContain("SAR ");
 });
 
+it("shows the payout period in Arabic", async () => {
+  expect(await render(Payouts())).toContain(`${day("2026-12-01")} – ${day("2026-12-28")}`);
+});
 
 it("shows order amounts in Arabic, with the discount's sign in front", async () => {
   const page = await render(OrderDetail({ params: Promise.resolve({ id: "o1" }) }));
@@ -147,4 +150,16 @@ it("keeps English amounts free of direction marks", async () => {
   const page = await render(Payouts());
   expect(page).toContain("−SAR 28.00");
   expect(page).not.toContain("\u200E");
+});
+
+it("shows the refund amount of a return in Arabic", async () => {
+  expect(await render(Returns({}))).toContain(sar(1105.5));
+});
+
+it("shows the sales figure in the reports in Arabic", async () => {
+  expect(await render(Reports())).toContain(sar(1234));
+});
+
+it("shows listing sales in the traffic table in Arabic", async () => {
+  expect(await render(Analytics())).toContain(sar(4321));
 });

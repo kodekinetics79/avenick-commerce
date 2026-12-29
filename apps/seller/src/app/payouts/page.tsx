@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
 import { formatMoney } from "@/lib/localized-money";
+import { formatCalendarDate } from "@/lib/localized-date";
 import { sellerNavigationAllows } from "@/lib/seller-permissions";
 import { committedReceivableWhere, db, getSellerPayoutStatements } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
@@ -319,7 +320,7 @@ export default async function PayoutsPage() {
             {payouts.filter((p) => p.lines.length > 0).map((p, index) => {
               const deducted = Number(p.receivableDeducted);
               const difference = Number(p.difference);
-              const period = `${format(p.periodFrom, "MMM d")} – ${format(p.periodTo, "MMM d, yyyy")}`;
+              const period = `${formatCalendarDate(p.periodFrom, locale)} – ${formatCalendarDate(p.periodTo, locale)}`;
               return (
                 <Surface key={p.id} rung={1} className="overflow-hidden">
                   <details open={index === 0}>

@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
-import { format } from "date-fns";
+import { useLocale, useTranslations } from "next-intl";
 import { Button, Eyebrow, Surface } from "@avenick/ui";
+import { formatCalendarDate } from "@avenick/utils";
 import { Eye, EyeOff } from "lucide-react";
 
 type BankDetails = { iban: string; bankName: string; accountName: string; updatedAt: string };
@@ -15,6 +15,7 @@ type BankDetails = { iban: string; bankName: string; accountName: string; update
  */
 export function SellerBankReveal({ sellerId }: { sellerId: string }) {
   const t = useTranslations("adminReview.sellerDetail.bankReveal");
+  const locale = useLocale();
   const [details, setDetails] = useState<BankDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -78,7 +79,7 @@ export function SellerBankReveal({ sellerId }: { sellerId: string }) {
             {details.updatedAt && (
               <div>
                 <dt className="u-meta text-ink-3">{t("changedAt")}</dt>
-                <dd className="u-ui text-ink-1">{format(new Date(details.updatedAt), "MMM d, yyyy")}</dd>
+                <dd className="u-ui text-ink-1">{formatCalendarDate(details.updatedAt, locale)}</dd>
               </div>
             )}
           </dl>

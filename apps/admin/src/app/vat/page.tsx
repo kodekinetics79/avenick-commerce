@@ -2,11 +2,11 @@ import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getVatSummary, getTaxInvoices, Prisma, type Currency } from "@avenick/database";
-import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
+import { formatCalendarDate, formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { Receipt } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader,
   CellGrid,
@@ -38,6 +38,7 @@ export default async function VATPage(props: PageProps) {
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.vat");
+  const locale = await getLocale();
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const limit = 25;
@@ -244,7 +245,7 @@ export default async function VATPage(props: PageProps) {
               hideOnMobile: true,
               render: (inv) => (
                 <span className="whitespace-nowrap text-ink-2">
-                  {inv.issuedAt ? format(inv.issuedAt, "MMM d, yyyy") : t("invoices.notIssued")}
+                  {inv.issuedAt ? formatCalendarDate(inv.issuedAt, locale) : t("invoices.notIssued")}
                 </span>
               ),
             },
