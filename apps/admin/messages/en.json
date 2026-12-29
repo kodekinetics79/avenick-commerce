@@ -1842,6 +1842,10 @@
       "queueTitle": "Approved trade licences without an expiry date",
       "queueBody": "These sellers are still listed. Ask each one to upload the licence again with its expiry date."
     },
+    "vat": {
+      "label": "VAT number",
+      "notRecorded": "Not recorded"
+    },
     "sellerDetail": {
       "eyebrow": "Supplier record",
       "breadcrumbSellers": "Sellers",

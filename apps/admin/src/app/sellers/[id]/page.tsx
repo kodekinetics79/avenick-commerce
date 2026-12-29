@@ -28,6 +28,7 @@ import {
 } from "@avenick/ui";
 import { DecisionNotice } from "@/app/approvals/decision-notice";
 import { LicenceExpiryFlag } from "./licence-expiry-flag";
+import { VatNumberFact } from "./vat-number-fact";
 import { documentTypeLabel, sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
 
 /**
@@ -356,6 +357,7 @@ export default function SellerDetailPage() {
             {/* Mono is for identifiers. A commercial registration number is one. */}
             <p className="u-ui u-mono text-ink-1">{String(s.crNumber)}</p>
           </Fact>
+          <VatNumberFact vatNumber={s.vatNumber} />
           <Fact label={t("sellerDetail.facts.commission")}>
             <Num value={Number(s.commissionRate)} unit="%" />
           </Fact>
