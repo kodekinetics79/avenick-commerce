@@ -103,7 +103,7 @@ export default async function ReportsPage() {
                     <p className="u-meta mt-1 text-ink-2">{report.description}</p>
                     <Dateline className="mt-1">
                       {report.shown !== undefined && report.shown < report.count
-                        ? t("rowsCapped", { shown: String(report.shown), total: String(report.count) })
+                        ? t("rowsCapped", { count: report.count, shown: String(report.shown), total: String(report.count) })
                         : t("rows", { count: report.count, n: String(report.count) })}
                     </Dateline>
                   </div>
