@@ -1,11 +1,17 @@
 /**
  * A seller's payout statements must load whatever the size of their history:
- * one payout can cover more orders than a single query can name (32,767 bind
- * parameters), and the history is read a page at a time.
+ * the history and each payout's orders are read a page at a time, and the
+ * figures for a payout cover all its orders, however many there are.
  */
+import { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { db } from "../index";
-import { getSellerPayoutStatements, SELLER_PAYOUTS_PER_PAGE } from "../services/seller-payout-statements";
+import {
+  getSellerPayoutLines,
+  getSellerPayoutStatements,
+  SELLER_PAYOUT_LINES_PER_PAGE,
+  SELLER_PAYOUTS_PER_PAGE,
+} from "../services/seller-payout-statements";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 
 const run = integrationSuite();
@@ -60,7 +66,7 @@ run("seller payout statements at scale", () => {
     await db.user.deleteMany({ where: { id: { in: userIds } } });
   }, 120_000);
 
-  it("loads a payout that covers more orders than one query can name", async () => {
+  it("sums a very large payout and reads its orders a page at a time", async () => {
     const sellerId = await makeSeller("large");
     const product = await db.product.create({ data: {
       sellerId, categoryId, sku: base, slug: base, nameEn: base, nameAr: base,
@@ -75,7 +81,7 @@ run("seller payout statements at scale", () => {
       id: lineId(n), orderId: orderId(n), productId, sellerId, sku: base, nameEn: base, nameAr: base,
       quantity: 1, unitPrice: 10, vatAmount: 0, total: 10,
     })) });
-    // Discounts at both ends of the list, so each chunk has to be read.
+    // One discount on the first page of orders and one on the last.
     await db.orderLinePriceTrace.createMany({ data: [0, ORDERS - 1].map((n) => ({
       orderItemId: lineId(n), currency: "SAR" as const, couponDiscount: 2, finalUnitPrice: 10, explanation: {},
     })) });
@@ -85,11 +91,51 @@ run("seller payout statements at scale", () => {
     })) });
 
     const [statement] = await getSellerPayoutStatements(sellerId);
-    expect(statement!.lines).toHaveLength(ORDERS);
-    expect(statement!.lines[0]!.discount?.toString()).toBe("2");
-    expect(statement!.lines[ORDERS - 1]!.discount?.toString()).toBe("2");
+    expect(statement).not.toHaveProperty("lines");
+    expect(statement!.lineCount).toBe(ORDERS);
+    expect(statement!.gross.toString()).toBe(String(10 * ORDERS));
+    expect(statement!.commission.toString()).toBe(String(ORDERS));
     expect(statement!.linesNet.toString()).toBe(String(9 * ORDERS));
+
+    expect(SELLER_PAYOUT_LINES_PER_PAGE).toBe(100);
+    const first = await getSellerPayoutLines(sellerId, payoutId);
+    expect(first).toHaveLength(SELLER_PAYOUT_LINES_PER_PAGE);
+    expect(first[0]!.orderId).toBe(orderId(0));
+    expect(first[0]!.discount?.toString()).toBe("2");
+    expect(first[1]!.discount).toBeNull();
+    const last = await getSellerPayoutLines(sellerId, payoutId, ORDERS / SELLER_PAYOUT_LINES_PER_PAGE);
+    expect(last).toHaveLength(SELLER_PAYOUT_LINES_PER_PAGE);
+    expect(last.at(-1)!.orderId).toBe(orderId(ORDERS - 1));
+    expect(last.at(-1)!.discount?.toString()).toBe("2");
   }, 120_000);
+
+  it("states figures that match the orders read page by page, and shows them to no other seller", async () => {
+    const sellerId = await makeSeller("sums");
+    const otherId = await makeSeller("other");
+    const numbers = Array.from({ length: 2 * SELLER_PAYOUT_LINES_PER_PAGE + 50 }, (_, n) => ORDERS + n);
+    await db.order.createMany({ data: numbers.map((n) => ({
+      id: orderId(n), orderNumber: orderId(n), userId: buyerId, type: "B2C" as const, currency: "SAR" as const,
+      subtotal: 10, vatAmount: 0, total: 10, shippingAddress: {}, createdAt: new Date(Date.UTC(2026, 0, 1) + n),
+    })) });
+    const { id: payoutId } = await payout(sellerId, 1);
+    await db.sellerPayoutItem.createMany({ data: numbers.map((n) => ({
+      payoutId, orderId: orderId(n), amount: (n % 7) + 10.25, commission: (n % 3) + 0.1, net: (n % 7) - (n % 3) + 10.15,
+    })) });
+
+    const lines: Awaited<ReturnType<typeof getSellerPayoutLines>> = [];
+    for (let page = 1; page <= 4; page += 1) lines.push(...await getSellerPayoutLines(sellerId, payoutId, page));
+    expect(lines.map((line) => line.orderId)).toEqual(numbers.map(orderId));
+    const sum = (key: "gross" | "commission" | "net") =>
+      lines.reduce((total, line) => total.add(line[key]), new Prisma.Decimal(0)).toString();
+    const [statement] = await getSellerPayoutStatements(sellerId);
+    expect(statement!.lineCount).toBe(numbers.length);
+    expect(statement!.gross.toString()).toBe(sum("gross"));
+    expect(statement!.commission.toString()).toBe(sum("commission"));
+    expect(statement!.linesNet.toString()).toBe(sum("net"));
+
+    expect(await getSellerPayoutLines(otherId, payoutId)).toEqual([]);
+    expect(await getSellerPayoutStatements(otherId)).toEqual([]);
+  });
 
   it("returns one page of payouts at a time, newest first", async () => {
     const sellerId = await makeSeller("paged");

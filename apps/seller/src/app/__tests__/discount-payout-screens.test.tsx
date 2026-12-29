@@ -16,6 +16,9 @@ const state = vi.hoisted(() => ({
   /** Whole-history rows as the groupBy returns them; null means "just the page's payouts". */
   history: null as null | Array<{ currency: string; status: string; _sum: { amount: number }; _count: { _all: number } }>,
   requestedPage: vi.fn(),
+  /** The orders of the opened payout, and the arguments they were asked for with. */
+  lines: [] as unknown[],
+  requestedLines: vi.fn(),
   granted: ["*"],
   permission: vi.fn(),
 }));
@@ -52,6 +55,11 @@ vi.mock("@avenick/database", () => ({
     return state.payouts;
   },
   SELLER_PAYOUTS_PER_PAGE: 12,
+  getSellerPayoutLines: async (...args: unknown[]) => {
+    state.requestedLines(...args);
+    return state.lines;
+  },
+  SELLER_PAYOUT_LINES_PER_PAGE: 100,
   db: {
     sellerPayout: {
       groupBy: async () => state.history ?? (state.payouts as Array<{ currency: string; status: string; amount: number }>)
@@ -81,14 +89,17 @@ beforeEach(() => {
   state.payouts = [];
   state.history = null;
   state.requestedPage.mockClear();
+  state.lines = [];
+  state.requestedLines.mockClear();
   state.granted = ["*"];
 });
 afterEach(() => vi.unstubAllGlobals());
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const order = async () => text(renderToStaticMarkup(await OrderDetail({ params: Promise.resolve({ id: "o1" }) })));
-const payouts = async (page?: string) =>
-  renderToStaticMarkup(await Payouts({ searchParams: Promise.resolve(page === undefined ? {} : { page }) }));
+const payouts = async (params: { page?: string; payout?: string; lines?: string } = {}) =>
+  renderToStaticMarkup(await Payouts({ searchParams: Promise.resolve(params) }));
+const opened = () => payouts({ payout: "p1" });
 
 it("shows the price before discount, the discount and the seller's discount total", async () => {
   state.lineDiscounts = new Map([["l1", 20]]);
@@ -109,17 +120,19 @@ it("says nothing about discounts on an order that had none", async () => {
 });
 
 const payout = {
-  id: "p1", amount: 150, receivableDeducted: 60, difference: 0, linesNet: 210, currency: "SAR", status: "PENDING", reference: null,
+  id: "p1", amount: 150, receivableDeducted: 60, difference: 0, currency: "SAR", status: "PENDING", reference: null,
   periodFrom: new Date("2026-12-01"), periodTo: new Date("2026-12-28"), processedAt: null,
-  lines: [
-    { orderId: "o1", orderNumber: "AV-1001", gross: 92, discount: 20, commission: 8, net: 84 },
-    { orderId: "o2", orderNumber: "AV-1002", gross: 140, discount: null, commission: 14, net: 126 },
-  ],
+  lineCount: 2, gross: 232, commission: 22, linesNet: 210,
 };
+const orderLines = [
+  { orderId: "o1", orderNumber: "AV-1001", gross: 92, discount: 20, commission: 8, net: 84 },
+  { orderId: "o2", orderNumber: "AV-1002", gross: 140, discount: null, commission: 14, net: 126 },
+];
 
 it("lists the orders a payout covers, with the deduction that makes them add up", async () => {
   state.payouts = [payout];
-  const html = await payouts();
+  state.lines = orderLines;
+  const html = await opened();
   const page = text(html);
   expect(state.permission).toHaveBeenLastCalledWith("finance.view");
   expect(html).toContain('href="/orders/o1"');
@@ -135,27 +148,30 @@ it("lists the orders a payout covers, with the deduction that makes them add up"
 it.each(["orders.view", "orders.fulfill"])("links the order numbers for a viewer with %s", async (permission) => {
   state.granted = ["finance.view", permission];
   state.payouts = [payout];
-  expect(await payouts()).toContain('href="/orders/o1"');
+  state.lines = orderLines;
+  expect(await opened()).toContain('href="/orders/o1"');
 });
 
 it("shows the order numbers as text to a viewer who cannot open orders", async () => {
   state.granted = ["finance.view"];
   state.payouts = [payout];
-  const html = await payouts();
+  state.lines = orderLines;
+  const html = await opened();
   expect(text(html)).toContain("AV-1001");
   expect(html).not.toContain('href="/orders/');
 });
 
 it("says a refund recovered as a debt is not in the sales figure", async () => {
   state.payouts = [payout];
-  const page = text(await payouts());
+  const page = text(await opened());
   expect(page).toContain("refunds netted against the order itself");
   expect(page).toContain("a refund recovered as a debt is shown under the table instead");
 });
 
 it("states a refund the payout could not cover", async () => {
-  state.payouts = [{ ...payout, amount: 0, receivableDeducted: 0, linesNet: 0, difference: 40, lines: [{ ...payout.lines[0]!, gross: 0, commission: 0, net: 0 }] }];
-  const page = text(await payouts());
+  state.payouts = [{ ...payout, amount: 0, receivableDeducted: 0, lineCount: 1, gross: 0, commission: 0, linesNet: 0, difference: 40 }];
+  state.lines = [{ ...orderLines[0]!, gross: 0, commission: 0, net: 0 }];
+  const page = text(await opened());
   expect(page).toContain(en.sellerOps.payouts.orders.uncoveredRefund);
   expect(page).toContain("+SAR 40.00");
 });
@@ -178,7 +194,7 @@ const longHistory = [
 it("reports totals and the payout count for the whole history, not for the page shown", async () => {
   state.history = longHistory;
   state.payouts = [payout];
-  const page = text(await payouts("2"));
+  const page = text(await payouts({ page: "2" }));
   expect(page).toContain("SAR 900.00");
   expect(page).toContain("SAR 4,100.00");
   expect(page).toContain("30 payouts recorded");
@@ -195,7 +211,7 @@ it.each([
 ])("shows page $shown with its links when asked for $asked", async ({ asked, shown, previous, next }) => {
   state.history = longHistory;
   state.payouts = [payout];
-  const html = await payouts(asked);
+  const html = await payouts({ page: asked });
   expect(state.requestedPage).toHaveBeenLastCalledWith(shown);
   expect(text(html)).toContain(`Page ${shown} of 3`);
   const link = (label: string) => html.match(new RegExp(`<a[^>]*href="([^"]*)"[^>]*>${label}</a>`))?.[1] ?? null;
@@ -206,4 +222,88 @@ it.each([
 it("shows no page links when the history fits on one page", async () => {
   state.payouts = [payout];
   expect(text(await payouts())).not.toContain("Page 1 of 1");
+});
+
+/** The link that opens or closes one payout's orders. */
+const toggle = (html: string) => {
+  const tag = html.match(/<a[^>]*aria-expanded="[^"]*"[^>]*>/)?.[0] ?? "";
+  return {
+    expanded: tag.match(/aria-expanded="([^"]*)"/)?.[1],
+    href: tag.match(/href="([^"]*)"/)?.[1]?.replaceAll("&amp;", "&"),
+    controls: tag.match(/aria-controls="([^"]*)"/)?.[1],
+  };
+};
+/** A page link inside the named navigation, or null. */
+const pageLink = (html: string, nav: string, label: string) => {
+  const inside = html.match(new RegExp(`<nav aria-label="${nav}"[^>]*>(.*?)</nav>`))?.[1] ?? "";
+  const href = inside.match(new RegExp(`<a[^>]*href="([^"]*)"[^>]*>${label}</a>`))?.[1];
+  return href?.replaceAll("&amp;", "&") ?? null;
+};
+
+it("reads and renders no orders until a payout is opened", async () => {
+  state.payouts = [payout];
+  state.lines = orderLines;
+  const html = await payouts();
+  expect(state.requestedLines).not.toHaveBeenCalled();
+  expect(html).not.toContain("AV-1001");
+  expect(toggle(html)).toEqual({ expanded: "false", href: "/payouts?payout=p1", controls: undefined });
+});
+
+it("marks the opened payout as expanded, names the region it controls and links to close it", async () => {
+  state.payouts = [payout];
+  state.lines = orderLines;
+  const html = await opened();
+  expect(state.requestedLines.mock.calls).toEqual([["s1", "p1", 1]]);
+  const link = toggle(html);
+  expect(link).toEqual({ expanded: "true", href: "/payouts", controls: "payout-lines-p1" });
+  expect(html).toContain(`id="${link.controls}"`);
+});
+
+// The id comes from the URL, and only this seller's payouts are listed.
+it("shows no orders for a payout id that is not one of the seller's", async () => {
+  state.payouts = [payout];
+  state.lines = orderLines;
+  const html = await payouts({ payout: "another-sellers" });
+  expect(state.requestedLines).not.toHaveBeenCalled();
+  expect(html).not.toContain("AV-1001");
+  expect(toggle(html).expanded).toBe("false");
+});
+
+it("takes the columns and footer of a payout from all its orders, not from those shown", async () => {
+  state.payouts = [{ ...payout, lineCount: 250, gross: 90000, commission: 9000, linesNet: 81000 }];
+  state.lines = orderLines;
+  const page = text(await opened());
+  expect(page).toContain("SAR 90,000.00");
+  expect(page).toContain("−SAR 9,000.00");
+  expect(page).toContain("SAR 81,000.00");
+  expect(page).toContain(en.sellerOps.payouts.orders.linesNetAll);
+});
+
+// 250 orders make three pages of 100.
+it.each([
+  { asked: undefined, shown: 1, previous: null, next: "/payouts?payout=p1&lines=2" },
+  { asked: "2", shown: 2, previous: "/payouts?payout=p1", next: "/payouts?payout=p1&lines=3" },
+  { asked: "999", shown: 3, previous: "/payouts?payout=p1&lines=2", next: null },
+  { asked: "x", shown: 1, previous: null, next: "/payouts?payout=p1&lines=2" },
+])("shows page $shown of an opened payout's orders when asked for $asked", async ({ asked, shown, previous, next }) => {
+  state.payouts = [{ ...payout, lineCount: 250 }];
+  state.lines = orderLines;
+  const html = await payouts({ payout: "p1", lines: asked });
+  expect(state.requestedLines).toHaveBeenLastCalledWith("s1", "p1", shown);
+  expect(text(html)).toContain(`Page ${shown} of 3`);
+  const nav = en.sellerOps.payouts.orders.pages;
+  expect(pageLink(html, nav, "Previous")).toBe(previous);
+  expect(pageLink(html, nav, "Next")).toBe(next);
+});
+
+it("keeps the history page while opening and closing a payout", async () => {
+  state.history = longHistory;
+  state.payouts = [{ ...payout, lineCount: 250 }];
+  state.lines = orderLines;
+  expect(toggle(await payouts({ page: "2" })).href).toBe("/payouts?page=2&payout=p1");
+  const html = await payouts({ page: "2", payout: "p1" });
+  expect(toggle(html).href).toBe("/payouts?page=2");
+  expect(pageLink(html, en.sellerOps.payouts.orders.pages, "Next")).toBe("/payouts?page=2&payout=p1&lines=2");
+  // Another page of the history opens with nothing expanded.
+  expect(pageLink(html, en.sellerOps.payouts.pagination.label, "Next")).toBe("/payouts?page=3");
 });

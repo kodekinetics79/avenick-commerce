@@ -40,6 +40,8 @@ vi.mock("@avenick/database", () => ({
   getSellerLineDiscounts: async () => ({ byLine: new Map([["l1", 20]]), byOrder: new Map([["o1", 20]]) }),
   getSellerPayoutStatements: async () => state.payouts,
   SELLER_PAYOUTS_PER_PAGE: 12,
+  getSellerPayoutLines: async () => [{ orderId: "o1", orderNumber: "AV-1001", gross: 278, discount: 20, commission: 28, net: 250 }],
+  SELLER_PAYOUT_LINES_PER_PAGE: 100,
   getSellerLinesToFulfil: async () => ({
     total: 1,
     lines: [{
@@ -98,7 +100,7 @@ import Returns from "../returns/page";
 const payout = {
   id: "p1", amount: 150, receivableDeducted: 60, difference: 40, linesNet: 250, currency: "SAR", status: "PENDING", reference: null,
   periodFrom: new Date("2026-12-01T00:00:00.000Z"), periodTo: new Date("2026-12-28T23:59:59.999Z"), processedAt: null,
-  lines: [{ orderId: "o1", orderNumber: "AV-1001", gross: 278, discount: 20, commission: 28, net: 250 }],
+  lineCount: 1, gross: 278, commission: 28,
 };
 
 beforeEach(() => {
@@ -129,7 +131,7 @@ it("names a line in Arabic when the product has an Arabic name", async () => {
 });
 
 it("shows payout amounts in Arabic, with each sign in front of its amount", async () => {
-  const page = await render(Payouts({ searchParams: Promise.resolve({}) }));
+  const page = await render(Payouts({ searchParams: Promise.resolve({ payout: "p1" }) }));
   for (const figure of [signed("−", 28), signed("−", 60), signed("+", 40), sar(150), sar(278), sar(250)]) {
     expect(page).toContain(figure);
   }

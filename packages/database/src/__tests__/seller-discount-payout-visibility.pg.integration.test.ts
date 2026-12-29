@@ -10,7 +10,7 @@ import { setPayoutStatus } from "../services/finance";
 import { finalizeInternalOrderPayment } from "../services/payments";
 import { secureCreateOrder } from "../services/secure-checkout";
 import { advanceSellerOrderItems } from "../services/seller-fulfillment";
-import { getSellerLineDiscounts, getSellerPayoutStatements } from "../services/seller-payout-statements";
+import { getSellerLineDiscounts, getSellerPayoutLines, getSellerPayoutStatements } from "../services/seller-payout-statements";
 import { generateSellerPayouts } from "../services/settlements";
 import { setReturnStatus } from "../services/workflow";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
@@ -124,7 +124,7 @@ async function sellerInDebt() {
 async function statement(seller: Seller, payoutId: string) {
   const found = (await getSellerPayoutStatements(seller.id)).find((payout) => payout.id === payoutId);
   expect(found, "the payout is listed for its own seller").toBeDefined();
-  return found!;
+  return { ...found!, lines: await getSellerPayoutLines(seller.id, payoutId) };
 }
 
 /** The figures a seller adds up on screen. */
