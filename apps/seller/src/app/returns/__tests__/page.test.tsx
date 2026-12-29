@@ -55,6 +55,14 @@ describe("seller returns screen", () => {
     expect(html).toContain("returns.awaitingRefund");
   });
 
+  it.each(["APPROVED", "IN_TRANSIT"])("asks, unticked, whether the goods can be sold again when a %s return is marked received", async (status) => {
+    const html = await markup([{ ...received, status }]);
+    const box = html.match(/<input[^>]*name="resaleable"[^>]*>/)?.[0];
+    expect(box).toContain('type="checkbox"');
+    expect(box).not.toMatch(/checked/);
+    expect(html).toContain("returns.resaleable");
+  });
+
   it("says so when a return carries no line or amount detail", async () => {
     const html = await markup([{ ...received, status: "REQUESTED", refundAmount: null, items: [] }]);
     expect(html).toContain("returns.notItemised");

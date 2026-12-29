@@ -15,6 +15,10 @@ interface Props {
   orderTotal: number;
   /** The order's own currency, so the amount field is never an unlabelled number. */
   currency: string;
+  /** The seller said, on receiving the goods, that they can be sold again. */
+  resaleable: boolean;
+  /** The return names the lines and quantities coming back. */
+  itemised: boolean;
 }
 
 type Mode = "approve" | "reject" | "refund";
@@ -39,7 +43,7 @@ const mono = (chunks: ReactNode) => <span className="u-mono">{chunks}</span>;
  * body, the same guards, the same response handling. The server re-validates
  * every one of these; nothing here is the authority on any of it.
  */
-export function ReturnActions({ returnId, returnNumber, status, orderTotal, currency }: Props) {
+export function ReturnActions({ returnId, returnNumber, status, orderTotal, currency, resaleable, itemised }: Props) {
   const router = useRouter();
   const t = useTranslations("adminCommerce.returns.actions");
   const [pending, setPending] = useState(false);
@@ -131,6 +135,11 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
                   actually issued is the one mistake this control can cause. */}
               <p className="u-meta text-ink-1">{t.rich("refundWarning", { n: mono, number: returnNumber })}</p>
               {status === "APPROVED" && <p className="u-meta text-warning-ink">{t("notReceived")}</p>}
+              {status === "RECEIVED" && (
+                <p className="u-meta text-warning-ink">
+                  {t(!resaleable ? "willNotRestock" : itemised ? "willRestock" : "willRestockUnitemised")}
+                </p>
+              )}
               <Input
                 autoFocus
                 label={t("amountLabel", { currency })}

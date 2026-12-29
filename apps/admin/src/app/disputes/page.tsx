@@ -217,6 +217,8 @@ export default async function DisputesPage(props: PageProps) {
                   status={r.status}
                   orderTotal={Number(r.refundAmount ?? r.order.total)}
                   currency={r.order.currency}
+                  resaleable={r.resaleable}
+                  itemised={r._count.items > 0}
                 />
               ),
             },

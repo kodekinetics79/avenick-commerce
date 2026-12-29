@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const received = {
   id: "return-a", returnNumber: "RET-1", status: "RECEIVED", reason: "Damaged", resolution: null,
-  createdAt: new Date("2026-01-05"), refundAmount: 105,
+  createdAt: new Date("2026-01-05"), refundAmount: 105, resaleable: true,
   seller: { businessNameEn: "Seller" },
   order: { id: "order-a", orderNumber: "ORD-1", total: 315, currency: "AED", user: { firstName: "A", lastName: "B", email: "a@b.invalid" }, company: null },
   items: [
@@ -29,7 +29,7 @@ vi.mock("@avenick/database", () => ({
 vi.mock("next-intl/server", () => ({ getTranslations: async () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
 vi.mock("@/app/finance/money-figures", () => ({ CountStat: () => null }));
 vi.mock("@/components/console/chrome", () => ({ FilterTabs: () => null }));
-vi.mock("../../disputes/return-actions", () => ({ ReturnActions: (props: { status: string }) => <button data-status={props.status}>actions</button> }));
+vi.mock("../../disputes/return-actions", () => ({ ReturnActions: (props: { status: string; resaleable: boolean; itemised: boolean }) => <button data-status={props.status} data-resaleable={String(props.resaleable)} data-itemised={String(props.itemised)}>actions</button> }));
 import Page from "../page";
 
 describe("admin returns screen", () => {
@@ -40,7 +40,7 @@ describe("admin returns screen", () => {
     const text = html.replace(/<[^>]*>/g, "");
     expect(text).toContain("Steel bolt × 2");
     expect(text).toContain("Washer × 7");
-    expect(html).toContain('data-status="RECEIVED"');
+    expect(html).toContain('data-status="RECEIVED" data-resaleable="true" data-itemised="true"');
   });
 });
 

@@ -90,6 +90,16 @@ export default async function SellerReturnsPage(props: {
   const pending = returns.filter((r) => r.status === "REQUESTED").length;
   const refunded = returns.filter((r) => r.status === "REFUNDED").length;
   const failed = Boolean(searchParams?.returnError);
+  // Unticked by default: goods go back on sale only if the seller says they can.
+  const receivedForm = (id: string) => (
+    <form action={setReturnStatus.bind(null, id, "RECEIVED")} noValidate className="flex flex-col items-end gap-1.5">
+      <label className="u-meta flex max-w-[220px] items-start gap-1.5 text-start text-ink-2">
+        <input type="checkbox" name="resaleable" className="u-focus mt-0.5 h-4 w-4 shrink-0" />
+        {t("returns.resaleable")}
+      </label>
+      <Button type="submit" variant="secondary" size="xs">{t("returns.received")}</Button>
+    </form>
+  );
   const flash = searchParams?.returnError ?? searchParams?.returnDone;
 
   return (
@@ -296,18 +306,14 @@ export default async function SellerReturnsPage(props: {
                     </form>
                   </div>
                 ) : canManage && r.status === "APPROVED" ? (
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex items-end justify-end gap-2">
                     <form action={setReturnStatus.bind(null, r.id, "IN_TRANSIT")} noValidate>
                       <Button type="submit" variant="secondary" size="xs">{t("returns.inTransit")}</Button>
                     </form>
-                    <form action={setReturnStatus.bind(null, r.id, "RECEIVED")} noValidate>
-                      <Button type="submit" variant="secondary" size="xs">{t("returns.received")}</Button>
-                    </form>
+                    {receivedForm(r.id)}
                   </div>
                 ) : canManage && r.status === "IN_TRANSIT" ? (
-                  <form action={setReturnStatus.bind(null, r.id, "RECEIVED")} noValidate>
-                    <Button type="submit" variant="secondary" size="xs">{t("returns.received")}</Button>
-                  </form>
+                  receivedForm(r.id)
                 ) : r.status === "RECEIVED" ? (
                   // The seller's part ends here: only the platform records a refund.
                   <span className="u-meta text-ink-2">{t("returns.awaitingRefund")}</span>

@@ -111,17 +111,18 @@ async function requestedReturn(orderId: string, seller: Seller, quantity?: numbe
   return ret!.id;
 }
 
-async function receivedReturn(orderId: string, seller: Seller, quantity?: number) {
+async function receivedReturn(orderId: string, seller: Seller, quantity?: number, resaleable?: boolean) {
   const returnId = await requestedReturn(orderId, seller, quantity);
-  for (const status of ["APPROVED", "RECEIVED"] as const) await setReturnStatus({ returnId, status, actorId: adminId });
+  await setReturnStatus({ returnId, status: "APPROVED", actorId: adminId });
+  await setReturnStatus({ returnId, status: "RECEIVED", actorId: adminId, resaleable });
   return returnId;
 }
 
 const confirmRefund = (returnId: string, actorId = adminId) =>
   setReturnStatus({ returnId, status: "REFUNDED", actorId, refundReference: `REF-${returnId}` });
 
-async function refund(orderId: string, seller: Seller, quantity?: number) {
-  const returnId = await receivedReturn(orderId, seller, quantity);
+async function refund(orderId: string, seller: Seller, quantity?: number, resaleable?: boolean) {
+  const returnId = await receivedReturn(orderId, seller, quantity, resaleable);
   await confirmRefund(returnId);
   return returnId;
 }
@@ -449,13 +450,49 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     const order = await deliveredOrder(seller, 2);
     expect(await stockQty(seller), "setup: shipping consumed 2 units of 40").toBe(38);
 
-    await refundInFull(order, seller);
+    await refund(order, seller, undefined, true);
 
     expect(await stockQty(seller)).toBe(40);
     expect(await statuses(order, seller)).toEqual({ order: "RETURNED", payment: "REFUNDED", line: "RETURNED" });
     const movement = await db.inventoryMovement.findFirst({ where: { stockId: seller.stockId, type: "IN" } });
     expect(movement?.qty).toBe(2);
     expect(await db.orderStatusHistory.count({ where: { orderId: order, status: "RETURNED" } })).toBe(1);
+  });
+
+  it("does not restock goods the seller received but did not mark as sellable", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller, 2);
+
+    const returnId = await refund(order, seller);
+
+    expect(await stockQty(seller)).toBe(38);
+    expect(await db.inventoryMovement.count({ where: { stockId: seller.stockId, type: "IN" } })).toBe(0);
+    expect(await statuses(order, seller)).toEqual({ order: "RETURNED", payment: "REFUNDED", line: "RETURNED" });
+    expect(await db.refund.count({ where: { returnRequestId: returnId, status: "COMPLETED" } })).toBe(1);
+  });
+
+  it("takes the sellable mark only when the goods are marked received", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    const returnId = await requestedReturn(order, seller);
+    const attempt = (status: "APPROVED" | "IN_TRANSIT" | "REFUNDED") =>
+      setReturnStatus({ returnId, status, actorId: adminId, resaleable: true, refundReference: `REF-${returnId}` });
+    const stored = () => db.returnRequest.findUniqueOrThrow({ where: { id: returnId }, select: { status: true, resaleable: true } });
+
+    await expect(attempt("APPROVED")).rejects.toThrow(/received/i);
+    expect(await stored()).toEqual({ status: "REQUESTED", resaleable: false });
+    await setReturnStatus({ returnId, status: "APPROVED", actorId: adminId });
+    await expect(attempt("IN_TRANSIT")).rejects.toThrow(/received/i);
+    await expect(attempt("REFUNDED")).rejects.toThrow(/received/i);
+    expect(await stored()).toEqual({ status: "APPROVED", resaleable: false });
+
+    await setReturnStatus({ returnId, status: "RECEIVED", actorId: seller.ownerId, resaleable: true });
+
+    expect(await stored()).toEqual({ status: "RECEIVED", resaleable: true });
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { entityType: "ReturnRequest", entityId: returnId, after: { path: ["status"], equals: "RECEIVED" } },
+    });
+    expect(audit.after).toMatchObject({ resaleable: true });
   });
 
   it("does not count a fully refunded sale as revenue, and still counts it as shipped", async () => {
@@ -475,7 +512,7 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     const order = await deliveredOrder(seller, 2);
     const full = (await sales(seller)).dashboard;
 
-    await refund(order, seller, 1);
+    await refund(order, seller, 1, true);
 
     expect(await stockQty(seller)).toBe(39);
     expect(await statuses(order, seller)).toEqual({ order: "DELIVERED", payment: "PAID", line: "DELIVERED" });
@@ -483,7 +520,7 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     expect(half.dashboard).toBeCloseTo(full / 2, 2);
     expect(half.traffic).toBeCloseTo(full / 2, 2);
 
-    await refund(order, seller, 1);
+    await refund(order, seller, 1, true);
 
     expect(await stockQty(seller)).toBe(40);
     expect(await statuses(order, seller)).toEqual({ order: "RETURNED", payment: "REFUNDED", line: "RETURNED" });

@@ -881,6 +881,7 @@
       "approveAria": "Approve return {number}",
       "rejectAria": "Reject return {number}",
       "awaitingRefund": "Finance confirms the refund",
+      "resaleable": "The goods can be sold again. Put them back in stock when the refund is confirmed.",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No buyer has raised a return against your products.",

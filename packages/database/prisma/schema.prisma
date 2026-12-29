@@ -1867,6 +1867,8 @@ model ReturnRequest {
   status       ReturnStatus @default(REQUESTED)
   refundAmount Decimal?     @db.Decimal(12, 2)
   resolution   String?
+  /// Set on the move to RECEIVED: the goods can be sold again, so restock them on refund.
+  resaleable   Boolean      @default(false)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 

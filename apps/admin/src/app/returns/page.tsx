@@ -337,6 +337,8 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
                     status={r.status}
                     orderTotal={Number(r.refundAmount ?? r.order.total)}
                     currency={r.order.currency}
+                    resaleable={r.resaleable}
+                    itemised={r.items.length > 0}
                   />
                 </div>
               ),

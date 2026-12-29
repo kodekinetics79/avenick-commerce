@@ -21,12 +21,17 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }))
 
 import { ReturnActions } from "../return-actions";
 
-function markup(status: string, panel: "approve" | "reject" | "refund" | null, locale: "en" | "ar" = "en") {
+function markup(
+  status: string,
+  panel: "approve" | "reject" | "refund" | null,
+  locale: "en" | "ar" = "en",
+  goods: { resaleable?: boolean; itemised?: boolean } = {},
+) {
   vi.stubGlobal("React", React);
   openPanel = panel;
   return renderToStaticMarkup(
     <NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale === "en" ? en : ar}>
-      <ReturnActions returnId="return-a" returnNumber="RET-1" status={status} orderTotal={105} currency="AED" />
+      <ReturnActions returnId="return-a" returnNumber="RET-1" status={status} orderTotal={105} currency="AED" resaleable={goods.resaleable ?? false} itemised={goods.itemised ?? true} />
     </NextIntlClientProvider>,
 );
 }
@@ -55,5 +60,28 @@ describe("refund confirmation", () => {
     expect(note).toBeTruthy();
     expect(render("APPROVED", "refund", locale)).toContain(note);
     expect(render("RECEIVED", "refund", locale)).not.toContain(note);
+  });
+});
+
+describe("whether a refund puts the units back into stock", () => {
+  const notes = (messages: typeof en) =>
+    messages.adminCommerce.returns.actions as unknown as Record<"willRestock" | "willRestockUnitemised" | "willNotRestock", string>;
+
+  it.each([["en", en], ["ar", ar]] as const)("is stated before a received return is refunded (%s)", (locale, messages) => {
+    const { willRestock, willRestockUnitemised, willNotRestock } = notes(messages as typeof en);
+    for (const note of [willRestock, willRestockUnitemised, willNotRestock]) expect(note).toBeTruthy();
+
+    const sellable = render("RECEIVED", "refund", locale, { resaleable: true });
+    expect(sellable).toContain(willRestock);
+    expect(sellable).not.toContain(willNotRestock);
+
+    const unsellable = render("RECEIVED", "refund", locale, { resaleable: false });
+    expect(unsellable).toContain(willNotRestock);
+    expect(unsellable).not.toContain(willRestock);
+
+    // With no lines recorded, only a refund of everything sold says which units came back.
+    const unitemised = render("RECEIVED", "refund", locale, { resaleable: true, itemised: false });
+    expect(unitemised).toContain(willRestockUnitemised);
+    expect(unitemised).not.toContain(willRestock);
   });
 });

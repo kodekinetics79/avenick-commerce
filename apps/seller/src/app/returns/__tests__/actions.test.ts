@@ -41,3 +41,21 @@ describe("return action failure privacy", () => {
     expect(mocks.apply).not.toHaveBeenCalled();
   });
 });
+
+describe("goods received", () => {
+  const form = (ticked: boolean) => {
+    const data = new FormData();
+    if (ticked) data.set("resaleable", "on");
+    return data;
+  };
+  it.each([true, false])("passes on whether the goods can be sold again (%s)", async (ticked) => {
+    mocks.apply.mockResolvedValue({});
+    await expect(setReturnStatus("return-a", "RECEIVED", form(ticked))).rejects.toThrow("returnDone");
+    expect(mocks.apply).toHaveBeenCalledWith(expect.objectContaining({ status: "RECEIVED", resaleable: ticked }));
+  });
+  it("sends no sellable mark with any other decision", async () => {
+    mocks.apply.mockResolvedValue({});
+    await expect(setReturnStatus("return-a", "IN_TRANSIT", form(true))).rejects.toThrow("returnDone");
+    expect(mocks.apply.mock.calls[0]![0]).not.toHaveProperty("resaleable");
+  });
+});
