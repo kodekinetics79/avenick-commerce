@@ -20,7 +20,7 @@ it.each([["en", en], ["ar", ar]] as const)("states the refund limit and the refu
   const root = createRoot(container);
   await act(async () => root.render(
     <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-      <ReturnActions returnId="return-a" returnNumber="RET-1" status="APPROVED" orderTotal={315} currency="AED" />
+      <ReturnActions returnId="return-a" returnNumber="RET-1" status="APPROVED" orderTotal={315} currency="AED" resaleable={false} itemised />
     </NextIntlClientProvider>,
   ));
   await act(async () => container.querySelector("button")!.click());
