@@ -760,6 +760,11 @@
         "vat": "VAT",
         "sellerTotal": "Seller total",
         "dateline": "Summed from your lines above, in the order's own currency · no conversion applied"
+      },
+      "delivery": {
+        "heading": "Delivery address",
+        "noAddress": "No delivery address was recorded for this order.",
+        "notes": "Buyer notes"
       }
     },
     "shipments": {

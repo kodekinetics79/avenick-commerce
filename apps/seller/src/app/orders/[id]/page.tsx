@@ -67,6 +67,10 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
       currency: true,
       type: true,
       status: true,
+      // What is needed to deliver this seller's lines. Readable only because
+      // the query above requires the order to contain them.
+      shippingAddress: true,
+      notes: true,
       shipments: { where: { sellerId: seller.id }, select: { id: true }, take: 1 },
       user: { select: { firstName: true, lastName: true } },
       company: { select: { nameEn: true } },
@@ -93,6 +97,13 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   );
   const sellerVat = order.items.reduce((sum, item) => sum + Number(item.vatAmount), 0);
   const sellerTotal = order.items.reduce((sum, item) => sum + Number(item.total), 0);
+  const address = (order.shippingAddress ?? {}) as Partial<Record<"label" | "line1" | "line2" | "city" | "postalCode" | "country", string>>;
+  const addressLines = [
+    address.label,
+    address.line1,
+    address.line2,
+    [address.city, address.postalCode, address.country].filter(Boolean).join(t("listSeparator")),
+  ].filter(Boolean);
   const buyer = `${order.user.firstName} ${order.user.lastName}`.trim();
   const status = statusView(order.status);
   const statusLabel = (view: ReturnType<typeof statusView>) =>
@@ -189,6 +200,25 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
             <ShipmentDetailsForm action={createShipment.bind(null, params.id)} />
           </Surface>
         )}
+
+        <Surface rung={1} className="p-4">
+          <Eyebrow>{t("orderDetail.delivery.heading")}</Eyebrow>
+          {addressLines.length ? (
+            <address className="u-body mt-2 not-italic text-ink-1">
+              {addressLines.map((line, index) => (
+                <p key={index} dir="auto">{line}</p>
+              ))}
+            </address>
+          ) : (
+            <p className="u-body mt-2 text-ink-2">{t("orderDetail.delivery.noAddress")}</p>
+          )}
+          {order.notes && (
+            <>
+              <Eyebrow className="mt-3">{t("orderDetail.delivery.notes")}</Eyebrow>
+              <p className="u-body mt-1 whitespace-pre-line text-ink-1" dir="auto">{order.notes}</p>
+            </>
+          )}
+        </Surface>
 
         {/* THE FULFILMENT TRACK.
             Recessed, because it is context rather than an action: nothing here is

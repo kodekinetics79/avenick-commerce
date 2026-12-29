@@ -98,4 +98,26 @@ run("seller order detail page", () => {
     expect(await render(seller.id, order)).not.toContain('name="trackingNumber"');
     await db.shipment.deleteMany({ where: { orderId: order } });
   });
+
+  it("shows the delivery address and buyer notes, without other sellers' lines", async () => {
+    const seller = await makeSeller();
+    const other = await makeSeller();
+    const order = await makeOrder([{ seller }, { seller: other }], {
+      notes: "Call the site gate before arrival",
+      shippingAddress: { label: "Warehouse 4", line1: "12 Industrial Road", line2: "Gate C", city: "Jubail", country: "SA", postalCode: "35718" },
+    });
+    const html = await render(seller.id, order);
+    for (const value of ["Warehouse 4", "12 Industrial Road", "Gate C", "Jubail", "35718", "Call the site gate before arrival"]) {
+      expect(html).toContain(value);
+    }
+    expect(html).toContain(seller.sku);
+    expect(html).not.toContain(other.sku);
+  });
+
+  it("shows nothing about an order that holds none of the seller's lines", async () => {
+    const seller = await makeSeller();
+    const other = await makeSeller();
+    const order = await makeOrder([{ seller: other }], { notes: "Private note" });
+    await expect(render(seller.id, order)).rejects.toThrow("NOT_FOUND");
+  });
 });
