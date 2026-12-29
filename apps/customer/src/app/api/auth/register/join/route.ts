@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { CompanyStatus, db } from "@avenick/database";
+import { CompanyStatus, db, releaseUnacceptedInvite } from "@avenick/database";
 import { RegisterJoinSchema, TERMS_VERSION } from "@avenick/types";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
@@ -220,18 +220,15 @@ export async function POST(req: NextRequest) {
       where: { email: normalisedEmail },
       select: { id: true },
     });
-    if (existingUser) {
-      log.info("register.join: address already registered", { path: PATH });
-      await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
-      return NextResponse.json(NEUTRAL_OUTCOME);
-    }
-
     // The user and the application are created together and neither is a
     // membership. The account is PENDING and holds no CompanyMember row, so
     // getB2BContext returns null for it and sign-in refuses it outright: until
     // an administrator approves, this person can see nothing of the company
     // whose CR they typed.
     const created = await db.$transaction(async (tx) => {
+      // An invitation nobody accepted does not hold the address.
+      if (existingUser && !(await releaseUnacceptedInvite(tx, normalisedEmail))) return null;
+
       const user = await tx.user.create({
         data: {
           email: normalisedEmail,
@@ -264,6 +261,12 @@ export async function POST(req: NextRequest) {
 
       return user;
     });
+
+    if (!created) {
+      log.info("register.join: address already registered", { path: PATH });
+      await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
+      return NextResponse.json(NEUTRAL_OUTCOME);
+    }
 
     const token = mintEmailVerificationToken(created.id);
     const verifyUrl = `${origin}${VERIFY_PAGE_PATH}?token=${encodeURIComponent(token)}`;

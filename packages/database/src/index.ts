@@ -55,6 +55,7 @@ export * from "./services/seller-reports";
 export * from "./services/seller-payout-statements";
 export * from "./services/seller-documents";
 export * from "./services/seller-staff";
+export * from "./services/unaccepted-invite";
 export * from "./services/product-compliance";
 export * from "./services/messaging";
 export * from "./services/product-reviews";

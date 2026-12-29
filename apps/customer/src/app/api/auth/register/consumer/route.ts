@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@avenick/database";
+import { db, releaseUnacceptedInvite } from "@avenick/database";
 import bcrypt from "bcryptjs";
 import { RegisterConsumerSchema, TERMS_VERSION } from "@avenick/types";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
@@ -53,26 +53,26 @@ export async function POST(req: NextRequest) {
     const passwordHash = await bcrypt.hash(password, 12);
 
     const existing = await db.user.findUnique({ where: { email: normalisedEmail } });
-    if (existing) {
-      log.info("register.consumer: address already registered", { path: "/api/auth/register/consumer" });
-      await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "consumer" });
-      return NextResponse.json(NEUTRAL_OUTCOME);
-    }
-
+    let created: boolean;
     try {
-      await db.user.create({
-        data: {
-          email: normalisedEmail,
-          passwordHash,
-          firstName,
-          lastName,
-          phone: phone ?? null,
-          role: "CONSUMER",
-          status: "ACTIVE",
-          language: language === "AR" ? "AR" : "EN",
-          termsVersion: TERMS_VERSION,
-          termsAcceptedAt: new Date(),
-        },
+      created = await db.$transaction(async (tx) => {
+        // An invitation nobody accepted does not hold the address.
+        if (existing && !(await releaseUnacceptedInvite(tx, normalisedEmail))) return false;
+        await tx.user.create({
+          data: {
+            email: normalisedEmail,
+            passwordHash,
+            firstName,
+            lastName,
+            phone: phone ?? null,
+            role: "CONSUMER",
+            status: "ACTIVE",
+            language: language === "AR" ? "AR" : "EN",
+            termsVersion: TERMS_VERSION,
+            termsAcceptedAt: new Date(),
+          },
+        });
+        return true;
       });
     } catch (e) {
       // Two requests for the same new address can both pass the check above.
@@ -85,6 +85,10 @@ export async function POST(req: NextRequest) {
       throw e;
     }
 
+    if (!created) {
+      log.info("register.consumer: address already registered", { path: "/api/auth/register/consumer" });
+      await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "consumer" });
+    }
     return NextResponse.json(NEUTRAL_OUTCOME);
   } catch (e) {
     log.error("register.consumer failed", e, { path: "/api/auth/register/consumer" });
