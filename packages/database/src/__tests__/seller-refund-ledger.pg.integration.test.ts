@@ -471,6 +471,19 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     expect(await db.refund.count({ where: { returnRequestId: returnId, status: "COMPLETED" } })).toBe(1);
   });
 
+  it("does not restock a return that was already received before the seller could say", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller, 2);
+    const returnId = await requestedReturn(order, seller);
+    // What a row from the earlier release looks like: RECEIVED, nothing recorded about its condition.
+    await db.returnRequest.update({ where: { id: returnId }, data: { status: "RECEIVED" } });
+
+    await confirmRefund(returnId);
+
+    expect(await stockQty(seller)).toBe(38);
+    expect(await db.inventoryMovement.count({ where: { stockId: seller.stockId, type: "IN" } })).toBe(0);
+  });
+
   it("takes the sellable mark only when the goods are marked received", async () => {
     const seller = await makeSeller();
     const order = await deliveredOrder(seller);
