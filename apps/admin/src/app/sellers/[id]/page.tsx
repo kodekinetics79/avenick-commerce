@@ -27,6 +27,7 @@ import {
   type PillTone,
 } from "@avenick/ui";
 import { DecisionNotice } from "@/app/approvals/decision-notice";
+import { SellerBankReveal } from "@/components/seller-bank-reveal";
 import { documentTypeLabel, sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
 
 /**
@@ -555,6 +556,8 @@ export default function SellerDetailPage() {
             })}
           </div>
         </Surface>
+
+        <SellerBankReveal sellerId={String(id)} />
 
         {/* The application decision sits BELOW the evidence, not above it. A
             reviewer reaches it having passed the filed documents, which is both

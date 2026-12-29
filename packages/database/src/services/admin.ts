@@ -386,6 +386,10 @@ export async function setUserStatus(opts: {
   return db.$transaction(async (tx) => {
     await lockCompanyApprovalRows(tx, target.companyMember ? [target.companyMember.companyId] : []);
     const actor = await requireCurrentAdminActor(tx, opts.actorId, undefined, [opts.userId]);
+    // A seller owner's status decides whether its products sell: take the same
+    // fence checkout and quote award hold, so neither commits across the change.
+    const owned = await tx.sellerProfile.findUnique({ where: { userId: opts.userId }, select: { id: true } });
+    if (owned) await lockSellerCommercialRows(tx, [owned.id]);
     await opts.afterGovernanceLocks?.();
     const current = await tx.user.findUnique({ where: { id: opts.userId }, select: { status: true, role: true } });
     if (!current) throw new Error("User not found");

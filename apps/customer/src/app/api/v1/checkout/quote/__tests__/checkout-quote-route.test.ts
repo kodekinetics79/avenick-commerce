@@ -112,7 +112,7 @@ const KETTLE = {
   weight: 2,
   isB2CEnabled: true,
   isB2BEnabled: true,
-  seller: { status: "ACTIVE", deletedAt: null },
+  seller: { status: "ACTIVE", deletedAt: null, user: { status: "ACTIVE", deletedAt: null } },
   prices: [
     { id: "pr_1", type: "B2C", currency: "AED", minQty: 1, maxQty: 9, price: 100, isActive: true, vatRate: 5 },
     // A second band, so tier selection is a real decision and not a single row.

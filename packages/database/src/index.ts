@@ -2,6 +2,7 @@ export { db } from "./client";
 export * from "@prisma/client";
 export * from "./services/listing-health";
 export * from "./services/products";
+export { TRADING_SELLER_WHERE, TRADING_SELLER_SELECT, isSellerTrading } from "./services/seller-visibility";
 export * from "./services/storefront-sections";
 export * from "./services/product-signals";
 export * from "./services/recommendations";

@@ -306,6 +306,8 @@ enum AuditAction {
   LOGOUT
   PRICE_CHANGE
   STATUS_CHANGE
+  /// Someone was shown a protected value (a payout account); the value itself is never recorded.
+  VIEW
 }
 
 enum ZatcaInvoiceType {

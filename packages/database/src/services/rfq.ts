@@ -1,3 +1,4 @@
+import { PUBLIC_CATALOG_SELLER, TRADING_SELLER_WHERE } from "./seller-visibility";
 import { Prisma, type RFQStatus } from "@prisma/client";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -6,6 +7,7 @@ import {
   assertRequiredVariantSelection,
   lockCompanyApprovalRows,
   lockProductCommercialRows,
+  lockSellerCommercialRows,
   lockUserCommerceRows,
   requireCurrentCompanyActor,
   requireCurrentSellerActor,
@@ -101,7 +103,7 @@ export async function createRFQ(input: CreateRFQInput) {
       const productIds = [...new Set(input.items.flatMap((item) => item.productId ? [item.productId] : []))];
       if (productIds.length && await tx.product.count({ where: {
         id: { in: productIds }, status: "ACTIVE", deletedAt: null, isPubliclyDiscoverable: true,
-        seller: { status: "ACTIVE", deletedAt: null },
+        seller: PUBLIC_CATALOG_SELLER,
       } }) !== productIds.length) throw new Error("Referenced RFQ products must be active in the public marketplace");
       const rfq = await tx.rFQRequest.create({
         data: {
@@ -151,7 +153,7 @@ export async function createRFQ(input: CreateRFQInput) {
 
 /** Public seller choices never depend on the buyer's company or supplier directory. */
 const PERSONAL_RFQ_PUBLIC_SELLER = {
-  status: "ACTIVE", deletedAt: null,
+  ...TRADING_SELLER_WHERE,
   products: { some: { status: "ACTIVE", deletedAt: null, isPubliclyDiscoverable: true, isB2BEnabled: true } },
 } satisfies Prisma.SellerProfileWhereInput;
 
@@ -817,7 +819,7 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
       include: {
         items: true,
         invitation: { select: { id: true, status: true } },
-        seller: { select: { id: true, userId: true, status: true, deletedAt: true } },
+        seller: { select: { id: true, userId: true } },
         rfq: {
           include: {
             items: { select: { id: true, quantity: true } },
@@ -983,7 +985,6 @@ async function validateSupplierAward(tx: Prisma.TransactionClient, quote: {
   status: AwardQuote["status"]; validUntil: Date; sellerId: string;
   items: AwardQuote["items"];
   invitation: Pick<AwardQuote["invitation"], "status">;
-  seller: Pick<AwardQuote["seller"], "status" | "deletedAt">;
   rfq: Pick<AwardQuote["rfq"], "status" | "expiresAt" | "awardByAt"> & { items: Array<{ id: string; quantity: number }> };
 }) {
   const now = new Date();
@@ -995,7 +996,11 @@ async function validateSupplierAward(tx: Prisma.TransactionClient, quote: {
   if (quote.validUntil <= now) throw new Error("This supplier quote has expired");
   if (quote.rfq.expiresAt && quote.rfq.expiresAt <= now) throw new Error("This RFQ has expired");
   if (quote.rfq.awardByAt && quote.rfq.awardByAt <= now) throw new Error("The RFQ award deadline has passed");
-  if (quote.seller.status !== "ACTIVE" || quote.seller.deletedAt) throw new Error("The quoted seller is no longer active");
+  // Under the seller fence, so a suspension cannot land between this and commit.
+  await lockSellerCommercialRows(tx, [quote.sellerId]);
+  if (!await tx.sellerProfile.count({ where: { ...TRADING_SELLER_WHERE, id: quote.sellerId } })) {
+    throw new Error("The quoted seller is no longer active");
+  }
   const currentRequirementById = new Map(quote.rfq.items.map((item) => [item.id, item.quantity]));
   if (quote.items.length !== quote.rfq.items.length
     || quote.items.some((item) => currentRequirementById.get(item.rfqItemId) !== item.quantity)) {

@@ -17,8 +17,8 @@ import { buildCategoryTree, type CategoryRow, type CategoryNode } from "@/lib/ca
  * into this file:
  *
  *  1. `visible` — every active category that directly holds a discoverable
- *     product from a seller the catalogue lists (ACTIVE and not deleted, the
- *     same rule PUBLIC_CATALOG_SELLER applies to every listing). Imported catalogues put products on the LEAF, so this is where
+ *     product from a seller the catalogue lists (seller and owner account both
+ *     ACTIVE and not deleted, the rule PUBLIC_CATALOG_SELLER applies to every listing). Imported catalogues put products on the LEAF, so this is where
  *     the evidence lives.
  *  2. `keep` — those, plus every ancestor of one, walked upward. An ancestor
  *     is kept because it is a real path to something, not because it holds
@@ -63,9 +63,12 @@ export async function readPublicCategoryTree(): Promise<CategoryNode[]> {
           -- sitemap too, or the tree promises a shelf the listing leaves empty.
           AND EXISTS (
             SELECT 1 FROM "SellerProfile" s
+            INNER JOIN "User" u ON u."id" = s."userId"
             WHERE s."id" = p."sellerId"
               AND s."status" = 'ACTIVE'
               AND s."deletedAt" IS NULL
+              AND u."status" = 'ACTIVE'
+              AND u."deletedAt" IS NULL
           )
       )
   ),
