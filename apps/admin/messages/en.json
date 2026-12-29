@@ -1150,7 +1150,7 @@
         "refundLabel": "Record a refund for return {number}",
         "refundWarning": "Record a refund against <n>{number}</n> only after the gateway or bank refund has succeeded. This writes the platform's record of money already returned; it does not move any.",
         "amountLabel": "Refund amount ({currency})",
-        "amountHint": "At most {amount} {currency}.",
+        "amountHint": "At most {amount}.",
         "referenceLabel": "Gateway or bank reference",
         "referencePlaceholder": "The reference the refund was issued under",
         "approveQuestion": "Approve return <n>{number}</n>? The buyer is told to send the goods back.",
@@ -1163,7 +1163,7 @@
         "confirmRefund": "Record the refund",
         "reasonRequired": "A reason is required — the buyer is shown it.",
         "amountPositive": "Enter a refund amount greater than zero.",
-        "amountCeiling": "The refund cannot exceed {amount} {currency}.",
+        "amountCeiling": "The refund cannot exceed {amount}.",
         "referenceRequired": "Enter the gateway or bank reference the refund was issued under.",
         "updateFailed": "Failed to update return",
         "unreachable": "The platform could not be reached, so nothing was written. Retry when the connection is back."
