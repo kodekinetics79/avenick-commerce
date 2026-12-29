@@ -102,10 +102,15 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
   });
 }
 
+/** Lines can be marked shipped without a shipment; the late record starts at the stage they reached. */
+const LATE_STATUS = [["SHIPPED", "PICKED_UP"], ["OUT_FOR_DELIVERY", "OUT_FOR_DELIVERY"], ["DELIVERED", "DELIVERED"]] as const;
+
 /**
- * Creates one pending shipment for all of this seller's lines on an order.
+ * Creates one shipment for all of this seller's lines on an order: pending before
+ * the lines ship, or, when they are already marked shipped, at the stage reached
+ * (with a carrier or tracking number, and without inventing event times).
  * Shipment has no line allocations; partial shipments are deliberately unsupported.
- * Creation records intent only and does not consume inventory or advance the order.
+ * Creation records carrier facts only and does not consume inventory or advance the order.
  */
 export async function createSellerShipment(input: {
   orderId: string;
@@ -138,10 +143,18 @@ export async function createSellerShipment(input: {
       }
       return existing;
     }
+    const unshipped = order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
+    const late = order.items.every((item) => LATE_STATUS.some(([line]) => line === item.status))
+      ? LATE_STATUS.find(([line]) => order.items.some((item) => item.status === line))?.[1]
+      : undefined;
     if (!["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) ||
-        order.items.length === 0 || order.items.some((item) => !["CONFIRMED", "PROCESSING"].includes(item.status))) {
+        order.items.length === 0 || (!unshipped && !late)) {
       throw new Error("Order lines are not eligible for a new shipment");
     }
+    if (late && !carrier && !trackingNumber) {
+      throw new Error("Order lines are not eligible for a new shipment without a carrier or tracking number");
+    }
+    const status = late ?? "PENDING";
 
     const shipment = await tx.shipment.create({ data: {
       shipmentNumber: `SHP-${randomUUID()}`,
@@ -149,12 +162,13 @@ export async function createSellerShipment(input: {
       sellerId: input.sellerId,
       carrier,
       trackingNumber,
-      events: { create: { status: "PENDING" } },
+      status,
+      events: { create: { status } },
     } });
     await tx.auditLog.create({ data: {
       actorId: input.actorId, sellerId: input.sellerId, entityType: "Shipment", entityId: shipment.id,
       action: AuditAction.CREATE,
-      after: { orderId: input.orderId, status: "PENDING", carrier, trackingNumber },
+      after: { orderId: input.orderId, status, carrier, trackingNumber },
     } });
     return shipment;
   });

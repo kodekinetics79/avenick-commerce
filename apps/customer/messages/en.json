@@ -405,6 +405,21 @@
       "REFUNDED": "This order was refunded.",
       "RETURN_REQUESTED": "A return has been requested against this order and is being reviewed.",
       "RETURNED": "This order was returned."
+    },
+    "shipment": {
+      "title": "Shipments",
+      "carrier": "Carrier",
+      "tracking": "Tracking number",
+      "notProvided": "Not provided",
+      "status": {
+        "PENDING": "Awaiting pickup",
+        "PICKED_UP": "Picked up",
+        "IN_TRANSIT": "In transit",
+        "OUT_FOR_DELIVERY": "Out for delivery",
+        "DELIVERED": "Delivered",
+        "FAILED": "Delivery failed",
+        "RETURNED": "Returned"
+      }
     }
   },
   "deals": {

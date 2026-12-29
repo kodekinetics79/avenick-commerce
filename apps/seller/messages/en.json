@@ -766,6 +766,8 @@
       "create": {
         "heading": "Create shipment record",
         "description": "This record covers all your items in this order. Partial shipments are not supported. Record pickup, out-for-delivery, and delivery here to update your order and inventory together.",
+        "lateHeading": "Add tracking details",
+        "lateDescription": "These items are already marked as shipped. Enter the carrier, the tracking number or both so the buyer can follow the delivery. These details cannot be edited after saving.",
         "carrier": "Carrier (optional)",
         "tracking": "Tracking number (optional)",
         "submit": "Create shipment",
@@ -784,7 +786,8 @@
           "ineligible": "This shipment or order is no longer eligible for this action. Refresh and check its status.",
           "permission": "Your permission to manage this shipment has changed. Contact your account administrator.",
           "invalid": "Check the shipment details and try again.",
-          "unknown": "We couldn't save this shipment. Try again or contact support if the problem continues."
+          "unknown": "We couldn't save this shipment. Try again or contact support if the problem continues.",
+          "missingDetails": "Enter the carrier or the tracking number."
         }
       },
       "metaTitle": "Shipments",

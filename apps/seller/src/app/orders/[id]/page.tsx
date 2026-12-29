@@ -136,10 +136,12 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   // The list separator is a message too: Arabic sets a series with the Arabic
   // comma (،), and joining with a Latin one leaves a foreign mark mid-sentence.
   const lineStates = lineStateLabels.join(t("listSeparator")).toLowerCase();
+  // Lines marked shipped from the ledger have no shipment yet; carrier facts can still be added.
+  const lateTracking = order.items.every((item) => ["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status));
   const canCreateShipment = (membership.permissions.includes("*") || membership.permissions.includes("shipments.manage")) &&
     order.shipments.length === 0 && order.items.length > 0 &&
     ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) &&
-    order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
+    (lateTracking || order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status)));
 
   return (
     <SellerLayout
@@ -182,8 +184,8 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
 
         {canCreateShipment && (
           <Surface rung={1} className="p-4">
-            <Eyebrow>{t("shipments.create.heading")}</Eyebrow>
-            <p className="u-body mt-2 text-ink-2">{t("shipments.create.description")}</p>
+            <Eyebrow>{t(lateTracking ? "shipments.create.lateHeading" : "shipments.create.heading")}</Eyebrow>
+            <p className="u-body mt-2 text-ink-2">{t(lateTracking ? "shipments.create.lateDescription" : "shipments.create.description")}</p>
             <ShipmentDetailsForm action={createShipment.bind(null, params.id)} />
           </Surface>
         )}
