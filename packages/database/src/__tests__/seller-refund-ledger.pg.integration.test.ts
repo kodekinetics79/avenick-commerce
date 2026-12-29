@@ -8,7 +8,7 @@ import { it } from "vitest";
 import { db } from "../index";
 import { createCustomerReturnRequests } from "../services/customer-returns";
 import { getFinanceOverview, getSellerFinancialPosition, getVatSummary, setPayoutStatus } from "../services/finance";
-import { finalizeInternalOrderPayment } from "../services/payments";
+import { applyCheckoutPaymentEvent, finalizeInternalOrderPayment } from "../services/payments";
 import { getSellerDashboard } from "../services/products";
 import { secureCreateOrder } from "../services/secure-checkout";
 import { advanceSellerOrderItems } from "../services/seller-fulfillment";
@@ -446,6 +446,24 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     expect((await statuses(order, keeping)).line).toBe("DELIVERED");
     expect(await sales(returning)).toEqual({ dashboard: 0, traffic: 0 });
     expect(await sales(keeping)).toEqual(kept);
+  });
+
+  it("is not turned into a failed payment by a late decline of another attempt", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    await refundInFull(order, seller);
+    const attempt = await db.payment.create({ data: {
+      orderId: order, method: "CREDIT_CARD", amount: 115, currency: "SAR",
+      gatewayData: { checkoutPaymentId: `${base}-declined-${order}` },
+    } });
+
+    const outcome = await applyCheckoutPaymentEvent({
+      eventId: `${base}-evt-${order}`, type: "payment_declined", paymentId: `${base}-declined-${order}`,
+      orderId: order, paymentAttemptId: attempt.id, amount: 11500, currency: "SAR",
+    });
+
+    expect(outcome).toMatchObject({ orderChanged: false, payment: { status: "FAILED" } });
+    expect(await statuses(order, seller)).toMatchObject({ order: "RETURNED", payment: "REFUNDED" });
   });
 
   it("does not restock goods that were refunded before they were received", async () => {
