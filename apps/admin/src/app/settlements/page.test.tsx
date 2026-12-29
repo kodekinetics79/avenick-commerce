@@ -7,7 +7,7 @@ import { formatCurrency } from "@avenick/utils";
 import en from "../../../messages/en.json";
 import ar from "../../../messages/ar.json";
 
-const state = vi.hoisted(() => ({ locale: "ar" as "en" | "ar" }));
+const state = vi.hoisted(() => ({ locale: "ar" as "en" | "ar", payout: {} as Record<string, unknown> }));
 vi.stubGlobal("React", React);
 afterAll(() => vi.unstubAllGlobals());
 vi.mock("@/lib/auth", () => ({ requireAdminSession: vi.fn() }));
@@ -43,7 +43,7 @@ vi.mock("@avenick/database", () => {
     Prisma: { Decimal },
     PayoutStatus: { PENDING: "PENDING", PROCESSING: "PROCESSING", PAID: "PAID", FAILED: "FAILED" },
     getSettlementBoard: async () => ({
-      payouts: [payout], total: 1, statusTotals: [], claimable: { earliestAt: null, bySeller: [], byCurrency: [] },
+      payouts: [{ ...payout, ...state.payout }], total: 1, statusTotals: [], claimable: { earliestAt: null, bySeller: [], byCurrency: [] },
     }),
   };
 });
@@ -59,7 +59,7 @@ const render = async (searchParams: Record<string, string> = {}) =>
 const date = (value: string) =>
   new Intl.DateTimeFormat("ar", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
 
-beforeEach(() => { state.locale = "ar"; });
+beforeEach(() => { state.locale = "ar"; state.payout = {}; });
 
 it("shows the deducted receivable and the bank change date in Arabic", async () => {
   const html = await render();
@@ -82,4 +82,27 @@ it.each([
   ["11", "11 بائعًا ليس لديهم مبلغ"],
 ])("counts %s sellers with nothing payable with the Arabic plural", async (unpayable, phrase) => {
   expect(await render({ ran: "1", unpayable })).toContain(phrase);
+});
+
+it("states the amount to send once a payout is with the bank", async () => {
+  state.locale = "en";
+  state.payout = { status: "PROCESSING" };
+  const html = await render();
+  expect(html).toContain(en.adminCommerce.settlements.record.amountToSend.replace("{amount}", formatCurrency(150, "SAR", "en")));
+});
+
+it("offers no transfer for a payout that refunds and debts used up", async () => {
+  const { Prisma } = await import("@avenick/database");
+  state.locale = "en";
+  state.payout = { amount: new Prisma.Decimal(0) };
+  const html = await render();
+  expect(html).toContain(en.adminCommerce.settlements.record.nothingToSend);
+  expect(html).not.toContain(en.adminCommerce.settlements.record.markInTransfer);
+});
+
+it("says in Arabic that a refund debt took the whole payout", async () => {
+  const html = await render({ payoutError: "DEBT_TAKES_PAYOUT" });
+  expect(ar.adminCommerce.settlements.debtTakesPayout).toBeTruthy();
+  expect(html).toContain(ar.adminCommerce.settlements.debtTakesPayout);
+  expect(html).not.toContain("DEBT_TAKES_PAYOUT");
 });

@@ -20,22 +20,25 @@ export function committedReceivableWhere(sellerId: string): Prisma.SellerFinanci
 }
 
 /**
- * A failed transfer sent nothing, so what was refunded while it was with the
- * bank comes off the payout before it is retried. A debt larger than the payout
- * keeps the difference open for the next settlement.
+ * Take open refund debts off a payout that has not been sent: every committed
+ * debt of the seller in its currency, so no transfer includes refunded money.
+ * `ownOrdersOnly` limits it to debts on the payout's own orders. A debt larger
+ * than the payout keeps the difference open for the next settlement.
  *
  * The caller holds the seller-finance lock. Returns the amount taken off.
  */
 export async function deductReceivablesFromPayout(
   tx: Prisma.TransactionClient,
   payout: { id: string; sellerId: string; currency: Currency; amount: Prisma.Decimal },
+  { ownOrdersOnly = false } = {},
 ) {
   const debts = await tx.sellerFinancialAdjustment.findMany({
     where: {
-      sellerId: payout.sellerId,
-      currency: payout.currency,
-      status: "OPEN",
-      order: { payoutItems: { some: { payoutId: payout.id } } },
+      AND: [
+        committedReceivableWhere(payout.sellerId),
+        { currency: payout.currency },
+        ownOrdersOnly ? { order: { payoutItems: { some: { payoutId: payout.id } } } } : {},
+      ],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, amount: true },

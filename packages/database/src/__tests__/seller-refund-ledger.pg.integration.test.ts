@@ -357,7 +357,10 @@ run("seller ledger: a payout refunded down to nothing", () => {
     const payoutId = await settle(seller);
     await refundInFull(order, seller);
     expect(await payoutAmount(payoutId), "setup: the refund drained the payout").toBe(0);
-    await setPayoutStatus({ payoutId, status: "PROCESSING", actorId: adminId });
+    await expect(setPayoutStatus({ payoutId, status: "PROCESSING", actorId: adminId }))
+      .rejects.toThrow(/nothing left to pay/i);
+    // A transfer an earlier release had already started on nothing.
+    await db.sellerPayout.update({ where: { id: payoutId }, data: { status: "PROCESSING" } });
 
     await expect(setPayoutStatus({ payoutId, status: "PAID", actorId: adminId, reference: `BANK-${payoutId}` }))
       .rejects.toThrow(/nothing left to pay/i);
@@ -656,5 +659,143 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     const after = await platform();
     expect(after.gmv).toBeCloseTo(before.gmv, 2);
     expect(after.vat).toBeCloseTo(before.vat, 2);
+  });
+});
+
+run("seller ledger: a refund debt is taken off a payout that already exists", () => {
+  const move = (payoutId: string, status: "PROCESSING" | "PAID" | "FAILED") =>
+    setPayoutStatus({ payoutId, status, actorId: adminId, ...(status === "PAID" ? { reference: `BANK-${payoutId}` } : {}) });
+  const takenByAudit = async (payoutId: string) => (await db.auditLog.findMany({
+    where: { entityType: "SellerPayout", entityId: payoutId, action: { not: "CREATE" } }, orderBy: { createdAt: "asc" },
+  })).flatMap((row) => (row.after as { receivableDeducted?: string }).receivableDeducted ?? []);
+
+  /** A paid order, then a payout for a second order, generated before the first one is refunded. */
+  async function paidThenWaiting(paidUnits: number, waitingUnits: number) {
+    const seller = await makeSeller();
+    const paidOrderId = await deliveredOrder(seller, paidUnits);
+    const paidPayout = await settle(seller);
+    await pay(paidPayout);
+    const paidAmount = await payoutAmount(paidPayout);
+    await deliveredOrder(seller, waitingUnits);
+    const payoutId = await settle(seller);
+    return { seller, paidOrderId, payoutId, unit: paidAmount / paidUnits };
+  }
+
+  it("takes it off a PENDING payout before the transfer starts, and only once", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await refundInFull(paidOrderId, seller);
+
+    await move(payoutId, "PROCESSING");
+    const sent = await payoutRow(payoutId);
+    expect(sent.status).toBe("PROCESSING");
+    expect(Number(sent.amount)).toBeCloseTo(unit, 2);
+    expect(Number(sent.receivableDeducted)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+    expect((await takenByAudit(payoutId)).map(Number)).toEqual([expect.closeTo(unit, 2)]);
+
+    // A second attempt at the same transfer takes nothing more.
+    await move(payoutId, "FAILED");
+    await move(payoutId, "PROCESSING");
+    await move(payoutId, "PAID");
+    const paid = await payoutRow(payoutId);
+    expect(Number(paid.amount)).toBeCloseTo(unit, 2);
+    expect(Number(paid.receivableDeducted)).toBeCloseTo(unit, 2);
+
+    // Nor does the next settlement run.
+    await deliveredOrder(seller);
+    const next = await payoutRow(await settle(seller));
+    expect(Number(next.amount)).toBeCloseTo(unit, 2);
+    expect(Number(next.receivableDeducted)).toBe(0);
+  });
+
+  it("takes it off a FAILED payout before the transfer is retried", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await move(payoutId, "PROCESSING");
+    await move(payoutId, "FAILED");
+    await refundInFull(paidOrderId, seller);
+
+    await pay(payoutId);
+    expect(await payoutAmount(payoutId)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("takes off a FAILED payout the debt an earlier release left for one of its own orders", async () => {
+    const seller = await makeSeller();
+    const refundedOrder = await deliveredOrder(seller);
+    await deliveredOrder(seller);
+    const payoutId = await settle(seller);
+    const unit = (await payoutAmount(payoutId)) / 2;
+    await move(payoutId, "PROCESSING");
+    await move(payoutId, "FAILED");
+    // That release booked the debt and left the failed payout at its full amount.
+    const refundRow = await db.refund.create({ data: {
+      orderId: refundedOrder, amount: unit, netAmount: unit, vatAmount: 0, reason: "earlier release", status: "COMPLETED",
+    } });
+    await db.sellerFinancialAdjustment.create({ data: {
+      sellerId: seller.id, orderId: refundedOrder, refundId: refundRow.id, amount: -unit, currency: "SAR", reason: "earlier release",
+    } });
+
+    await pay(payoutId);
+    expect(await payoutAmount(payoutId)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("takes nothing extra when the refunded order is inside the payout itself", async () => {
+    const seller = await makeSeller();
+    const refundedOrder = await deliveredOrder(seller);
+    await deliveredOrder(seller);
+    const payoutId = await settle(seller);
+    const unit = (await payoutAmount(payoutId)) / 2;
+    await refundInFull(refundedOrder, seller);
+
+    await pay(payoutId);
+    const paid = await payoutRow(payoutId);
+    expect(Number(paid.amount)).toBeCloseTo(unit, 2);
+    expect(Number(paid.receivableDeducted)).toBe(0);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("starts no transfer when the debt takes the whole payout, and keeps the rest of the debt", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(2, 1);
+    await refundInFull(paidOrderId, seller);
+
+    await expect(move(payoutId, "PROCESSING")).rejects.toThrow(/refund debt.*no transfer was started/i);
+    const used = await payoutRow(payoutId);
+    expect(used).toMatchObject({ status: "PENDING", beneficiarySnapshot: null });
+    expect(Number(used.amount)).toBe(0);
+    expect(Number(used.receivableDeducted)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-unit, 2);
+    expect((await takenByAudit(payoutId)).map(Number)).toEqual([expect.closeTo(unit, 2)]);
+
+    // Asking again changes nothing.
+    await expect(move(payoutId, "PROCESSING")).rejects.toThrow(/nothing left to pay/i);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-unit, 2);
+
+    // The rest of the debt comes off what the seller earns next.
+    await deliveredOrder(seller, 2);
+    const next = await payoutRow(await settle(seller));
+    expect(Number(next.amount)).toBeCloseTo(unit, 2);
+    expect(Number(next.receivableDeducted)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("starts no transfer when the debt is exactly the size of the payout", async () => {
+    const { seller, paidOrderId, payoutId } = await paidThenWaiting(1, 1);
+    await refundInFull(paidOrderId, seller);
+
+    await expect(move(payoutId, "PROCESSING")).rejects.toThrow(/no transfer was started/i);
+    expect(await payoutRow(payoutId)).toMatchObject({ status: "PENDING" });
+    expect(await payoutAmount(payoutId)).toBe(0);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("leaves a debt in another currency off the payout", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await refundInFull(paidOrderId, seller);
+    await db.sellerFinancialAdjustment.updateMany({ where: { sellerId: seller.id }, data: { currency: "BHD" } });
+
+    await move(payoutId, "PROCESSING");
+    expect(await payoutAmount(payoutId)).toBeCloseTo(2 * unit, 2);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-unit, 2);
   });
 });

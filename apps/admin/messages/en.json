@@ -387,7 +387,8 @@
       "title": "Supplier settlements",
       "description": "Payouts to sellers net of commission. Generating a run and every status change are audit-logged.",
       "dateline": "Amounts per seller and currency, as accrued · no conversion applied",
-      "nothingLeftToPay": "There is nothing left to pay on this payout, so it cannot be marked paid.",
+      "nothingLeftToPay": "There is nothing left to pay on this payout, so no transfer can be started or recorded.",
+      "debtTakesPayout": "The seller's refund debt takes this whole payout, so no transfer was started. Send nothing for it; any debt left over comes off the seller's next settlement.",
       "status": {
         "PENDING": "Pending",
         "PROCESSING": "Processing",
@@ -470,6 +471,8 @@
       "lineMismatch": "lines total {amount}",
       "receivableDeducted": "{amount} refund debt deducted",
       "record": {
+        "amountToSend": "Amount to send: {amount}",
+        "nothingToSend": "Nothing to send: refunds and refund debt used up this payout.",
         "viewBankDetails": "View bank details",
         "bankChanged": "Bank details changed on {date}",
         "bankChangedSinceTransfer": "Bank details changed on {date}, after this transfer was started. Confirm with the seller before paying.",

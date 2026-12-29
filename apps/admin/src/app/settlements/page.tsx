@@ -164,7 +164,9 @@ export default async function SettlementsPage(props: PageProps) {
 
         {searchParams.payoutError && (
           <Surface role="alert" tone="danger" className="p-4">
-            {searchParams.payoutError === "NOTHING_LEFT_TO_PAY" ? t("nothingLeftToPay") : searchParams.payoutError.slice(0, 500)}
+            {searchParams.payoutError === "NOTHING_LEFT_TO_PAY" ? t("nothingLeftToPay")
+              : searchParams.payoutError === "DEBT_TAKES_PAYOUT" ? t("debtTakesPayout")
+              : searchParams.payoutError.slice(0, 500)}
           </Surface>
         )}
         {ran && (
@@ -571,6 +573,9 @@ export default async function SettlementsPage(props: PageProps) {
               render: (p) => {
                 if (p.status === "PAID")
                   return <span className="u-meta text-ink-3">{t("record.settled")}</span>;
+                // Refunds and refund debts can use a payout up; there is no transfer to start or record.
+                if (p.amount.lte(ZERO))
+                  return <span className="u-meta inline-block max-w-[24rem] text-ink-2">{t("record.nothingToSend")}</span>;
                 // The account is never on this board; the link leads to the audited reveal.
                 const payoutAccount = (
                   <div className="flex max-w-[24rem] flex-col gap-1">
@@ -611,6 +616,12 @@ export default async function SettlementsPage(props: PageProps) {
                 return (
                   <div className="flex flex-col gap-2 py-1">
                     {payoutAccount}
+                    {p.status === "PROCESSING" && (
+                      // Refund debt may have come off when the transfer started.
+                      <p className="u-meta font-medium text-ink-1">
+                        {t("record.amountToSend", { amount: money(p.amount, p.currency, locale) })}
+                      </p>
+                    )}
                     {p.status === "PENDING" && !p.beneficiaryReady && (
                       <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />

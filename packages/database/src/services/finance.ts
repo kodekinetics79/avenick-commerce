@@ -507,7 +507,7 @@ export async function setPayoutStatus(opts: {
     FAILED: ["PROCESSING"],
     PAID: [],
   };
-  return db.$transaction(async (tx) => {
+  const moved = await db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, opts.actorId);
     const target = await tx.sellerPayout.findUnique({
       where: { id: opts.payoutId },
@@ -542,8 +542,25 @@ export async function setPayoutStatus(opts: {
         `Cannot move a ${current.status.toLowerCase()} payout to ${opts.status.toLowerCase()}`,
       );
     }
-    if (opts.status === "PAID" && current.amount.lte(0))
-      throw new Error("There is nothing left to pay on this payout, so it cannot be marked paid");
+    const startsTransfer = opts.status === "PROCESSING";
+    if (current.amount.lte(0) && (startsTransfer || opts.status === "PAID"))
+      throw new Error(`There is nothing left to pay on this payout, so ${startsTransfer ? "no transfer can be started" : "it cannot be marked paid"}`);
+    // No transfer may include refunded money: open debts come off before one
+    // starts, ahead of locking the beneficiary. A transfer that just failed
+    // sent nothing, so what was refunded while it was with the bank comes off too.
+    const deducted = startsTransfer || (current.status === "PROCESSING" && opts.status === "FAILED")
+      ? await deductReceivablesFromPayout(tx, current, { ownOrdersOnly: !startsTransfer })
+      : ZERO;
+    if (startsTransfer && deducted.gte(current.amount)) {
+      // The netting is kept and no transfer starts; the refusal follows the commit.
+      await tx.auditLog.create({ data: {
+        actorId: opts.actorId, sellerId: target.sellerId, entityType: "SellerPayout", entityId: target.id,
+        action: AuditAction.UPDATE,
+        before: { status: current.status, amount: current.amount.toFixed(2) },
+        after: { status: current.status, amount: "0.00", receivableDeducted: deducted.toFixed(2) },
+      } });
+      return null;
+    }
     // Every attempt to enter PROCESSING is a new transfer attempt, so it locks
     // the seller's beneficiary as configured at that moment. PAID must settle
     // exactly that locked attempt; it must never substitute bank settings that
@@ -576,9 +593,6 @@ export async function setPayoutStatus(opts: {
       });
       if (reused) throw new Error("This transfer reference is already recorded against another payout");
     }
-    const deducted = current.status === "PROCESSING" && opts.status === "FAILED"
-      ? await deductReceivablesFromPayout(tx, current)
-      : ZERO;
     const processedAt = opts.status === "PAID" ? new Date() : undefined;
     const payout = await tx.sellerPayout.update({
       where: { id: target.id },
@@ -630,6 +644,10 @@ export async function setPayoutStatus(opts: {
       });
     return payout;
   });
+  if (!moved) {
+    throw new Error("The seller's refund debt takes this whole payout, so no transfer was started. Send nothing for it; any debt left comes off the seller's next settlement");
+  }
+  return moved;
 }
 
 // ─── COMMISSIONS ──────────────────────────────────────────────────────────────
