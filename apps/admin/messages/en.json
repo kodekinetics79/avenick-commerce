@@ -468,6 +468,7 @@
       },
       "lineMismatch": "lines total {amount}",
       "record": {
+        "viewBankDetails": "View bank details",
         "bankChanged": "Bank details changed on {date}",
         "bankChangedSinceTransfer": "Bank details changed on {date}, after this transfer was started. Confirm with the seller before paying.",
         "settled": "Settled",
@@ -1837,6 +1838,19 @@
       "confirmReject": "Confirm rejection"
     },
     "sellerDetail": {
+      "bankReveal": {
+        "eyebrow": "Payouts",
+        "title": "Payout account",
+        "audited": "Hidden until you ask. Each reveal is recorded with your name and the time.",
+        "reveal": "Reveal bank details",
+        "hide": "Hide",
+        "iban": "IBAN",
+        "bankName": "Bank",
+        "accountName": "Account holder",
+        "changedAt": "Last changed",
+        "none": "No readable bank details are on file for this seller.",
+        "failed": "The bank details could not be shown. Try again."
+      },
       "eyebrow": "Supplier record",
       "breadcrumbSellers": "Sellers",
       "dateline": "Every field below is as recorded by the platform · a decision is written against this record's state at the moment of the click",

@@ -61,4 +61,5 @@ export const EXPECTED_MIGRATIONS: readonly string[] = [
   "20261227020000_rfq_order_unit_price_precision",
   "20261228030000_rfq_po_creation_idempotency",
   "20261228120000_user_terms_acceptance",
+  "20261229130000_audit_view_action",
 ];

@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { AuditAction, Prisma, type OrderStatus } from "@prisma/client";
 import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { db } from "../index";
-import { requireCurrentSellerActor } from "./checkout-invariants";
+import { requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
 
 // ─── SELLER-EDITABLE PROFILE ─────────────────────────────────────────────────
 //
@@ -170,6 +170,37 @@ const PROFILE_FIELDS: Array<keyof SellerProfileEdit> = [
   "descriptionAr",
   "city",
 ];
+
+/**
+ * The one read that hands a seller's full payout account to a person, for the
+ * admin making the transfer. The audit entry is written in the same
+ * transaction, so if it cannot be written nothing is returned. It names who
+ * looked at whose account, never the account.
+ */
+export async function revealSellerBankDetails(input: {
+  sellerId: string;
+  actorId: string;
+}): Promise<SellerBankDetails | null> {
+  return db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, input.actorId);
+    const seller = await tx.sellerProfile.findUnique({
+      where: { id: input.sellerId },
+      select: { bankDetails: true },
+    });
+    const details = parseSellerBankDetails(seller?.bankDetails);
+    if (!details) return null;
+    await tx.auditLog.create({
+      data: {
+        actorId: input.actorId,
+        sellerId: input.sellerId,
+        entityType: "SellerBankDetails",
+        entityId: input.sellerId,
+        action: AuditAction.VIEW,
+      },
+    });
+    return details;
+  });
+}
 
 /**
  * Apply a seller's own settings change with the same governance as every other

@@ -556,12 +556,20 @@ export default async function SettlementsPage(props: PageProps) {
               render: (p) => {
                 if (p.status === "PAID")
                   return <span className="u-meta text-ink-3">{t("record.settled")}</span>;
-                const accountChange = p.bankDetailsChangedAt && (
-                  <p className={`u-meta max-w-[24rem] ${p.bankDetailsChangedRecently || p.bankDetailsChangedSinceTransferStarted ? "font-medium text-warning-ink" : "text-ink-3"}`}>
-                    {t(p.bankDetailsChangedSinceTransferStarted ? "record.bankChangedSinceTransfer" : "record.bankChanged", {
-                      date: format(new Date(p.bankDetailsChangedAt), "MMM d, yyyy"),
-                    })}
-                  </p>
+                // The account is never on this board; the link leads to the audited reveal.
+                const payoutAccount = (
+                  <div className="flex max-w-[24rem] flex-col gap-1">
+                    {p.bankDetailsChangedAt && (
+                      <p className={`u-meta ${p.bankDetailsChangedRecently || p.bankDetailsChangedSinceTransferStarted ? "font-medium text-warning-ink" : "text-ink-3"}`}>
+                        {t(p.bankDetailsChangedSinceTransferStarted ? "record.bankChangedSinceTransfer" : "record.bankChanged", {
+                          date: format(new Date(p.bankDetailsChangedAt), "MMM d, yyyy"),
+                        })}
+                      </p>
+                    )}
+                    <Link href={`/sellers/${p.seller.id}#bank-details`} className="u-focus u-meta self-start text-ink-2 underline">
+                      {t("record.viewBankDetails")}
+                    </Link>
+                  </div>
                 );
                 if (p.status === "FAILED") {
                   if (!p.beneficiaryReady) {
@@ -576,7 +584,7 @@ export default async function SettlementsPage(props: PageProps) {
                     // The only transition out of FAILED is back to PROCESSING
                     // (finance.setPayoutStatus); a Paid control here would always error.
                     <div className="flex flex-col gap-2 py-1">
-                      {accountChange}
+                      {payoutAccount}
                       <form action={startPayoutProcessing.bind(null, p.id)}>
                         <Button type="submit" variant="secondary" size="xs">
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t("record.retry")}
@@ -587,7 +595,7 @@ export default async function SettlementsPage(props: PageProps) {
                 }
                 return (
                   <div className="flex flex-col gap-2 py-1">
-                    {accountChange}
+                    {payoutAccount}
                     {p.status === "PENDING" && !p.beneficiaryReady && (
                       <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
