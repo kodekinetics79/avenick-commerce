@@ -1567,8 +1567,7 @@
       },
       "profileFields": {
         "businessNameAr": "Arabic business name",
-        "description": "Business description",
-        "logo": "Store logo"
+        "description": "Business description"
       },
       "required": {
         "COMMERCIAL_REGISTRATION": {
@@ -1585,7 +1584,7 @@
       "steps": {
         "profile": {
           "label": "Business profile",
-          "complete": "Arabic name, description, and logo are all on file.",
+          "complete": "Arabic name and description are on file.",
           "missing": "Still missing: {fields}."
         },
         "documents": {
@@ -2150,7 +2149,7 @@
         "profile": {
           "label": "Complete business profile",
           "cta": "Complete profile",
-          "done": "Arabic name, description and logo on file.",
+          "done": "Arabic name and description on file.",
           "missing": "Still missing: {fields}."
         },
         "product": {

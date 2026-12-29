@@ -13,11 +13,14 @@
 export interface ProfileFields {
   businessNameAr: string | null;
   description: string | null;
-  logo: string | null;
 }
 
-/** The nullable columns, in display order. Code identifiers, never translated. */
-export const PROFILE_FIELD_KEYS = ["businessNameAr", "description", "logo"] as const;
+/**
+ * The nullable columns, in display order. Code identifiers, never translated.
+ * Only columns a seller screen can fill: nothing uploads a logo, so requiring
+ * one left every seller permanently incomplete.
+ */
+export const PROFILE_FIELD_KEYS = ["businessNameAr", "description"] as const;
 export type ProfileFieldKey = (typeof PROFILE_FIELD_KEYS)[number];
 
 /**
@@ -34,7 +37,6 @@ export function missingProfileFieldKeys(seller: ProfileFields): ProfileFieldKey[
   return [
     seller.businessNameAr?.trim() ? null : ("businessNameAr" as const),
     seller.description?.trim() ? null : ("description" as const),
-    seller.logo?.trim() ? null : ("logo" as const),
   ].filter((field): field is ProfileFieldKey => field !== null);
 }
 
@@ -49,7 +51,6 @@ export function missingProfileFieldKeys(seller: ProfileFields): ProfileFieldKey[
 const PROFILE_FIELD_EN: Record<ProfileFieldKey, string> = {
   businessNameAr: "Arabic business name",
   description: "Business description",
-  logo: "Store logo",
 };
 
 export function missingProfileFields(seller: ProfileFields): string[] {
