@@ -25,10 +25,11 @@ so splits JWT issuance and validation across independently configured secrets.
 3. Every deploy runs `prisma migrate deploy`, then idempotently encrypts and
    verifies every non-null seller banking record. The deploy fails closed if a
    legacy plaintext or malformed banking record remains.
-4. Seed demo data once against the dedicated Neon pilot database:
+4. Seed demo data once against the dedicated Neon pilot database. Seed and data
+   scripts refuse a database that is not local unless you acknowledge it:
 
    ```bash
-   DATABASE_URL="<neon-pooled>" DIRECT_URL="<neon-direct>" pnpm --filter @avenick/database db:seed
+   I_KNOW_THIS_HITS_PRODUCTION=1 DATABASE_URL="<neon-pooled>" DIRECT_URL="<neon-direct>" pnpm --filter @avenick/database db:seed
    ```
 
 4. Optional integrations — add in each service's Environment tab when ready
@@ -96,7 +97,7 @@ Three Vercel projects, one repo (monorepo). One Neon Postgres shared by all thre
 
    ```bash
    DATABASE_URL="<pooled>" DIRECT_URL="<direct>" pnpm --filter @avenick/database db:deploy
-   DATABASE_URL="<pooled>" DIRECT_URL="<direct>" pnpm --filter @avenick/database db:seed   # optional demo data
+   DATABASE_URL="<pooled>" DIRECT_URL="<direct>" I_KNOW_THIS_HITS_PRODUCTION=1 pnpm --filter @avenick/database db:seed   # optional demo data
    ```
 
 The Prisma schema is already Neon-ready: `directUrl` is configured and
@@ -113,7 +114,10 @@ Create three projects from this repo, differing only in **Root Directory**:
 | avenick-admin | `apps/admin` |
 
 Each app's committed `vercel.json` is authoritative. Its build command generates
-the Prisma client, applies migrations, and then builds only that portal.
+the Prisma client, applies migrations, and then builds only that portal. Its
+ignore step deploys `main` only, and skips a push only when nothing the portal
+depends on changed since the last successful deployment
+(`VERCEL_GIT_PREVIOUS_SHA`); if that cannot be told, it builds.
 `@prisma/nextjs-monorepo-workaround-plugin` is already wired into each app's
 Next config.
 
@@ -233,3 +237,69 @@ The complete environment blocks and the rehearsal sequence are in
 `.github/workflows/ci.yml` runs typecheck, lint, unit + integration tests
 (against a disposable Postgres service), and builds all three apps on every
 push/PR to `main`.
+
+## Failed migrations and rollback
+
+Schema changes go out as **expand, then contract**, so that the previous release
+keeps working against the new schema:
+
+1. Expand: add the table or nullable column. Ship code that writes it.
+2. Backfill, and move reads to it.
+3. Contract: drop or tighten the old shape in a later release, once no deployed
+   portal or worker uses it.
+
+A code rollback never reverses a migration, which is why step 3 ships alone.
+
+### A migration failed during deploy
+
+The build stops and the previous deployment keeps serving. Later deploys fail
+too (Prisma `P3009`) until the failed migration is resolved. Do not edit a
+migration that has been applied anywhere.
+
+```bash
+export DATABASE_URL="<pooled>" DIRECT_URL="<direct>"
+pnpm --filter @avenick/database exec prisma migrate status
+```
+
+Read the database error in the deploy log and check which statements took
+effect; a migration can be left partly applied. Then choose one:
+
+```bash
+# Undo what it left behind, then let the next deploy run it again.
+pnpm --filter @avenick/database exec prisma migrate resolve --rolled-back <migration_folder_name>
+
+# Or finish its statements by hand, then record it as done.
+pnpm --filter @avenick/database exec prisma migrate resolve --applied <migration_folder_name>
+```
+
+Preview the fix on a Neon branch of production before running it on production.
+Redeploy, then check `GET /api/ready` on every portal.
+
+### A release is bad
+
+- Vercel: **Instant Rollback** to the previous production deployment, in each
+  affected project. Automatic promotion stays off after a rollback, so promote
+  the fixed deployment by hand.
+- Render: **Rollback** to the previous deploy of each affected service.
+- Then revert on `main` through a pull request.
+- If data was damaged, restore into a new database first (Neon point-in-time, or
+  `scripts/restore-database.sh`), verify it, and only then repoint.
+
+## Owner checklist
+
+Code cannot do these.
+
+- [ ] Give every account created by a seed or demo script a new, unique password.
+- [ ] Require CI on `main` (branch protection): `Typecheck, lint, test, build`,
+      `Browser journey evidence` and `Dependency audit`. Vercel deploys `main`
+      whether or not CI passed.
+- [ ] Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` on every portal.
+- [ ] Set `PII_ENCRYPTION_KEYS` and `PII_ENCRYPTION_ACTIVE_KEY_ID`, and keep a
+      copy of the keys outside the host: losing them loses the encrypted values.
+- [ ] Confirm `PILOT_MODE`, `ALLOW_MOCK_PAYMENTS` and `NEXT_PUBLIC_PILOT_MODE`
+      are not `true` in production.
+- [ ] Use `sslmode=require` on `DATABASE_URL` and `DIRECT_URL`.
+- [ ] Consider separate database roles: a runtime role without DDL rights for
+      `DATABASE_URL`, and a migration role for `DIRECT_URL`.
+- [ ] Verify backups by restoring one into a scratch database
+      (`RESTORE_CONFIRM=yes scripts/restore-database.sh <s3-key> <scratch-url>`).

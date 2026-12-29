@@ -411,6 +411,13 @@ describe("deciding a quote", () => {
     expect(response.status).toBe(409);
   });
 
+  it("keeps a database error internal even when it says something is required", async () => {
+    mocks.decideRFQ.mockRejectedValue(new Error("Invalid `prisma.rFQRequest.updateMany()`: Argument `status` is required"));
+    const response = await decide({ decision: "ACCEPTED", expectedQuoteVersion: 1 });
+    expect(response.status).toBe(500);
+    expect((await errorOf(response)).message).not.toMatch(/prisma|Argument/);
+  });
+
   it("refuses a decision the enum does not hold", async () => {
     const response = await decide({ decision: "MAYBE", expectedQuoteVersion: 1 });
     expect(response.status).toBe(400);

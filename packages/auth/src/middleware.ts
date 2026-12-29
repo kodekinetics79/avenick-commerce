@@ -37,6 +37,7 @@ const PUBLIC_PATHS: Record<PortalType, string[]> = {
     "/privacy",
     "/terms",
     "/cookies",
+    "/accessibility",
     "/status",
     // The information and policy surfaces. Every one of these must answer to a
     // visitor with no session: a shopper deciding whether to buy is exactly the
@@ -166,6 +167,17 @@ function isStaticAsset(pathname: string): boolean {
 function isPublicApiPath(pathname: string, portal: PortalType): boolean {
   return PUBLIC_API_PATHS[portal].some((p) => pathname === p || pathname.startsWith(p + "/"));
 }
+
+/**
+ * Machine ingress that authenticates by signature, not by cookie, so the
+ * browser-origin check does not apply. NextAuth routes (OAuth form_post carries
+ * the provider's Origin) are skipped earlier with the rest of /api/auth.
+ */
+const SIGNED_INGRESS_PATHS: Record<PortalType, string[]> = {
+  customer: ["/api/payments/webhook"],
+  seller: [],
+  admin: ["/api/integrations/inbound"],
+};
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 export const MAX_MUTATION_BYTES = 1024 * 1024;
@@ -353,16 +365,21 @@ export function createMiddleware(
       return NextResponse.rewrite(new URL(UNROUTED_PATH, request.url));
     }
 
-    if (isPublicPath(pathname, portal) || isPublicApiPath(pathname, portal)) {
-      return NextResponse.next();
-    }
-
+    // Before the public check: a public route can still read the session cookie
+    // (review posting does), so "public" must not mean "any origin may write".
     const isApi = pathname.startsWith("/api/");
-    if (isApi && !isTrustedMutationOrigin(request)) {
+    const isSignedIngress = SIGNED_INGRESS_PATHS[portal].some(
+      (p) => pathname === p || pathname.startsWith(p + "/"),
+    );
+    if (isApi && !isSignedIngress && !isTrustedMutationOrigin(request)) {
       return NextResponse.json(
         { success: false, error: "Invalid request origin" },
         { status: 403 },
       );
+    }
+
+    if (isPublicPath(pathname, portal) || isPublicApiPath(pathname, portal)) {
+      return NextResponse.next();
     }
     let session: Session | null = null;
     if (authFn) {

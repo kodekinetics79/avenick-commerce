@@ -50,6 +50,8 @@ describe("robots.txt", () => {
       "/wishlist",
       "/login",
       "/b2b/team",
+      "/quotes",
+      "/quotes/some-rfq",
       "/api/orders",
       "/api/signals/view",
       "/api/cart/completions",

@@ -179,7 +179,7 @@ know first — this writes `passwordHash` on the listed test accounts and nothin
 else — then certify with the same password:
 
 ```bash
-TEST_PERSONA_PASSWORD='<choose-one>' node packages/database/scripts/reset-test-personas.mjs apply
+I_KNOW_THIS_HITS_PRODUCTION=1 TEST_PERSONA_PASSWORD='<choose-one>' node packages/database/scripts/reset-test-personas.mjs apply
 E2E_SEED_PASSWORD='<the-same-one>' pnpm e2e:playwright
 ```
 

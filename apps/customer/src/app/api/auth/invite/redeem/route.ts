@@ -30,12 +30,13 @@ const PATH = "/api/auth/invite/redeem";
  *
  * There is no role, company or email field here, and there must never be one.
  * Everything about WHO this person becomes is read from the invitation the
- * administrator issued; the request supplies a token and a password, nothing
- * more.
+ * administrator issued; the request supplies a token, a password and the
+ * invitee's own acceptance of the Terms and Privacy Policy, nothing more.
  */
 const AcceptSchema = z.object({
   token: z.string().min(1).max(4096),
   password: RegisterBusinessSchema.shape.password,
+  acceptTerms: RegisterBusinessSchema.shape.acceptTerms,
 });
 
 /**

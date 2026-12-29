@@ -2,6 +2,7 @@ import { BUYER_ROLES } from "../../../_lib/principal";
 import { RfqDecisionRequestSchema, RfqDetailSchema, RfqPathParamsSchema } from "@avenick/contracts";
 import { acceptPersonalSupplierQuote, decideRFQ } from "@avenick/database";
 
+import { isRfqDecisionRefusal } from "@/lib/commerce-refusals";
 import { V1Error, conflict, notFound } from "../../../_lib/errors";
 import { route } from "../../../_lib/handler";
 import { V1_RATE_LIMITS } from "../../../_lib/rate-limit";
@@ -23,8 +24,7 @@ import { readRfqDetail } from "../../rfq-service";
  * edit. `/api/b2b/rfqs/[id]` models it as PATCH and answers every failure with
  * one 409; here the three distinguishable outcomes stay distinguishable.
  */
-const NOT_FOUND = /not found/i;
-const STATE_CONFLICT = /only quoted|changed since|changed concurrently|required|submitted|awardable|expired|deadline|no longer|already|different|fingerprint/i;
+const NOT_FOUND = new Set(["RFQ not found", "Supplier quote not found"]);
 
 export const POST = route({
   route: "/api/v1/rfqs/[id]/decision",
@@ -58,10 +58,10 @@ export const POST = route({
       const message = error instanceof Error ? error.message : "";
       // 404 for an RFQ that is not this buyer's, exactly as the read answers:
       // a 403 would confirm the id names a real request.
-      if (NOT_FOUND.test(message)) throw notFound("Request for quote not found.");
+      if (NOT_FOUND.has(message)) throw notFound("Request for quote not found.");
       // The buyer's decision contradicts the request's current state — it is
       // not quoted, or the quote moved. The message names which.
-      if (STATE_CONFLICT.test(message)) throw conflict(message);
+      if (isRfqDecisionRefusal(error)) throw conflict(error.message);
       throw error;
     }
 

@@ -54,10 +54,12 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ id: stri
         ? Math.round(reviews._avg.rating * 10) / 10
         : null;
     const { passwordHash, ...safeUser } = seller.user;
+    // Payout details are not part of this view; never send them to the browser.
+    const { bankDetails: _, ...safeSeller } = seller;
     return NextResponse.json({
       success: true,
       data: {
-        ...seller,
+        ...safeSeller,
         user: safeUser,
         requiresPasswordSetup: passwordHash === null,
         rating,

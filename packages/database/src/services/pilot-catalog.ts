@@ -246,9 +246,10 @@ async function ensureSeller(client: CatalogClient, sellerKey: string, testPasswo
   const passwordHash = testPassword ? await bcrypt.hash(testPassword, 12) : null;
   const user = await client.user.upsert({
     where: { email },
+    // No status on update, here or on the profile below: a re-import must not
+    // lift a suspension or a rejection.
     update: {
       role: UserRole.SELLER_OWNER,
-      status: UserStatus.ACTIVE,
       ...(passwordHash ? { passwordHash } : {}),
     },
     create: {
@@ -269,7 +270,7 @@ async function ensureSeller(client: CatalogClient, sellerKey: string, testPasswo
     // them. Stamping VERIFIED here put a "Verified" mark on every product page
     // they sell, and because this is an upsert, a data fix alone would be undone
     // by the next import. A tier is earned elsewhere or not at all.
-    update: { businessNameEn: config.name, status: SellerStatus.ACTIVE, tier: SellerTier.STANDARD },
+    update: { businessNameEn: config.name, tier: SellerTier.STANDARD },
     create: {
       userId: user.id,
       businessNameEn: config.name,

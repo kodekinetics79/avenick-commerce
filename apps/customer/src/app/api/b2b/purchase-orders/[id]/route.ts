@@ -3,8 +3,16 @@ import { db, placeGovernedPurchaseOrder, transitionGovernedPurchaseOrder } from 
 import { z } from "zod";
 import { getServerB2BContext, B2B_APPROVER_ROLES } from "@/lib/b2b-server";
 import { readJsonBodyResult } from "@avenick/auth/rate-limit";
+import { log } from "@avenick/observability";
+import { isCommerceRefusal } from "@/lib/commerce-refusals";
 
 export const dynamic = "force-dynamic";
+
+function failure(error: unknown, fallback: string) {
+  if (isCommerceRefusal(error)) return NextResponse.json({ success: false, error: error.message }, { status: 409 });
+  log.error("purchase-order transition failed", error, { path: "/api/b2b/purchase-orders/[id]" });
+  return NextResponse.json({ success: false, error: fallback }, { status: 500 });
+}
 
 const TransitionSchema = z.object({
   action: z.enum(["approve", "reject", "order", "cancel"]),
@@ -143,8 +151,7 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
         },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to place purchase order";
-      return NextResponse.json({ success: false, error: message }, { status: 409 });
+      return failure(error, "Unable to place purchase order");
     }
   }
 
@@ -157,7 +164,6 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
     });
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to transition purchase order";
-    return NextResponse.json({ success: false, error: message }, { status: 409 });
+    return failure(error, "Unable to transition purchase order");
   }
 }

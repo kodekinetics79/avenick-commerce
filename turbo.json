@@ -68,7 +68,8 @@
     "db:seed": {
       "cache": false,
       "env": [
-        "SEED_PASSWORD"
+        "SEED_PASSWORD",
+        "I_KNOW_THIS_HITS_PRODUCTION"
       ]
     },
     "db:studio": {

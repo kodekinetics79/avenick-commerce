@@ -5,6 +5,8 @@ import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { RegisterBusinessSchema } from "@avenick/types/schemas";
 import { Button, Field, Input, Surface } from "@avenick/ui";
+import { termsCopy } from "@/components/legal/consent-copy";
+import { TermsAcceptance } from "@/components/legal/terms-acceptance";
 import { AuthNotice, FormErrorSlot } from "../auth-shell";
 import { identityCopy, type IdentityLocale } from "../identity-copy";
 import { INVITE_REDEEM_ENDPOINT, type InviteRedeemResponse } from "./contract";
@@ -62,6 +64,8 @@ export function AcceptForm({
   const [passwordError, setPasswordError] = useState("");
   const [confirmError, setConfirmError] = useState("");
   const [formError, setFormError] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [termsError, setTermsError] = useState("");
   const [tokenDead, setTokenDead] = useState(false);
   const [joined, setJoined] = useState(false);
 
@@ -86,13 +90,17 @@ export function AcceptForm({
       setConfirmError(t.mismatch);
       return;
     }
+    if (!accepted) {
+      setTermsError(termsCopy(locale).error);
+      return;
+    }
 
     setLoading(true);
     try {
       const res = await fetch(INVITE_REDEEM_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
+        body: JSON.stringify({ token, password, acceptTerms: accepted }),
       });
       const data: InviteRedeemResponse = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
@@ -205,6 +213,16 @@ export function AcceptForm({
           />
         )}
       </Field>
+
+      <TermsAcceptance
+        locale={locale}
+        checked={accepted}
+        onCheckedChange={(value) => {
+          setAccepted(value);
+          setTermsError("");
+        }}
+        error={termsError}
+      />
 
       <FormErrorSlot message={formError} />
       <Button type="submit" disabled={!hydrated} size="lg" className="w-full" loading={loading}>

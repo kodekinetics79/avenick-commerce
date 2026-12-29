@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { LOCALE_COOKIE, toIdentityLocale, type IdentityLocale } from "@/app/auth/identity-copy";
 import { accountCopy, companyOrderCopy } from "@/app/account/account-copy";
+import { DataRightsLinks } from "@/app/account/data-rights-links";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyOrderScope, personalOrderScope } from "@/lib/order-access";
 import { B2BShell } from "@/components/b2b/b2b-shell";
@@ -333,6 +334,7 @@ export async function OrderHistoryPage({
           actions={actions}
         />
         {ledger}
+        <DataRightsLinks locale={locale} />
       </div>
     </MainLayout>
   );

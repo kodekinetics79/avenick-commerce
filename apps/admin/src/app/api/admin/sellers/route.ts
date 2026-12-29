@@ -21,7 +21,8 @@ export async function GET(req: NextRequest) {
         _count: { select: { products: true } },
       },
     });
-    return NextResponse.json({ success: true, data: sellers });
+    // Payout details are not part of this view; never send them to the browser.
+    return NextResponse.json({ success: true, data: sellers.map(({ bankDetails: _, ...seller }) => seller) });
   } catch {
     return NextResponse.json({ success: false, error: "Failed" }, { status: 500 });
   }

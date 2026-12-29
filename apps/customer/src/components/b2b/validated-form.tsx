@@ -51,7 +51,7 @@ export function FieldErrorProvider({
   return <FieldErrorContext.Provider value={errors}>{children}</FieldErrorContext.Provider>;
 }
 
-function useFieldError(name: string): string | undefined {
+export function useFieldError(name: string): string | undefined {
   return React.useContext(FieldErrorContext)?.[name];
 }
 

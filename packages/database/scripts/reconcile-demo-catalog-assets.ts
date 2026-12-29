@@ -1,5 +1,6 @@
 import { Country, DocumentStatus, DocumentType } from "@prisma/client";
 import { db } from "../src/index";
+import { requireLocalDatabase } from "./host-gate.mjs";
 
 const IMAGE_BY_SKU: Record<string, string> = {
   "SAFETY-HELM-ANSI-YEL": "/catalog/demo/safety-helmet.webp",
@@ -29,6 +30,8 @@ const DATASHEETS = [
 ] as const;
 
 async function main() {
+  // Marks demo datasheets APPROVED, which a real catalogue must never receive.
+  requireLocalDatabase("reconcile-demo-catalog-assets");
   let imagesReconciled = 0;
   for (const [sku, localUrl] of Object.entries(IMAGE_BY_SKU)) {
     const product = await db.product.findUnique({

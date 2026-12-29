@@ -18,3 +18,15 @@ The following photograph is in the public domain:
 - `ups-600va.webp` — “UPS Image.JPG”, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:UPS_Image.JPG
 
 The other files in `apps/customer/public/catalog/demo/` are project-owned illustrative assets already present in the repository.
+
+## Image sets with no recorded licence
+
+Nothing in this repository records a licence, permission or (except where noted) a source for the files below. This is a statement about the record, not a finding that use is unlicensed. The owner should supply the licence or permission for each, or replace the files.
+
+| Files (under `apps/customer/public/` unless stated) | What is recorded |
+| --- | --- |
+| `catalog/mennekes/` (147 WebP files) | Named by manufacturer part number. No licence or permission. |
+| Images loaded from `www.mennekes.org/fileadmin/products_media/` (allowed in `apps/customer/next.config.mjs`) | The manufacturer's host is the source. No licence or permission. |
+| `hero/avenick-procurement-refinery.webp` | No source or licence. |
+| `hero/workshop-1600.jpg`, `hero/workshop-800.jpg` | No source or licence. |
+| `images/safety-boot.png` | No source or licence. |

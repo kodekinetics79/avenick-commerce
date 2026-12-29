@@ -36,6 +36,7 @@ import bcrypt from "bcryptjs";
 import { AuditAction, CompanyStatus, db, UserRole, UserStatus } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { fingerprintMatches } from "./password-reset";
+import { TERMS_VERSION } from "@avenick/types/schemas";
 import {
   INVITE_ACCEPT_PAGE_PATH,
   InviteTokenSecretMissingError,
@@ -236,6 +237,9 @@ export async function acceptInvite(input: {
         // Following the link proves the mailbox, which is what verification asks
         // for; an invitee has never had the chance to prove it before now.
         emailVerified: user.emailVerified ?? now,
+        // The redeem route refuses anything but an explicit acceptance.
+        termsVersion: TERMS_VERSION,
+        termsAcceptedAt: now,
       },
     });
     if (updated.count !== 1) return false;

@@ -46,6 +46,7 @@ const PUBLIC_READS = ["/", "/b2b/register", ...BROWSER_CATALOGUE_READS];
 const PRIVATE_SURFACES = [
   "/account",
   "/orders",
+  "/quotes",
   "/checkout",
   "/cart",
   "/wishlist",

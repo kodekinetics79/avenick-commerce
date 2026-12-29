@@ -2,6 +2,7 @@
 
 import { personalQuoteCopy } from "../personal-copy";
 import { useLocale } from "next-intl";
+import { PrivacyNotice } from "@/components/legal/privacy-notice";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { creationAttempt, finishCreationAttempt, readCreationAttempt } from "../../b2b/purchase-orders/new/creation-attempt";
@@ -61,7 +62,7 @@ export function PersonalRfqForm({ buyerId, product, sellers }: { buyerId: string
   }, [router, state.rfqId]);
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6">
       <Link href="/quotes" className="text-sm font-medium text-primary-ink hover:underline">
         {c.back}
       </Link>
@@ -166,10 +167,11 @@ export function PersonalRfqForm({ buyerId, product, sellers }: { buyerId: string
         </section>
 
         {state.error && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{state.error}</p>}
+        <PrivacyNotice locale={locale} />
         <button type="submit" disabled={!ready || pending || selected.length === 0} className="rounded-lg bg-primary px-4 py-2.5 font-medium text-primary-foreground disabled:opacity-60">
           {pending ? c.submitting : c.submit}
         </button>
       </form>
-    </main>
+    </div>
   );
 }

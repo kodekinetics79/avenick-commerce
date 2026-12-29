@@ -10,10 +10,11 @@ import { SUPPORTED_COUNTRIES } from "@/lib/market-context";
 import { Button, Dateline, Eyebrow, Surface } from "@avenick/ui";
 import { SelectField, TextField } from "@/components/b2b/controls";
 import { MainLayout } from "@/components/layout/main-layout";
-import { ValidatedForm } from "@/components/b2b/validated-form";
+import { termsCopy } from "@/components/legal/consent-copy";
+import { TermsAcceptance } from "@/components/legal/terms-acceptance";
+import { ValidatedForm, type ValidatedFormState } from "@/components/b2b/validated-form";
 import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import { b2bT, type B2BKey, type B2BT } from "@/components/b2b/messages";
-import type { B2BActionState } from "@/lib/b2b";
 import { backendUrl, requestBaseUrl } from "@/lib/backend";
 import { platformName } from "@avenick/utils/portal-config";
 
@@ -40,12 +41,17 @@ type JoinResponse = { success?: boolean; error?: string; message?: string };
  * this mirrors deliberately.
  */
 async function joinCompanyAction(
-  _prev: B2BActionState,
+  _prev: ValidatedFormState,
   formData: FormData,
-): Promise<B2BActionState> {
+): Promise<ValidatedFormState> {
   "use server";
 
   const t: B2BT = b2bT((await cookies()).get("AVENICK_LOCALE")?.value);
+
+  if (formData.get("acceptTerms") !== "on") {
+    const message = termsCopy((await cookies()).get("AVENICK_LOCALE")?.value).error;
+    return { error: message, fieldErrors: { acceptTerms: message } };
+  }
 
   const value = (key: string) => String(formData.get(key) ?? "").trim();
   const payload = {
@@ -60,6 +66,7 @@ async function joinCompanyAction(
     requestedRole: value("requestedRole"),
     department: value("department"),
     language: value("language"),
+    acceptTerms: true,
   };
 
   const store = await headers();
@@ -104,7 +111,7 @@ async function joinCompanyAction(
 }
 
 export default async function B2BJoinPage() {
-  const { t } = await getB2B();
+  const { t, locale } = await getB2B();
 
   return (
     <MainLayout>
@@ -207,6 +214,9 @@ export default async function B2BJoinPage() {
                 <TextField name="password" type="password" required autoComplete="new-password" />
               </Field>
             </div>
+          </div>
+          <div className="mt-4">
+            <TermsAcceptance locale={locale} />
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <Dateline>{t("join.basis")}</Dateline>

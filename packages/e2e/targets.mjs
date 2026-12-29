@@ -49,11 +49,12 @@ export function isLocalTarget(portal) {
  * working credential pairs are printed on all three portal login pages.
  */
 export const FORBIDDEN_ON_PUBLIC_PAGES = [
-  "Password123!",
+  // Read from the environment so that no password is committed here.
+  process.env.E2E_SEED_PASSWORD?.trim(),
   "admin@avenick.test",
   "seller@avenick.test",
   "buyer@avenick.test",
-];
+].filter(Boolean);
 
 /** Public, unauthenticated customer routes — safe to visit with no session. */
 export const PUBLIC_CUSTOMER_ROUTES = [

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash, createHmac } from "node:crypto";
 import { hashSellerPassword, isSellerRegistrationConflictError, registerSeller } from "@avenick/database";
 import { SellerRegistrationSchema } from "@/app/register/schema";
+import { TERMS_VERSION } from "@avenick/types/schemas";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 
@@ -137,7 +138,7 @@ export async function POST(req: NextRequest) {
     const passwordHash = await hashSellerPassword(password);
 
     try {
-      const { sellerId } = await registerSeller({ ...application, passwordHash });
+      const { sellerId } = await registerSeller({ ...application, passwordHash, termsVersion: TERMS_VERSION });
       log.info("register.seller: application received", { path: PATH, sellerId });
       return NextResponse.json(APPLICATION_RECEIVED);
     } catch (e) {

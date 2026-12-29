@@ -63,9 +63,9 @@ Credential pairs were live on all three unauthenticated login pages at this base
 
 | Surface | Before |
 |---|---|
-| `apps/admin/src/app/login/page.tsx:53` | `admin@avenick.test · Password123!` |
-| `apps/seller/src/app/login/page.tsx:53` | `seller@avenick.test · Password123!` |
-| `apps/customer/src/app/login/page.tsx:65` | `buyer@avenick.test · Password123!` |
+| `apps/admin/src/app/login/page.tsx:53` | `admin@avenick.test · <redacted>` |
+| `apps/seller/src/app/login/page.tsx:53` | `seller@avenick.test · <redacted>` |
+| `apps/customer/src/app/login/page.tsx:65` | `buyer@avenick.test · <redacted>` |
 
 Also removed from `README.md`, `PILOT_DEMO.md`, `DEMO_SCRIPT.md`,
 `MODULE_11_AI_AUTOMATION_INTEGRATIONS_NOTES.md`, `dev-docs/content/Getting Started.md`,
@@ -76,7 +76,7 @@ Also removed from `README.md`, `PILOT_DEMO.md`, `DEMO_SCRIPT.md`,
 generates a random password per run and prints it once to the seeding terminal
 (`packages/database/prisma/seed.ts:37-48`).
 
-- Repo-wide sweep: **0** occurrences of `Password123` remain.
+- Repo-wide sweep: **0** occurrences of `<redacted>` remain.
 - Runtime: served HTML of `/login` and `/` contains no credential string.
 
 ### Objective 3 — Correct portal aliases · DONE

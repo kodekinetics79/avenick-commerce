@@ -10,8 +10,14 @@
  * open-ended so no parcel can fall through the tariff.
  *
  *   node packages/database/scripts/seed-shipping-zones.mjs
+ *
+ * It overwrites the tariff, so a database that is not local also needs
+ * I_KNOW_THIS_HITS_PRODUCTION=1.
  */
 import { PrismaClient } from "@prisma/client";
+import { requireLocalDatabase } from "./host-gate.mjs";
+
+requireLocalDatabase("seed-shipping-zones");
 const db = new PrismaClient();
 
 const ZONES = [

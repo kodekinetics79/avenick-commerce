@@ -305,6 +305,16 @@ describe("placing the order", () => {
     expect(mocks.logError).not.toHaveBeenCalled();
   });
 
+  it("keeps a database error internal even when it mentions a price or an account", async () => {
+    mocks.secureCreateOrder.mockRejectedValue(
+      new Error("Invalid `prisma.order.create()` invocation: column account.unit_price does not exist"),
+    );
+    const response = await POST(post(order()));
+    expect(response.status).toBe(500);
+    expect((await errorOf(response)).message).not.toMatch(/prisma|unit_price/);
+    expect(mocks.logError).toHaveBeenCalled();
+  });
+
   it("reports an UNEXPECTED fault as internal, and tells the client nothing else", async () => {
     mocks.secureCreateOrder.mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.4:5432"));
     const response = await POST(post(order()));

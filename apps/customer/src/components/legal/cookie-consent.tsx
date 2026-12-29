@@ -109,21 +109,27 @@ export function CookieConsent() {
   );
 }
 
-export function CookieSettingsButton({ isAr = false }: { isAr?: boolean }) {
+function reopenCookiePreferences() {
+  try {
+    window.localStorage.removeItem(CONSENT_KEY);
+  } catch {
+    // Opening the panel still works when storage itself is unavailable.
+  }
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+/** With `className` it is a plain button, for a row of links such as the footer. */
+export function CookieSettingsButton({ isAr = false, className }: { isAr?: boolean; className?: string }) {
   const copy = COPY[isAr ? "ar" : "en"];
+  if (className) {
+    return (
+      <button type="button" className={className} onClick={reopenCookiePreferences}>
+        {copy.settings}
+      </button>
+    );
+  }
   return (
-    <Button
-      type="button"
-      variant="secondary"
-      onClick={() => {
-        try {
-          window.localStorage.removeItem(CONSENT_KEY);
-        } catch {
-          // Opening the panel still works when storage itself is unavailable.
-        }
-        window.dispatchEvent(new Event(OPEN_EVENT));
-      }}
-    >
+    <Button type="button" variant="secondary" onClick={reopenCookiePreferences}>
       {copy.settings}
     </Button>
   );

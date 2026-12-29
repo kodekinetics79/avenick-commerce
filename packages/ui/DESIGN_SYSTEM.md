@@ -738,6 +738,10 @@ names Save-Data and no shipping browser exposes it as a CSS media query.
 **`<ScrollProgress>`**
 The brass reading hairline, `scaleX` on a scroll timeline, zero JS. Long documents only.
 
+**`<IconSwap swapped from to>`** — two decorative glyphs in one cell, opacity + scale at
+`duration-panel`. Used by the wishlist heart and the checkout step tick. The state it draws
+is said by the control around it, and the tick is never mirrored in RTL.
+
 ### 6.2 Extended — existing APIs are backwards compatible
 
 **`<Surface>`** — adds `rim?: boolean` (default on at rungs 3–5) and widens `glass` to

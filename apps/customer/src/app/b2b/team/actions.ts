@@ -240,6 +240,7 @@ export async function approveJoinRequest(
       companyId: true,
       userId: true,
       status: true,
+      emailVerifiedAt: true,
       department: true,
       user: { select: { email: true, firstName: true } },
     },
@@ -247,15 +248,21 @@ export async function approveJoinRequest(
   // Company scope first: a request id from another company must be as invisible
   // as one that does not exist.
   if (!request || request.companyId !== ctx.companyId) return { error: t("act.join.notFound") };
-  if (request.status === "PENDING_EMAIL_VERIFICATION") return { error: t("act.join.notConfirmed") };
   if (request.status === "APPROVED") return { error: t("act.join.alreadyDecided") };
+  // The timestamp, not the status: an unconfirmed request can be REJECTED.
+  if (request.status === "PENDING_EMAIL_VERIFICATION" || !request.emailVerifiedAt)
+    return { error: t("act.join.notConfirmed") };
 
   try {
     const admitted = await db.$transaction(async (tx) => {
       // The status is in the WHERE, not only in the check above: two
       // administrators clicking approve at once must produce one membership.
       const decided = await tx.companyJoinRequest.updateMany({
-        where: { id: request.id, status: { in: ["PENDING_ADMIN_APPROVAL", "REJECTED"] } },
+        where: {
+          id: request.id,
+          status: { in: ["PENDING_ADMIN_APPROVAL", "REJECTED"] },
+          emailVerifiedAt: { not: null },
+        },
         data: {
           status: "APPROVED",
           decidedById: ctx.userId,

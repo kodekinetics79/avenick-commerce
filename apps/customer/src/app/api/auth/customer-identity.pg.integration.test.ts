@@ -48,7 +48,7 @@ run("customer registration, mailbox confirmation, invite and password recovery w
     vi.unstubAllEnvs();
   });
   it("creates a consumer, preserves the password on duplicate registration, and records locale", async () => {
-    const data = { email: `${stamp}-consumer@example.test`, password, firstName, lastName, language: "EN" };
+    const data = { email: `${stamp}-consumer@example.test`, password, firstName, lastName, language: "EN", acceptTerms: true };
     expect((await consumer(request(data))).status).toBe(200);
     const user = await db.user.findUniqueOrThrow({ where: { email: data.email } }); consumerId = user.id;
     expect(user).toMatchObject({ role: "CONSUMER", status: "ACTIVE", language: "EN" });
@@ -57,7 +57,7 @@ run("customer registration, mailbox confirmation, invite and password recovery w
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash).toBe(user.passwordHash);
   });
   it("creates a pending-verification company and its active founder membership", async () => {
-    const response = await business(request({ companyNameEn: stamp, crNumber: stamp, industry: "MANUFACTURING", companySize: "SMALL", country: "AE", city: "Dubai", firstName, lastName, email: `${stamp}-founder@audit-corp.test`, password, language: "EN" }));
+    const response = await business(request({ companyNameEn: stamp, crNumber: stamp, industry: "MANUFACTURING", companySize: "SMALL", country: "AE", city: "Dubai", firstName, lastName, email: `${stamp}-founder@audit-corp.test`, password, language: "EN", acceptTerms: true }));
     expect(response.status).toBe(200);
     const company = await db.company.findFirstOrThrow({ where: { nameEn: stamp }, include: { members: { include: { user: true } } } });
     companyId = company.id;
@@ -67,7 +67,7 @@ run("customer registration, mailbox confirmation, invite and password recovery w
   });
   it("confirms a join request once without granting company membership", async () => {
     const email = `${stamp}-applicant@audit-corp.test`;
-    expect((await join(request({ crNumber: stamp, country: "AE", email, firstName, lastName, password, requestedRole: "COMPANY_BUYER" }))).status).toBe(200);
+    expect((await join(request({ crNumber: stamp, country: "AE", email, firstName, lastName, password, requestedRole: "COMPANY_BUYER", acceptTerms: true }))).status).toBe(200);
     const user = await db.user.findUniqueOrThrow({ where: { email }, include: { companyJoinRequest: true } });
     expect(user.companyJoinRequest?.status).toBe("PENDING_EMAIL_VERIFICATION");
     const token = mintEmailVerificationToken(user.id);
@@ -80,11 +80,11 @@ run("customer registration, mailbox confirmation, invite and password recovery w
   it("accepts a valid invitation once with the durable invited role", async () => {
     const user = await db.user.create({ data: { email: `${stamp}-invite@audit-corp.test`, firstName, lastName, status: "PENDING", role: "COMPANY_BUYER", companyMember: { create: { companyId, role: "COMPANY_BUYER", isActive: true } } } });
     const token = mintInviteToken({ uid: user.id, passwordHash: null });
-    expect((await accept(request({ token, password, role: "SUPER_ADMIN" }))).status).toBe(200);
+    expect((await accept(request({ token, password, role: "SUPER_ADMIN", acceptTerms: true }))).status).toBe(200);
     const after = await db.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(after).toMatchObject({ role: "COMPANY_BUYER", status: "ACTIVE" });
     expect(await bcrypt.compare(password, after.passwordHash!)).toBe(true);
-    expect((await accept(request({ token, password }))).status).toBe(400);
+    expect((await accept(request({ token, password, acceptTerms: true }))).status).toBe(400);
   });
   it("requests locally mocked reset mail, updates the password, revokes sessions and rejects replay", async () => {
     await db.session.create({ data: { userId: consumerId, token: stamp, expiresAt: new Date(Date.now() + 60000) } });

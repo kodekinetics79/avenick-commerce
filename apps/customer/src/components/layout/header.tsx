@@ -26,6 +26,7 @@ import {
 import {
   BrandLockup,
   Button,
+  CommitBadge,
   Divider,
   Eyebrow,
   NavItem,
@@ -33,7 +34,7 @@ import {
   Surface,
   ThemeToggle,
 } from "@avenick/ui";
-import { useCartStore } from "@/stores/cart";
+import { useCartAddSignal, useCartStore } from "@/stores/cart";
 import { useWishlist } from "@/stores/wishlist";
 import { useSearchSuggest } from "@/lib/search-suggest-client";
 import { useBrandMenu } from "@/lib/brand-menu-client";
@@ -221,6 +222,20 @@ export function Header() {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   const itemCount = mounted ? storeCount : 0;
+  // The count chip pulses when something is ADDED and the count goes up. A
+  // quantity stepper moves the same number and stands still, as do a decrease
+  // and the first count read after hydration.
+  const addCount = useCartAddSignal((s) => s.count);
+  const [cartPulse, setCartPulse] = React.useState(0);
+  const seen = React.useRef<{ count: number; adds: number } | null>(null);
+  React.useEffect(() => {
+    if (!mounted) return;
+    const previous = seen.current;
+    seen.current = { count: itemCount, adds: addCount };
+    if (previous === null || itemCount === previous.count) return;
+    if (itemCount < previous.count) setCartPulse(0);
+    else if (addCount !== previous.adds) setCartPulse((pulse) => pulse + 1);
+  }, [mounted, itemCount, addCount]);
 
   const commerceIdentity = session?.user?.id
     ? `user:${session.user.id}`
@@ -871,7 +886,9 @@ export function Header() {
                 /* A count is information, not an action, so it is the ink chip
                    rather than a second primary fill in the same viewport. The
                    digits never animate — law D. */
-                <span
+                <CommitBadge
+                  pulseKey={cartPulse}
+                  data-pulse={cartPulse > 0 ? "on" : undefined}
                   aria-hidden="true"
                   // tnum + tracking-normal: .u-micro carries 0.06em of tracking,
                   // which lands as trailing space after the last digit and pushes
@@ -880,7 +897,7 @@ export function Header() {
                   className="tnum u-micro absolute -end-0.5 -top-0.5 grid h-[1.1rem] min-w-[1.1rem] place-items-center rounded-pill bg-ink-1 px-1 tracking-normal text-ink-inv"
                 >
                   {itemCount > 99 ? "99+" : itemCount}
-                </span>
+                </CommitBadge>
               )}
             </Link>
 

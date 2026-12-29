@@ -27,6 +27,23 @@ export function resolveAppSecret(): string | undefined {
   return process.env.AUTH_SECRET?.trim() || process.env.NEXTAUTH_SECRET?.trim() || undefined;
 }
 
+/** The literal value shipped in the repository's `.env.example`, so it is public. */
+const EXAMPLE_PLACEHOLDER = "change-me-in-production-use-openssl-rand-base64-32";
+
+/**
+ * Refuse to serve production with the published example secret: anyone could
+ * mint a session with it. Only that literal is rejected (a length rule could
+ * take a running deployment down), and `next build` with dummy values passes.
+ */
+export function assertProductionSecretIsNotPlaceholder(): void {
+  if (process.env.NODE_ENV !== "production" || process.env.NEXT_PHASE === "phase-production-build") return;
+  for (const name of ["AUTH_SECRET", "NEXTAUTH_SECRET"]) {
+    if (process.env[name]?.trim() === EXAMPLE_PLACEHOLDER) {
+      throw new Error(`${name} is the .env.example placeholder; set a real secret before starting production`);
+    }
+  }
+}
+
 /**
  * Thrown rather than falling back to an empty key.
  *

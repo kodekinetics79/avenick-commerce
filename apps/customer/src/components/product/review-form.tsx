@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Star } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { PrivacyNotice } from "@/components/legal/privacy-notice";
 import { Button, Input, Textarea, FieldWell, Eyebrow, Dateline } from "@avenick/ui";
 
 /** Mirrors the API route's zod bounds; the server is still the authority. */
@@ -29,6 +30,7 @@ export type SubmittedReview = {
  */
 export function ReviewForm({ slug, onSubmitted }: { slug: string; onSubmitted: (review: SubmittedReview) => void }) {
   const t = useTranslations("pdp.form");
+  const locale = useLocale();
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
   const [title, setTitle] = useState("");
@@ -182,6 +184,8 @@ export function ReviewForm({ slug, onSubmitted }: { slug: string; onSubmitted: (
       </div>
 
       {error && <p className="u-ui text-danger-ink" role="alert">{error}</p>}
+
+      <PrivacyNotice locale={locale} />
 
       <div className="flex items-center justify-between gap-3">
         {rating === 0 ? <span className="u-meta text-ink-2">{t("pickRating")}</span> : <span />}

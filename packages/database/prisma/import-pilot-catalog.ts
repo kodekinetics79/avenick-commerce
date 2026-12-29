@@ -6,6 +6,7 @@ import {
   validatePilotCatalog,
   type PilotCatalogFile,
 } from "../src/services/pilot-catalog";
+import { requireLocalDatabase } from "../scripts/host-gate.mjs";
 import { DEMO_BID_SOURCE_QUOTE_PRODUCTS } from "../src/services/demo-quote-supplier-selection";
 
 const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
@@ -64,6 +65,7 @@ async function main() {
     console.log("Dry run complete. Re-run with --apply to write the catalog.");
     return;
   }
+  requireLocalDatabase("db:import-pilot --apply");
   if (process.env.PILOT_CATALOG_IMPORT !== "1") {
     throw new Error("Refusing write: set PILOT_CATALOG_IMPORT=1 for an explicit pilot import");
   }

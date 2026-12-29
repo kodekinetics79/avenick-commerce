@@ -72,7 +72,7 @@ describe("admin seller invitation action", () => {
     // send them, but it cannot turn onboarding into direct activation or make
     // an administrator choose a reusable credential for the owner.
     form.set("status", "ACTIVE");
-    form.set("password", "AdminChosenPassword123!");
+    form.set("password", "caller-chosen-value");
     form.set("type", "IMPORTER");
     const result = await createSellerInvitationAction(form);
 

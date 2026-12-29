@@ -30,6 +30,7 @@ function application(label: string, overrides: Partial<SellerRegistrationInput> 
     email: `seller-registration-${label}-${stamp}@test.invalid`,
     language: "AR",
     passwordHash: PASSWORD_HASH,
+    termsVersion: "2026-12-28",
     ...overrides,
   };
 }

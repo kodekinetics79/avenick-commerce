@@ -1,11 +1,13 @@
 import React, { type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TERMS_VERSION } from "@avenick/types/schemas";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   member: vi.fn(),
   user: vi.fn(),
   transaction: vi.fn(),
   current: vi.fn(),
+  accept: vi.fn(),
   company: vi.fn(),
   duplicate: vi.fn(),
   audit: vi.fn(),
@@ -102,6 +104,7 @@ function form() {
     companySize: "SMALL",
     country: "AE",
     city: "Dubai",
+    acceptTerms: "on",
   }))
     data.set(key, value);
   return data;
@@ -121,7 +124,7 @@ beforeEach(() => {
   });
   mocks.transaction.mockImplementation(async (run) =>
     run({
-      user: { findUnique: mocks.current },
+      user: { findUnique: mocks.current, update: mocks.accept },
       company: { findUnique: mocks.duplicate, create: mocks.company },
       auditLog: { createMany: mocks.audit },
     }),
@@ -214,5 +217,26 @@ describe("existing-personal-account registration action session cutoff", () => {
       expect(read).toHaveBeenCalledWith(
         expect.objectContaining({ select: expect.objectContaining({ sessionsValidAfter: true }) }),
       );
+  });
+});
+
+describe("existing-personal-account registration records acceptance", () => {
+  it("refuses without the tick and writes nothing", async () => {
+    const action = findAction(await page());
+    const data = form();
+    data.delete("acceptTerms");
+    expect(await action!({}, data)).toEqual({
+      error: "You must accept the Terms and Privacy Policy",
+      fieldErrors: { acceptTerms: "You must accept the Terms and Privacy Policy" },
+    });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+  it("records the accepted version on the signed-in user", async () => {
+    const action = findAction(await page());
+    await expect(action!({}, form())).rejects.toThrow("REDIRECT /b2b/register");
+    expect(mocks.accept).toHaveBeenCalledWith({
+      where: { id: "owner" },
+      data: { termsVersion: TERMS_VERSION, termsAcceptedAt: expect.any(Date) },
+    });
   });
 });

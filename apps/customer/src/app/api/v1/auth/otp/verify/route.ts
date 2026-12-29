@@ -102,37 +102,24 @@ export const POST = route({
      */
     const user = (await db.user.findUnique({
       where: { phone: challenge.phone },
-      select: PRINCIPAL_SELECT,
-    })) as PrincipalRow | null;
+      select: { ...PRINCIPAL_SELECT, phoneVerified: true },
+    })) as (PrincipalRow & { phoneVerified: Date | null }) | null;
 
     /**
-     * A verified number with no account behind it. There is no sign-up in this
-     * contract — `OtpVerifyResponseSchema` returns a token pair and nothing
-     * else — so this cannot silently create one, and answering with the same
-     * refusal is the honest end of the road. See the report: phone-first
-     * REGISTRATION is a gap between the contract and this flow, not an
-     * oversight here.
+     * No account, or one that never verified this number: the same refusal.
+     * A typed-in `User.phone` proves nothing about who holds the handset, and
+     * signing in by it would hand the account to the number's current owner.
+     * There is also no sign-up in this contract, so none is created here.
      */
-    if (!user) {
-      ctx.log.info("v1 auth: a code was verified for a number with no account", {
+    if (!user?.phoneVerified) {
+      ctx.log.info("v1 auth: a code was verified for a number with no verified account", {
         challengeId: challenge.id,
       });
       throw refuse();
     }
-    // A code delivered to the number proves the number, so the account's own
-    // status rules apply from here on and the failure is no longer generic.
+    // The number is proven, so the account's own status rules apply from here
+    // on and the failure is no longer generic.
     assertUsable(user, now);
-
-    /**
-     * Answering the code proved the number. Recording that is the point of
-     * `User.phoneVerified`, and doing it here means an account created by an
-     * admin or a bulk import becomes verified the first time its owner signs in
-     * by SMS. Only ever set, never cleared.
-     */
-    await db.user.updateMany({
-      where: { id: user.id, phoneVerified: null },
-      data: { phoneVerified: now },
-    });
 
     let pair;
     try {

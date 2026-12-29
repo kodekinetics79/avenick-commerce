@@ -440,6 +440,10 @@ model User {
   /// ever been set, and MUST be read as "allow": the column exists to revoke on
   /// demand, not to sign the whole userbase out the day it is added.
   sessionsValidAfter DateTime?
+  /// Version of the Terms and Privacy Policy this person accepted, and when.
+  /// Null: predates the record, or the account was created for them.
+  termsVersion       String?
+  termsAcceptedAt    DateTime?
 
   sellerProfile           SellerProfile?
   adminProfile            AdminProfile?

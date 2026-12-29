@@ -27,6 +27,22 @@ export interface TradingEntity {
   country: string;
 }
 
+export interface CompanyRegistration {
+  crNumber: string | null;
+  vatNumber: string | null;
+}
+
+/**
+ * Commercial registration and VAT numbers, printed only when configured. Each
+ * variable is named in full so Next can inline it into client bundles.
+ */
+export function companyRegistration(): CompanyRegistration {
+  return {
+    crNumber: process.env.NEXT_PUBLIC_COMPANY_CR_NUMBER?.trim() || null,
+    vatNumber: process.env.NEXT_PUBLIC_COMPANY_VAT_NUMBER?.trim() || null,
+  };
+}
+
 /** Format: "line1|city|region|postal|country". */
 export function companyHeadquarters(): CompanyAddress | null {
   const parts = process.env.NEXT_PUBLIC_COMPANY_HQ_ADDRESS?.trim().split("|").map((part) => part.trim());

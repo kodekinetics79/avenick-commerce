@@ -4,6 +4,7 @@ import { MessageSquare, Clock, CheckCircle2, Activity, ChevronDown, Mail, LogIn,
 import { MainLayout } from "@/components/layout/main-layout";
 import { auth } from "@/lib/auth-instance";
 import { ValidatedForm } from "@/components/b2b/validated-form";
+import { PrivacyNotice } from "@/components/legal/privacy-notice";
 import { createTicket } from "./actions";
 import { cookieHeaderFromStore, fetchBackendJsonWithCookies } from "@/lib/backend";
 import { platformContacts, platformName } from "@avenick/utils/portal-config";
@@ -323,6 +324,7 @@ export default async function SupportPage() {
                         placeholder={isAr ? "اشرح المشكلة بالتفصيل…" : "Describe your issue…"}
                       />
                     </div>
+                    <PrivacyNotice locale={locale} />
                     <Button type="submit" className="w-full">
                       {isAr ? "إرسال التذكرة" : "Submit ticket"}
                     </Button>
