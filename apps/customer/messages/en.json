@@ -1147,5 +1147,9 @@
     "submittedSupplier": "Ticket submitted. The supplier of this order can see it; your email address and phone number are not shown to them.",
     "submittedMultiple": "Ticket submitted. This order has items from more than one supplier, so only the platform team can see the ticket.",
     "submittedPlatform": "Ticket submitted. Only the platform team can see it."
+  },
+  "einvoicing": {
+    "referencesTitle": "Invoice references",
+    "notConnected": "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice."
   }
 }

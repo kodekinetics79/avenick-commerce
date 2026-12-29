@@ -584,7 +584,9 @@ const en = {
   /* ── Billing ────────────────────────────────────────────────────────────── */
   "billing.eyebrow": "Money",
   "billing.title": "Billing & Invoices",
-  "billing.description": "Credit terms, exposure and tax invoices for {company}.",
+  "billing.description": "Credit terms, exposure and invoices for {company}.",
+  "billing.einvoicing.notConnected":
+    "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice.",
   "billing.credit.eyebrow": "Credit line · NET {terms}",
   "billing.credit.none":
     "No credit limit is recorded for {company}. There is no self-service credit application; an account manager sets one.",
@@ -599,7 +601,7 @@ const en = {
     "Not counted above: {amounts} outstanding in other currencies. These cannot be measured against a {currency} limit — the platform holds no exchange rates — so they are stated separately rather than converted.",
   "billing.outstanding": "Outstanding balance",
   "billing.outstanding.clear": "Nothing outstanding.",
-  "billing.outstanding.basis": "Unpaid tax invoices, one line per currency · no conversion applied",
+  "billing.outstanding.basis": "Unpaid invoice records, one line per currency · no conversion applied",
   "billing.outstanding.settle":
     "Outstanding invoices are settled by bank transfer against the invoice number. Online payment is not connected.",
   "billing.aging.title": "Aging by currency",
@@ -610,10 +612,10 @@ const en = {
   "billing.bucket.31to60": "31–60 days",
   "billing.bucket.60plus": "60+ days",
   "billing.aging.empty.eyebrow": "Nothing outstanding",
-  "billing.aging.empty.headline": "Every tax invoice issued to this company is settled.",
+  "billing.aging.empty.headline": "No unpaid invoice record for this company.",
   "billing.aging.empty.body":
     "An unpaid invoice is bucketed here by how far past its NET date it has run.",
-  "billing.invoices.title": "Tax invoices",
+  "billing.invoices.title": "Invoices",
   "billing.invoices.basis":
     "Every invoice issued against this company's orders, newest first · the amount column excludes VAT, which is its own column",
   "billing.col.invoice": "Invoice #",
@@ -630,9 +632,9 @@ const en = {
   "billing.status.due": "Due",
   "billing.status.overdue": "Overdue",
   "billing.invoices.empty.eyebrow": "Nothing recorded",
-  "billing.invoices.empty.headline": "No tax invoice has been issued to this company.",
+  "billing.invoices.empty.headline": "No invoice is recorded for this company.",
   "billing.invoices.empty.body":
-    "Tax invoices are not generated automatically. Request one from your account contact and it is listed here once it is issued.",
+    "E-invoicing is not connected, so the platform issues no tax invoices. Ask the supplier for your tax invoice, or open a support ticket.",
   "billing.invoices.empty.action": "See purchase orders",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -1006,7 +1008,7 @@ const en = {
   "register.field.nameAr.placeholder": "اسم الشركة بالعربية",
   "register.field.cr": "Commercial registration number",
   "register.field.vat": "VAT number — optional",
-  "register.field.vat.hint": "Add it now to have tax invoices issued against it.",
+  "register.field.vat.hint": "Recorded on your company profile.",
   "register.field.industry": "Industry",
   "register.field.industry.select": "Select an industry",
   "register.field.size": "Company size",
@@ -1699,7 +1701,9 @@ const ar: Record<B2BKey, string> = {
   /* ── Billing ────────────────────────────────────────────────────────────── */
   "billing.eyebrow": "المالية",
   "billing.title": "الفوترة والفواتير",
-  "billing.description": "الشروط الائتمانية والمكشوف والفواتير الضريبية لـ {company}.",
+  "billing.description": "الشروط الائتمانية والمكشوف والفواتير لـ {company}.",
+  "billing.einvoicing.notConnected":
+    "الفوترة الإلكترونية غير مربوطة. السجلات على هذه المنصة ليست فواتير ضريبية. اطلب الفاتورة الضريبية من مورّد طلبك.",
   "billing.credit.eyebrow": "الخط الائتماني · صافي {terms} يومًا",
   "billing.credit.none":
     "لا يوجد حد ائتماني مسجَّل لـ {company}. لا يوجد طلب ائتمان ذاتي الخدمة؛ يحدده مدير الحساب.",
@@ -1714,7 +1718,7 @@ const ar: Record<B2BKey, string> = {
     "غير محتسَب أعلاه: {amounts} مستحقة بعملات أخرى. لا يمكن قياسها على حد بعملة {currency} — فالمنصة لا تحتفظ بأسعار صرف — فتُذكَر منفصلة بدل أن تُحوَّل.",
   "billing.outstanding": "الرصيد المستحق",
   "billing.outstanding.clear": "لا يوجد مستحق.",
-  "billing.outstanding.basis": "فواتير ضريبية غير مدفوعة، سطر لكل عملة · دون تحويل",
+  "billing.outstanding.basis": "سجلات فواتير غير مدفوعة، سطر لكل عملة · دون تحويل",
   "billing.outstanding.settle":
     "تُسدَّد الفواتير المستحقة بحوالة بنكية مقابل رقم الفاتورة. الدفع الإلكتروني غير موصول.",
   "billing.aging.title": "أعمار الديون حسب العملة",
@@ -1725,10 +1729,10 @@ const ar: Record<B2BKey, string> = {
   "billing.bucket.31to60": "31–60 يومًا",
   "billing.bucket.60plus": "أكثر من 60 يومًا",
   "billing.aging.empty.eyebrow": "لا يوجد مستحق",
-  "billing.aging.empty.headline": "كل فاتورة ضريبية صدرت لهذه الشركة مسدَّدة.",
+  "billing.aging.empty.headline": "لا يوجد سجل فاتورة غير مدفوع لهذه الشركة.",
   "billing.aging.empty.body":
     "الفاتورة غير المدفوعة تُوضَع هنا بحسب المدة التي تجاوزت بها تاريخ استحقاقها.",
-  "billing.invoices.title": "الفواتير الضريبية",
+  "billing.invoices.title": "الفواتير",
   "billing.invoices.basis":
     "كل فاتورة صدرت على طلبات هذه الشركة، الأحدث أولًا · عمود المبلغ لا يشمل الضريبة، ولها عمودها",
   "billing.col.invoice": "رقم الفاتورة",
@@ -1745,9 +1749,9 @@ const ar: Record<B2BKey, string> = {
   "billing.status.due": "مستحقة",
   "billing.status.overdue": "متأخرة",
   "billing.invoices.empty.eyebrow": "لا يوجد مسجَّل",
-  "billing.invoices.empty.headline": "لم تصدر أي فاتورة ضريبية لهذه الشركة.",
+  "billing.invoices.empty.headline": "لا توجد فاتورة مسجَّلة لهذه الشركة.",
   "billing.invoices.empty.body":
-    "الفواتير الضريبية لا تصدر تلقائيًا. اطلبها من جهة التواصل الخاصة بحسابك وتُدرَج هنا بعد إصدارها.",
+    "الفوترة الإلكترونية غير مربوطة، لذا لا تصدر المنصة فواتير ضريبية. اطلب فاتورتك الضريبية من المورّد، أو افتح تذكرة دعم.",
   "billing.invoices.empty.action": "عرض أوامر الشراء",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -2094,7 +2098,7 @@ const ar: Record<B2BKey, string> = {
   "register.field.nameAr.placeholder": "اسم الشركة بالعربية",
   "register.field.cr": "رقم السجل التجاري",
   "register.field.vat": "الرقم الضريبي — اختياري",
-  "register.field.vat.hint": "أضفه الآن لتصدر الفواتير الضريبية عليه.",
+  "register.field.vat.hint": "يُسجَّل في ملف شركتك.",
   "register.field.industry": "القطاع",
   "register.field.industry.select": "اختر قطاعًا",
   "register.field.size": "حجم الشركة",

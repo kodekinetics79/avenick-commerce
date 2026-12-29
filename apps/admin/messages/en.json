@@ -587,11 +587,26 @@
         "emptyBody": "A month appears here once an order billed with VAT in that month reaches paid."
       },
       "invoices": {
-        "title": "Tax invoices",
-        "dateline": "Invoice records as issued · amounts in the currency of the order",
+        "title": "Invoice drafts",
+        "notConnected": "E-invoicing is not connected. These records are drafts, not tax invoices.",
+        "draft": "Draft",
+        "platformInvoice": "Legacy platform record",
+        "notIssued": "Not issued",
+        "status": {
+          "DRAFT": "Draft",
+          "READY": "Ready to submit",
+          "SUBMITTING": "Submitting",
+          "REPORTED": "Reported",
+          "CLEARED": "Cleared",
+          "REJECTED": "Rejected",
+          "FAILED": "Failed"
+        },
+        "dateline": "Draft records written when an order is paid · amounts in the currency of the order",
         "columns": {
           "invoiceNo": "Invoice #",
           "order": "Order",
+          "supplier": "Legal supplier",
+          "einvoicing": "E-invoicing",
           "buyer": "Buyer",
           "vatNumber": "VAT reg.",
           "amount": "Amount",
@@ -599,9 +614,9 @@
           "issued": "Issued"
         },
         "emptyEyebrow": "Capability gap",
-        "emptyHeadline": "No tax invoice has ever been issued.",
-        "emptyBody": "Automatic tax-invoice generation is not implemented, so the platform creates no invoice today. This register populates on its own once it does.",
-        "footer": "<n>{total}</n> {count, plural, one {tax invoice} other {tax invoices}} on record"
+        "emptyHeadline": "No draft invoice has been recorded.",
+        "emptyBody": "The platform writes a draft record when an order is paid. No e-invoicing connection exists, so none is issued as a tax invoice.",
+        "footer": "<n>{total}</n> {count, plural, one {invoice record} other {invoice records}} on file"
       },
       "emptyEyebrow": "Nothing recorded",
       "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in."
