@@ -1626,6 +1626,10 @@
       "sellerCentral": "Seller Central",
       "signedInAs": "Signed in as <strong>{email}</strong>",
       "signOut": "Sign out",
+      "removed": {
+        "title": "Your access was removed.",
+        "body": "You are no longer a member of this seller's team. If you think this is a mistake, ask the owner to invite you again."
+      },
       "noOrg": {
         "title": "Your account is not attached to a seller organisation.",
         "body": "This login has a seller role but no seller profile behind it, so there is nothing to show here.",

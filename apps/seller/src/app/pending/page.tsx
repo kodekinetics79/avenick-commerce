@@ -54,7 +54,7 @@ export default async function PendingPage() {
   if (!state) redirect("/login");
   const t = await getTranslations("sellerRelations");
 
-  const { user, seller, membership } = state;
+  const { user, seller, membership, accessRemoved } = state;
   // An ACTIVE seller has a workspace; the landing route honours staff
   // permissions the same way the root page does (owners → /dashboard).
   if (seller?.status === "ACTIVE") redirect(sellerLandingRoute(membership?.permissions ?? []));
@@ -90,7 +90,11 @@ export default async function PendingPage() {
         </div>
 
         <Surface rung={2} className="space-y-4 p-6">
-          {!seller ? (
+          {accessRemoved ? (
+            <StatusBlock icon={Ban} tone="warning" title={t("pending.removed.title")}>
+              <p>{t("pending.removed.body")}</p>
+            </StatusBlock>
+          ) : !seller ? (
             <StatusBlock icon={AlertTriangle} tone="warning" title={t("pending.noOrg.title")}>
               <p>
                 {t("pending.noOrg.body")}

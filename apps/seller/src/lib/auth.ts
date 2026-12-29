@@ -2,7 +2,7 @@ import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { auth } from "@/lib/auth-instance";
 import { redirect } from "next/navigation";
 import { db, type SellerProfile, type SellerStatus } from "@avenick/database";
-import { sellerUserCanAccess } from "./seller-access";
+import { sellerAccessRemoved, sellerUserCanAccess } from "./seller-access";
 
 export interface SellerSessionOptions {
   /**
@@ -78,6 +78,7 @@ export async function requireSellerSession(options: SellerSessionOptions = {}) {
     where: { userId: user.id },
     include: { seller: true },
   });
+  if (sellerAccessRemoved(user, membership)) redirect("/pending");
   if (!sellerUserCanAccess(user, membership) || !membership || membership.seller.deletedAt) {
     redirect("/login");
   }
@@ -96,6 +97,8 @@ export interface SellerAccountState {
   user: { id: string; email: string; firstName: string; lastName: string; role: string; status: string };
   /** Null when the login is a seller role with no live organisation behind it. */
   seller: SellerProfile | null;
+  /** True for staff whose seat was ended; no organisation is disclosed. */
+  accessRemoved?: boolean;
   membership: {
     userId: string;
     sellerId: string;
@@ -144,6 +147,7 @@ export async function getSellerAccountState(): Promise<SellerAccountState | null
     where: { userId: user.id },
     include: { seller: true },
   });
+  if (sellerAccessRemoved(user, membership)) return { user: account, seller: null, membership: null, accessRemoved: true };
   if (!sellerUserCanAccess(user, membership)) return null;
   if (!membership || membership.seller.deletedAt) return { user: account, seller: null, membership: null };
   return {
