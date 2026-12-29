@@ -112,9 +112,14 @@ export type RfqDetailRow = RfqRow & {
 };
 
 export function toRfqDetail(rfq: RfqDetailRow): RfqDetail {
+  // An invited RFQ holds its price on the supplier quote, not on the request.
+  // With one quote, show its supplier and unit prices where the app reads them,
+  // so a buyer can see what an accept or decline is about.
+  const only = rfq.supplierQuotes?.length === 1 ? rfq.supplierQuotes[0]! : null;
+  const unitByItem = new Map(only?.items.map((item) => [item.rfqItemId, item.unitPrice]));
   return {
-    ...common(rfq, rfq.messageTotal),
-    items: rfq.items.map(toRfqItem),
+    ...common(only ? { ...rfq, seller: only.seller } : rfq, rfq.messageTotal),
+    items: rfq.items.map((item) => toRfqItem({ ...item, unitQuoted: unitByItem.get(item.id) ?? item.unitQuoted })),
     notes: rfq.notes,
     acceptedQuoteId: rfq.acceptedQuoteId ?? null,
     supplierQuotes: (rfq.supplierQuotes ?? []).map((quote) => ({

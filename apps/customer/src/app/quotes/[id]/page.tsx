@@ -74,7 +74,7 @@ export default async function PersonalRfqDetailPage(props: { params: Promise<{ i
           )}
         </section>}
 
-        {rfq.invitations.length > 0 && rfq.supplierQuotes.length === 0 && (
+        {rfq.invitations.length > 0 && rfq.supplierQuotes.length === 0 && rfq.status !== "REJECTED" && (
           <p role="status" className="text-ink-2">{c.waitingSuppliers}</p>
         )}
         {rfq.supplierQuotes.map((quote) => (
