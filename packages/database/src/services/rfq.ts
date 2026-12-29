@@ -2,6 +2,7 @@ import { Prisma, type RFQStatus } from "@prisma/client";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
 import { db, AuditAction, type Currency } from "../index";
+import { appQuoteLineNotes } from "./rfq-app-quote";
 import {
   assertRequiredVariantSelection,
   lockCompanyApprovalRows,
@@ -285,6 +286,24 @@ export async function getRFQForBuyer(opts: { rfqId: string; buyerId: string; com
 }
 
 const EXPLICIT_AWARD_REQUIRED = "An explicit supplier quote award is required for an invited RFQ";
+const PORTAL_ONLY_QUOTE = "This quote has details the app cannot show. Open it in the buyer portal to review and accept it.";
+
+/**
+ * After a conflict the app offers Accept again while its lines still show the
+ * older quote; only the total is refreshed. So a revised quote is acceptable
+ * there only if price is all that moved, and the total shows that it did.
+ */
+async function assertAppCanShow(tx: Prisma.TransactionClient, rfqId: string, quoteId: string) {
+  const { items: requested } = await tx.rFQRequest.findUniqueOrThrow({ where: { id: rfqId }, include: { items: true } });
+  const quotes = await tx.rFQQuote.findMany({ where: { rfqId, status: { not: "DRAFT" } }, include: { items: true } });
+  const quote = quotes.find((candidate) => candidate.id === quoteId)!;
+  const goodsAndTerms = (q: typeof quote) => JSON.stringify([q.leadTimeDays, q.paymentTermsDays, q.notes,
+    q.items.map((item) => [item.rfqItemId, item.productId, item.variantId, item.sku, item.nameEn].join("|")).sort()]);
+  const unitPrices = (q: typeof quote) => JSON.stringify(q.items.map((item) => `${item.rfqItemId}|${item.unitPrice}`).sort());
+  const unseenChange = quotes.some((earlier) => goodsAndTerms(earlier) !== goodsAndTerms(quote)
+    || (earlier.total.equals(quote.total) && unitPrices(earlier) !== unitPrices(quote)));
+  if (unseenChange || !appQuoteLineNotes(requested, quote)) throw new Error(PORTAL_ONLY_QUOTE);
+}
 
 /**
  * A personal decision that names no quote, which is all the mobile app sends.
@@ -300,7 +319,12 @@ async function decidePersonalInvitedRfq(tx: Prisma.TransactionClient, input: {
     select: { rfqNumber: true, status: true, quoteVersion: true, acceptedQuoteId: true },
   });
   const sameVersion = rfq.quoteVersion === input.expectedQuoteVersion;
-  if (input.decision === "ACCEPTED" && rfq.acceptedQuoteId && sameVersion) return; // a retried accept
+  if (input.decision === "ACCEPTED" && rfq.acceptedQuoteId && sameVersion) {
+    // A retry of this call only if the app could have made it, with one live quote on the request.
+    const live = await tx.rFQQuote.count({ where: { rfqId: input.rfqId, status: { in: ["SUBMITTED", "ACCEPTED", "REJECTED"] } } });
+    if (live !== 1) throw new Error("Another supplier quote has already been accepted");
+    return;
+  }
   if (!["QUOTED", "NEGOTIATING"].includes(rfq.status)) {
     throw new Error("Only quoted RFQs can be accepted or rejected");
   }
@@ -318,6 +342,7 @@ async function decidePersonalInvitedRfq(tx: Prisma.TransactionClient, input: {
   if (!quote) throw new Error(EXPLICIT_AWARD_REQUIRED);
 
   if (input.decision === "ACCEPTED") {
+    await assertAppCanShow(tx, input.rfqId, quote.id);
     await awardPersonalQuote(tx, {
       rfqId: input.rfqId, quoteId: quote.id, buyerId: input.buyerId, expectedFingerprint: quote.commercialFingerprint,
     });

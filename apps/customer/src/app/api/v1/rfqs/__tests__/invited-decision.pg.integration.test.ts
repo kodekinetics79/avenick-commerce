@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { createRFQ, db, submitSupplierQuote } from "@avenick/database";
+import { acceptPersonalSupplierQuote, createRFQ, db, submitSupplierQuote } from "@avenick/database";
 import { integrationSuite } from "@avenick/database/testing";
 
 const session = vi.hoisted(() => ({ auth: vi.fn() }));
@@ -24,6 +24,7 @@ const stamp = `invited-decision-${Date.now()}`;
 run("personal invited RFQ decided without a quote id", () => {
   let buyerId = "";
   const sellers: Array<{ id: string; ownerId: string; productId: string; name: string }> = [];
+  let substituteId = "";
 
   beforeAll(async () => {
     const mk = (tag: string, role: "CONSUMER" | "SELLER_OWNER") =>
@@ -37,6 +38,7 @@ run("personal invited RFQ decided without a quote id", () => {
       const product = await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: name, slug: name, nameEn: "Valve", nameAr: "صمام", status: "ACTIVE", isPubliclyDiscoverable: true, isB2BEnabled: true } });
       sellers.push({ id: seller.id, ownerId: owner.id, productId: product.id, name });
     }
+    substituteId = (await db.product.create({ data: { sellerId: sellers[0]!.id, categoryId: category.id, sku: `${stamp}-sub`, slug: `${stamp}-sub`, nameEn: "Gasket (substitute)", nameAr: "حشية", status: "ACTIVE", isPubliclyDiscoverable: true, isB2BEnabled: true } })).id;
     session.auth.mockResolvedValue({ user: { id: buyerId }, authAt: Math.floor(Date.now() / 1000) });
   });
 
@@ -44,12 +46,14 @@ run("personal invited RFQ decided without a quote id", () => {
   const request = (...from: number[]) =>
     createRFQ({ buyerId, items: from.map((index) => ({ nameEn: "Valve", quantity: 2, productId: sellers[index]!.productId })) });
 
-  async function quote(rfq: Awaited<ReturnType<typeof request>>, index: number, unitPrice: number, key: string) {
+  async function quote(rfq: Awaited<ReturnType<typeof request>>, index: number, unitPrice: number, key: string,
+    terms: { productId?: string; notes?: string; leadTimeDays?: number } = {}) {
     const seller = sellers[index]!;
     return submitSupplierQuote({
       rfqId: rfq.id, sellerId: seller.id, actorId: seller.ownerId, submissionKey: `${stamp}-${key}`,
-      items: rfq.items.map((item) => ({ rfqItemId: item.id, productId: seller.productId, unitPrice, vatRate: 5 })),
-      freightAmount: 0, freightVatRate: 5, validUntil: new Date(Date.now() + 86_400_000), leadTimeDays: 3, paymentTermsDays: 0,
+      items: rfq.items.map((item) => ({ rfqItemId: item.id, productId: terms.productId ?? seller.productId, unitPrice, vatRate: 5 })),
+      freightAmount: 0, freightVatRate: 5, validUntil: new Date(Date.now() + 86_400_000),
+      leadTimeDays: terms.leadTimeDays ?? 3, paymentTermsDays: 0, notes: terms.notes,
     });
   }
 
@@ -89,6 +93,8 @@ run("personal invited RFQ decided without a quote id", () => {
     expect(response.status).toBe(409);
     expect(response.body.error.message).toBe("Quote changed since it was viewed; review the latest quote before deciding");
     expect((await db.rFQQuote.findUnique({ where: { id: revised.id } }))!.status).toBe("SUBMITTED");
+    // Price alone moved, and the app shows the new total, so the second tap is honoured.
+    expect((await decide(rfq.id, "ACCEPTED", 2)).status).toBe(200);
   });
 
   it("declines the request and the supplier's quote", async () => {
@@ -118,5 +124,57 @@ run("personal invited RFQ decided without a quote id", () => {
       expect(response.body.error.message).toBe("This request has quotes from more than one supplier. Open it in the buyer portal to compare them and accept one.");
     }
     expect((await db.rFQRequest.findUnique({ where: { id: rfq.id } }))!.status).toBe("QUOTED");
+  });
+
+  const PORTAL = "This quote has details the app cannot show. Open it in the buyer portal to review and accept it.";
+
+  it("shows a substitute by its own name, with the terms, before it can be accepted", async () => {
+    const rfq = await request(0);
+    await quote(rfq, 0, 10, "substitute", { productId: substituteId, notes: "Ex works only" });
+    const seen = await read(rfq.id);
+    expect(seen.items[0].nameEn).toBe("Gasket (substitute)");
+    for (const part of [`SKU ${stamp}-sub`, "You asked for: Valve", "Lead time: 3 days", "Payment terms: 0 days", "Valid until: ", "Supplier note: Ex works only"]) {
+      expect(seen.items[0].notes).toContain(part);
+    }
+    expect((await decide(rfq.id, "ACCEPTED", 1)).status).toBe(200);
+  });
+
+  it("refuses to accept a quote whose terms do not fit where the app shows them, but lets it be declined", async () => {
+    const rfq = await request(0);
+    const submitted = await quote(rfq, 0, 10, "long-note", { notes: "x".repeat(600) });
+    const refused = await decide(rfq.id, "ACCEPTED", 1);
+    expect([refused.status, refused.body.error?.message]).toEqual([409, PORTAL]);
+    expect((await db.rFQQuote.findUnique({ where: { id: submitted.id } }))!.status).toBe("SUBMITTED");
+    expect((await read(rfq.id)).status).toBe("QUOTED");
+    expect((await decide(rfq.id, "REJECTED", 1)).status).toBe(200);
+  });
+
+  // After a conflict the app offers Accept again while the lines on screen are still the old ones.
+  it.each([
+    ["the goods", () => ({ productId: substituteId }), 12],
+    ["the lead time at the same total", () => ({ leadTimeDays: 30 }), 10],
+  ])("sends the buyer to the portal when a revision changed %s", async (label, terms, price) => {
+    const rfq = await request(0);
+    await quote(rfq, 0, 10, `${label}-1`);
+    const revised = await quote(rfq, 0, price, `${label}-2`, terms());
+    const response = await decide(rfq.id, "ACCEPTED", 2);
+    expect([response.status, response.body.error?.message]).toEqual([409, PORTAL]);
+    expect((await db.rFQQuote.findUnique({ where: { id: revised.id } }))!.status).toBe("SUBMITTED");
+  });
+
+  it("does not report success when another supplier's quote was accepted instead", async () => {
+    const rfq = await request(0, 1);
+    const quotes = [];
+    for (const index of [0, 1]) {
+      const seller = sellers[index]!;
+      quotes.push(await submitSupplierQuote({
+        rfqId: rfq.id, sellerId: seller.id, actorId: seller.ownerId, submissionKey: `${stamp}-other-${index}`,
+        items: rfq.items.map((item) => ({ rfqItemId: item.id, productId: seller.productId, unitPrice: 10, vatRate: 5 })),
+        freightAmount: 0, freightVatRate: 5, validUntil: new Date(Date.now() + 86_400_000), leadTimeDays: 3, paymentTermsDays: 0,
+      }));
+    }
+    await acceptPersonalSupplierQuote({ rfqId: rfq.id, quoteId: quotes[1]!.id, buyerId, expectedFingerprint: quotes[1]!.commercialFingerprint });
+    const response = await decide(rfq.id, "ACCEPTED", 2);
+    expect([response.status, response.body.error?.message]).toEqual([409, "Another supplier quote has already been accepted"]);
   });
 });

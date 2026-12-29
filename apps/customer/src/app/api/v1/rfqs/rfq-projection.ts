@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import type { RfqCardSchema, RfqDetailSchema, RfqItemSchema } from "@avenick/contracts";
 import type { Prisma, getRFQForBuyer } from "@avenick/database";
+import { appQuoteLineNotes } from "@avenick/database/rfq-app-quote";
 
 import { toMoney, toTimestamp } from "../_lib/dto";
 
@@ -113,13 +114,22 @@ export type RfqDetailRow = RfqRow & {
 
 export function toRfqDetail(rfq: RfqDetailRow): RfqDetail {
   // An invited RFQ holds its price on the supplier quote, not on the request.
-  // With one quote, show its supplier and unit prices where the app reads them,
-  // so a buyer can see what an accept or decline is about.
+  // With one quote, show what is being decided where the app reads it: the
+  // supplier, and per line the quoted goods, unit price and terms.
   const only = rfq.supplierQuotes?.length === 1 ? rfq.supplierQuotes[0]! : null;
-  const unitByItem = new Map(only?.items.map((item) => [item.rfqItemId, item.unitPrice]));
+  const quotedByItem = new Map(only?.items.map((item) => [item.rfqItemId, item]));
+  const lineNotes = only && appQuoteLineNotes(rfq.items, only);
   return {
     ...common(only ? { ...rfq, seller: only.seller } : rfq, rfq.messageTotal),
-    items: rfq.items.map((item) => toRfqItem({ ...item, unitQuoted: unitByItem.get(item.id) ?? item.unitQuoted })),
+    items: rfq.items.map((item) => {
+      const quoted = quotedByItem.get(item.id);
+      return toRfqItem({
+        ...item,
+        nameEn: quoted?.nameEn ?? item.nameEn,
+        unitQuoted: quoted?.unitPrice ?? item.unitQuoted,
+        notes: lineNotes?.get(item.id) ?? item.notes,
+      });
+    }),
     notes: rfq.notes,
     acceptedQuoteId: rfq.acceptedQuoteId ?? null,
     supplierQuotes: (rfq.supplierQuotes ?? []).map((quote) => ({
