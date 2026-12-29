@@ -64,7 +64,8 @@ export async function getSellerOrderProjections(
         currency: true,
         type: true,
         status: true,
-        user: { select: { firstName: true, lastName: true, email: true } },
+        // Name only: a buyer's account email and phone are never shown to sellers.
+        user: { select: { firstName: true, lastName: true } },
         company: { select: { nameEn: true, nameAr: true } },
         items: {
           where: { sellerId },

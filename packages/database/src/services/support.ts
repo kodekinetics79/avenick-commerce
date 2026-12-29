@@ -20,7 +20,8 @@ export async function listSellerSupportTickets(sellerId: string, limit = 50) {
       orderBy: { updatedAt: "desc" },
       take: Math.min(Math.max(limit, 1), 100),
       include: {
-        user: { select: { firstName: true, lastName: true, email: true } },
+        // A buyer's order ticket is linked to the seller too: name only, no email.
+        user: { select: { firstName: true, lastName: true } },
         replies: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20, include: { author: { select: { firstName: true, lastName: true, role: true } } } },
         _count: { select: { replies: true } },
       },
