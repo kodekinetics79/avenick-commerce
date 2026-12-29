@@ -298,9 +298,10 @@ async function assertAppCanShow(tx: Prisma.TransactionClient, rfqId: string, quo
   const quote = quotes.find((candidate) => candidate.id === quoteId)!;
   const goodsAndTerms = (q: typeof quote) => JSON.stringify([q.leadTimeDays, q.paymentTermsDays, q.notes,
     q.items.map((item) => [item.rfqItemId, item.productId, item.variantId, item.sku, item.nameEn].join("|")).sort()]);
-  const unitPrices = (q: typeof quote) => JSON.stringify(q.items.map((item) => `${item.rfqItemId}|${item.unitPrice}`).sort());
+  const prices = (q: typeof quote) => JSON.stringify([`${q.subtotal}|${q.vatAmount}|${q.freightAmount}|${q.freightVatAmount}`,
+    q.items.map((item) => `${item.rfqItemId}|${item.unitPrice}`).sort()]);
   const unseenChange = quotes.some((earlier) => goodsAndTerms(earlier) !== goodsAndTerms(quote)
-    || (earlier.total.equals(quote.total) && unitPrices(earlier) !== unitPrices(quote)));
+    || (earlier.total.equals(quote.total) && prices(earlier) !== prices(quote)));
   if (unseenChange || !appQuoteLineNotes(requested, quote)) throw new Error(PORTAL_ONLY_QUOTE);
 }
 

@@ -10,12 +10,16 @@ export function appQuoteLineNotes(
   lines: Array<{ id: string; nameEn: string; notes: string | null }>,
   quote: {
     currency: string; leadTimeDays: number; paymentTermsDays: number; validUntil: Date; notes: string | null;
+    subtotal: Prisma.Decimal; vatAmount: Prisma.Decimal; freightAmount: Prisma.Decimal; freightVatAmount: Prisma.Decimal;
     items: Array<{ rfqItemId: string; sku: string; nameEn: string; unitPrice: Prisma.Decimal }>;
   },
+  /** False only to display a quote that can no longer be accepted; the decision rule always needs it. */
+  breakdown = true,
 ): Map<string, string> | null {
   const limit = 500; // RfqItemSchema.notes
   const quoted = new Map(quote.items.map((item) => [item.rfqItemId, item]));
   const notes = new Map<string, string>();
+  const money = (value: Prisma.Decimal) => `${quote.currency} ${value.toFixed(2)}`;
   for (const line of lines) {
     const item = quoted.get(line.id);
     if (!item) return null;
@@ -23,6 +27,10 @@ export function appQuoteLineNotes(
       `SKU ${item.sku}`,
       item.nameEn !== line.nameEn && `You asked for: ${line.nameEn}`,
       item.unitPrice.decimalPlaces() > 2 && `Exact unit price: ${quote.currency} ${item.unitPrice.toString()}`,
+      // What makes up the total the app asks them to accept; it has no fields for these.
+      breakdown && `Quote subtotal: ${money(quote.subtotal)}`,
+      breakdown && `VAT: ${money(quote.vatAmount)}`,
+      breakdown && `Freight: ${money(quote.freightAmount)} + ${money(quote.freightVatAmount)} VAT`,
       `Lead time: ${quote.leadTimeDays} days`,
       `Payment terms: ${quote.paymentTermsDays} days`,
       `Valid until: ${quote.validUntil.toISOString().slice(0, 10)}`,

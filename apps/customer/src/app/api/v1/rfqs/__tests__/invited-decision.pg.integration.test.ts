@@ -11,6 +11,7 @@ vi.mock("@avenick/auth/rate-limit", async (original) => ({
 }));
 
 import { GET } from "../[id]/route";
+import { GET as GET_LIST } from "../route";
 import { POST } from "../[id]/decision/route";
 
 /**
@@ -47,13 +48,13 @@ run("personal invited RFQ decided without a quote id", () => {
     createRFQ({ buyerId, items: from.map((index) => ({ nameEn: "Valve", quantity: 2, productId: sellers[index]!.productId })) });
 
   async function quote(rfq: Awaited<ReturnType<typeof request>>, index: number, unitPrice: number, key: string,
-    terms: { productId?: string; notes?: string; leadTimeDays?: number } = {}) {
+    terms: { productId?: string; notes?: string; leadTimeDays?: number; freightAmount?: number; freightVatRate?: number } = {}) {
     const seller = sellers[index]!;
     return submitSupplierQuote({
       rfqId: rfq.id, sellerId: seller.id, actorId: seller.ownerId, submissionKey: `${stamp}-${key}`,
       items: rfq.items.map((item) => ({ rfqItemId: item.id, productId: terms.productId ?? seller.productId, unitPrice, vatRate: 5 })),
-      freightAmount: 0, freightVatRate: 5, validUntil: new Date(Date.now() + 86_400_000),
-      leadTimeDays: terms.leadTimeDays ?? 3, paymentTermsDays: 0, notes: terms.notes,
+      freightAmount: terms.freightAmount ?? 0, freightVatRate: terms.freightVatRate ?? 5,
+      validUntil: new Date(Date.now() + 86_400_000), leadTimeDays: terms.leadTimeDays ?? 3, paymentTermsDays: 0, notes: terms.notes,
     });
   }
 
@@ -61,6 +62,10 @@ run("personal invited RFQ decided without a quote id", () => {
   async function read(id: string) {
     const response = await GET(new NextRequest(url(id)), { params: Promise.resolve({ id }) });
     return (await response.json()).data;
+  }
+  async function listed(id: string) {
+    const response = await GET_LIST(new NextRequest("https://customer.test/api/v1/rfqs"));
+    return (await response.json()).data.find((row: { id: string }) => row.id === id);
   }
   async function decide(id: string, decision: "ACCEPTED" | "REJECTED", expectedQuoteVersion: number) {
     const response = await POST(new NextRequest(url(id, "/decision"), {
@@ -83,6 +88,36 @@ run("personal invited RFQ decided without a quote id", () => {
     expect([retried.status, retried.body.data?.status]).toEqual([200, "ACCEPTED"]);
     expect(await db.rFQQuote.findUnique({ where: { id: submitted.id } })).toMatchObject({ status: "ACCEPTED", acceptedById: buyerId });
     expect(await db.auditLog.count({ where: { entityType: "RFQQuote", entityId: submitted.id, action: "APPROVE" } })).toBe(1);
+  });
+
+  it("names the supplier on the list card once quoted and after accepting", async () => {
+    const rfq = await request(0);
+    expect((await listed(rfq.id)).seller).toBeNull();
+    await quote(rfq, 0, 10, "list");
+    expect(await listed(rfq.id)).toMatchObject({ status: "QUOTED", totalQuoted: 21, seller: { businessNameEn: sellers[0]!.name } });
+    expect((await decide(rfq.id, "ACCEPTED", 1)).status).toBe(200);
+    expect(await listed(rfq.id)).toMatchObject({ status: "ACCEPTED", seller: { businessNameEn: sellers[0]!.name } });
+  });
+
+  it("names no supplier while two quotes are live, then the one accepted", async () => {
+    const rfq = await request(0, 1);
+    await quote(rfq, 0, 10, "list-two-a");
+    const second = await quote(rfq, 1, 10, "list-two-b");
+    expect((await listed(rfq.id)).seller).toBeNull();
+    await acceptPersonalSupplierQuote({ rfqId: rfq.id, quoteId: second.id, buyerId, expectedFingerprint: second.commercialFingerprint });
+    expect((await listed(rfq.id)).seller).toMatchObject({ businessNameEn: sellers[1]!.name });
+  });
+
+  // The app has no VAT or freight fields, so the line note is where the buyer reads what makes up the total.
+  it("shows subtotal, VAT and freight with its VAT before the buyer accepts", async () => {
+    const rfq = await request(0);
+    await quote(rfq, 0, 10, "breakdown", { freightAmount: 50 });
+    const seen = await read(rfq.id);
+    expect(seen.totalQuoted).toBe(73.5);
+    for (const part of ["Quote subtotal: AED 20.00", "VAT: AED 1.00", "Freight: AED 50.00 + AED 2.50 VAT"]) {
+      expect(seen.items[0].notes).toContain(part);
+    }
+    expect((await decide(rfq.id, "ACCEPTED", 1)).status).toBe(200);
   });
 
   it("refuses a decision on a price the supplier has since revised", async () => {
@@ -149,6 +184,35 @@ run("personal invited RFQ decided without a quote id", () => {
     expect((await decide(rfq.id, "REJECTED", 1)).status).toBe(200);
   });
 
+  // Fits the app's 500 characters without the subtotal, VAT and freight lines, not with them.
+  const MIDDLING = "x".repeat(340);
+
+  it("keeps the SKU and terms on an accepted quote whose note has no room for the breakdown", async () => {
+    const rfq = await request(0);
+    const submitted = await quote(rfq, 0, 10, "middling-accepted", { notes: MIDDLING });
+    // While the app could still accept it, it stays portal-only.
+    expect((await read(rfq.id)).items[0].notes).toBeNull();
+    const refused = await decide(rfq.id, "ACCEPTED", 1);
+    expect([refused.status, refused.body.error?.message]).toEqual([409, PORTAL]);
+
+    await acceptPersonalSupplierQuote({ rfqId: rfq.id, quoteId: submitted.id, buyerId, expectedFingerprint: submitted.commercialFingerprint });
+    const { notes } = (await read(rfq.id)).items[0];
+    for (const part of [`SKU ${sellers[0]!.name}`, "Lead time: 3 days", "Payment terms: 0 days", "Valid until: ", `Supplier note: ${MIDDLING}`]) {
+      expect(notes).toContain(part);
+    }
+  });
+
+  it("keeps them on an expired quote too", async () => {
+    const rfq = await request(0);
+    await quote(rfq, 0, 10, "middling-expired", { notes: MIDDLING });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 86_400_000 });
+    try {
+      expect((await read(rfq.id)).items[0].notes).toContain(`SKU ${sellers[0]!.name}`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // After a conflict the app offers Accept again while the lines on screen are still the old ones.
   it.each([
     ["the goods", () => ({ productId: substituteId }), 12],
@@ -160,6 +224,15 @@ run("personal invited RFQ decided without a quote id", () => {
     const response = await decide(rfq.id, "ACCEPTED", 2);
     expect([response.status, response.body.error?.message]).toEqual([409, PORTAL]);
     expect((await db.rFQQuote.findUnique({ where: { id: revised.id } }))!.status).toBe("SUBMITTED");
+  });
+
+  // Same total, so nothing on the stale screen would show that the breakdown moved.
+  it("sends the buyer to the portal when a revision moved VAT into freight at the same total", async () => {
+    const rfq = await request(0);
+    await quote(rfq, 0, 10, "split-1", { freightAmount: 50 });
+    await quote(rfq, 0, 10, "split-2", { freightAmount: 52.5, freightVatRate: 0 });
+    const response = await decide(rfq.id, "ACCEPTED", 2);
+    expect([response.status, response.body.error?.message]).toEqual([409, PORTAL]);
   });
 
   it("does not report success when another supplier's quote was accepted instead", async () => {
