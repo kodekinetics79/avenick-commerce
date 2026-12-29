@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
-import { db } from "@avenick/database";
+import { db, sellerOrderStatus } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
 import {
   PageHeader,
@@ -67,6 +67,10 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
       currency: true,
       type: true,
       status: true,
+      // What is needed to deliver this seller's lines. Readable only because
+      // the query above requires the order to contain them.
+      shippingAddress: true,
+      notes: true,
       shipments: { where: { sellerId: seller.id }, select: { id: true }, take: 1 },
       user: { select: { firstName: true, lastName: true } },
       company: { select: { nameEn: true } },
@@ -93,8 +97,17 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   );
   const sellerVat = order.items.reduce((sum, item) => sum + Number(item.vatAmount), 0);
   const sellerTotal = order.items.reduce((sum, item) => sum + Number(item.total), 0);
+  const address = (order.shippingAddress ?? {}) as Partial<Record<"label" | "line1" | "line2" | "city" | "postalCode" | "country", string>>;
+  const addressLines = [
+    address.label,
+    address.line1,
+    address.line2,
+    [address.city, address.postalCode, address.country].filter(Boolean).join(t("listSeparator")),
+  ].filter(Boolean);
   const buyer = `${order.user.firstName} ${order.user.lastName}`.trim();
   const status = statusView(order.status);
+  // The pill says what the order list says: this seller's own progress.
+  const ownStatus = statusView(sellerOrderStatus(order.status, order.items));
   const statusLabel = (view: ReturnType<typeof statusView>) =>
     view.labelKey ? t(view.labelKey) : view.fallbackLabel;
 
@@ -112,9 +125,8 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
    * seller's own.
    *
    * So the position is the floor of this seller's own lines, computed with the
-   * same least-advanced rule the platform itself uses. The order's own status
-   * stays visible in the pill beside the title, where it is labelled as the
-   * order's.
+   * same least-advanced rule the platform itself uses. The pill beside the title
+   * follows the same lines, and names a closure the lines never recorded.
    */
   const stageOf = (value: string) => (STAGES as readonly string[]).indexOf(value);
   const lineStages = order.items.map((item) => stageOf(item.status));
@@ -136,10 +148,14 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   // The list separator is a message too: Arabic sets a series with the Arabic
   // comma (،), and joining with a Latin one leaves a foreign mark mid-sentence.
   const lineStates = lineStateLabels.join(t("listSeparator")).toLowerCase();
+  // Lines marked shipped from the ledger have no shipment yet; carrier facts can still be added.
+  const inFlight = order.items.filter((item) => item.status !== "RETURNED");
+  const lateTracking = inFlight.length > 0 &&
+    inFlight.every((item) => ["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status));
   const canCreateShipment = (membership.permissions.includes("*") || membership.permissions.includes("shipments.manage")) &&
-    order.shipments.length === 0 && order.items.length > 0 &&
+    order.shipments.length === 0 && inFlight.length > 0 &&
     ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) &&
-    order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
+    (lateTracking || inFlight.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status)));
 
   return (
     <SellerLayout
@@ -167,13 +183,10 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
                   <span className="sr-only">{t("orderDetail.orderTypeLabel")}</span>
                   {order.type}
                 </StatusPill>
-                {/* Named for a screen reader as the ORDER's status, because the
-                    rail below deliberately reports a different thing — this
-                    seller's own lines — and two unlabelled state pills a few
-                    pixels apart is how the two get read as one. */}
-                <StatusPill tone={status.tone} dot>
+                {/* Named for a screen reader, so it is not read as the order type. */}
+                <StatusPill tone={ownStatus.tone} dot>
                   <span className="sr-only">{t("orderDetail.orderStatusLabel")}</span>
-                  {statusLabel(status)}
+                  {statusLabel(ownStatus)}
                 </StatusPill>
               </>
             }
@@ -182,11 +195,30 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
 
         {canCreateShipment && (
           <Surface rung={1} className="p-4">
-            <Eyebrow>{t("shipments.create.heading")}</Eyebrow>
-            <p className="u-body mt-2 text-ink-2">{t("shipments.create.description")}</p>
+            <Eyebrow>{t(lateTracking ? "shipments.create.lateHeading" : "shipments.create.heading")}</Eyebrow>
+            <p className="u-body mt-2 text-ink-2">{t(lateTracking ? "shipments.create.lateDescription" : "shipments.create.description")}</p>
             <ShipmentDetailsForm action={createShipment.bind(null, params.id)} />
           </Surface>
         )}
+
+        <Surface rung={1} className="p-4">
+          <Eyebrow>{t("orderDetail.delivery.heading")}</Eyebrow>
+          {addressLines.length ? (
+            <address className="u-body mt-2 not-italic text-ink-1">
+              {addressLines.map((line, index) => (
+                <p key={index} dir="auto">{line}</p>
+              ))}
+            </address>
+          ) : (
+            <p className="u-body mt-2 text-ink-2">{t("orderDetail.delivery.noAddress")}</p>
+          )}
+          {order.notes && (
+            <>
+              <Eyebrow className="mt-3">{t("orderDetail.delivery.notes")}</Eyebrow>
+              <p className="u-body mt-1 whitespace-pre-line text-ink-1" dir="auto">{order.notes}</p>
+            </>
+          )}
+        </Surface>
 
         {/* THE FULFILMENT TRACK.
             Recessed, because it is context rather than an action: nothing here is

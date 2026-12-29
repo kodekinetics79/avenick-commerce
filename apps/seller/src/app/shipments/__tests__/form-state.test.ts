@@ -9,6 +9,9 @@ describe("seller shipment feedback", () => {
     expect(shipmentFormError(new Error("Shipment details can only be updated before pickup on an active order"))).toBe("ineligible");
     expect(shipmentFormError(new Error("Current seller permission required: shipments.manage"))).toBe("permission");
   });
+  it("tells a seller to enter a carrier or tracking number for lines already shipped", () => {
+    expect(shipmentFormError(new Error("Order lines are not eligible for a new shipment without a carrier or tracking number"))).toBe("missingDetails");
+  });
   it("does not return raw internal error details", () => {
     expect(shipmentFormError(new Error("database connection string is secret"))).toBe("unknown");
     expect(shipmentFormError(null)).toBe("unknown");

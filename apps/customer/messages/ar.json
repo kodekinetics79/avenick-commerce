@@ -405,6 +405,21 @@
       "REFUNDED": "تم استرداد مبلغ هذا الطلب.",
       "RETURN_REQUESTED": "طُلب إرجاع لهذا الطلب وهو قيد المراجعة.",
       "RETURNED": "أُرجع هذا الطلب."
+    },
+    "shipment": {
+      "title": "الشحنات",
+      "carrier": "شركة الشحن",
+      "tracking": "رقم التتبع",
+      "notProvided": "غير متوفر",
+      "status": {
+        "PENDING": "بانتظار الاستلام",
+        "PICKED_UP": "استلمتها شركة الشحن",
+        "IN_TRANSIT": "في الطريق",
+        "OUT_FOR_DELIVERY": "خرجت للتسليم",
+        "DELIVERED": "تم التسليم",
+        "FAILED": "تعذّر التسليم",
+        "RETURNED": "مرتجعة"
+      }
     }
   },
   "deals": {

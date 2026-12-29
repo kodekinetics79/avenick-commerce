@@ -43,7 +43,7 @@ describe("personal return boundaries", () => {
       userId: "buyer-1",
       type: "B2C",
       companyId: null,
-      status: "DELIVERED",
+      items: { some: { status: "DELIVERED" } },
     });
     expect(mocks.returnFindMany.mock.calls[0]![0].where).toEqual({
       order: { userId: "buyer-1", type: "B2C", companyId: null },
@@ -66,7 +66,7 @@ describe("personal return boundaries", () => {
     expect(mocks.orderFindMany.mock.calls[0]![0].where).toMatchObject({
       companyId: "company-1",
       type: "B2B",
-      status: "DELIVERED",
+      items: { some: { status: "DELIVERED" } },
     });
     expect(mocks.returnFindMany.mock.calls[0]![0].where).toEqual({
       order: { companyId: "company-1", type: "B2B" },
