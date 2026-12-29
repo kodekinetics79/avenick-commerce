@@ -80,7 +80,7 @@ interface NavItemDef {
   icon: React.ElementType;
   /** Key under sellerShell.nav.items. */
   labelKey: string;
-  badge?: "issues" | "messages";
+  badge?: "issues";
   permissions: string[];
 }
 
@@ -166,12 +166,12 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
   {
     labelKey: "rfq",
     items: [
-      // /messages is the shared inbox: buyer threads and RFQs live in one place.
+      // /messages is the RFQ inbox. Nothing creates a buyer message thread yet,
+      // so it carries no unread badge and the top bar has no messages button.
       {
         href: "/messages",
         icon: Inbox,
         labelKey: "inbox",
-        badge: "messages",
         permissions: ["rfqs.view"],
       },
       {
@@ -267,7 +267,6 @@ interface SellerLayoutProps {
   sellerName?: string;
   tier?: string;
   issueCount?: number;
-  unreadMessages?: number;
   /**
    * Three states, all honest:
    *  - undefined: this page did not compute a score → the widget is not shown.
@@ -506,14 +505,12 @@ function SellerNav({
   activeHref,
   collapsed,
   issueCount,
-  unreadMessages,
 }: {
   groups: NavGroupView[];
   /** Resolved once by resolveActiveHref, so exactly one entry can be current. */
   activeHref: string | null;
   collapsed: boolean;
   issueCount: number;
-  unreadMessages: number;
 }) {
   const t = useTranslations("sellerShell");
   return (
@@ -532,12 +529,7 @@ function SellerNav({
           <div className="space-y-0.5">
             {group.items.map((item) => {
               const isActive = item.href === activeHref;
-              const badgeCount =
-                item.badge === "issues"
-                  ? issueCount
-                  : item.badge === "messages"
-                    ? unreadMessages
-                    : 0;
+              const badgeCount = item.badge === "issues" ? issueCount : 0;
               const shown = badgeCount > 9 ? "9+" : String(badgeCount);
 
               const navItem = (
@@ -560,7 +552,7 @@ function SellerNav({
                       // a tone. Four semantic states exist in this system and a
                       // count of unfixed listings is a warning, not an alarm —
                       // nothing in this sidebar pulses.
-                      <span className={item.badge === "issues" ? "text-warning-ink" : "text-ink-1"}>
+                      <span className="text-warning-ink">
                         {shown}
                       </span>
                     ) : undefined
@@ -588,10 +580,7 @@ function SellerNav({
                   {badgeCount > 0 && (
                     <span
                       aria-hidden="true"
-                      className={cn(
-                        "pointer-events-none absolute end-1 top-1 h-1.5 w-1.5 rounded-pill",
-                        item.badge === "issues" ? "bg-warning" : "bg-primary",
-                      )}
+                      className="pointer-events-none absolute end-1 top-1 h-1.5 w-1.5 rounded-pill bg-warning"
                     />
                   )}
                 </span>
@@ -620,7 +609,6 @@ function SidebarBody({
   tier,
   performance,
   issueCount,
-  unreadMessages,
   canManageSettings,
 }: {
   variant: "rail" | "drawer";
@@ -632,7 +620,6 @@ function SidebarBody({
   tier?: string;
   performance?: PerformanceView | null;
   issueCount: number;
-  unreadMessages: number;
   canManageSettings: boolean;
 }) {
   const t = useTranslations("sellerShell");
@@ -676,7 +663,6 @@ function SidebarBody({
           activeHref={activeHref}
           collapsed={collapsed}
           issueCount={issueCount}
-          unreadMessages={unreadMessages}
         />
       </nav>
 
@@ -734,7 +720,6 @@ export function SellerLayout({
   sellerName,
   tier,
   issueCount = 0,
-  unreadMessages = 0,
   performance,
   permissions = [],
 }: SellerLayoutProps) {
@@ -887,7 +872,6 @@ export function SellerLayout({
             tier={tier}
             performance={can(["analytics.view"]) ? performance : undefined}
             issueCount={issueCount}
-            unreadMessages={unreadMessages}
             canManageSettings={can(["settings.manage"])}
           />
         </aside>
@@ -947,7 +931,6 @@ export function SellerLayout({
               tier={tier}
               performance={can(["analytics.view"]) ? performance : undefined}
               issueCount={issueCount}
-              unreadMessages={unreadMessages}
               canManageSettings={can(["settings.manage"])}
             />
           </div>
@@ -1019,29 +1002,6 @@ export function SellerLayout({
                 labels={{ toDark: t("shell.themeToDark"), toLight: t("shell.themeToLight") }}
               />
               <NotificationBell />
-              {can(["rfqs.view"]) && <Link
-                href="/messages"
-                className="u-focus relative grid h-9 w-9 place-items-center rounded-nested text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
-                aria-label={
-                  unreadMessages > 0
-                    ? t("shell.messagesUnread", {
-                        count: unreadMessages > 9 ? "9+" : String(unreadMessages),
-                      })
-                    : t("shell.messages")
-                }
-              >
-                <MessageSquare className="h-5 w-5" aria-hidden="true" />
-                {unreadMessages > 0 && (
-                  // end-/top-, never right-: the count has to sit on the trailing
-                  // corner of the icon in both scripts.
-                  <span
-                    aria-hidden="true"
-                    className="absolute end-1 top-1 grid h-4 min-w-4 place-items-center rounded-pill bg-danger px-1 text-micro font-medium text-danger-foreground"
-                  >
-                    {unreadMessages > 9 ? "9+" : unreadMessages}
-                  </span>
-                )}
-              </Link>}
 
               <div className="relative" ref={accountRef}>
                 <button

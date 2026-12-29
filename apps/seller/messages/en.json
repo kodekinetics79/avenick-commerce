@@ -1072,10 +1072,11 @@
       "REJECTED": "Rejected"
     },
     "inbox": {
-      "metaTitle": "Messages & RFQs",
+      "noDirectMessages": "Direct messages between buyers and suppliers are not available. Buyers reach you with requests for quotation and with support tickets about their orders.",
+      "metaTitle": "RFQ inbox",
       "eyebrow": "Sourcing",
-      "title": "Messages & RFQs",
-      "description": "Requests for quotation from buyers, and the threads those buyers opened with you.",
+      "title": "RFQ inbox",
+      "description": "Requests for quotation from buyers.",
       "headerDateline": "Open requests no supplier has claimed, plus every request assigned to this account",
       "aiDraftReply": "AI draft reply",
       "rfqSectionLabel": "RFQ inbox",
@@ -1097,10 +1098,6 @@
         "headline": "No request for quotation has reached this account.",
         "body": "This inbox holds every open request no supplier has claimed, plus every request assigned to you. Nothing is being withheld and nothing is queued behind a filter — no buyer has submitted one that reaches this account yet.",
         "action": "Review your listings"
-      },
-      "threadsEmpty": {
-        "headline": "No buyer has opened a conversation with you yet.",
-        "body": "Buyer messages and support threads appear here as they are raised."
       },
       "row": {
         "requiredByPassed": "Required-by date passed",
@@ -1913,7 +1910,7 @@
         "orders": "Orders",
         "shipments": "Shipments",
         "returns": "Returns",
-        "inbox": "Inbox",
+        "inbox": "RFQ inbox",
         "submitQuote": "Submit Quote",
         "quoteHistory": "Quote History",
         "payouts": "Payouts",
@@ -1947,8 +1944,6 @@
       "settings": "Settings",
       "performance": "Performance",
       "signOut": "Sign out",
-      "messages": "Messages",
-      "messagesUnread": "Messages ({count} unread)",
       "accountMenu": "Account menu",
       "accountMenuFor": "Account menu for {name}",
       "dismiss": "Dismiss notification",
@@ -2107,10 +2102,6 @@
         "rfqs": {
           "label": "Open RFQs",
           "note": "Awaiting a quote — the first seller to quote is assigned."
-        },
-        "messages": {
-          "label": "Unread messages",
-          "note": "Buyer threads you have not opened."
         },
         "compliance": {
           "label": "Documents in review",

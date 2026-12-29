@@ -5,7 +5,6 @@ import { getTranslations } from "next-intl/server";
 import { Building2, FileText, Lock, Package } from "lucide-react";
 import { isRecordId } from "@avenick/utils";
 import {
-  countSellerUnreadMessages,
   getSellerRfqInvitationAccess,
   getSellerThread,
   markThreadRead,
@@ -72,7 +71,6 @@ export default async function SellerThreadPage(props: { params: Promise<{ id: st
     // badge honest rather than hide the thread.
     await markThreadRead(thread.id, seller.id, userId).catch(() => 0);
   }
-  const unreadElsewhere = await countSellerUnreadMessages(seller.id);
 
   const canQuote = sellerHasPermission({ user: { role: userRole }, membership }, "quotes.submit");
   const rfq = thread.rfq;
@@ -137,7 +135,6 @@ export default async function SellerThreadPage(props: { params: Promise<{ id: st
     <SellerLayout
       sellerName={seller.businessNameEn}
       tier={seller.tier}
-      unreadMessages={unreadElsewhere}
       permissions={membership.permissions}
     >
       <div className="max-w-3xl space-y-block">

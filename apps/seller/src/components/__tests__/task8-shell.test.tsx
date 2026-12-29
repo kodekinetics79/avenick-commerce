@@ -122,6 +122,19 @@ describe("Task 8 capability navigation", () => {
   });
 });
 
+describe("message threads, which nothing can open", () => {
+  it.each([["en", "RFQ inbox"], ["ar", "صندوق طلبات عروض الأسعار"]])(
+    "offers the RFQ inbox only, with no messages button or unread badge (%s)",
+    async (locale, label) => {
+      await render(<SellerLayout permissions={["*"]} performance={null}>Home</SellerLayout>, locale);
+      const links = [...host.querySelectorAll('a[href="/messages"]')];
+      expect(links.length).toBeGreaterThan(0);
+      expect(host.querySelector('.seller-topbar-actions a[href="/messages"]')).toBeNull();
+      expect(host.querySelector('nav a[href="/messages"]')?.textContent).toBe(label);
+    },
+  );
+});
+
 describe("Task 8 notification recovery", () => {
   it("announces loading instead of a false empty inbox while the initial request is pending", async () => {
     fetcher.mockReturnValue(new Promise(() => {}));
