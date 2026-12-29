@@ -25,7 +25,7 @@ export const PATCH = guarded({ auth, roles: ADMIN_ROLES }, async ({ req, params,
   } catch (e) {
     const message = e instanceof Error ? e.message : "Failed to update payout";
     if (/not found/i.test(message)) throw new ApiError(message, 404);
-    if (/cannot move|settlement reference|transfer reference|requires an actor|already settled|bank details|beneficiary/i.test(message)) {
+    if (/cannot move|settlement reference|transfer reference|requires an actor|already settled|bank details|beneficiary|nothing left to pay/i.test(message)) {
       throw new ApiError(message, 409);
     }
     throw e;

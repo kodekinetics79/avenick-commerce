@@ -17,6 +17,11 @@ describe("payout review feedback", () => {
     await expect(startPayoutProcessing("payout")).rejects.toThrow("REDIRECT:/settlements?payoutError=Cannot+move");
     expect(mocks.revalidate).not.toHaveBeenCalled();
   });
+  it("returns a payout emptied by refunds to the review page", async () => {
+    mocks.status.mockRejectedValue(new Error("There is nothing left to pay on this payout, so it cannot be marked paid"));
+    const form = new FormData(); form.set("reference", "BANK-1");
+    await expect(markPayoutPaid("payout", form)).rejects.toThrow("REDIRECT:/settlements?payoutError=There+is+nothing+left+to+pay");
+  });
   it("does not expose unexpected database errors as URL feedback", async () => {
     mocks.status.mockRejectedValue(new Error("database connection failed"));
     await expect(startPayoutProcessing("payout")).rejects.toThrow("database connection failed");

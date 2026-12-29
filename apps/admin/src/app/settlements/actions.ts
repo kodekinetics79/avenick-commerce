@@ -64,7 +64,7 @@ export async function generatePayoutsForPeriod(formData: FormData) {
 /** Keep expected ledger refusals on the review page; unexpected failures still surface. */
 function payoutRefusal(error: unknown): never {
   const message = error instanceof Error ? error.message : "";
-  if (/cannot move|settlement reference|transfer reference|already recorded|bank details|beneficiary|payout not found/i.test(message)) {
+  if (/cannot move|settlement reference|transfer reference|already recorded|bank details|beneficiary|payout not found|nothing left to pay/i.test(message)) {
     redirect(`/settlements?${new URLSearchParams({ payoutError: message })}`);
   }
   throw error;
