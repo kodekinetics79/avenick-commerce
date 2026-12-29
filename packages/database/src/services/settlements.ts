@@ -620,6 +620,47 @@ function payoutAccountChange(payout: {
 }
 
 /**
+ * The refund debt that starting each waiting payout would take off it now: the
+ * population deductReceivablesFromPayout() nets, up to the payout's amount.
+ * `debtShared` marks a debt that another waiting payout of the same seller and
+ * currency draws on too: it comes off once, from whichever is started first.
+ */
+async function debtAtStartByPayout(
+  payouts: Array<{ id: string; sellerId: string; currency: Currency; status: PayoutStatus; amount: Prisma.Decimal }>,
+) {
+  const result = new Map<string, { debtAtStart: Prisma.Decimal; debtShared: boolean }>();
+  const open: PayoutStatus[] = ["PENDING", "FAILED"];
+  const waiting = payouts.filter((payout) => open.includes(payout.status) && payout.amount.gt(0));
+  if (waiting.length === 0) return result;
+
+  const sellerIds = [...new Set(waiting.map((payout) => payout.sellerId))];
+  const [debts, counts] = await Promise.all([
+    db.sellerFinancialAdjustment.groupBy({
+      by: ["sellerId", "currency"],
+      where: { OR: sellerIds.map((sellerId) => committedReceivableWhere(sellerId)) },
+      _sum: { amount: true },
+    }),
+    // Every waiting payout, not only the listed ones: the others may be on another page.
+    db.sellerPayout.groupBy({
+      by: ["sellerId", "currency"],
+      where: { sellerId: { in: sellerIds }, status: { in: open }, amount: { gt: 0 } },
+      _count: { _all: true },
+    }),
+  ]);
+  for (const payout of waiting) {
+    const same = (row: { sellerId: string; currency: Currency }) =>
+      row.sellerId === payout.sellerId && row.currency === payout.currency;
+    const owed = debts.find(same)?._sum.amount?.abs() ?? ZERO;
+    if (owed.lte(0)) continue;
+    result.set(payout.id, {
+      debtAtStart: Prisma.Decimal.min(owed, payout.amount),
+      debtShared: (counts.find(same)?._count._all ?? 0) > 1,
+    });
+  }
+  return result;
+}
+
+/**
  * Everything the settlements screen renders: the real payout rows with their
  * lines, per-currency status totals (never a cross-currency sum), and the
  * accrual a run would claim right now.
@@ -702,6 +743,8 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
     ]),
   );
 
+  const debtByPayout = await debtAtStartByPayout(payouts);
+
   const bySeller: ClaimableAccrualBySeller[] = bySellerRows
     .slice(0, CLAIMABLE_SELLER_LIMIT)
     .map((row) => ({
@@ -743,6 +786,8 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
           ? hasValidPayoutBeneficiary(bankDetails)
           : isPayoutBeneficiarySnapshot(payout.beneficiarySnapshot),
         ...payoutAccountChange(payout),
+        /** What starting the transfer would take off `amount`; zero once it is under way. */
+        ...(debtByPayout.get(payout.id) ?? { debtAtStart: ZERO, debtShared: false }),
         /** Sum of every line on this payout, not just the previewed ones. */
         lineTotals: totalsByPayout.get(payout.id) ?? { gross: ZERO, commission: ZERO, net: ZERO },
         previewLimit: PAYOUT_LINE_PREVIEW,

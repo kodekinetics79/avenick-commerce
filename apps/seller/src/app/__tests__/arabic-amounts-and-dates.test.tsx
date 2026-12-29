@@ -36,6 +36,7 @@ vi.mock("@avenick/database", () => ({
   LISTING_TRAFFIC_WINDOW_DAYS: 30,
   SELLER_SALES_LINE_WHERE: () => ({}),
   sellerOrderStatus: (status: string) => status,
+  isReleasedToSeller: () => true,
   committedReceivableWhere: () => ({}),
   getSellerLineDiscounts: async () => ({ byLine: new Map([["l1", 20]]), byOrder: new Map([["o1", 20]]) }),
   getSellerPayoutStatements: async () => state.payouts,

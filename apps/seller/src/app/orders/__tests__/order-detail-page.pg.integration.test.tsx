@@ -50,11 +50,11 @@ async function makeSeller() {
 }
 
 async function makeOrder(
-  lines: Array<{ seller: Awaited<ReturnType<typeof makeSeller>>; status?: "CONFIRMED" | "SHIPPED" | "RETURNED" }>,
-  extra: { notes?: string; shippingAddress?: Record<string, string> } = {},
+  lines: Array<{ seller: Awaited<ReturnType<typeof makeSeller>>; status?: "CONFIRMED" | "SHIPPED" | "RETURNED" | "CANCELLED" }>,
+  extra: { notes?: string; shippingAddress?: Record<string, string>; status?: "PENDING_PAYMENT" | "CANCELLED" } = {},
 ) {
   const order = await db.order.create({ data: {
-    orderNumber: `${stamp}-${seq++}`, userId: buyerId, type: "B2C", status: "CONFIRMED", paymentStatus: "PAID",
+    orderNumber: `${stamp}-${seq++}`, userId: buyerId, type: "B2C", status: extra.status ?? "CONFIRMED", paymentStatus: extra.status ? "UNPAID" : "PAID",
     currency: "SAR", subtotal: 100 * lines.length, vatAmount: 0, total: 100 * lines.length,
     shippingAddress: extra.shippingAddress ?? { label: "Home", line1: "1 Test Street", city: "Riyadh", country: "SA" },
     notes: extra.notes,
@@ -129,6 +129,25 @@ run("seller order detail page", () => {
     expect(html).toContain(seller.sku);
     expect(html).not.toContain(other.sku);
   });
+
+  it.each(["PENDING_PAYMENT", "CANCELLED", "own lines cancelled"] as const)(
+    "keeps the buyer's address and notes back when the order is not released to the seller (%s)",
+    async (state) => {
+      const seller = await makeSeller();
+      const other = await makeSeller();
+      const lines = state === "own lines cancelled" ? [{ seller, status: "CANCELLED" as const }, { seller: other }] : [{ seller }];
+      const order = await makeOrder(lines, {
+        notes: "Call the site gate before arrival",
+        shippingAddress: { label: "Warehouse 4", line1: "12 Industrial Road", city: "Jubail", country: "SA" },
+        status: state === "own lines cancelled" ? undefined : state,
+      });
+      const html = await render(seller.id, order);
+      for (const value of ["Warehouse 4", "12 Industrial Road", "Jubail", "Call the site gate before arrival"]) {
+        expect(html).not.toContain(value);
+      }
+      expect(html).toContain(en.sellerOps.orderDetail.delivery.notReleased);
+    },
+  );
 
   it("shows nothing about an order that holds none of the seller's lines", async () => {
     const seller = await makeSeller();

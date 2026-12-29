@@ -125,3 +125,45 @@ run("seller shipment creation", () => {
     expect(await db.auditLog.count({ where: { entityType: "Shipment", entityId: shipment.id, action: "UPDATE" } })).toBe(2);
   });
 });
+
+run("seller shipment details after dispatch", () => {
+  async function lateShipment(status: "SHIPPED" | "DELIVERED") {
+    const shipment = await createSellerShipment({ orderId: advancedOrderIds[status]!, sellerId, actorId: ownerId, carrier: "Carrier" });
+    const read = () => db.shipment.findUniqueOrThrow({ where: { id: shipment.id } });
+    const edit = async (carrier: string, trackingNumber: string) => {
+      const now = await read();
+      return updateSellerShipmentDetails({ id: now.id, sellerId, actorId: ownerId, carrier, trackingNumber,
+        expectedCarrier: now.carrier, expectedTrackingNumber: now.trackingNumber, expectedUpdatedAt: now.updatedAt.toISOString() });
+    };
+    return { read, edit };
+  }
+  it("takes a missing tracking number while on the way, and never replaces what was recorded", async () => {
+    const { read, edit } = await lateShipment("SHIPPED");
+    expect(await read()).toMatchObject({ status: "PICKED_UP", trackingNumber: null });
+    await expect(edit("Other carrier", "T-1")).rejects.toThrow(/before pickup/i);
+    await edit("Carrier", "T-1");
+    await expect(edit("Carrier", "T-2")).rejects.toThrow(/before pickup/i);
+    await expect(edit("Carrier", "")).rejects.toThrow(/before pickup/i);
+    expect(await read()).toMatchObject({ status: "PICKED_UP", carrier: "Carrier", trackingNumber: "T-1" });
+  });
+  it("still takes a tracking number when another of the seller's lines was returned", async () => {
+    const product = await db.product.findUniqueOrThrow({ where: { id: productId } });
+    const line = { productId, sellerId, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr, quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED" as const };
+    const order = await db.order.create({ data: { orderNumber: `SH-RET-${stamp}`, userId: buyerId, type: "B2C", status: "CONFIRMED", currency: "AED", subtotal: 200, vatAmount: 10, total: 210, shippingAddress: {}, items: { create: [line, line] } } });
+    advancedOrderIds.PARTLY_RETURNED = order.id;
+    const shipment = await createSellerShipment({ orderId: order.id, sellerId, actorId: ownerId, carrier: "Carrier" });
+    await db.order.update({ where: { id: order.id }, data: { status: "DELIVERED" } });
+    await db.orderItem.updateMany({ where: { orderId: order.id }, data: { status: "DELIVERED" } });
+    const returned = await db.orderItem.findFirstOrThrow({ where: { orderId: order.id } });
+    await db.orderItem.update({ where: { id: returned.id }, data: { status: "RETURNED" } });
+
+    await updateSellerShipmentDetails({ id: shipment.id, sellerId, actorId: ownerId, carrier: "Carrier", trackingNumber: "T-1",
+      expectedCarrier: "Carrier", expectedTrackingNumber: null, expectedUpdatedAt: shipment.updatedAt.toISOString() });
+    expect(await db.shipment.findUniqueOrThrow({ where: { id: shipment.id } })).toMatchObject({ trackingNumber: "T-1" });
+  });
+  it("adds nothing once delivered", async () => {
+    const { read, edit } = await lateShipment("DELIVERED");
+    await expect(edit("Carrier", "T-1")).rejects.toThrow(/before pickup/i);
+    expect(await read()).toMatchObject({ status: "DELIVERED", trackingNumber: null });
+  });
+});

@@ -769,6 +769,7 @@
       "delivery": {
         "heading": "Delivery address",
         "noAddress": "No delivery address was recorded for this order.",
+        "notReleased": "The delivery address and notes are shown only while the order is released to you to fulfil.",
         "notes": "Order notes"
       }
     },
@@ -777,7 +778,7 @@
         "heading": "Create shipment record",
         "description": "This record covers all your items in this order. Partial shipments are not supported. Record pickup, out-for-delivery, and delivery here to update your order and inventory together.",
         "lateHeading": "Add tracking details",
-        "lateDescription": "These items are already marked as shipped. Enter the carrier, the tracking number or both so the buyer can follow the delivery. These details cannot be edited after saving.",
+        "lateDescription": "These items are already marked as shipped. Enter the carrier, the tracking number or both so the buyer can follow the delivery. Saved details cannot be changed; a missing one can be added from Shipments until delivery.",
         "carrier": "Carrier (optional)",
         "tracking": "Tracking number (optional)",
         "submit": "Create shipment",
@@ -785,6 +786,7 @@
         "fulfillPermission": "Recording this event also changes order fulfillment. Ask your account administrator for order fulfillment permission.",
         "viewOrderPermission": "Creating a shipment also requires access to view orders. Ask your account administrator for order-view permission.",
         "edit": "Edit carrier and tracking before pickup",
+        "addMissing": "Add missing carrier or tracking details",
         "save": "Save details",
         "saving": "Saving…",
         "eventTime": "Actual event date and time (UTC)",
@@ -2267,7 +2269,7 @@
         },
         "pendingPayout": {
           "label": "Pending payout",
-          "note": "Payouts recorded and not yet settled."
+          "note": "Payouts not yet paid, less refunds you still owe back."
         },
         "activeListings": {
           "label": "Active listings",

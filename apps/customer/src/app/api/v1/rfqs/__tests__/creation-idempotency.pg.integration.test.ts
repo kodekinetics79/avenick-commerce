@@ -62,5 +62,15 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     expect((await POST(request())).status).toBe(200);
     expect((await POST(request("x".repeat(129)))).status).toBe(400);
   });
-
+  it("refuses a free-text request no supplier would receive, and writes no row", async () => {
+    session.auth.mockResolvedValue({ user: { id: buyers[0] }, authAt: Math.floor(Date.now() / 1000) });
+    const before = await db.rFQRequest.count({ where: { buyerId: buyers[0] } });
+    const response = await POST(new NextRequest("https://customer.test/api/v1/rfqs", { method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "free-text-only" },
+      body: JSON.stringify({ currency: "AED", items: [{ nameEn: "Custom steel bracket", quantity: 5 }] }),
+    }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.message).toMatch(/^No supplier can receive this request/);
+    expect(await db.rFQRequest.count({ where: { buyerId: buyers[0] } })).toBe(before);
+  });
 });

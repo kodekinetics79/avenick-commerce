@@ -387,7 +387,8 @@
       "title": "Supplier settlements",
       "description": "Payouts to sellers net of commission. Generating a run and every status change are audit-logged.",
       "dateline": "Amounts per seller and currency, as accrued · no conversion applied",
-      "nothingLeftToPay": "There is nothing left to pay on this payout, so it cannot be marked paid.",
+      "nothingLeftToPay": "There is nothing left to pay on this payout, so no transfer can be started or recorded.",
+      "debtTakesPayout": "The seller's refund debt takes this whole payout, so no transfer was started. Send nothing for it; any debt left over comes off the seller's next settlement.",
       "status": {
         "PENDING": "Pending",
         "PROCESSING": "Processing",
@@ -408,7 +409,7 @@
         "unpayable": "{value} had nothing payable (orders refunded in full, or less than the refund debt owed)",
         "heldSellers": "{value} held (closed seller account)",
         "heldAccruals": "{count, plural, one {{value} accrual held because the order is cancelled or unpaid} other {{value} accruals held because the order is cancelled or unpaid}}",
-        "pendingNote": " New payouts are PENDING until you record the transfer below.",
+        "pendingNote": " New payouts are PENDING. Start the transfer before sending any money, then record it below.",
         "refused": "{count, plural, one {{value} seller refused: the ledger did not reconcile, so nothing was written for them.} other {{value} sellers refused: the ledger did not reconcile, so nothing was written for them.}}"
       },
       "tiles": {
@@ -470,6 +471,13 @@
       "lineMismatch": "lines total {amount}",
       "receivableDeducted": "{amount} refund debt deducted",
       "record": {
+        "amountToSend": "Amount to send: {amount}",
+        "startFirst": "Start the transfer before sending any money, then send the amount it shows.",
+        "debtAtStart": "Refund debt of {debt} comes off when you start the transfer, leaving {amount} to send. Start the transfer before sending any money.",
+        "debtTakesAll": "Refund debt of {debt} takes this whole payout: send nothing. Starting the transfer records it.",
+        "debtSharedAtStart": "Refund debt shared with other waiting payouts for this seller comes off once. If you start this one first, {debt} comes off, leaving {amount} to send. Start the transfer before sending any money.",
+        "debtSharedTakesAll": "Refund debt shared with other waiting payouts for this seller comes off once. If you start this one first, it takes the whole payout and there is nothing to send. Start the transfer before sending any money.",
+        "nothingToSend": "Nothing to send: refunds and refund debt used up this payout.",
         "viewBankDetails": "View bank details",
         "bankChanged": "Bank details changed on {date}",
         "bankChangedSinceTransfer": "Bank details changed on {date}, after this transfer was started. Confirm with the seller before paying.",
