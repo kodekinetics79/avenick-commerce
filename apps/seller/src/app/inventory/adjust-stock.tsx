@@ -30,7 +30,7 @@ export function AdjustStock({ stockId, currentQty, reservedQty }: { stockId: str
             <option value="OUT">{t("writeOff")}</option>
           </select>
         </label>
-        <Input name="quantity" type="number" min="0" max="10000000" step="1" defaultValue={currentQty} label={t("quantity")} required />
+        <Input name="quantity" type="number" min="0" max="10000000" step="1" label={t("quantity")} required />
       </div>
       <p className="u-meta text-ink-3">{t("reservedNote", { n: String(reservedQty) })}</p>
       {error && <p role="alert" className="u-meta text-danger-ink">{error}</p>}
