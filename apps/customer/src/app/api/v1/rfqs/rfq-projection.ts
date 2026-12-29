@@ -50,6 +50,8 @@ interface RfqRow {
   createdAt: Date;
   items: RfqItemRow[];
   seller: RfqSellerRow | null;
+  acceptedQuoteId?: string | null;
+  supplierQuotes?: NonNullable<Awaited<ReturnType<typeof getRFQForBuyer>>>["supplierQuotes"];
 }
 
 function toRfqItem(item: RfqItemRow): RfqItem {
@@ -72,11 +74,20 @@ function toRfqSeller(seller: RfqSellerRow | null): RfqCard["seller"] {
   // no id, so the app can name the supplier but cannot deep-link to them. That
   // is the service's `select`, not a decision made here — flagged in the report.
   //
-  // Null is the NORMAL state of a freshly submitted RFQ: `submitQuote` is the
-  // only writer of `sellerId`, so nobody is attached until somebody quotes.
+  // Null is the NORMAL state of a freshly submitted RFQ: nobody is attached
+  // until somebody quotes.
   return seller
     ? { businessNameEn: seller.businessNameEn, tier: seller.tier as SellerTier }
     : null;
+}
+
+/**
+ * The supplier quote the request stands on: the accepted one, or the only live
+ * one. An invited RFQ names its supplier there, not on the request.
+ */
+function standingQuote(rfq: RfqRow) {
+  const quotes = rfq.supplierQuotes ?? [];
+  return quotes.find((quote) => quote.id === rfq.acceptedQuoteId) ?? (quotes.length === 1 ? quotes[0]! : null);
 }
 
 function common(rfq: RfqRow, messageCount: number) {
@@ -90,7 +101,7 @@ function common(rfq: RfqRow, messageCount: number) {
     // Not decoration: `decideRFQ` takes this back as `expectedQuoteVersion` and
     // refuses a decision made against a quote the supplier has since revised.
     quoteVersion: rfq.quoteVersion,
-    seller: toRfqSeller(rfq.seller),
+    seller: toRfqSeller(standingQuote(rfq)?.seller ?? rfq.seller),
     requiredBy: rfq.requiredBy ? toTimestamp(rfq.requiredBy) : null,
     createdAt: toTimestamp(rfq.createdAt),
     messageCount,
@@ -108,19 +119,17 @@ export type RfqDetailRow = RfqRow & {
   expiresAt: Date | null;
   updatedAt: Date;
   messageTotal: number;
-  acceptedQuoteId?: string | null;
-  supplierQuotes?: NonNullable<Awaited<ReturnType<typeof getRFQForBuyer>>>["supplierQuotes"];
 };
 
 export function toRfqDetail(rfq: RfqDetailRow): RfqDetail {
   // An invited RFQ holds its price on the supplier quote, not on the request.
-  // With one quote, show what is being decided where the app reads it: the
-  // supplier, and per line the quoted goods, unit price and terms.
-  const only = rfq.supplierQuotes?.length === 1 ? rfq.supplierQuotes[0]! : null;
+  // Show what is being decided where the app reads it: per line the quoted
+  // goods, unit price and terms.
+  const only = standingQuote(rfq);
   const quotedByItem = new Map(only?.items.map((item) => [item.rfqItemId, item]));
   const lineNotes = only && appQuoteLineNotes(rfq.items, only);
   return {
-    ...common(only ? { ...rfq, seller: only.seller } : rfq, rfq.messageTotal),
+    ...common(rfq, rfq.messageTotal),
     items: rfq.items.map((item) => {
       const quoted = quotedByItem.get(item.id);
       return toRfqItem({

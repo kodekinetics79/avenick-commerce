@@ -11,6 +11,7 @@ vi.mock("@avenick/auth/rate-limit", async (original) => ({
 }));
 
 import { GET } from "../[id]/route";
+import { GET as GET_LIST } from "../route";
 import { POST } from "../[id]/decision/route";
 
 /**
@@ -62,6 +63,10 @@ run("personal invited RFQ decided without a quote id", () => {
     const response = await GET(new NextRequest(url(id)), { params: Promise.resolve({ id }) });
     return (await response.json()).data;
   }
+  async function listed(id: string) {
+    const response = await GET_LIST(new NextRequest("https://customer.test/api/v1/rfqs"));
+    return (await response.json()).data.find((row: { id: string }) => row.id === id);
+  }
   async function decide(id: string, decision: "ACCEPTED" | "REJECTED", expectedQuoteVersion: number) {
     const response = await POST(new NextRequest(url(id, "/decision"), {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision, expectedQuoteVersion }),
@@ -83,6 +88,24 @@ run("personal invited RFQ decided without a quote id", () => {
     expect([retried.status, retried.body.data?.status]).toEqual([200, "ACCEPTED"]);
     expect(await db.rFQQuote.findUnique({ where: { id: submitted.id } })).toMatchObject({ status: "ACCEPTED", acceptedById: buyerId });
     expect(await db.auditLog.count({ where: { entityType: "RFQQuote", entityId: submitted.id, action: "APPROVE" } })).toBe(1);
+  });
+
+  it("names the supplier on the list card once quoted and after accepting", async () => {
+    const rfq = await request(0);
+    expect((await listed(rfq.id)).seller).toBeNull();
+    await quote(rfq, 0, 10, "list");
+    expect(await listed(rfq.id)).toMatchObject({ status: "QUOTED", totalQuoted: 21, seller: { businessNameEn: sellers[0]!.name } });
+    expect((await decide(rfq.id, "ACCEPTED", 1)).status).toBe(200);
+    expect(await listed(rfq.id)).toMatchObject({ status: "ACCEPTED", seller: { businessNameEn: sellers[0]!.name } });
+  });
+
+  it("names no supplier while two quotes are live, then the one accepted", async () => {
+    const rfq = await request(0, 1);
+    await quote(rfq, 0, 10, "list-two-a");
+    const second = await quote(rfq, 1, 10, "list-two-b");
+    expect((await listed(rfq.id)).seller).toBeNull();
+    await acceptPersonalSupplierQuote({ rfqId: rfq.id, quoteId: second.id, buyerId, expectedFingerprint: second.commercialFingerprint });
+    expect((await listed(rfq.id)).seller).toMatchObject({ businessNameEn: sellers[1]!.name });
   });
 
   it("refuses a decision on a price the supplier has since revised", async () => {
