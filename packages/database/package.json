@@ -8,6 +8,7 @@
     "./verification-basis": "./src/services/verification-basis.ts",
     "./pilot-catalog": "./src/services/pilot-catalog.ts",
     "./seller-visibility": "./src/services/seller-visibility.ts",
+    "./rfq-app-quote": "./src/services/rfq-app-quote.ts",
     "./testing": "./src/testing/integration-db.ts"
   },
   "prisma": {

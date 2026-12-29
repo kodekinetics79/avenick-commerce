@@ -3,6 +3,7 @@ import { Prisma, type RFQStatus } from "@prisma/client";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
 import { db, AuditAction, type Currency } from "../index";
+import { appQuoteLineNotes } from "./rfq-app-quote";
 import {
   assertRequiredVariantSelection,
   lockCompanyApprovalRows,
@@ -32,6 +33,8 @@ export interface CreateRFQInput {
   creationKey?: string;
   /** Personal buyer invitation only; never combine with company scope. */
   inviteSellerIds?: string[];
+  /** Refuse a personal RFQ that would reach no supplier; nobody can route it later. */
+  requireSupplier?: boolean;
   responseDueAt?: Date;
   awardByAt?: Date;
   currency?: Currency;
@@ -96,7 +99,7 @@ export async function createRFQ(input: CreateRFQInput) {
       }
       // Replays do not revalidate elapsed deadlines or mutable catalogue facts.
       validateInvitedRFQRequirements({ ...input, responseDueAt, awardByAt });
-      const sellers = await tx.sellerProfile.findMany({
+      let sellers = await tx.sellerProfile.findMany({
         where: { ...PERSONAL_RFQ_PUBLIC_SELLER, id: { in: sellerIds } },
         select: { id: true, userId: true },
       });
@@ -106,6 +109,19 @@ export async function createRFQ(input: CreateRFQInput) {
         id: { in: productIds }, status: "ACTIVE", deletedAt: null, isPubliclyDiscoverable: true,
         seller: PUBLIC_CATALOG_SELLER,
       } }) !== productIds.length) throw new Error("Referenced RFQ products must be active in the public marketplace");
+      // No list sent: the sellers of the product lines are who can answer.
+      if (input.inviteSellerIds === undefined) {
+        if (productIds.length) {
+          sellers = await tx.sellerProfile.findMany({
+            where: { AND: [PERSONAL_RFQ_PUBLIC_SELLER, { products: { some: { id: { in: productIds } } } }] },
+            select: { id: true, userId: true },
+          });
+        }
+        if (sellers.length > 3) throw new Error("This request covers products from more than 3 suppliers. Send a separate request for each supplier.");
+        if (!sellers.length && input.requireSupplier) {
+          throw new Error("No supplier can receive this request. Ask for a quote from a product page so it reaches the supplier who sells it.");
+        }
+      }
       const rfq = await tx.rFQRequest.create({
         data: {
           rfqNumber: generateRfqNumber(), buyerId: input.buyerId, companyId: null, isPersonal: true,
@@ -113,13 +129,13 @@ export async function createRFQ(input: CreateRFQInput) {
           status: "SUBMITTED", currency: input.currency ?? "AED", notes: input.notes?.trim() || null,
           responseDueAt, awardByAt, expiresAt: awardByAt, requiredBy: input.requiredBy,
           items: { create: input.items.map((item) => ({ ...item, nameEn: item.nameEn.trim(), notes: item.notes?.trim() || null })) },
-          invitations: { create: sellerIds.map((sellerId) => ({ sellerId, invitedById: input.buyerId, isBuyerInitiated: true })) },
+          invitations: { create: sellers.map((seller) => ({ sellerId: seller.id, invitedById: input.buyerId, isBuyerInitiated: true })) },
         },
         include: { items: true },
       });
       await tx.auditLog.create({ data: {
         actorId: input.buyerId, entityType: "RFQRequest", entityId: rfq.id, action: AuditAction.CREATE,
-        after: { status: rfq.status, isBuyerInitiated: true, invitationCount: sellerIds.length },
+        after: { status: rfq.status, isBuyerInitiated: true, invitationCount: sellers.length },
       } });
       await tx.notification.createMany({ data: sellers.map((seller) => ({
         userId: seller.userId, type: "RFQ" as const, titleEn: "New personal RFQ invitation",
@@ -268,6 +284,86 @@ export async function getRFQForBuyer(opts: { rfqId: string; buyerId: string; com
   };
 }
 
+const EXPLICIT_AWARD_REQUIRED = "An explicit supplier quote award is required for an invited RFQ";
+const PORTAL_ONLY_QUOTE = "This quote has details the app cannot show. Open it in the buyer portal to review and accept it.";
+
+/**
+ * After a conflict the app offers Accept again while its lines still show the
+ * older quote; only the total is refreshed. So a revised quote is acceptable
+ * there only if price is all that moved, and the total shows that it did.
+ */
+async function assertAppCanShow(tx: Prisma.TransactionClient, rfqId: string, quoteId: string) {
+  const { items: requested } = await tx.rFQRequest.findUniqueOrThrow({ where: { id: rfqId }, include: { items: true } });
+  const quotes = await tx.rFQQuote.findMany({ where: { rfqId, status: { not: "DRAFT" } }, include: { items: true } });
+  const quote = quotes.find((candidate) => candidate.id === quoteId)!;
+  const goodsAndTerms = (q: typeof quote) => JSON.stringify([q.leadTimeDays, q.paymentTermsDays, q.notes,
+    q.items.map((item) => [item.rfqItemId, item.productId, item.variantId, item.sku, item.nameEn].join("|")).sort()]);
+  const unitPrices = (q: typeof quote) => JSON.stringify(q.items.map((item) => `${item.rfqItemId}|${item.unitPrice}`).sort());
+  const unseenChange = quotes.some((earlier) => goodsAndTerms(earlier) !== goodsAndTerms(quote)
+    || (earlier.total.equals(quote.total) && unitPrices(earlier) !== unitPrices(quote)));
+  if (unseenChange || !appQuoteLineNotes(requested, quote)) throw new Error(PORTAL_ONLY_QUOTE);
+}
+
+/**
+ * A personal decision that names no quote, which is all the mobile app sends.
+ * With one open supplier quote it can only mean that quote.
+ */
+async function decidePersonalInvitedRfq(tx: Prisma.TransactionClient, input: {
+  rfqId: string; buyerId: string; decision: "ACCEPTED" | "REJECTED"; expectedQuoteVersion: number;
+}) {
+  // The lock submitSupplierQuote and awards take: no quote arrives between these checks and the decision.
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`rfq-award:${input.rfqId}`}))`);
+  const rfq = await tx.rFQRequest.findUniqueOrThrow({
+    where: { id: input.rfqId },
+    select: { rfqNumber: true, status: true, quoteVersion: true, acceptedQuoteId: true },
+  });
+  const sameVersion = rfq.quoteVersion === input.expectedQuoteVersion;
+  if (input.decision === "ACCEPTED" && rfq.acceptedQuoteId && sameVersion) {
+    // A retry of this call only if the app could have made it, with one live quote on the request.
+    const live = await tx.rFQQuote.count({ where: { rfqId: input.rfqId, status: { in: ["SUBMITTED", "ACCEPTED", "REJECTED"] } } });
+    if (live !== 1) throw new Error("Another supplier quote has already been accepted");
+    return;
+  }
+  if (!["QUOTED", "NEGOTIATING"].includes(rfq.status)) {
+    throw new Error("Only quoted RFQs can be accepted or rejected");
+  }
+  if (!sameVersion) throw new Error("Quote changed since it was viewed; review the latest quote before deciding");
+
+  const open = await tx.rFQQuote.findMany({
+    where: { rfqId: input.rfqId, status: "SUBMITTED" },
+    select: { id: true, sellerId: true, commercialFingerprint: true, seller: { select: { userId: true } } },
+    take: 2,
+  });
+  if (open.length > 1) {
+    throw new Error("This request has quotes from more than one supplier. Open it in the buyer portal to compare them and accept one.");
+  }
+  const quote = open[0];
+  if (!quote) throw new Error(EXPLICIT_AWARD_REQUIRED);
+
+  if (input.decision === "ACCEPTED") {
+    await assertAppCanShow(tx, input.rfqId, quote.id);
+    await awardPersonalQuote(tx, {
+      rfqId: input.rfqId, quoteId: quote.id, buyerId: input.buyerId, expectedFingerprint: quote.commercialFingerprint,
+    });
+    return;
+  }
+
+  await tx.rFQQuote.update({ where: { id: quote.id }, data: { status: "REJECTED" } });
+  await tx.rFQRequest.update({ where: { id: input.rfqId }, data: { status: "REJECTED" } });
+  await tx.rFQSupplierInvitation.updateMany({
+    where: { rfqId: input.rfqId, status: { in: ["INVITED", "VIEWED", "QUOTED"] } },
+    data: { status: "CLOSED", closedAt: new Date() },
+  });
+  await tx.auditLog.create({ data: {
+    actorId: input.buyerId, sellerId: quote.sellerId, entityType: "RFQQuote", entityId: quote.id, action: AuditAction.REJECT,
+    before: { status: "SUBMITTED" }, after: { status: "REJECTED", rfqId: input.rfqId, personal: true },
+  } });
+  await tx.notification.create({ data: {
+    userId: quote.seller.userId, type: "RFQ", titleEn: "Personal quote declined", bodyEn: `${rfq.rfqNumber} has been declined.`,
+    data: { rfqId: input.rfqId, quoteId: quote.id },
+  } });
+}
+
 /** Buyer decision on a quoted RFQ. */
 export async function decideRFQ(opts: {
   rfqId: string;
@@ -291,9 +387,13 @@ export async function decideRFQ(opts: {
       select: { id: true, status: true, quoteVersion: true, totalQuoted: true, invitations: { take: 1, select: { id: true } } },
     });
     if (!rfq) throw new Error("RFQ not found");
-    // Invited RFQs must select an immutable supplier revision. Company awards
-    // create a PO; personal awards never do. Legacy decisions represent neither.
-    if (rfq.invitations.length) throw new Error("An explicit supplier quote award is required for an invited RFQ");
+    // Invited RFQs decide on an immutable supplier revision. A company award
+    // creates a PO, so it must name the quote and go through acceptSupplierQuote.
+    if (rfq.invitations.length) {
+      if (opts.companyId) throw new Error(EXPLICIT_AWARD_REQUIRED);
+      await decidePersonalInvitedRfq(tx, opts);
+      return tx.rFQRequest.findUniqueOrThrow({ where: { id: rfq.id } });
+    }
     if (!["QUOTED", "NEGOTIATING"].includes(rfq.status)) {
       throw new Error("Only quoted RFQs can be accepted or rejected");
     }
@@ -1029,30 +1129,37 @@ export async function acceptPersonalSupplierQuote(input: {
   if (!/^[a-f0-9]{64}$/i.test(input.expectedFingerprint)) throw new Error("Expected quote fingerprint is required");
   return db.$transaction(async (tx) => {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`rfq-award:${input.rfqId}`}))`);
-    const quote = await tx.rFQQuote.findFirst({
-      where: { id: input.quoteId, rfqId: input.rfqId, rfq: { buyerId: input.buyerId, companyId: null, creationKey: null, isPersonal: true },
-        invitation: { isBuyerInitiated: true, invitedById: input.buyerId } },
-      include: { items: true, seller: true, invitation: true, rfq: { include: { items: true } } },
-    });
-    if (!quote) throw new Error("Supplier quote not found");
-    assertMatchingIdempotencyFingerprint(quote.commercialFingerprint, input.expectedFingerprint);
-    if (quote.rfq.acceptedQuoteId) {
-      if (quote.rfq.acceptedQuoteId !== quote.id) throw new Error("Another supplier quote has already been accepted");
-      return quote;
-    }
-    const now = await validateSupplierAward(tx, quote);
-    const accepted = await tx.rFQQuote.update({ where: { id: quote.id },
-      data: { status: "ACCEPTED", acceptedById: input.buyerId, acceptedAt: now }, include: { items: true } });
-    await tx.rFQRequest.update({ where: { id: input.rfqId }, data: { status: "ACCEPTED", acceptedQuoteId: quote.id } });
-    await tx.rFQQuote.updateMany({ where: { rfqId: input.rfqId, id: { not: quote.id }, status: "SUBMITTED" }, data: { status: "REJECTED" } });
-    await tx.rFQSupplierInvitation.updateMany({ where: { rfqId: input.rfqId, status: { in: ["INVITED", "VIEWED", "QUOTED"] } }, data: { status: "CLOSED", closedAt: now } });
-    await tx.auditLog.create({ data: {
-      actorId: input.buyerId, sellerId: quote.sellerId, entityType: "RFQQuote", entityId: quote.id, action: AuditAction.APPROVE,
-      before: { status: quote.status }, after: { status: "ACCEPTED", rfqId: input.rfqId, commercialFingerprint: quote.commercialFingerprint, personal: true },
-    } });
-    await tx.notification.createMany({ data: [input.buyerId, quote.seller.userId].map((userId) => ({
-      userId, type: "RFQ" as const, titleEn: "Personal quote accepted", bodyEn: `${quote.rfq.rfqNumber} has been accepted.`, data: { rfqId: input.rfqId, quoteId: quote.id },
-    })) });
-    return accepted;
+    return awardPersonalQuote(tx, input);
   });
+}
+
+/** The personal award itself. The caller holds the `rfq-award:` lock. */
+async function awardPersonalQuote(tx: Prisma.TransactionClient, input: {
+  rfqId: string; quoteId: string; buyerId: string; expectedFingerprint: string;
+}) {
+  const quote = await tx.rFQQuote.findFirst({
+    where: { id: input.quoteId, rfqId: input.rfqId, rfq: { buyerId: input.buyerId, companyId: null, creationKey: null, isPersonal: true },
+      invitation: { isBuyerInitiated: true, invitedById: input.buyerId } },
+    include: { items: true, seller: true, invitation: true, rfq: { include: { items: true } } },
+  });
+  if (!quote) throw new Error("Supplier quote not found");
+  assertMatchingIdempotencyFingerprint(quote.commercialFingerprint, input.expectedFingerprint);
+  if (quote.rfq.acceptedQuoteId) {
+    if (quote.rfq.acceptedQuoteId !== quote.id) throw new Error("Another supplier quote has already been accepted");
+    return quote;
+  }
+  const now = await validateSupplierAward(tx, quote);
+  const accepted = await tx.rFQQuote.update({ where: { id: quote.id },
+    data: { status: "ACCEPTED", acceptedById: input.buyerId, acceptedAt: now }, include: { items: true } });
+  await tx.rFQRequest.update({ where: { id: input.rfqId }, data: { status: "ACCEPTED", acceptedQuoteId: quote.id } });
+  await tx.rFQQuote.updateMany({ where: { rfqId: input.rfqId, id: { not: quote.id }, status: "SUBMITTED" }, data: { status: "REJECTED" } });
+  await tx.rFQSupplierInvitation.updateMany({ where: { rfqId: input.rfqId, status: { in: ["INVITED", "VIEWED", "QUOTED"] } }, data: { status: "CLOSED", closedAt: now } });
+  await tx.auditLog.create({ data: {
+    actorId: input.buyerId, sellerId: quote.sellerId, entityType: "RFQQuote", entityId: quote.id, action: AuditAction.APPROVE,
+    before: { status: quote.status }, after: { status: "ACCEPTED", rfqId: input.rfqId, commercialFingerprint: quote.commercialFingerprint, personal: true },
+  } });
+  await tx.notification.createMany({ data: [input.buyerId, quote.seller.userId].map((userId) => ({
+    userId, type: "RFQ" as const, titleEn: "Personal quote accepted", bodyEn: `${quote.rfq.rfqNumber} has been accepted.`, data: { rfqId: input.rfqId, quoteId: quote.id },
+  })) });
+  return accepted;
 }

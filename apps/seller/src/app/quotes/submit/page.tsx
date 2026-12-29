@@ -92,6 +92,7 @@ type ProductOption = {
   sku: string;
   nameEn: string;
   variants: Array<{ id: string; sku: string; nameEn: string }>;
+  vatRate: number | null;
 };
 
 function canSubmit(invitation: InvitationRow) {
@@ -127,14 +128,14 @@ export default async function SubmitQuotePage(props: PageProps) {
 
   if (searchParams.rfq) {
     if (!RECORD_ID.test(searchParams.rfq)) notFound();
-    let data: { invitation: InvitationRow; products: ProductOption[] };
+    let data: { invitation: InvitationRow; products: ProductOption[]; defaultVatRate: number | null };
     try {
       data = await fetchSellerBackend(`/api/seller/rfqs/${encodeURIComponent(searchParams.rfq)}`);
     } catch (error) {
       if (error instanceof Error && /RFQ not found/i.test(error.message)) notFound();
       throw error;
     }
-    const { invitation, products } = data;
+    const { invitation, products, defaultVatRate } = data;
     const rfq = invitation.rfq;
     const latestQuote = invitation.quotes[0] ?? null;
     const buyerLabel = rfq.company?.nameEn ?? t("common.individualBuyer");
@@ -279,6 +280,7 @@ export default async function SubmitQuotePage(props: PageProps) {
               products={products}
               latestQuote={latestQuote}
               defaultValidUntil={defaultValidity(invitation)}
+              defaultVatRate={defaultVatRate}
             />
           )}
         </div>

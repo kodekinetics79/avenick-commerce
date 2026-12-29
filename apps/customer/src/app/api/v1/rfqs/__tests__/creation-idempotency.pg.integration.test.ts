@@ -11,7 +11,8 @@ vi.mock("@avenick/auth/rate-limit", async (original) => ({
 }));
 import { POST } from "../route";
 const buyers: string[] = [];
-const body = { currency: "AED", items: [{ nameEn: "Cement", quantity: 2 }] };
+// A line with a product, so the request has a supplier; one with none is refused.
+const body = { currency: "AED", items: [{ productId: "", quantity: 2 }] };
 const post = (data: unknown = body) => POST(new NextRequest("https://customer.test/api/v1/rfqs", {
   method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": "shared-retry" }, body: JSON.stringify(data),
 }));
@@ -20,11 +21,17 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     for (let i = 0; i < 2; i++) buyers.push((await db.user.create({ data: {
       email: `rfq-post-${crypto.randomUUID()}@example.test`, firstName: "Retry", lastName: "Buyer", role: "CONSUMER", status: "ACTIVE",
     } })).id);
+    const stamp = crypto.randomUUID();
+    const owner = await db.user.create({ data: { email: `rfq-post-owner-${stamp}@example.test`, firstName: "Retry", lastName: "Seller", role: "SELLER_OWNER", status: "ACTIVE" } });
+    const seller = await db.sellerProfile.create({ data: { userId: owner.id, businessNameEn: stamp, crNumber: stamp, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
+    const category = await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: stamp, isActive: true } });
+    body.items[0]!.productId = (await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: stamp, slug: stamp, nameEn: "Cement", nameAr: "أسمنت", status: "ACTIVE", isPubliclyDiscoverable: true, isB2BEnabled: true } })).id;
     session.auth.mockResolvedValue({ user: { id: buyers[0] }, authAt: Math.floor(Date.now() / 1000) });
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
     await db.auditLog.deleteMany({ where: { actorId: { in: buyers } } });
+    await db.rFQSupplierInvitation.deleteMany({ where: { rfq: { buyerId: { in: buyers } } } });
     await db.rFQRequest.deleteMany({ where: { buyerId: { in: buyers } } });
     await db.user.deleteMany({ where: { id: { in: buyers } } });
   });
