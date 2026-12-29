@@ -964,7 +964,7 @@
     "reports": {
       "eyebrow": "Reporting",
       "title": "Reports",
-      "description": "Seller-scoped sales, inventory, returns, tax invoice and payout records.",
+      "description": "Seller-scoped sales, inventory, returns, invoice draft and payout records.",
       "dateline": "Computed from this seller organization only · downloads are the rows available to this account",
       "kpi": {
         "sales": "Seller-line sales",
@@ -983,8 +983,8 @@
         "inventoryBody": "On-hand, reserved and available stock by warehouse.",
         "returns": "Returns report",
         "returnsBody": "Returns with refund values and current lifecycle state.",
-        "invoices": "Tax invoice report",
-        "invoicesBody": "ZATCA invoice records and submission states.",
+        "invoices": "Invoice draft report",
+        "invoicesBody": "Draft invoice records. E-invoicing is not connected; these are not tax invoices.",
         "payouts": "Payout report",
         "payoutsBody": "Settlement periods, gross, commission and net payout."
       },
@@ -1072,10 +1072,11 @@
       "REJECTED": "Rejected"
     },
     "inbox": {
-      "metaTitle": "Messages & RFQs",
+      "noDirectMessages": "Direct messages between buyers and suppliers are not available. Buyers reach you with requests for quotation and with support tickets about their orders.",
+      "metaTitle": "RFQ inbox",
       "eyebrow": "Sourcing",
-      "title": "Messages & RFQs",
-      "description": "Requests for quotation from buyers, and the threads those buyers opened with you.",
+      "title": "RFQ inbox",
+      "description": "Requests for quotation from buyers.",
       "headerDateline": "Open requests no supplier has claimed, plus every request assigned to this account",
       "aiDraftReply": "AI draft reply",
       "rfqSectionLabel": "RFQ inbox",
@@ -1097,10 +1098,6 @@
         "headline": "No request for quotation has reached this account.",
         "body": "This inbox holds every open request no supplier has claimed, plus every request assigned to you. Nothing is being withheld and nothing is queued behind a filter — no buyer has submitted one that reaches this account yet.",
         "action": "Review your listings"
-      },
-      "threadsEmpty": {
-        "headline": "No buyer has opened a conversation with you yet.",
-        "body": "Buyer messages and support threads appear here as they are raised."
       },
       "row": {
         "requiredByPassed": "Required-by date passed",
@@ -1722,7 +1719,7 @@
       "metaTitle": "Support tickets",
       "eyebrow": "Support",
       "title": "Support tickets",
-      "description": "Every support ticket recorded against your account, most recent first.",
+      "description": "Every support ticket on your account, including buyers' order tickets, most recent first.",
       "dateline": "Read from your own support records · a ticket appears here as soon as it exists",
       "capped": "The {shown} most recent of {total} tickets on this account · counts describe the rows listed here",
       "created": "Support ticket {ticket} created.",
@@ -1737,7 +1734,7 @@
       "listedNote": "Rows shown on this page.",
       "groups": {
         "open": "Waiting on the platform",
-        "openNote": "Open and in-progress tickets you have raised.",
+        "openNote": "Open and in-progress tickets, yours and your buyers'.",
         "settled": "Resolved and closed",
         "settledNote": "Tickets the platform has finished with."
       },
@@ -1757,6 +1754,7 @@
       "emptyHeadline": "No support ticket has been raised for this seller.",
       "emptyBody": "Open a ticket with the platform when an order, payment, listing or compliance issue needs investigation. A staff member with support write access can add replies; every ticket and reply is seller-scoped and audit logged.",
       "latest": "Latest {shown} of {total} messages.",
+      "buyerTicket": "Filed by a buyer about their order. The buyer can read your replies.",
       "conversation": "Support conversation",
       "platform": "Platform",
       "seller": "Seller",
@@ -1765,17 +1763,29 @@
       "contact": "Contact admin"
     },
     "invoices": {
-      "metaTitle": "Invoices",
+      "metaTitle": "Invoice drafts",
       "eyebrow": "Finance",
-      "title": "Invoices",
-      "description": "Seller-scoped drafts and ZATCA-accepted tax invoices for your order lines.",
-      "dateline": "Your legal-supplier slice only · accepted means reported or cleared by ZATCA · totals are never converted · the hundred newest records",
+      "title": "Invoice drafts",
+      "description": "Draft records of your order lines on paid orders.",
+      "notConnected": "E-invoicing is not connected. These records are drafts, not tax invoices.",
+      "issueYourself": "If you are VAT-registered, issue the tax invoice to your buyer from your own invoicing system.",
+      "einvoicing": "E-invoicing",
+      "status": {
+        "DRAFT": "Draft",
+        "READY": "Ready to submit",
+        "SUBMITTING": "Submitting",
+        "REPORTED": "Reported",
+        "CLEARED": "Cleared",
+        "REJECTED": "Rejected",
+        "FAILED": "Failed"
+      },
+      "dateline": "Your legal-supplier slice only · totals are never converted · the hundred newest records",
       "accepted": "Accepted tax invoices",
       "acceptedNote": "{rows} invoices reported or cleared by ZATCA.",
-      "unpaid": "Not yet accepted",
-      "unpaidNote": "{rows} draft, ready, rejected or failed invoices.",
-      "tableDateline": "Issued newest first · VAT and total are your lines only",
-      "footer": "{rows} invoices · amounts are your lines on each order, in the invoice currency",
+      "unpaid": "Draft records",
+      "unpaidNote": "{rows} records not accepted by ZATCA.",
+      "tableDateline": "Newest first · VAT and total are your lines only",
+      "footer": "{rows} records · amounts are your lines on each order, in the order currency",
       "invoice": "Invoice",
       "order": "Order",
       "buyer": "Buyer",
@@ -1788,10 +1798,10 @@
       "noFile": "No file",
       "fileFor": " for invoice {invoice}",
       "emptyEyebrow": "Nothing recorded",
-      "emptyHeadline": "No tax invoice has been recorded against your orders.",
-      "emptyBody": "Invoices are written by the platform against orders that contain your lines. None exists yet, and nothing on this account is waiting to be issued.",
+      "emptyHeadline": "No draft invoice has been recorded against your orders.",
+      "emptyBody": "The platform writes a draft record when an order with your lines is paid. A draft is not a tax invoice.",
       "openOrders": "Open your orders",
-      "currencyNote": "A tax invoice carries the order currency. Where this account has invoiced in more than one, the figures above are listed per currency rather than added together — a cross-currency sum is a number that exists in no ledger."
+      "currencyNote": "Each record carries the order currency. Where there is more than one, the figures above are listed per currency and never added together."
     },
     "commission": {
       "metaTitle": "Commission",
@@ -1912,7 +1922,7 @@
         "orders": "Orders",
         "shipments": "Shipments",
         "returns": "Returns",
-        "inbox": "Inbox",
+        "inbox": "RFQ inbox",
         "submitQuote": "Submit Quote",
         "quoteHistory": "Quote History",
         "payouts": "Payouts",
@@ -1946,8 +1956,6 @@
       "settings": "Settings",
       "performance": "Performance",
       "signOut": "Sign out",
-      "messages": "Messages",
-      "messagesUnread": "Messages ({count} unread)",
       "accountMenu": "Account menu",
       "accountMenuFor": "Account menu for {name}",
       "dismiss": "Dismiss notification",
@@ -2106,10 +2114,6 @@
         "rfqs": {
           "label": "Open RFQs",
           "note": "Awaiting a quote — the first seller to quote is assigned."
-        },
-        "messages": {
-          "label": "Unread messages",
-          "note": "Buyer threads you have not opened."
         },
         "compliance": {
           "label": "Documents in review",

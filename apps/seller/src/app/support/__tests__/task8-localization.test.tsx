@@ -94,4 +94,15 @@ describe("Task 8 Seller-owned support localization", () => {
     );
     expect(html).not.toMatch(/>Open<|>High priority<|>raised</);
   });
+  it("marks a buyer's ticket and says the buyer reads the replies", async () => {
+    const row = (id: string, fromBuyer: boolean) => ({
+      id, ticketNumber: id, subject: id, description: null, status: "OPEN", priority: "NORMAL",
+      orderRef: null, createdAt: new Date("2026-01-02T00:00:00Z"), replyTotal: 0, replies: [], fromBuyer,
+    });
+    mocks.context.mockResolvedValue({ seller, membership: { permissions: ["support.view"] } });
+    mocks.tickets.mockResolvedValue({ tickets: [row("SUP-B", true), row("SUP-S", false)], total: 2, open: 2 });
+    const html = await render(await TicketsPage({ searchParams: Promise.resolve({}) }));
+    expect(ar.sellerRelations.support.buyerTicket).toBeTruthy();
+    expect(html.split(ar.sellerRelations.support.buyerTicket)).toHaveLength(2);
+  });
 });

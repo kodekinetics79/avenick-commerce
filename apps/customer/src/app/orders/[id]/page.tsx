@@ -30,6 +30,7 @@ import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { db } from "@avenick/database";
 import { cn, formatCurrency, isRecordId } from "@avenick/utils";
 import { copyFrom, MoneyRow, Receipt } from "../../cart/_money-path";
+import { TaxInvoiceReferences } from "./tax-invoice-references";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { readableOrderScope } from "@/lib/order-access";
 
@@ -584,20 +585,10 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </Surface>
 
             {/* Actions */}
-            {order.taxInvoices.some((invoice) => invoice.invoiceNo) && (
-              <Surface rung={2} className="p-5">
-                <h2 className="u-h3 text-ink-1">
-                  {locale === "ar" ? "مراجع الفواتير الضريبية" : "Tax invoice references"}
-                </h2>
-                <ul className="mt-3 space-y-2">
-                  {order.taxInvoices.filter((invoice) => invoice.invoiceNo).map((invoice) => (
-                    <li key={invoice.id} className="u-mono u-ui break-all text-ink-1" dir="ltr">
-                      {invoice.invoiceNo}
-                    </li>
-                  ))}
-                </ul>
-              </Surface>
-            )}
+            <TaxInvoiceReferences
+              locale={locale}
+              numbers={order.taxInvoices.flatMap((invoice) => invoice.invoiceNo ?? [])}
+            />
             <div className="flex flex-col gap-3">
               {isDelivered && (
                 <Button asChild variant="secondary">

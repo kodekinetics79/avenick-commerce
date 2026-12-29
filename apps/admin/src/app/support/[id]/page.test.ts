@@ -3,10 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import en from "../../../../messages/en.json";
 import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), ticket: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), ticket: vi.fn(), withheld: vi.fn() }));
 vi.stubGlobal("React", React);
 vi.mock("@/lib/auth", () => ({ requireAdminSession: mocks.auth }));
-vi.mock("@avenick/database", () => ({ getSupportTicket: mocks.ticket }));
+vi.mock("@avenick/database", () => ({ getSupportTicket: mocks.ticket, listWithheldSupportTicketIds: mocks.withheld }));
 vi.mock("@/components/layout/admin-layout", () => ({ AdminLayout: "main" }));
 vi.mock("../actions", () => ({ replyToSupportTicket: vi.fn(), setTicketStatus: vi.fn() }));
 vi.mock("@avenick/ui", () => ({ Button: "button", CellGrid: "div", Dateline: "p", Eyebrow: "p", FieldWell: "div", PageHeader: "header", Stat: "div", StatusPill: "span", Surface: "section", Textarea: "textarea" }));
@@ -36,5 +36,21 @@ describe("support reply feedback", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("between 1 and 5,000 characters");
     expect(html).not.toContain("Your reply is recorded");
+  });
+});
+
+describe("who else reads the ticket", () => {
+  const render = async (sellerId: string | null, withheld: string[]) => {
+    const base = await mocks.ticket();
+    mocks.ticket.mockResolvedValue({ ...base, sellerId, seller: sellerId ? { businessNameEn: "Acme Supply" } : null });
+    mocks.withheld.mockResolvedValue(withheld);
+    return renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "ticket" }), searchParams: Promise.resolve({}) }));
+  };
+  it("warns the admin that the supplier reads the replies", async () => {
+    expect(await render("seller", [])).toContain("Visible to Acme Supply");
+  });
+  it("says no supplier reads a platform-only ticket, including one withheld from its supplier", async () => {
+    expect(await render(null, [])).toContain("Not visible to any supplier");
+    expect(await render("seller", ["ticket"])).toContain("Not visible to any supplier");
   });
 });

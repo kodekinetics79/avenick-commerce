@@ -15,6 +15,7 @@ import {
   PageHeader,
   Stat,
   StatusPill,
+  Surface,
 } from "@avenick/ui";
 import { CheckCircle, Clock, Download, FileText } from "lucide-react";
 
@@ -106,19 +107,28 @@ export default async function InvoicesPage() {
           dateline={t("dateline")}
         />
 
+        {/* Nothing signs or submits to ZATCA (docs/zatca-einvoicing.md), so every
+            record the platform writes is a draft. Said before any figure. */}
+        <Surface tone="warning" className="space-y-1 p-4" role="note">
+          <p className="u-ui max-w-prose font-medium text-ink-1">{t("notConnected")}</p>
+          <p className="u-ui max-w-prose text-ink-2">{t("issueYourself")}</p>
+        </Surface>
+
         {/* Two cells in one hairline-divided panel rather than two coloured
             tiles. The amber-500 wash the unpaid tile used to carry is a raw
             palette value with no dark counterpart and no token behind it; the
             state is carried by the chip, which resolves in both themes. */}
-        <CellGrid cols={{ base: 1, sm: 2 }}>
-          <Stat
-            label={t("accepted")}
-            value={totalPaid}
-            rank="section"
-            icon={CheckCircle}
-            chip={paidRows.length > 0 ? "success" : "neutral"}
-            note={t("acceptedNote", { rows: String(paidRows.length) })}
-          />
+        <CellGrid cols={{ base: 1, sm: paidRows.length > 0 ? 2 : 1 }}>
+          {paidRows.length > 0 && (
+            <Stat
+              label={t("accepted")}
+              value={totalPaid}
+              rank="section"
+              icon={CheckCircle}
+              chip="success"
+              note={t("acceptedNote", { rows: String(paidRows.length) })}
+            />
+          )}
           <Stat
             label={t("unpaid")}
             value={totalUnpaid}
@@ -183,7 +193,7 @@ export default async function InvoicesPage() {
             },
             {
               key: "status",
-              label: "ZATCA",
+              label: t("einvoicing"),
               render: (row) =>
                 ["REPORTED", "CLEARED"].includes(row.status) ? (
                   <StatusPill tone="success">
@@ -192,7 +202,7 @@ export default async function InvoicesPage() {
                   </StatusPill>
                 ) : (
                   <StatusPill tone="warning">
-                    <Clock className="h-3 w-3" aria-hidden="true" /> {row.status.toLowerCase()}
+                    <Clock className="h-3 w-3" aria-hidden="true" /> {t(`status.${row.status}`)}
                   </StatusPill>
                 ),
             },
@@ -221,8 +231,8 @@ export default async function InvoicesPage() {
               glyph={<FileText />}
               eyebrow={t("emptyEyebrow")}
               headline={t("emptyHeadline")}
-              // Nothing issues tax invoices automatically today, so this states
-              // what is recorded rather than promising when one will appear.
+              // Nothing issues tax invoices, so this states what is recorded
+              // rather than promising when one will appear.
               body={t("emptyBody")}
               action={
                 <Button variant="secondary" size="sm" asChild>

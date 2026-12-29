@@ -159,6 +159,12 @@ export default async function BillingPage() {
       title={t("billing.title")}
       description={t("billing.description", { company: ctx.company.nameEn })}
     >
+      {/* Nothing signs or submits to ZATCA (docs/zatca-einvoicing.md). Said before
+          the credit figures, which are computed from accepted invoices only. */}
+      <Surface rung={2} tone="warning" className="mb-4 p-4" role="note">
+        <p className="u-ui max-w-prose text-ink-1">{t("billing.einvoicing.notConnected")}</p>
+      </Surface>
+
       {/* No statement export exists yet; a "Download statement" button that did nothing has been removed. */}
       {/* ══ THE CREDIT LINE ═══════════════════════════════════════════════════
           The one hero-rank figure on this page is AVAILABLE CREDIT, because it

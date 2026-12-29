@@ -61,8 +61,8 @@ class OrdersListScreen extends ConsumerWidget {
             emptyBody: scope == OrderScope.company
                 ? 'Orders owned by your company appear here. '
                     'Pull down to check again.'
-                : 'Orders you place appear here with their status, their '
-                    'deliveries and their VAT invoice. Pull down to check again.',
+                : 'Orders you place appear here with their status and their '
+                    'deliveries. Pull down to check again.',
             data: (BuildContext context, List<OrderCard> list) => Padding(
               padding: EdgeInsetsDirectional.all(t.spaceStack),
               child: Column(

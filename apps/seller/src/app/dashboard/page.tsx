@@ -36,7 +36,6 @@ import {
   Clock,
   CreditCard,
   FileCheck,
-  MessageSquare,
   Package,
   ShoppingCart,
   Wallet,
@@ -194,14 +193,6 @@ export default async function DashboardPage() {
       note: t("dashboard.queue.rfqs.note"),
     },
     {
-      key: "messages",
-      label: t("dashboard.queue.messages.label"),
-      value: dash.unreadMessages,
-      href: "/messages",
-      icon: MessageSquare,
-      note: t("dashboard.queue.messages.note"),
-    },
-    {
       key: "compliance",
       label: t("dashboard.queue.compliance.label"),
       value: dash.pendingCompliance,
@@ -216,7 +207,6 @@ export default async function DashboardPage() {
       sellerName={seller.businessNameEn}
       tier={seller.tier}
       issueCount={dash.issueCount}
-      unreadMessages={dash.unreadMessages}
       performance={performance}
       permissions={membership.permissions}
     >

@@ -173,7 +173,12 @@ export default async function VATPage(props: PageProps) {
           />
         </div>
 
-        {/* Tax invoices */}
+        {/* Invoice drafts. Nothing signs or submits to ZATCA
+            (docs/zatca-einvoicing.md), so this is said before the register. */}
+        <Surface tone="warning" className="p-4" role="note">
+          <p className="u-ui max-w-prose text-ink-1">{t("invoices.notConnected")}</p>
+        </Surface>
+
         <LedgerTable
           title={t("invoices.title")}
           dateline={t("invoices.dateline")}
@@ -186,7 +191,7 @@ export default async function VATPage(props: PageProps) {
               label: t("invoices.columns.invoiceNo"),
               render: (inv) => (
                 <span className="u-mono text-meta font-medium text-ink-1">
-                  {inv.invoiceNo ?? "Draft"}
+                  {inv.invoiceNo ?? t("invoices.draft")}
                 </span>
               ),
             },
@@ -199,8 +204,8 @@ export default async function VATPage(props: PageProps) {
             },
             {
               key: "supplier",
-              label: "Legal supplier",
-              render: (inv) => inv.seller?.businessNameEn ?? "Legacy platform invoice",
+              label: t("invoices.columns.supplier"),
+              render: (inv) => inv.seller?.businessNameEn ?? t("invoices.platformInvoice"),
             },
             {
               key: "buyer",
@@ -239,20 +244,20 @@ export default async function VATPage(props: PageProps) {
               hideOnMobile: true,
               render: (inv) => (
                 <span className="whitespace-nowrap text-ink-2">
-                  {inv.issuedAt ? format(inv.issuedAt, "MMM d, yyyy") : "Not issued"}
+                  {inv.issuedAt ? format(inv.issuedAt, "MMM d, yyyy") : t("invoices.notIssued")}
                 </span>
               ),
             },
             {
               key: "zatcaStatus",
-              label: "ZATCA",
+              label: t("invoices.columns.einvoicing"),
               render: (inv) => (
                 <StatusPill
                   tone={
                     ["REPORTED", "CLEARED"].includes(inv.submissionStatus) ? "success" : "warning"
                   }
                 >
-                  {inv.submissionStatus.toLowerCase()}
+                  {t(`invoices.status.${inv.submissionStatus}`)}
                 </StatusPill>
               ),
             },

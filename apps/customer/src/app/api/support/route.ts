@@ -2,7 +2,7 @@ import { isSessionRevoked, sessionIssuedAtSeconds } from "@avenick/auth/session-
 import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
-import { db } from "@avenick/database";
+import { db, listWithheldSupportTicketIds } from "@avenick/database";
 import { isDurableB2BMember } from "@/lib/b2b-access";
 import { readableOrderScope } from "@/lib/order-access";
 import { log } from "@avenick/observability";
@@ -77,11 +77,22 @@ export async function GET() {
       include: {
         replies: {
           orderBy: { createdAt: "asc" },
-          select: { id: true, authorRole: true, body: true, createdAt: true },
+          select: { id: true, authorId: true, authorRole: true, body: true, createdAt: true },
         },
       },
     });
-    return NextResponse.json({ success: true, data: tickets });
+    // Who else can read each ticket, so the page can say so.
+    const withheld = new Set(tickets.length
+      ? await listWithheldSupportTicketIds({ ticketIds: tickets.map((ticket) => ticket.id) })
+      : []);
+    const data = tickets.map(({ replies, ...ticket }) => ({
+      ...ticket,
+      visibility: replies.some((r) => r.authorRole === "SELLER" && r.authorId === userId)
+        ? "OWN_ORGANISATION"
+        : ticket.sellerId && !withheld.has(ticket.id) ? "SUPPLIER" : "PLATFORM_ONLY",
+      replies: replies.map(({ authorId: _authorId, ...reply }) => reply),
+    }));
+    return NextResponse.json({ success: true, data });
   } catch (error) {
     log.error("support ticket failed", error, { path: "/api/support" });
     return NextResponse.json({ success: false, error: "Failed to load tickets" }, { status: 500 });
@@ -133,10 +144,12 @@ export async function POST(req: NextRequest) {
 
     // If the requester names an order, the ticket can be placed in the
     // seller's support workspace. Trust is relational: the order must belong
-    // to this buyer (or their durable company) and must contain that seller's
-    // line. An unrecognised reference stays a customer/admin ticket; it must
-    // not expose a seller's queue through a guessed order number.
+    // to this buyer (or their durable company) and every line must be from
+    // that one seller. An unrecognised reference stays a customer/admin ticket;
+    // it must not expose a seller's queue through a guessed order number. An
+    // order shared by several sellers stays with the platform team.
     let sellerId: string | null = null;
+    let multipleSuppliers = false;
     if (orderRef) {
       const member = await db.companyMember.findUnique({
         where: { userId },
@@ -159,9 +172,10 @@ export async function POST(req: NextRequest) {
           ...readableOrderScope(userId, durableCompany?.companyId),
           items: { some: {} },
         },
-        select: { items: { select: { sellerId: true }, take: 1 } },
+        select: { items: { select: { sellerId: true }, distinct: ["sellerId"], take: 2 } },
       });
-      sellerId = order?.items[0]?.sellerId ?? null;
+      multipleSuppliers = (order?.items.length ?? 0) > 1;
+      sellerId = order && !multipleSuppliers ? order.items[0]?.sellerId ?? null : null;
     }
 
     const ticket = await db.supportTicket.create({
@@ -169,7 +183,8 @@ export async function POST(req: NextRequest) {
     });
 
     // No response-time promise in the message: nothing measures or enforces one.
-    return NextResponse.json({ success: true, data: ticket, message: "Ticket submitted. Track its status on the support page." });
+    const visibility = sellerId ? "SUPPLIER" : multipleSuppliers ? "MULTIPLE_SUPPLIERS" : "PLATFORM_ONLY";
+    return NextResponse.json({ success: true, data: { ...ticket, visibility }, message: "Ticket submitted. Track its status on the support page." });
   } catch (error) {
     log.error("support ticket failed", error, { path: "/api/support" });
     return NextResponse.json({ success: false, error: "Failed to submit ticket" }, { status: 500 });
