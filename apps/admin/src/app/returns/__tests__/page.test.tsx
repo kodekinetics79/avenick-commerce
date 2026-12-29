@@ -8,8 +8,8 @@ const received = {
   seller: { businessNameEn: "Seller" },
   order: { id: "order-a", orderNumber: "ORD-1", total: 315, currency: "AED", user: { firstName: "A", lastName: "B", email: "a@b.invalid" }, company: null },
   items: [
-    { id: "line-1", quantity: 2, orderItem: { nameEn: "Steel bolt" } },
-    { id: "line-2", quantity: 7, orderItem: { nameEn: "Washer" } },
+    { id: "line-1", quantity: 2, orderItem: { nameEn: "Steel bolt", nameAr: "مسمار فولاذي" } },
+    { id: "line-2", quantity: 7, orderItem: { nameEn: "Washer", nameAr: "" } },
   ],
 };
 
@@ -26,7 +26,8 @@ vi.mock("@avenick/database", () => ({
     order: { groupBy: async () => [] },
   },
 }));
-vi.mock("next-intl/server", () => ({ getTranslations: async () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
+const state = vi.hoisted(() => ({ locale: "en" }));
+vi.mock("next-intl/server", () => ({ getLocale: async () => state.locale, getTranslations: async () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
 vi.mock("@/app/finance/money-figures", () => ({ CountStat: () => null }));
 vi.mock("@/components/console/chrome", () => ({ FilterTabs: () => null }));
 vi.mock("../../disputes/return-actions", () => ({ ReturnActions: (props: { status: string }) => <button data-status={props.status}>actions</button> }));
@@ -41,6 +42,14 @@ describe("admin returns screen", () => {
     expect(text).toContain("Steel bolt × 2");
     expect(text).toContain("Washer × 7");
     expect(html).toContain('data-status="RECEIVED"');
+  });
+  it("names returned items in Arabic for an Arabic admin, and in English where there is no Arabic name", async () => {
+    vi.stubGlobal("React", React);
+    state.locale = "ar";
+    const text = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) })).replace(/<[^>]*>/g, "");
+    state.locale = "en";
+    expect(text).toContain("مسمار فولاذي × 2");
+    expect(text).toContain("Washer × 7");
   });
 });
 

@@ -18,6 +18,7 @@ vi.mock("@avenick/database", () => ({
 vi.mock("next-intl/server", async () => {
   const { createTranslator } = await import("next-intl");
   return {
+    getLocale: async () => mocks.locale,
     getTranslations: async (namespace: "adminCommerce") => {
       const messages = (await import(`../../../messages/${mocks.locale}.json`)).default;
       return createTranslator({ locale: mocks.locale, messages, namespace });
@@ -57,4 +58,12 @@ it("does not claim the platform creates no invoice records", async () => {
   const html = await render();
   expect(html).not.toMatch(/creates no invoice today|No tax invoice has ever been issued|Tax invoices issued under/);
   expect(html).toContain("No draft invoice has been recorded.");
+});
+
+it("dates an issued record in Arabic for an Arabic admin", async () => {
+  mocks.locale = "ar";
+  mocks.invoices.mockResolvedValue({ invoices: [{ ...draft, issuedAt: new Date("2026-12-20T00:00:00Z") }], total: 1 });
+  expect(await render()).toContain(
+    new Intl.DateTimeFormat("ar", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date("2026-12-20T00:00:00Z")),
+  );
 });

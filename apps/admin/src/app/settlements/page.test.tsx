@@ -1,0 +1,76 @@
+/** What an Arabic admin reads on the settlements board. The data is a fixture; the message files are real. */
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
+import { formatCurrency } from "@avenick/utils";
+import en from "../../../messages/en.json";
+import ar from "../../../messages/ar.json";
+
+const state = vi.hoisted(() => ({ locale: "ar" as "en" | "ar" }));
+vi.stubGlobal("React", React);
+afterAll(() => vi.unstubAllGlobals());
+vi.mock("@/lib/auth", () => ({ requireAdminSession: vi.fn() }));
+vi.mock("@/components/layout/admin-layout", () => ({ AdminLayout: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("next/link", () => ({ default: "a" }));
+vi.mock("./actions", () => ({ generatePayoutsForPeriod: vi.fn(), markPayoutPaid: vi.fn(), startPayoutProcessing: vi.fn() }));
+vi.mock("next-intl/server", async () => {
+  const { createTranslator } = await import("next-intl");
+  return {
+    getLocale: async () => state.locale,
+    getTranslations: async (namespace: "adminCommerce") =>
+      createTranslator({ locale: state.locale, messages: state.locale === "ar" ? ar : en, namespace }),
+  };
+});
+vi.mock("@avenick/database", () => {
+  class Decimal {
+    constructor(private value: number) {}
+    minus(other: Decimal) { return new Decimal(this.value - other.value); }
+    lte(other: Decimal) { return this.value <= other.value; }
+    isZero() { return this.value === 0; }
+    equals(other: Decimal) { return this.value === other.value; }
+    valueOf() { return this.value; }
+  }
+  const payout = {
+    id: "p1", currency: "SAR", status: "PENDING", amount: new Decimal(150), receivableDeducted: new Decimal(60),
+    lineTotals: { gross: new Decimal(250), commission: new Decimal(40), net: new Decimal(210) },
+    items: [], _count: { items: 0 }, notes: null, reference: null, processedAt: null, beneficiaryReady: true,
+    seller: { id: "s1", businessNameEn: "Acme" },
+    periodFrom: new Date("2026-12-01T00:00:00Z"), periodTo: new Date("2026-12-15T00:00:00Z"), createdAt: new Date("2026-12-16T00:00:00Z"),
+    bankDetailsChangedAt: "2026-12-20T00:00:00.000Z", bankDetailsChangedRecently: true, bankDetailsChangedSinceTransferStarted: false,
+  };
+  return {
+    Prisma: { Decimal },
+    PayoutStatus: { PENDING: "PENDING", PROCESSING: "PROCESSING", PAID: "PAID", FAILED: "FAILED" },
+    getSettlementBoard: async () => ({
+      payouts: [payout], total: 1, statusTotals: [], claimable: { earliestAt: null, bySeller: [], byCurrency: [] },
+    }),
+  };
+});
+
+import SettlementsPage from "./page";
+
+const render = async (searchParams: Record<string, string> = {}) =>
+  renderToStaticMarkup(
+    <NextIntlClientProvider locale={state.locale} messages={state.locale === "ar" ? ar : en} timeZone="UTC">
+      {await SettlementsPage({ searchParams: Promise.resolve(searchParams) })}
+    </NextIntlClientProvider>,
+  );
+const date = (value: string) =>
+  new Intl.DateTimeFormat("ar", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+
+beforeEach(() => { state.locale = "ar"; });
+
+it("shows the deducted receivable and the bank change date in Arabic", async () => {
+  const html = await render();
+  const copy = ar.adminCommerce.settlements;
+  expect(html).toContain(copy.receivableDeducted.replace("{amount}", formatCurrency(60, "SAR", "ar")));
+  expect(html).toContain(copy.record.bankChanged.replace("{date}", date("2026-12-20")));
+});
+
+it("says the nothing-left-to-pay refusal in Arabic", async () => {
+  const html = await render({ payoutError: "NOTHING_LEFT_TO_PAY" });
+  expect(ar.adminCommerce.settlements.nothingLeftToPay).toBeTruthy();
+  expect(html).toContain(ar.adminCommerce.settlements.nothingLeftToPay);
+  expect(html).not.toContain("NOTHING_LEFT_TO_PAY");
+});

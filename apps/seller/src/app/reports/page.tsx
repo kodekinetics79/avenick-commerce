@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
 import { SELLER_SALES_LINE_WHERE, db, getSellerRefundedByLine, getSellerReportTotals } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency } from "@avenick/utils";
@@ -15,8 +15,8 @@ export async function generateMetadata() {
 /** Rows per download. Headline figures are not limited by it. */
 const EXPORT_LIMIT = 1000;
 
-function money(value: number, currency: string) {
-  return isSupportedCurrency(currency) ? formatCurrency(value, currency) : `${currency} ${value.toFixed(2)}`;
+function money(value: number, currency: string, locale: string) {
+  return isSupportedCurrency(currency) ? formatCurrency(value, currency, locale === "ar" ? "ar" : "en") : `${currency} ${value.toFixed(2)}`;
 }
 
 function csvCell(value: unknown) {
@@ -31,6 +31,7 @@ function downloadData(rows: Array<Array<string | number>>) {
 
 export default async function ReportsPage() {
   const t = await getTranslations("sellerOps.reports");
+  const locale = await getLocale();
   const { seller, membership } = await requireSellerPermission("analytics.view");
   const can = (...permissions: string[]) => membership.permissions.includes("*")
     || permissions.some(permission => membership.permissions.includes(permission));
@@ -58,7 +59,7 @@ export default async function ReportsPage() {
   ]);
 
   const perCurrency = (rows: Array<{ currency: string; amount: unknown }>) =>
-    rows.map((row) => money(Number(row.amount), row.currency)).join(" · ") || "—";
+    rows.map((row) => money(Number(row.amount), row.currency, locale)).join(" · ") || "—";
   // Total is before refunds; Net adds up to the sales figure above.
   const salesCsv = downloadData([
     [t("columns.order"), t("columns.date"), t("columns.sku"), t("columns.product"), t("columns.buyer"), t("columns.quantity"), t("columns.currency"), t("columns.total"), t("columns.refunded"), t("columns.net")],
@@ -102,7 +103,7 @@ export default async function ReportsPage() {
                     <p className="u-meta mt-1 text-ink-2">{report.description}</p>
                     <Dateline className="mt-1">
                       {report.shown !== undefined && report.shown < report.count
-                        ? t("rowsCapped", { shown: String(report.shown), total: String(report.count) })
+                        ? t("rowsCapped", { count: report.count, shown: String(report.shown), total: String(report.count) })
                         : t("rows", { count: report.count, n: String(report.count) })}
                     </Dateline>
                   </div>

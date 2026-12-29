@@ -230,7 +230,7 @@ export default async function SellerReturnsPage(props: {
                   <span className="u-meta text-ink-3">{t("returns.amountNotSet")}</span>
                 ) : (
                   <span className="fig whitespace-nowrap">
-                    {formatCurrency(Number(r.refundAmount), r.order.currency)}
+                    {formatCurrency(Number(r.refundAmount), r.order.currency, locale === "ar" ? "ar" : "en")}
                   </span>
                 ),
             },

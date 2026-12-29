@@ -26,7 +26,7 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
   } catch (error) {
     if (error instanceof SellerNotRejectedError) {
       return NextResponse.json(
-        { success: false, error: "This application is no longer rejected — reload to see its current state.", currentStatus: error.currentStatus },
+        { success: false, code: "NOT_REJECTED", error: "This application is no longer rejected — reload to see its current state.", currentStatus: error.currentStatus },
         { status: 409 },
       );
     }

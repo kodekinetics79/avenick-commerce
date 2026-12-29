@@ -61,27 +61,104 @@ export function InviteStaffForm({ permissions }: { permissions: string[] }) {
   );
 }
 
+/** Says a removal happened. A no-op outside StaffRemovalNotice. */
+const AnnounceRemoval = React.createContext<(message: string) => void>(() => {});
+
+/**
+ * Holds the removal confirmation above the list: the refresh that follows takes
+ * the Remove button away, and sometimes the whole row, so the message and the
+ * keyboard focus have to live somewhere that stays.
+ */
+export function StaffRemovalNotice({ children }: { children: React.ReactNode }) {
+  // An object, so a second removal with the same words still takes focus.
+  const [notice, setNotice] = React.useState({ message: "" });
+  const status = React.useRef<HTMLParagraphElement>(null);
+  const announce = React.useCallback((message: string) => setNotice({ message }), []);
+  React.useEffect(() => {
+    if (notice.message) status.current?.focus();
+  }, [notice]);
+
+  return (
+    <AnnounceRemoval.Provider value={announce}>
+      {/* Always mounted, so a screen reader is already listening to it. */}
+      <p ref={status} role="status" tabIndex={-1} className="u-focus u-ui mt-3 text-success-ink empty:mt-0">{notice.message}</p>
+      {children}
+    </AnnounceRemoval.Provider>
+  );
+}
+
 export function RemoveStaffButton({ membershipId, name }: { membershipId: string; name: string }) {
   const t = useTranslations("sellerRelations");
-  const [state, setState] = React.useState<StaffActionState>({});
+  const announce = React.useContext(AnnounceRemoval);
+  const [confirming, setConfirming] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const panel = React.useRef<HTMLDivElement>(null);
+  const returnFocus = React.useRef(false);
+  const promptId = React.useId();
+
+  // The question takes focus when it opens, not its confirm button: an Enter
+  // meant for the first click must not remove anyone.
+  React.useEffect(() => {
+    if (confirming) panel.current?.focus();
+    else if (returnFocus.current) {
+      returnFocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [confirming]);
+
+  function close() {
+    returnFocus.current = true;
+    setConfirming(false);
+  }
 
   function remove() {
     const data = new FormData();
     data.set("membershipId", membershipId);
     startTransition(async () => {
+      let result: StaffActionState;
       try {
-        setState(await removeStaffAction({}, data));
+        result = await removeStaffAction({}, data);
       } catch {
-        setState({ error: t("team.errors.failed") });
+        result = { error: t("team.errors.failed") };
+      }
+      if (result.ok && result.message) {
+        announce(result.message);
+        setConfirming(false);
+      } else {
+        setError(result.error ?? t("team.errors.failed"));
+        close();
       }
     });
   }
 
+  if (confirming) {
+    return (
+      <div ref={panel} role="group" tabIndex={-1} aria-labelledby={promptId} className="u-focus max-w-xs space-y-2">
+        <p id={promptId} className="u-meta text-ink-1">{t("team.confirmRemove", { name })}</p>
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={close}>{t("team.cancel")}</Button>
+          <Button type="button" variant="danger" size="sm" loading={pending} onClick={remove}>{t("team.confirmRemoval")}</Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-center gap-2">
-      <StatusLine state={state} />
-      <Button type="button" variant="outline" size="sm" loading={pending} onClick={remove} aria-label={t("team.removeNamed", { name })}>
+      <StatusLine state={{ error: error ?? undefined }} />
+      <Button
+        ref={trigger}
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={t("team.removeNamed", { name })}
+        onClick={() => {
+          setError(null);
+          setConfirming(true);
+        }}
+      >
         {t("team.remove")}
       </Button>
     </div>

@@ -2,7 +2,7 @@ import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getSettlementBoard, Prisma, PayoutStatus, type Currency } from "@avenick/database";
-import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
+import { formatCalendarDate, formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { generatePayoutsForPeriod, markPayoutPaid, startPayoutProcessing } from "./actions";
 import {
   Receipt,
@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader,
   CellGrid,
@@ -56,8 +56,8 @@ const linesAgree = (p: { amount: Prisma.Decimal; receivableDeducted: Prisma.Deci
 };
 
 /** Money crosses to a string here and nowhere earlier; currency is never blended. */
-const money = (amount: Prisma.Decimal, currency: Currency) =>
-  formatCurrency(Number(amount), currency as SupportedCurrency);
+const money = (amount: Prisma.Decimal, currency: Currency, locale: "en" | "ar" = "en") =>
+  formatCurrency(Number(amount), currency as SupportedCurrency, locale);
 
 /** UTC calendar day, matching how actions.ts interprets a submitted period. */
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -88,6 +88,7 @@ export default async function SettlementsPage(props: PageProps) {
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.settlements");
+  const locale = (await getLocale()) === "ar" ? "ar" : "en";
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const limit = 25;
@@ -162,7 +163,9 @@ export default async function SettlementsPage(props: PageProps) {
         />
 
         {searchParams.payoutError && (
-          <Surface role="alert" tone="danger" className="p-4">{searchParams.payoutError.slice(0, 500)}</Surface>
+          <Surface role="alert" tone="danger" className="p-4">
+            {searchParams.payoutError === "NOTHING_LEFT_TO_PAY" ? t("nothingLeftToPay") : searchParams.payoutError.slice(0, 500)}
+          </Surface>
         )}
         {ran && (
           // The outcome of one run. A refusal is the loudest thing on the page,
@@ -505,7 +508,7 @@ export default async function SettlementsPage(props: PageProps) {
                     <Num value={money(p.amount, p.currency)} className="whitespace-nowrap" />
                     {!p.receivableDeducted.isZero() && (
                       <span className="u-meta whitespace-nowrap text-ink-3">
-                        {t("receivableDeducted", { amount: money(p.receivableDeducted, p.currency) })}
+                        {t("receivableDeducted", { amount: money(p.receivableDeducted, p.currency, locale) })}
                       </span>
                     )}
                     {/* Refund netting decrements the payout and its lines
@@ -574,7 +577,7 @@ export default async function SettlementsPage(props: PageProps) {
                     {p.bankDetailsChangedAt && (
                       <p className={`u-meta ${p.bankDetailsChangedRecently || p.bankDetailsChangedSinceTransferStarted ? "font-medium text-warning-ink" : "text-ink-3"}`}>
                         {t(p.bankDetailsChangedSinceTransferStarted ? "record.bankChangedSinceTransfer" : "record.bankChanged", {
-                          date: format(new Date(p.bankDetailsChangedAt), "MMM d, yyyy"),
+                          date: formatCalendarDate(p.bankDetailsChangedAt, locale),
                         })}
                       </p>
                     )}

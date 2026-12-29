@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
 import { db, getSellerLineDiscounts, sellerOrderStatus } from "@avenick/database";
-import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
 import {
   PageHeader,
   Surface,
@@ -18,6 +17,7 @@ import {
 import { getLocale, getTranslations } from "next-intl/server";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { requireSellerAnyPermission } from "@/lib/auth";
+import { formatMoney } from "@/lib/localized-money";
 import { ORDER_PRE_RELEASE, ORDER_STAGES, orderStatusMeta } from "@/components/orders/status-meta";
 import { createShipment } from "@/app/shipments/actions";
 import { ShipmentDetailsForm } from "@/app/shipments/shipment-forms";
@@ -42,19 +42,11 @@ const statusView = orderStatusMeta;
 const STAGES = ORDER_STAGES;
 const PRE_RELEASE = ORDER_PRE_RELEASE;
 
-/**
- * formatCurrency's own fallback prints an unrecognised code verbatim rather than
- * another currency's symbol, so an unknown code is routed to it deliberately.
- * What this page used to do — `order.currency as "AED"` — asserted one specific
- * currency into the type system for a value that can legitimately be SAR or KWD.
- */
-const money = (amount: number, code: string) =>
-  formatCurrency(amount, isSupportedCurrency(code) ? code : (code as SupportedCurrency));
-
 export default async function SellerOrderDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const t = await getTranslations("sellerOps");
   const locale = await getLocale();
+  const money = (amount: number, code: string, sign: "" | "−" = "") => formatMoney(amount, code, locale, sign);
   const { seller, membership } = await requireSellerAnyPermission([
     "orders.view",
     "orders.fulfill",
@@ -378,7 +370,7 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
                     if (discount <= 0) return <span className="text-ink-3">—</span>;
                     return (
                       <>
-                        <span>−{money(discount, order.currency)}</span>
+                        <span>{money(discount, order.currency, "−")}</span>
                         <span className="u-meta block text-ink-3">
                           {t("orderDetail.lines.beforeDiscount", { amount: money(Number(item.unitPrice) * item.quantity, order.currency) })}
                         </span>
@@ -443,7 +435,7 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
               <>
                 <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
                   <Eyebrow>{t("orderDetail.summary.discount")}</Eyebrow>
-                  <span className="fig text-ui text-ink-2">−{money(sellerDiscount, order.currency)}</span>
+                  <span className="fig text-ui text-ink-2">{money(sellerDiscount, order.currency, "−")}</span>
                 </div>
                 <Divider />
               </>

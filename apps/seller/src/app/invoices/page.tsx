@@ -135,7 +135,7 @@ export default async function InvoicesPage() {
             rank="section"
             icon={Clock}
             chip={unpaidRows.length > 0 ? "warning" : "neutral"}
-            note={t("unpaidNote", { rows: String(unpaidRows.length) })}
+            note={t("unpaidNote", { count: unpaidRows.length, n: String(unpaidRows.length) })}
           />
         </CellGrid>
 
@@ -144,7 +144,7 @@ export default async function InvoicesPage() {
           getRowKey={(row) => row.id}
           density="compact"
           dateline={t("tableDateline")}
-          footer={t("footer", { rows: String(rows.length) })}
+          footer={t("footer", { count: rows.length, n: String(rows.length) })}
           columns={[
             {
               key: "invoiceNo",
