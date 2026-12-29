@@ -1,0 +1,77 @@
+import { Prisma, type Currency } from "@prisma/client";
+import { db } from "../index";
+
+type CurrencyAmount = { currency: Currency; amount: Prisma.Decimal };
+
+/** Order lines that count as a seller's sales; fully returned orders stay in so their refunds net them to zero. */
+export const SELLER_SALES_LINE_WHERE = (sellerId: string): Prisma.OrderItemWhereInput => ({
+  sellerId,
+  status: { not: "CANCELLED" },
+  order: {
+    status: { notIn: ["CANCELLED", "PENDING_PAYMENT"] },
+    OR: [{ paymentStatus: "PAID" }, { paymentStatus: "REFUNDED", status: "RETURNED" }],
+  },
+});
+
+/**
+ * The seller reports' headline figures, computed by the database over every row
+ * rather than over the capped lists the page shows. Money is per currency and
+ * never added across currencies.
+ */
+export async function getSellerReportTotals(sellerId: string) {
+  // Same order set as SELLER_SALES_LINE_WHERE.
+  const salesOrders = Prisma.sql`o.status NOT IN ('CANCELLED', 'PENDING_PAYMENT')
+    AND (o."paymentStatus" = 'PAID' OR (o."paymentStatus" = 'REFUNDED' AND o.status = 'RETURNED'))`;
+  const [sales, salesRefunds, salesLineCount, refunds, returnCount, commissions, commissionCount, pendingPayouts, payoutCount, invoiceCount] =
+    await Promise.all([
+      db.$queryRaw<CurrencyAmount[]>`
+        SELECT o.currency::text AS currency, SUM(i.total) AS amount
+        FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
+        WHERE i."sellerId" = ${sellerId} AND i.status <> 'CANCELLED' AND ${salesOrders}
+        GROUP BY o.currency`,
+      // Summed apart from the lines so the join cannot multiply line totals.
+      db.$queryRaw<CurrencyAmount[]>`
+        SELECT o.currency::text AS currency, SUM(f.amount) AS amount
+        FROM "Refund" f
+        JOIN "ReturnRequest" r ON r.id = f."returnRequestId"
+        JOIN "Order" o ON o.id = r."orderId"
+        WHERE r."sellerId" = ${sellerId} AND f.status = 'COMPLETED' AND ${salesOrders}
+        GROUP BY o.currency`,
+      db.orderItem.count({ where: SELLER_SALES_LINE_WHERE(sellerId) }),
+      db.$queryRaw<CurrencyAmount[]>`
+        SELECT o.currency::text AS currency, SUM(f.amount) AS amount
+        FROM "Refund" f
+        JOIN "ReturnRequest" r ON r.id = f."returnRequestId"
+        JOIN "Order" o ON o.id = r."orderId"
+        WHERE r."sellerId" = ${sellerId} AND f.status = 'COMPLETED'
+        GROUP BY o.currency`,
+      db.returnRequest.count({ where: { sellerId } }),
+      db.commission.groupBy({ by: ["currency"], where: { sellerId }, _sum: { amount: true } }),
+      db.commission.count({ where: { sellerId } }),
+      // FAILED is still owed: it is retried.
+      db.sellerPayout.groupBy({ by: ["currency"], where: { sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } }, _sum: { amount: true } }),
+      db.sellerPayout.count({ where: { sellerId } }),
+      db.taxInvoice.count({ where: { sellerId } }),
+    ]);
+
+  const byCurrency = (rows: CurrencyAmount[]) => [...rows].sort((a, b) => a.currency.localeCompare(b.currency));
+  const zero = new Prisma.Decimal(0);
+  const summed = (rows: Array<{ currency: Currency; _sum: { amount: Prisma.Decimal | null } }>) =>
+    byCurrency(rows.map((row) => ({ currency: row.currency, amount: row._sum.amount ?? zero })));
+  const refundedSales = new Map(salesRefunds.map((row) => [row.currency, row.amount]));
+
+  return {
+    salesByCurrency: byCurrency(sales).map((row) => ({
+      currency: row.currency,
+      amount: row.amount.minus(refundedSales.get(row.currency) ?? zero),
+    })),
+    salesLineCount,
+    refundsByCurrency: byCurrency(refunds),
+    returnCount,
+    commissionByCurrency: summed(commissions),
+    commissionCount,
+    pendingPayoutByCurrency: summed(pendingPayouts),
+    payoutCount,
+    invoiceCount,
+  };
+}

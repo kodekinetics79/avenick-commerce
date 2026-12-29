@@ -45,9 +45,18 @@ export default async function PerformancePage() {
   const tMonth = await getTranslations("sellerShell.months");
 
   const [sellerOrders, deliveredShipments, returnsCount, threads, performance, reviews] = await Promise.all([
-    db.order.findMany({ where: { items: { some: { sellerId: seller.id } } }, select: { createdAt: true } }),
+    // Placed orders only: not abandoned at payment or cancelled. A refunded
+    // order was still placed, so it stays in the return rate's denominator.
+    db.order.findMany({
+      where: {
+        items: { some: { sellerId: seller.id, status: { not: "CANCELLED" } } },
+        status: { notIn: ["CANCELLED", "PENDING_PAYMENT"] },
+        paymentStatus: { notIn: ["UNPAID", "FAILED"] },
+      },
+      select: { createdAt: true },
+    }),
     db.shipment.findMany({ where: { sellerId: seller.id, status: "DELIVERED", deliveredAt: { not: null }, promisedBy: { not: null } }, select: { deliveredAt: true, promisedBy: true } }),
-    db.returnRequest.count({ where: { sellerId: seller.id } }),
+    db.returnRequest.count({ where: { sellerId: seller.id, status: { not: "REJECTED" } } }),
     db.messageThread.findMany({ where: { sellerId: seller.id, firstResponseAt: { not: null } }, select: { createdAt: true, firstResponseAt: true } }),
     // The real score (paid lines shipped, listing health, current compliance
     // documents over a rolling window), or null when there is too little
