@@ -94,7 +94,7 @@ run("quote VAT defaults", () => {
     container.remove();
   });
 
-  it("offers the price's own rate, the currency's home rate without one, and none where there is no home rate", async () => {
+  it("offers the currency's home rate, keeps a zero-rated price at zero, and offers none where there is no home rate", async () => {
     const rates = async (currency: "AED" | "SAR" | "QAR" | "USD") => {
       const rfq = await createRFQ({ buyerId, currency, inviteSellerIds: [sellerId], items: [{ nameEn: "Custom part", quantity: 1 }] });
       const workspace = (await getSellerRfqQuoteWorkspace({ rfqId: rfq.id, sellerId }))!;
@@ -104,7 +104,11 @@ run("quote VAT defaults", () => {
     expect(await rates("SAR")).toEqual([15, 15]);
     expect(await rates("QAR")).toEqual([0, 0]);
     expect(await rates("USD")).toEqual([null, null]);
-    await db.productPrice.create({ data: { productId, type: "B2B", currency: "SAR", price: 100, vatRate: 0 } });
+    // A SAR row stored at the column default (5) must not pull the quote down from 15.
+    const sar = await db.productPrice.create({ data: { productId, type: "B2B", currency: "SAR", price: 100 } });
+    expect(Number(sar.vatRate), "setup: the column default").toBe(5);
+    expect(await rates("SAR")).toEqual([15, 15]);
+    await db.productPrice.update({ where: { id: sar.id }, data: { vatRate: 0 } });
     expect(await rates("SAR")).toEqual([15, 0]);
   });
 });

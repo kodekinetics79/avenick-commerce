@@ -5,7 +5,6 @@ import type {
   RFQSupplierInvitationStatus,
 } from "@prisma/client";
 import { db } from "../client";
-import { resolveConfiguredVatRate } from "./checkout-invariants";
 import { resolveTaxJurisdiction } from "./orders";
 
 export const SELLER_INVITED_RFQ_LIMIT = 50;
@@ -236,10 +235,11 @@ export async function getSellerRfqQuoteWorkspace(opts: { rfqId: string; sellerId
     },
   });
 
-  // Each product's VAT default for this currency; a configured zero rate stays zero.
+  // The statutory rate, unless this price is zero-rated. Price rows carry a
+  // column default of 5 in every currency, so a stored non-zero rate is not trusted.
   const products = rows.map(({ prices, ...product }) => ({
     ...product,
-    vatRate: defaultVatRate === null ? null : resolveConfiguredVatRate(prices[0]?.vatRate, defaultVatRate),
+    vatRate: prices[0] && Number(prices[0].vatRate) === 0 && defaultVatRate !== null ? 0 : defaultVatRate,
   }));
 
   return { invitation, products, defaultVatRate };
