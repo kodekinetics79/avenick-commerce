@@ -4,6 +4,7 @@ import { integrationSuite } from "../testing/integration-db";
 import { isSellerRegistrationConflictError, registerSeller } from "../services/seller-registration";
 import { inviteSellerStaff } from "../services/seller-staff";
 import { releaseUnacceptedInvite } from "../services/unaccepted-invite";
+import { lockUserCommerceRows } from "../services/checkout-invariants";
 
 /**
  * An invitation nobody accepted must not hold an email address against the
@@ -137,6 +138,23 @@ run("unaccepted invitations do not hold an email address", () => {
     await expect(releasing).resolves.toBe(false);
     expect(await exists(invite.userId)).toBe(true);
     expect(await db.sellerMembership.count({ where: { sellerId: invite.sellerId } })).toBe(1);
+  });
+
+  // Registration is anonymous, so it must not be able to lock a real user's account.
+  it("takes no lock on an account that is not an invitation", async () => {
+    const real = await account({ status: "ACTIVE", passwordHash: "set" });
+    await db.$transaction(
+      async (holder) => {
+        await lockUserCommerceRows(holder, [real.id]);
+        await holder.$queryRaw`SELECT id FROM "User" WHERE id = ${real.id} FOR UPDATE`;
+        const outcome = await Promise.race([
+          release(real.email),
+          new Promise((resolve) => setTimeout(() => resolve("blocked"), 4000)),
+        ]);
+        expect(outcome).toBe(false);
+      },
+      { timeout: 30000 },
+    );
   });
 
   it("never touches an account that is more than an unaccepted invitation", async () => {

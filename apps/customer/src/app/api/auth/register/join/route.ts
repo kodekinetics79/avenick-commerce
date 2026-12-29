@@ -226,8 +226,9 @@ export async function POST(req: NextRequest) {
     // an administrator approves, this person can see nothing of the company
     // whose CR they typed.
     const created = await db.$transaction(async (tx) => {
-      // An invitation nobody accepted does not hold the address.
-      if (existingUser && !(await releaseUnacceptedInvite(tx, normalisedEmail))) return null;
+      // An invitation nobody accepted does not hold the address, unless it came
+      // from this company: that invitee already holds its link.
+      if (existingUser && !(await releaseUnacceptedInvite(tx, normalisedEmail, company.id))) return null;
 
       const user = await tx.user.create({
         data: {

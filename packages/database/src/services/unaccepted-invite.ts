@@ -7,6 +7,11 @@
  * the account and its seat are deleted and the registrant gets a new, ordinary
  * account. Nothing from the invitation carries over, and the mailed link, which
  * is bound to the deleted user id, stops working.
+ *
+ * One exception: an application to join the company that sent the invitation
+ * keeps it (`keepCompanyId`). Otherwise a stranger could file the application
+ * under their own password, the invitee would confirm the address when mailed,
+ * and the admin, expecting this person, would approve.
  */
 import { AuditAction, UserRole, UserStatus, type Prisma } from "@prisma/client";
 import { lockUserCommerceRows } from "./checkout-invariants";
@@ -18,9 +23,10 @@ const none = { none: {} } as const;
  * proven mailbox or phone, any profile, or any record of the person's own
  * keeps the account out.
  */
-function invitationOnly(userId: string): Prisma.UserWhereInput {
+function invitationOnly(userId: string, keepCompanyId?: string): Prisma.UserWhereInput {
   return {
     id: userId,
+    ...(keepCompanyId ? { NOT: { companyMember: { is: { companyId: keepCompanyId } } } } : {}),
     status: UserStatus.PENDING,
     passwordHash: null,
     deletedAt: null,
@@ -70,15 +76,23 @@ function invitationOnly(userId: string): Prisma.UserWhereInput {
  *
  * Returns whether the address (already trimmed and lower-cased) is now free.
  */
-export async function releaseUnacceptedInvite(tx: Prisma.TransactionClient, email: string): Promise<boolean> {
+export async function releaseUnacceptedInvite(
+  tx: Prisma.TransactionClient,
+  email: string,
+  keepCompanyId?: string,
+): Promise<boolean> {
   const account = await tx.user.findUnique({ where: { email }, select: { id: true } });
   if (!account) return true;
+  const releasable = invitationOnly(account.id, keepCompanyId);
+  // Checked before locking, so an anonymous registration never locks a real
+  // account, and again under the locks.
+  if (!(await tx.user.findFirst({ where: releasable, select: { id: true } }))) return false;
   // The advisory lock orders this against the invite and removal services; the
   // row lock against an acceptance of the link, which takes no other.
   await lockUserCommerceRows(tx, [account.id]);
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${account.id} FOR UPDATE`;
   const invitee = await tx.user.findFirst({
-    where: invitationOnly(account.id),
+    where: releasable,
     select: {
       id: true,
       companyMember: { select: { id: true, companyId: true } },
