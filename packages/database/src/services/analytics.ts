@@ -601,7 +601,7 @@ export async function getSupplierPerformance() {
         currentdocuments: bigint;
         approveddocuments: bigint;
       }>
-    >`
+    >(Prisma.sql`
     SELECT sp.id, sp."businessNameEn" AS name, sp.tier::text AS tier,
       (SELECT COUNT(DISTINCT oi."orderId") FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId"
         WHERE oi."sellerId" = sp.id AND o."paymentStatus" = 'PAID') AS orders,
@@ -644,7 +644,7 @@ export async function getSupplierPerformance() {
               AND current_document.type::text NOT IN (${Prisma.join(EXPIRY_REQUIRED_DOCUMENT_TYPES)})))) AS approveddocuments
     FROM "SellerProfile" sp
     WHERE sp.status = 'ACTIVE' AND sp."deletedAt" IS NULL
-    ORDER BY sp."businessNameEn", sp.id`,
+    ORDER BY sp."businessNameEn", sp.id`),
     db.$queryRaw<Array<{ sellerid: string; currency: Currency; gmv: Prisma.Decimal }>>`
     SELECT oi."sellerId" AS sellerid, o.currency::text AS currency,
            COALESCE(SUM(oi.total), 0) AS gmv

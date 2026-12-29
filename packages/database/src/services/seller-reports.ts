@@ -74,19 +74,19 @@ export async function getSellerReportTotals(sellerId: string) {
     AND (o."paymentStatus" = 'PAID' OR (o."paymentStatus" = 'REFUNDED' AND o.status = 'RETURNED'))`;
   const [sales, salesRefunds, salesLineCount, refunds, returnCount, commissions, commissionCount, pendingPayoutByCurrency, payoutCount, invoiceCount] =
     await Promise.all([
-      db.$queryRaw<CurrencyAmount[]>`
+      db.$queryRaw<CurrencyAmount[]>(Prisma.sql`
         SELECT o.currency::text AS currency, SUM(i.total) AS amount
         FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
         WHERE i."sellerId" = ${sellerId} AND i.status <> 'CANCELLED' AND ${salesOrders}
-        GROUP BY o.currency`,
+        GROUP BY o.currency`),
       // Summed apart from the lines so the join cannot multiply line totals.
-      db.$queryRaw<CurrencyAmount[]>`
+      db.$queryRaw<CurrencyAmount[]>(Prisma.sql`
         SELECT o.currency::text AS currency, SUM(f.amount) AS amount
         FROM "Refund" f
         JOIN "ReturnRequest" r ON r.id = f."returnRequestId"
         JOIN "Order" o ON o.id = r."orderId"
         WHERE r."sellerId" = ${sellerId} AND f.status = 'COMPLETED' AND ${salesOrders}
-        GROUP BY o.currency`,
+        GROUP BY o.currency`),
       db.orderItem.count({ where: SELLER_SALES_LINE_WHERE(sellerId) }),
       db.$queryRaw<CurrencyAmount[]>`
         SELECT o.currency::text AS currency, SUM(f.amount) AS amount

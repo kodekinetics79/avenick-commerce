@@ -16,7 +16,7 @@ export default function QuoteError({ error, reset }: { error: Error & { digest?:
   }, [error.digest]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-16" role="alert">
+    <div data-error-boundary="" className="mx-auto w-full max-w-3xl px-4 py-16" role="alert">
       <EmptyState
         variant="certificate"
         glyph={<AlertTriangle />}

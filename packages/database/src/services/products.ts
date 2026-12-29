@@ -1057,7 +1057,7 @@ export async function getSellerDashboard(sellerId: string) {
   // Currency belongs to the order; aggregate seller lines through that join,
   // less what has been refunded on the same orders.
   const soldThisMonth = Prisma.sql`o.status <> 'CANCELLED' AND ${SOLD_ORDER_SQL} AND o."createdAt" >= ${monthStart}`;
-  const monthRevenueByCurrency = await db.$queryRaw<Array<{ currency: Currency; amount: Prisma.Decimal }>>`
+  const monthRevenueByCurrency = await db.$queryRaw<Array<{ currency: Currency; amount: Prisma.Decimal }>>(Prisma.sql`
     SELECT currency, SUM(amount) AS amount FROM (
       SELECT o.currency::text AS currency, i.total AS amount
       FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
@@ -1069,7 +1069,7 @@ export async function getSellerDashboard(sellerId: string) {
       JOIN "Order" o ON o.id = r."orderId"
       WHERE rr."sellerId" = ${sellerId} AND r.status = 'COMPLETED' AND ${soldThisMonth}
     ) AS sales
-    GROUP BY currency ORDER BY currency`;
+    GROUP BY currency ORDER BY currency`);
 
   return {
     todayOrderCount,

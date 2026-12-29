@@ -41,6 +41,13 @@ export const ERROR_SURFACE_PATTERN =
   /MISSING_MESSAGE|Application error|Something went wrong|This page could not be found|Internal Server Error|Unhandled Runtime Error/;
 
 /**
+ * On the root of every portal's own error.tsx and global-error.tsx. Their copy
+ * differs per portal and locale and matches none of the text above, so the
+ * check looks for the marker instead.
+ */
+export const ERROR_BOUNDARY_SELECTOR = "[data-error-boundary]";
+
+/**
  * next-intl's fallback for a key it cannot resolve is the key path itself
  * (`adminShell.nav.items.shippingZones`), logged as MISSING_MESSAGE only where
  * the translator ran — a server component's console is the server's, not the
@@ -168,6 +175,9 @@ export function assertConsoleHygiene(watch: PageWatch, portal: PortalName, label
 /** No error surface and no untranslated message key in the rendered text. */
 export async function assertHealthyDom(page: Page, portal: PortalName, label: string): Promise<void> {
   const text = await page.locator("body").innerText();
+
+  const boundaries = await page.locator(ERROR_BOUNDARY_SELECTOR).count();
+  expect(boundaries, `${label}: the page rendered the portal's error boundary`).toBe(0);
 
   const surface = text.match(ERROR_SURFACE_PATTERN)?.[0] ?? null;
   expect(surface, `${label}: the page rendered an error surface ("${surface}")`).toBeNull();
