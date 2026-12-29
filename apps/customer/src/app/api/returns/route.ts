@@ -75,7 +75,10 @@ export async function GET(req: NextRequest) {
       return items.length ? [{ ...eligibleOrder, items }] : [];
     });
 
-    return NextResponse.json({ success: true, data: { eligibleOrders, myReturns } });
+    // The seller's view of the goods' condition is not the buyer's to read.
+    const ownReturns = myReturns.map(({ resaleable: _assessment, ...ret }) => ret);
+
+    return NextResponse.json({ success: true, data: { eligibleOrders, myReturns: ownReturns } });
   } catch (error) {
     log.error("returns request failed", error, { path: "/api/returns" });
     return NextResponse.json({ success: false, error: "Failed to load returns" }, { status: 500 });

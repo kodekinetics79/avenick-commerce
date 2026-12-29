@@ -54,6 +54,7 @@ export async function setReturnStatus(id: string, status: (typeof STATUSES)[numb
       returnId: id,
       status,
       actorId: userId,
+      ...(status === "RECEIVED" ? { resaleable: formData?.get("resaleable") === "on" } : {}),
       ...(typeof refundReference === "string" && refundReference.trim() ? { refundReference: refundReference.trim() } : {}),
       ...(typeof resolution === "string" && resolution.trim() ? { resolution: resolution.trim() } : {}),
     });

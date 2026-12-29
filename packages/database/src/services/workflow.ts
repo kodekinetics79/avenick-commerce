@@ -102,6 +102,7 @@ export async function getAdminReturns(filters: AdminReturnFilters) {
           },
         },
         seller: { select: { businessNameEn: true } },
+        _count: { select: { items: true } },
       },
     }),
     db.returnRequest.count({ where }),
@@ -112,7 +113,7 @@ export async function getAdminReturns(filters: AdminReturnFilters) {
 }
 
 /**
- * The goods side of a refunded return: put received units back into stock, mark
+ * The goods side of a refunded return: put resaleable units back into stock, mark
  * the lines that are now wholly returned, and close the order once every line is.
  * A partial return leaves the line and the order as they were.
  */
@@ -125,8 +126,8 @@ async function applyReturnToOrder(
     sellerId: string;
     actorId: string;
     items: Array<{ orderItemId: string; quantity: number }>;
-    /** Goods that never arrived must not become sellable stock. */
-    received: boolean;
+    /** False unless whoever received the goods said they can be sold again. */
+    restockable: boolean;
   },
 ) {
   // Sellers of one order hold different locks, and each must see the other's
@@ -161,7 +162,7 @@ async function applyReturnToOrder(
 
   // An itemised return names the units that came back. A return without lines
   // only says so when it completes the refund of everything the seller sold.
-  const restock = !opts.received
+  const restock = !opts.restockable
     ? []
     : opts.items.length > 0
     ? opts.items
@@ -170,7 +171,7 @@ async function applyReturnToOrder(
       : [];
   await restockReturnedUnits(tx, {
     reference: order.orderNumber,
-    notes: `Return ${opts.returnNumber} refunded — received goods restocked`,
+    notes: `Return ${opts.returnNumber} refunded — resaleable goods restocked`,
     actorId: opts.actorId,
     units: restock.flatMap(({ orderItemId, quantity }) => {
       const line = sellerLines.find((item) => item.id === orderItemId);
@@ -275,7 +276,12 @@ export async function setReturnStatus(opts: {
   refundAmount?: number;
   /** Immutable provider/bank evidence that buyer funds actually moved. */
   refundReference?: string;
+  /** Only with RECEIVED: the returned goods can be sold again. */
+  resaleable?: boolean;
 }) {
+  if (opts.resaleable && opts.status !== "RECEIVED") {
+    throw new Error("Goods can only be marked resaleable when they are marked received");
+  }
   return db.$transaction(async (tx) => {
     await lockUserCommerceRows(tx, [opts.actorId]);
     // Serialize transitions for this return. Without this lock, two REFUNDED
@@ -292,6 +298,7 @@ export async function setReturnStatus(opts: {
         orderId: true,
         sellerId: true,
         refundAmount: true,
+        resaleable: true,
         items: {
           select: { orderItemId: true, quantity: true, netAmount: true, vatAmount: true, grossAmount: true },
         },
@@ -368,6 +375,7 @@ export async function setReturnStatus(opts: {
         status: opts.status,
         ...(opts.resolution ? { resolution: opts.resolution } : {}),
         ...(opts.status === "REFUNDED" ? { refundAmount } : {}),
+        ...(opts.status === "RECEIVED" ? { resaleable: opts.resaleable === true } : {}),
       },
     });
     await tx.auditLog.create({
@@ -387,6 +395,7 @@ export async function setReturnStatus(opts: {
           status: opts.status,
           ...(opts.resolution ? { resolution: opts.resolution } : {}),
           ...(opts.status === "REFUNDED" ? { refundAmount } : {}),
+          ...(opts.status === "RECEIVED" ? { resaleable: ret.resaleable } : {}),
         },
       },
     });
@@ -502,7 +511,7 @@ export async function setReturnStatus(opts: {
         sellerId: target.sellerId,
         actorId: opts.actorId,
         items: target.items,
-        received: target.status === "RECEIVED",
+        restockable: target.resaleable,
       });
     }
     return ret;

@@ -881,6 +881,13 @@
       "approveAria": "Approve return {number}",
       "rejectAria": "Reject return {number}",
       "awaitingRefund": "Finance confirms the refund",
+      "resaleable": "The goods can be sold again. They go back into stock automatically when the refund is confirmed.",
+      "willRestock": "Goes back into stock when the refund is confirmed.",
+      "restocked": "Put back into stock.",
+      "wontRestock": "Will not be restocked on refund.",
+      "notRestocked": "Not restocked.",
+      "stockUnknown": "No items recorded, so check the stock after the refund.",
+      "openInventory": "Adjust in Inventory if you have not already",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No buyer has raised a return against your products.",

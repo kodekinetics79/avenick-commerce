@@ -1138,6 +1138,9 @@
       },
       "actions": {
         "notReceived": "The goods have not been received, so confirming this refund will not put them back into stock.",
+        "willRestock": "The goods are marked as fit to sell again. Confirming this refund puts the returned units back into stock.",
+        "willRestockUnitemised": "The goods are marked as fit to sell again, but no lines are recorded. Units go back into stock only if this refund completes everything the seller sold on this order.",
+        "willNotRestock": "The goods are not marked as fit to sell again, so confirming this refund will not put them back into stock.",
         "approve": "Approve",
         "reject": "Reject",
         "recordRefund": "Record refund",
