@@ -122,6 +122,9 @@ jobs:
       NEXT_PUBLIC_BACKEND_URL: http://localhost:13100
       NEXT_PUBLIC_SELLER_BACKEND_URL: http://localhost:13101
       NEXT_PUBLIC_ADMIN_BACKEND_URL: http://localhost:13102
+      # The seller portal links to the storefront's terms; without an address it
+      # does not ask anyone to accept them.
+      NEXT_PUBLIC_CUSTOMER_PORTAL_URL: http://localhost:13100
       E2E_CUSTOMER_URL: http://localhost:13100
       E2E_SELLER_URL: http://localhost:13101
       E2E_ADMIN_URL: http://localhost:13102
