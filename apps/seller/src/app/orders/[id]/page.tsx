@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
-import { db } from "@avenick/database";
+import { db, sellerOrderStatus } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
 import {
   PageHeader,
@@ -106,6 +106,8 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   ].filter(Boolean);
   const buyer = `${order.user.firstName} ${order.user.lastName}`.trim();
   const status = statusView(order.status);
+  // The pill says what the order list says: this seller's own progress.
+  const ownStatus = statusView(sellerOrderStatus(order.status, order.items));
   const statusLabel = (view: ReturnType<typeof statusView>) =>
     view.labelKey ? t(view.labelKey) : view.fallbackLabel;
 
@@ -123,9 +125,8 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
    * seller's own.
    *
    * So the position is the floor of this seller's own lines, computed with the
-   * same least-advanced rule the platform itself uses. The order's own status
-   * stays visible in the pill beside the title, where it is labelled as the
-   * order's.
+   * same least-advanced rule the platform itself uses. The pill beside the title
+   * follows the same lines, and names a closure the lines never recorded.
    */
   const stageOf = (value: string) => (STAGES as readonly string[]).indexOf(value);
   const lineStages = order.items.map((item) => stageOf(item.status));
@@ -148,11 +149,13 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   // comma (،), and joining with a Latin one leaves a foreign mark mid-sentence.
   const lineStates = lineStateLabels.join(t("listSeparator")).toLowerCase();
   // Lines marked shipped from the ledger have no shipment yet; carrier facts can still be added.
-  const lateTracking = order.items.every((item) => ["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status));
+  const inFlight = order.items.filter((item) => item.status !== "RETURNED");
+  const lateTracking = inFlight.length > 0 &&
+    inFlight.every((item) => ["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status));
   const canCreateShipment = (membership.permissions.includes("*") || membership.permissions.includes("shipments.manage")) &&
-    order.shipments.length === 0 && order.items.length > 0 &&
+    order.shipments.length === 0 && inFlight.length > 0 &&
     ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) &&
-    (lateTracking || order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status)));
+    (lateTracking || inFlight.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status)));
 
   return (
     <SellerLayout
@@ -180,13 +183,10 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
                   <span className="sr-only">{t("orderDetail.orderTypeLabel")}</span>
                   {order.type}
                 </StatusPill>
-                {/* Named for a screen reader as the ORDER's status, because the
-                    rail below deliberately reports a different thing — this
-                    seller's own lines — and two unlabelled state pills a few
-                    pixels apart is how the two get read as one. */}
-                <StatusPill tone={status.tone} dot>
+                {/* Named for a screen reader, so it is not read as the order type. */}
+                <StatusPill tone={ownStatus.tone} dot>
                   <span className="sr-only">{t("orderDetail.orderStatusLabel")}</span>
-                  {statusLabel(status)}
+                  {statusLabel(ownStatus)}
                 </StatusPill>
               </>
             }

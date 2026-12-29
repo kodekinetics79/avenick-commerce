@@ -50,7 +50,7 @@ async function makeSeller() {
 }
 
 async function makeOrder(
-  lines: Array<{ seller: Awaited<ReturnType<typeof makeSeller>>; status?: "CONFIRMED" | "SHIPPED" }>,
+  lines: Array<{ seller: Awaited<ReturnType<typeof makeSeller>>; status?: "CONFIRMED" | "SHIPPED" | "RETURNED" }>,
   extra: { notes?: string; shippingAddress?: Record<string, string> } = {},
 ) {
   const order = await db.order.create({ data: {
@@ -99,7 +99,21 @@ run("seller order detail page", () => {
     await db.shipment.deleteMany({ where: { orderId: order } });
   });
 
-  it("shows the delivery address and buyer notes, without other sellers' lines", async () => {
+  it("labels the order with this seller's own progress, as the order list does", async () => {
+    const seller = await makeSeller();
+    const other = await makeSeller();
+    const order = await makeOrder([{ seller, status: "SHIPPED" }, { seller: other }]);
+    const html = await render(seller.id, order);
+    expect(html.match(new RegExp(`${en.sellerOps.orderDetail.orderStatusLabel}</span>([^<]*)<`))?.[1]).toBe("Shipped");
+  });
+
+  it("still offers tracking when one of the seller's shipped lines has been returned", async () => {
+    const seller = await makeSeller();
+    const order = await makeOrder([{ seller, status: "RETURNED" }, { seller, status: "SHIPPED" }]);
+    expect(await render(seller.id, order)).toContain(en.sellerOps.shipments.create.lateHeading);
+  });
+
+  it("shows the delivery address and order notes, without other sellers' lines", async () => {
     const seller = await makeSeller();
     const other = await makeSeller();
     const order = await makeOrder([{ seller }, { seller: other }], {
@@ -110,6 +124,8 @@ run("seller order detail page", () => {
     for (const value of ["Warehouse 4", "12 Industrial Road", "Gate C", "Jubail", "35718", "Call the site gate before arrival"]) {
       expect(html).toContain(value);
     }
+    // The notes are not always the buyer's words (a quote order carries the quote's).
+    expect(html).toContain("Order notes");
     expect(html).toContain(seller.sku);
     expect(html).not.toContain(other.sku);
   });

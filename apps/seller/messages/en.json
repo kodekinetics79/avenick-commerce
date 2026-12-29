@@ -764,7 +764,7 @@
       "delivery": {
         "heading": "Delivery address",
         "noAddress": "No delivery address was recorded for this order.",
-        "notes": "Buyer notes"
+        "notes": "Order notes"
       }
     },
     "shipments": {
