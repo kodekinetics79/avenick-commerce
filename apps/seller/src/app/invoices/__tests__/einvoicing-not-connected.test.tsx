@@ -15,9 +15,15 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/components/layout/seller-layout", () => ({ SellerLayout: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@avenick/database", () => ({
   Prisma: { Decimal: class {} },
+  getSellerReportTotals: async () => ({
+    salesByCurrency: [], salesLineCount: 0, refundsByCurrency: [], returnCount: 0, commissionByCurrency: [],
+    commissionCount: 0, pendingPayoutByCurrency: [], payoutCount: 0, invoiceCount: 0,
+  }),
+  getSellerRefundedByLine: async () => new Map(),
+  SELLER_SALES_LINE_WHERE: () => ({}),
   db: {
     taxInvoice: { findMany: mocks.invoices },
-    orderItem: { findMany: mocks.empty }, inventoryStock: { findMany: mocks.empty },
+    orderItem: { findMany: mocks.empty }, inventoryStock: { findMany: mocks.empty, count: async () => 0 },
     returnRequest: { findMany: mocks.empty }, sellerPayout: { findMany: mocks.empty },
     commission: { findMany: mocks.empty },
   },
