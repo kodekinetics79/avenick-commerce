@@ -1,9 +1,12 @@
 import type {
+  Currency,
   RFQQuoteStatus,
   RFQStatus,
   RFQSupplierInvitationStatus,
 } from "@prisma/client";
 import { db } from "../client";
+import { resolveConfiguredVatRate } from "./checkout-invariants";
+import { resolveTaxJurisdiction } from "./orders";
 
 export const SELLER_INVITED_RFQ_LIMIT = 50;
 export const SELLER_QUOTE_REVISION_LIMIT = 100;
@@ -211,7 +214,8 @@ export async function getSellerRfqQuoteWorkspace(opts: { rfqId: string; sellerId
   });
   if (!invitation) return null;
 
-  const products = await db.product.findMany({
+  const defaultVatRate = homeVatRate(invitation.rfq.currency);
+  const rows = await db.product.findMany({
     where: { sellerId: opts.sellerId, status: "ACTIVE", deletedAt: null, isB2BEnabled: true },
     orderBy: [{ nameEn: "asc" }, { sku: "asc" }],
     select: {
@@ -223,10 +227,31 @@ export async function getSellerRfqQuoteWorkspace(opts: { rfqId: string; sellerId
         orderBy: [{ nameEn: "asc" }, { sku: "asc" }],
         select: { id: true, sku: true, nameEn: true },
       },
+      prices: {
+        where: { type: "B2B", currency: invitation.rfq.currency, isActive: true },
+        orderBy: [{ variantId: { sort: "asc", nulls: "first" } }, { minQty: "asc" }],
+        take: 1,
+        select: { vatRate: true },
+      },
     },
   });
 
-  return { invitation, products };
+  // Each product's VAT default for this currency; a configured zero rate stays zero.
+  const products = rows.map(({ prices, ...product }) => ({
+    ...product,
+    vatRate: defaultVatRate === null ? null : resolveConfiguredVatRate(prices[0]?.vatRate, defaultVatRate),
+  }));
+
+  return { invitation, products, defaultVatRate };
+}
+
+/** The rate checkout applies when no destination is known; null where the currency has no home rate. */
+function homeVatRate(currency: Currency): number | null {
+  try {
+    return resolveTaxJurisdiction(null, currency).rate;
+  } catch {
+    return null;
+  }
 }
 
 /** Every immutable quote revision owned by this seller. */
