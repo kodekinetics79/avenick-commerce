@@ -1118,7 +1118,36 @@
         "newest": "الأحدث أولًا، أحدث {count} معروضة"
       },
       "actions": {
-        "notReceived": "لم تُستلم البضاعة بعد، لذا فإن تأكيد هذا الاسترداد لن يعيدها إلى المخزون."
+        "notReceived": "لم تُستلم البضاعة بعد، لذا فإن تأكيد هذا الاسترداد لن يعيدها إلى المخزون.",
+        "approve": "الموافقة",
+        "reject": "رفض",
+        "recordRefund": "تسجيل استرداد",
+        "forReturnShort": "الإرجاع {number}",
+        "forReturnRefund": "للإرجاع {number}",
+        "awaitingGoods": "بانتظار البضاعة",
+        "settled": "تمت التسوية",
+        "approveLabel": "الموافقة على الإرجاع {number}",
+        "rejectLabel": "رفض الإرجاع {number}",
+        "refundLabel": "تسجيل استرداد للإرجاع {number}",
+        "refundWarning": "لا تسجّل استرداداً للإرجاع <n>{number}</n> إلا بعد نجاح الاسترداد لدى بوابة الدفع أو البنك. يسجّل هذا الإجراء في المنصة مبلغاً أُعيد فعلاً، ولا يحوّل أي مبلغ.",
+        "amountLabel": "مبلغ الاسترداد ({currency})",
+        "amountHint": "بحد أقصى {amount} {currency}.",
+        "referenceLabel": "مرجع بوابة الدفع أو البنك",
+        "referencePlaceholder": "المرجع الذي صدر الاسترداد بموجبه",
+        "approveQuestion": "هل توافق على الإرجاع <n>{number}</n>؟ سيُطلب من المشتري إعادة البضاعة.",
+        "rejectQuestion": "هل ترفض الإرجاع <n>{number}</n>؟ سيظهر السبب أدناه للمشتري.",
+        "noteLabel": "ملاحظة المعالجة (اختيارية)",
+        "reasonLabel": "السبب الذي سيراه المشتري",
+        "cancel": "إلغاء",
+        "confirmApproval": "تأكيد الموافقة",
+        "confirmRejection": "تأكيد الرفض",
+        "confirmRefund": "تسجيل الاسترداد",
+        "reasonRequired": "السبب مطلوب، فهو يظهر للمشتري.",
+        "amountPositive": "أدخل مبلغ استرداد أكبر من الصفر.",
+        "amountCeiling": "لا يمكن أن يتجاوز الاسترداد {amount} {currency}.",
+        "referenceRequired": "أدخل مرجع بوابة الدفع أو البنك الذي صدر الاسترداد بموجبه.",
+        "updateFailed": "تعذّر تحديث الإرجاع",
+        "unreachable": "تعذّر الوصول إلى المنصة، لذا لم يُسجَّل شيء. أعد المحاولة عند عودة الاتصال."
       }
     },
     "segments": {
