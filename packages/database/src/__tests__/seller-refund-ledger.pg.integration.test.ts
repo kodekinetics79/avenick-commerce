@@ -307,6 +307,48 @@ run("seller ledger: refunds reach a payout that failed", () => {
   });
 });
 
+run("seller ledger: the platform finance board", () => {
+  it("counts a failed payout as pending and only committed debts as receivable", async () => {
+    // BHD is used by no other database test, so the platform-wide figures are ours.
+    const board = async () => {
+      const overview = await getFinanceOverview();
+      const bhd = (rows: Array<{ currency: string; amount: unknown }>) => Number(rows.find((row) => row.currency === "BHD")?.amount ?? 0);
+      return { pending: bhd(overview.pendingPayouts), receivable: bhd(overview.sellerReceivables) };
+    };
+    const toBhd = async (orderId: string) => {
+      await db.order.update({ where: { id: orderId }, data: { currency: "BHD" } });
+      await db.commission.updateMany({ where: { orderId }, data: { currency: "BHD" } });
+    };
+    const before = await board();
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    await toBhd(order);
+    const payoutId = await settle(seller);
+    const amount = await payoutAmount(payoutId);
+    await setPayoutStatus({ payoutId, status: "PROCESSING", actorId: adminId });
+    await setPayoutStatus({ payoutId, status: "FAILED", actorId: adminId });
+    // What earlier releases booked for a refund on money never committed.
+    const unsettled = await deliveredOrder(seller, 2);
+    await toBhd(unsettled);
+    await refund(unsettled, seller, 1);
+    const earlier = await db.refund.findFirstOrThrow({ where: { orderId: unsettled } });
+    await db.sellerFinancialAdjustment.create({ data: {
+      sellerId: seller.id, orderId: unsettled, refundId: earlier.id, amount: -50, currency: "BHD", reason: "earlier release",
+    } });
+
+    const failed = await board();
+    expect(failed.pending).toBeCloseTo(before.pending + amount, 2);
+    expect(failed.receivable).toBeCloseTo(before.receivable, 2);
+
+    await pay(payoutId);
+    await refundInFull(order, seller);
+
+    const paid = await board();
+    expect(paid.pending).toBeCloseTo(before.pending, 2);
+    expect(paid.receivable).toBeCloseTo(before.receivable + amount, 2);
+  });
+});
+
 run("seller ledger: a payout refunded down to nothing", () => {
   it("cannot be marked paid", async () => {
     const seller = await makeSeller();

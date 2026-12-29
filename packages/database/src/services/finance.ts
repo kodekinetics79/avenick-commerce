@@ -56,6 +56,22 @@ const negated = (rows: Array<{ currency: Currency; amount: Prisma.Decimal }>) =>
 // ─── OVERVIEW ─────────────────────────────────────────────────────────────────
 
 /**
+ * Open receivables on committed orders, by the same rule as the seller's own
+ * view. The rule ties an order's payout to the debtor, so it is built per seller.
+ */
+async function openCommittedReceivables() {
+  const debtors = await db.sellerFinancialAdjustment.findMany({
+    where: { status: "OPEN" }, distinct: ["sellerId"], select: { sellerId: true },
+  });
+  return db.sellerFinancialAdjustment.groupBy({
+    by: ["currency"],
+    where: { OR: debtors.map((row) => committedReceivableWhere(row.sellerId)) },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+}
+
+/**
  * Everything the finance dashboard renders, per currency throughout.
  *
  * Previously every figure here was a single cross-currency `SUM` handed to the
@@ -143,12 +159,7 @@ export async function getFinanceOverview() {
       FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
       WHERE r.status = 'COMPLETED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
       GROUP BY 1`,
-    db.sellerFinancialAdjustment.groupBy({
-      by: ["currency"],
-      where: { status: "OPEN" },
-      _sum: { amount: true },
-      _count: { _all: true },
-    }),
+    openCommittedReceivables(),
     // Monthly GMV/VAT series for the chart. The refund leg joins Order for the
     // same reason, and the outer join matches on (currency, month): joining on
     // month alone would have netted a SAR refund off AED sales.
@@ -213,7 +224,8 @@ export async function getFinanceOverview() {
 
   const pendingPayouts = foldByCurrency(
     payoutTotals
-      .filter((p) => p.status === "PENDING" || p.status === "PROCESSING")
+      // A failed payout is still owed: it is waiting to be retried.
+      .filter((p) => p.status !== "PAID")
       .map((p) => ({ currency: p.currency, amount: p._sum.amount, count: p._count._all })),
   );
   const paidPayouts = foldByCurrency(
