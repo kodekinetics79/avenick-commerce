@@ -32,7 +32,7 @@ export async function updateSellerShipmentDetails(input: {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-fulfillment:${identity.orderId}`}))`);
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`shipment-transition:${input.id}`}))`);
     const shipment = await tx.shipment.findFirst({ where: { id: input.id, sellerId: input.sellerId }, include: {
-      order: { select: { status: true, items: { where: { sellerId: input.sellerId }, select: { status: true } } } },
+      order: { select: { status: true, items: { where: { sellerId: input.sellerId, status: { not: "RETURNED" } }, select: { status: true } } } },
     } });
     if (!shipment) throw new Error("Shipment not found");
     const active = ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"];

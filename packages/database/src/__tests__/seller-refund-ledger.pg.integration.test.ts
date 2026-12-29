@@ -16,7 +16,7 @@ import { advanceSellerOrderItems } from "../services/seller-fulfillment";
 import { loadSellerPerformanceSignals } from "../services/seller-settings";
 import { createSellerShipment } from "../services/seller-shipments";
 import { loadSellerListingTraffic } from "../services/seller-traffic";
-import { generateSellerPayouts } from "../services/settlements";
+import { generateSellerPayouts, getSettlementBoard } from "../services/settlements";
 import { setReturnStatus } from "../services/workflow";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 
@@ -707,6 +707,65 @@ run("seller ledger: a refund debt is taken off a payout that already exists", ()
     await move(payoutId, "PROCESSING");
     await refundInFull(paidOrderId, seller);
     expect(await shownAsPending(seller)).toEqual(both(2 * unit));
+  });
+
+  const boardRow = async (payoutId: string) =>
+    (await getSettlementBoard({ page: 1, limit: 500 })).payouts.find((payout) => payout.id === payoutId)!;
+
+  it("tells the board what starting a waiting payout will record, before anyone sends money", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await refundInFull(paidOrderId, seller);
+    // Debt in another currency does not come off a SAR payout.
+    const refund = await db.refund.create({ data: {
+      orderId: paidOrderId, amount: 1, netAmount: 1, vatAmount: 0, reason: "other currency", status: "COMPLETED",
+    } });
+    await db.sellerFinancialAdjustment.create({ data: {
+      sellerId: seller.id, orderId: paidOrderId, refundId: refund.id, amount: -1, currency: "USD", reason: "other currency",
+    } });
+
+    const shown = await boardRow(payoutId);
+    expect(Number(shown.debtAtStart)).toBeCloseTo(unit, 2);
+    expect(shown.debtShared).toBe(false);
+
+    await move(payoutId, "PROCESSING");
+    const sent = await payoutRow(payoutId);
+    expect(Number(sent.amount)).toBeCloseTo(Number(shown.amount.sub(shown.debtAtStart)), 2);
+    expect(Number(sent.receivableDeducted)).toBeCloseTo(Number(shown.debtAtStart), 2);
+    // A transfer under way is sent as it stands.
+    expect(Number((await boardRow(payoutId)).debtAtStart)).toBe(0);
+  });
+
+  it("shows a FAILED payout the debt its retry will take, never more than the payout", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(2, 1);
+    await move(payoutId, "PROCESSING");
+    await move(payoutId, "FAILED");
+    await refundInFull(paidOrderId, seller);
+    expect(Number((await boardRow(payoutId)).debtAtStart)).toBeCloseTo(unit, 2);
+  });
+
+  it("marks a debt that two waiting payouts share, since it comes off only once", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await deliveredOrder(seller);
+    const secondPayoutId = await settle(seller);
+    await refundInFull(paidOrderId, seller);
+
+    for (const id of [payoutId, secondPayoutId]) {
+      const row = await boardRow(id);
+      expect(row.debtShared).toBe(true);
+      expect(Number(row.debtAtStart)).toBeCloseTo(unit, 2);
+    }
+  });
+
+  it("takes only its own orders' debt off a transfer that fails", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await move(payoutId, "PROCESSING");
+    await refundInFull(paidOrderId, seller);
+
+    await move(payoutId, "FAILED");
+    const failed = await payoutRow(payoutId);
+    expect(Number(failed.amount)).toBeCloseTo(2 * unit, 2);
+    expect(Number(failed.receivableDeducted)).toBe(0);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-unit, 2);
   });
 
   it("takes it off a PENDING payout before the transfer starts, and only once", async () => {

@@ -217,7 +217,7 @@ export default async function ShipmentsPage({ searchParams }: {
                       )}
                     </div>
 
-                    {canManage && (sh.status === "PENDING" || (sh.status !== "DELIVERED" && (!sh.carrier || !sh.trackingNumber))) && ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(sh.order.status) && sh.order.items.length > 0 && sh.order.items.every((item) => ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status)) && (
+                    {canManage && (sh.status === "PENDING" || (sh.status !== "DELIVERED" && (!sh.carrier || !sh.trackingNumber))) && ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(sh.order.status) && sh.order.items.some((item) => item.status !== "RETURNED") && sh.order.items.every((item) => ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED"].includes(item.status)) && (
                       <details className="mt-3" open={editShipment === sh.id ? true : undefined}>
                         <summary className="u-meta cursor-pointer text-ink-1">{t(sh.status === "PENDING" ? "shipments.create.edit" : "shipments.create.addMissing")}</summary>
                         <ShipmentDetailsForm key={sh.updatedAt.toISOString()} action={updateShipmentDetails.bind(null, sh.id, sh.carrier, sh.trackingNumber, sh.updatedAt.toISOString())} carrier={sh.carrier ?? ""} trackingNumber={sh.trackingNumber ?? ""} isEdit lockRecorded={sh.status !== "PENDING"} successHref={`/shipments?editShipment=${encodeURIComponent(sh.id)}`} />

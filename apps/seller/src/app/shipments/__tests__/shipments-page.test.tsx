@@ -60,3 +60,13 @@ it.each([
   state.shipment = shipment;
   expect(input(await render(), "trackingNumber")).toBeUndefined();
 });
+
+it("still offers the missing tracking number when another of the seller's lines was returned", async () => {
+  state.shipment = { status: "IN_TRANSIT", carrier: "Carrier", order: { orderNumber: "O-1", status: "DELIVERED", items: [{ status: "DELIVERED" }, { status: "RETURNED" }] } };
+  expect(input(await render(), "trackingNumber")).toBeDefined();
+});
+
+it("offers no edit once every line of the seller was returned", async () => {
+  state.shipment = { status: "IN_TRANSIT", carrier: "Carrier", order: { orderNumber: "O-1", status: "DELIVERED", items: [{ status: "RETURNED" }] } };
+  expect(input(await render(), "trackingNumber")).toBeUndefined();
+});

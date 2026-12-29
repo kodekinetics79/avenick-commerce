@@ -21,7 +21,8 @@ export const PATCH = guarded({ auth, roles: ADMIN_ROLES }, async ({ req, params,
       actorId: userId,
       reference: body.reference,
     });
-    return jsonOk({ id: payout.id, status: payout.status, processedAt: payout.processedAt });
+    // Starting a transfer can net refund debt, so the caller is told what to send.
+    return jsonOk({ id: payout.id, status: payout.status, processedAt: payout.processedAt, amount: payout.amount });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Failed to update payout";
     if (/not found/i.test(message)) throw new ApiError(message, 404);

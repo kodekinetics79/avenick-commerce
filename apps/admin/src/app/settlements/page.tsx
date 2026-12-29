@@ -591,13 +591,32 @@ export default async function SettlementsPage(props: PageProps) {
                     </Link>
                   </div>
                 );
+                // Starting a waiting transfer nets the seller's refund debt, so an admin
+                // who sends the amount first would send too much.
+                const takesAll = p.amount.lte(p.debtAtStart);
+                const debtNote = (p.status === "PENDING" || p.status === "FAILED") && !p.debtAtStart.isZero() && (
+                  <p className="u-meta max-w-[24rem] font-medium text-warning-ink">
+                    {t(
+                      p.debtShared
+                        ? takesAll ? "record.debtSharedTakesAll" : "record.debtSharedAtStart"
+                        : takesAll ? "record.debtTakesAll" : "record.debtAtStart",
+                      {
+                        debt: money(p.debtAtStart, p.currency, locale),
+                        amount: money(p.amount.minus(p.debtAtStart), p.currency, locale),
+                      },
+                    )}
+                  </p>
+                );
                 if (p.status === "FAILED") {
                   if (!p.beneficiaryReady) {
                     return (
-                      <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        {t("record.beneficiaryMissing")}
-                      </span>
+                      <div className="flex flex-col gap-2 py-1">
+                        {debtNote}
+                        <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          {t("record.beneficiaryMissing")}
+                        </span>
+                      </div>
                     );
                   }
                   return (
@@ -605,6 +624,7 @@ export default async function SettlementsPage(props: PageProps) {
                     // (finance.setPayoutStatus); a Paid control here would always error.
                     <div className="flex flex-col gap-2 py-1">
                       {payoutAccount}
+                      {debtNote}
                       <form action={startPayoutProcessing.bind(null, p.id)}>
                         <Button type="submit" variant="secondary" size="xs">
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t("record.retry")}
@@ -616,6 +636,7 @@ export default async function SettlementsPage(props: PageProps) {
                 return (
                   <div className="flex flex-col gap-2 py-1">
                     {payoutAccount}
+                    {debtNote}
                     {p.status === "PROCESSING" && (
                       // Refund debt may have come off when the transfer started.
                       <p className="u-meta font-medium text-ink-1">
