@@ -307,6 +307,22 @@ run("seller ledger: refunds reach a payout that failed", () => {
   });
 });
 
+run("seller ledger: a payout refunded down to nothing", () => {
+  it("cannot be marked paid", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    const payoutId = await settle(seller);
+    await refundInFull(order, seller);
+    expect(await payoutAmount(payoutId), "setup: the refund drained the payout").toBe(0);
+    await setPayoutStatus({ payoutId, status: "PROCESSING", actorId: adminId });
+
+    await expect(setPayoutStatus({ payoutId, status: "PAID", actorId: adminId, reference: `BANK-${payoutId}` }))
+      .rejects.toThrow(/nothing left to pay/i);
+
+    expect(await payoutRow(payoutId)).toMatchObject({ status: "PROCESSING", reference: null });
+  });
+});
+
 run("seller ledger: a refund while the transfer is with the bank", () => {
   const transition = (payoutId: string, status: "PROCESSING" | "PAID" | "FAILED") =>
     setPayoutStatus({ payoutId, status, actorId: adminId, ...(status === "PAID" ? { reference: `BANK-${payoutId}` } : {}) });

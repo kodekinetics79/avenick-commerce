@@ -530,6 +530,8 @@ export async function setPayoutStatus(opts: {
         `Cannot move a ${current.status.toLowerCase()} payout to ${opts.status.toLowerCase()}`,
       );
     }
+    if (opts.status === "PAID" && current.amount.lte(0))
+      throw new Error("There is nothing left to pay on this payout, so it cannot be marked paid");
     // Every attempt to enter PROCESSING is a new transfer attempt, so it locks
     // the seller's beneficiary as configured at that moment. PAID must settle
     // exactly that locked attempt; it must never substitute bank settings that
