@@ -607,6 +607,8 @@ export default async function SettlementsPage(props: PageProps) {
                     )}
                   </p>
                 );
+                // Even with no debt yet, a refund can land before the click. The debt note already says so.
+                const startNote = debtNote || <p className="u-meta max-w-[24rem] text-ink-2">{t("record.startFirst")}</p>;
                 if (p.status === "FAILED") {
                   if (!p.beneficiaryReady) {
                     return (
@@ -624,7 +626,7 @@ export default async function SettlementsPage(props: PageProps) {
                     // (finance.setPayoutStatus); a Paid control here would always error.
                     <div className="flex flex-col gap-2 py-1">
                       {payoutAccount}
-                      {debtNote}
+                      {startNote}
                       <form action={startPayoutProcessing.bind(null, p.id)}>
                         <Button type="submit" variant="secondary" size="xs">
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t("record.retry")}
@@ -636,7 +638,7 @@ export default async function SettlementsPage(props: PageProps) {
                 return (
                   <div className="flex flex-col gap-2 py-1">
                     {payoutAccount}
-                    {debtNote}
+                    {p.status === "PENDING" && p.beneficiaryReady ? startNote : debtNote}
                     {p.status === "PROCESSING" && (
                       // Refund debt may have come off when the transfer started.
                       <p className="u-meta font-medium text-ink-1">

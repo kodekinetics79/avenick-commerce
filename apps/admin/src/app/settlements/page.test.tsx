@@ -173,3 +173,33 @@ it.each([
   state.locale = locale;
   expect(await render({ ran: "1", generated: "1" })).toContain(phrase);
 });
+
+it.each([
+  ["en", "PENDING"],
+  ["ar", "PENDING"],
+  ["en", "FAILED"],
+  ["ar", "FAILED"],
+] as const)("tells the %s admin to start before sending on a %s row with no debt yet", async (locale, status) => {
+  state.locale = locale;
+  state.payout = { status };
+  const copy = (locale === "ar" ? ar : en).adminCommerce.settlements.record;
+  expect(copy.startFirst).toBeTruthy();
+  expect(await render()).toContain(copy.startFirst);
+});
+
+it.each([
+  ["a debt note already says it", { debtAtStart: 60 }],
+  ["the debt takes it all", { debtAtStart: 150 }],
+  ["the transfer is under way", { status: "PROCESSING" }],
+  ["no transfer can be started", { beneficiaryReady: false }],
+  ["a failed transfer cannot be retried", { status: "FAILED", beneficiaryReady: false }],
+  ["nothing is left to send", { amount: 0 }],
+] as const)("does not add the start-first line when %s", async (_, overrides) => {
+  const { Prisma } = await import("@avenick/database");
+  state.locale = "en";
+  state.payout = Object.fromEntries(Object.entries(overrides).map(([key, value]) =>
+    [key, typeof value === "number" ? new Prisma.Decimal(value) : value]));
+  const copy = en.adminCommerce.settlements.record;
+  expect(copy.startFirst).toBeTruthy();
+  expect(await render()).not.toContain(copy.startFirst);
+});

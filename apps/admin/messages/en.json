@@ -472,6 +472,7 @@
       "receivableDeducted": "{amount} refund debt deducted",
       "record": {
         "amountToSend": "Amount to send: {amount}",
+        "startFirst": "Start the transfer before sending any money, then send the amount it shows.",
         "debtAtStart": "Refund debt of {debt} comes off when you start the transfer, leaving {amount} to send. Start the transfer before sending any money.",
         "debtTakesAll": "Refund debt of {debt} takes this whole payout: send nothing. Starting the transfer records it.",
         "debtSharedAtStart": "Refund debt shared with other waiting payouts for this seller comes off once. If you start this one first, {debt} comes off, leaving {amount} to send. Start the transfer before sending any money.",

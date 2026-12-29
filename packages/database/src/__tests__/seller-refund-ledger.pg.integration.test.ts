@@ -735,6 +735,17 @@ run("seller ledger: a refund debt is taken off a payout that already exists", ()
     expect(Number((await boardRow(payoutId)).debtAtStart)).toBe(0);
   });
 
+  it("shows no debt on a payout when the seller only owes in another currency", async () => {
+    const { seller, paidOrderId, payoutId } = await paidThenWaiting(1, 2);
+    const refund = await db.refund.create({ data: {
+      orderId: paidOrderId, amount: 1, netAmount: 1, vatAmount: 0, reason: "other currency", status: "COMPLETED",
+    } });
+    await db.sellerFinancialAdjustment.create({ data: {
+      sellerId: seller.id, orderId: paidOrderId, refundId: refund.id, amount: -1, currency: "USD", reason: "other currency",
+    } });
+    expect(Number((await boardRow(payoutId)).debtAtStart)).toBe(0);
+  });
+
   it("shows a FAILED payout the debt its retry will take, never more than the payout", async () => {
     const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(2, 1);
     await move(payoutId, "PROCESSING");
