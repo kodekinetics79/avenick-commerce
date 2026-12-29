@@ -163,7 +163,9 @@ export default async function SettlementsPage(props: PageProps) {
         />
 
         {searchParams.payoutError && (
-          <Surface role="alert" tone="danger" className="p-4">{searchParams.payoutError.slice(0, 500)}</Surface>
+          <Surface role="alert" tone="danger" className="p-4">
+            {searchParams.payoutError === "NOTHING_LEFT_TO_PAY" ? t("nothingLeftToPay") : searchParams.payoutError.slice(0, 500)}
+          </Surface>
         )}
         {ran && (
           // The outcome of one run. A refusal is the loudest thing on the page,

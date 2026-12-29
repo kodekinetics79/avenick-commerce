@@ -67,3 +67,10 @@ it("shows the deducted receivable and the bank change date in Arabic", async () 
   expect(html).toContain(copy.receivableDeducted.replace("{amount}", formatCurrency(60, "SAR", "ar")));
   expect(html).toContain(copy.record.bankChanged.replace("{date}", date("2026-12-20")));
 });
+
+it("says the nothing-left-to-pay refusal in Arabic", async () => {
+  const html = await render({ payoutError: "NOTHING_LEFT_TO_PAY" });
+  expect(ar.adminCommerce.settlements.nothingLeftToPay).toBeTruthy();
+  expect(html).toContain(ar.adminCommerce.settlements.nothingLeftToPay);
+  expect(html).not.toContain("NOTHING_LEFT_TO_PAY");
+});

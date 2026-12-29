@@ -25,7 +25,8 @@ export function ReopenApplication({ sellerId }: { sellerId: string }) {
       });
       const body = await res.json().catch(() => null);
       if (res.ok && body?.success) { window.location.reload(); return; }
-      setError(typeof body?.error === "string" ? body.error : t("notRecorded"));
+      // The route words its refusals in English, so only its code is used here.
+      setError(t(body?.code === "NOT_REJECTED" ? "noLongerRejected" : "notRecorded"));
     } catch {
       setError(t("notRecorded"));
     }

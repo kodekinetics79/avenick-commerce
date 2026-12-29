@@ -387,6 +387,7 @@
       "title": "Supplier settlements",
       "description": "Payouts to sellers net of commission. Generating a run and every status change are audit-logged.",
       "dateline": "Amounts per seller and currency, as accrued · no conversion applied",
+      "nothingLeftToPay": "There is nothing left to pay on this payout, so it cannot be marked paid.",
       "status": {
         "PENDING": "Pending",
         "PROCESSING": "Processing",
@@ -1905,7 +1906,8 @@
       "reasonHint": "Written to the audit log.",
       "reasonRequired": "A reason is required.",
       "submit": "Return to review",
-      "notRecorded": "The application was not reopened."
+      "notRecorded": "The application was not reopened.",
+      "noLongerRejected": "This application is no longer rejected. Reload the page to see its current state."
     },
     "sellerDetail": {
       "bankReveal": {

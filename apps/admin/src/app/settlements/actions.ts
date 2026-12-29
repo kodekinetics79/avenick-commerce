@@ -65,7 +65,9 @@ export async function generatePayoutsForPeriod(formData: FormData) {
 function payoutRefusal(error: unknown): never {
   const message = error instanceof Error ? error.message : "";
   if (/cannot move|settlement reference|transfer reference|already recorded|bank details|beneficiary|payout not found|nothing left to pay/i.test(message)) {
-    redirect(`/settlements?${new URLSearchParams({ payoutError: message })}`);
+    // A code where the page has its own wording, so the admin reads it in their language.
+    const payoutError = /nothing left to pay/i.test(message) ? "NOTHING_LEFT_TO_PAY" : message;
+    redirect(`/settlements?${new URLSearchParams({ payoutError })}`);
   }
   throw error;
 }

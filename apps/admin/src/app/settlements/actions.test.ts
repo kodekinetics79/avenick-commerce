@@ -20,7 +20,7 @@ describe("payout review feedback", () => {
   it("returns a payout emptied by refunds to the review page", async () => {
     mocks.status.mockRejectedValue(new Error("There is nothing left to pay on this payout, so it cannot be marked paid"));
     const form = new FormData(); form.set("reference", "BANK-1");
-    await expect(markPayoutPaid("payout", form)).rejects.toThrow("REDIRECT:/settlements?payoutError=There+is+nothing+left+to+pay");
+    await expect(markPayoutPaid("payout", form)).rejects.toThrow("REDIRECT:/settlements?payoutError=NOTHING_LEFT_TO_PAY");
   });
   it("does not expose unexpected database errors as URL feedback", async () => {
     mocks.status.mockRejectedValue(new Error("database connection failed"));
