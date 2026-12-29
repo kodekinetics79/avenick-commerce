@@ -96,6 +96,8 @@ services:
       # verification fails closed rather than trusting a guessed host.
       - key: NEXTAUTH_URL
         sync: false
+      - key: INVITE_TOKEN_SECRET
+        sync: false
       - key: AUTH_TRUST_HOST
         value: "true"
       # Public origin of EACH portal (scheme + host, no path), inlined at build
@@ -152,6 +154,12 @@ services:
       # verification fails closed rather than trusting a guessed host.
       - key: NEXTAUTH_URL
         sync: false
+      - key: INVITE_TOKEN_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
       - key: AUTH_TRUST_HOST
         value: "true"
       # Cross-portal origins + support contact — same rules as avenick-customer.
@@ -203,6 +211,8 @@ services:
       # a deployment this service does not own. Unset is the safe state: session
       # verification fails closed rather than trusting a guessed host.
       - key: NEXTAUTH_URL
+        sync: false
+      - key: INVITE_TOKEN_SECRET
         sync: false
       - key: AUTH_TRUST_HOST
         value: "true"
