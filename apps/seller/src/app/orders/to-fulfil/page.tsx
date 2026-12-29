@@ -56,7 +56,7 @@ export default async function LinesToFulfilPage() {
               label: t("toFulfil.columns.product"),
               render: (line) => (
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-ink-1">{locale === "ar" ? line.nameAr : line.nameEn}</p>
+                  <p className="truncate font-medium text-ink-1">{(locale === "ar" && line.nameAr) || line.nameEn}</p>
                   <p className="u-meta u-mono truncate text-ink-3">{line.sku}</p>
                 </div>
               ),
