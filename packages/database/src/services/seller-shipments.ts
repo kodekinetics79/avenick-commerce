@@ -132,7 +132,8 @@ export async function createSellerShipment(input: {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-fulfillment:${input.orderId}`}))`);
     const order = await tx.order.findFirst({
       where: { id: input.orderId, items: { some: { sellerId: input.sellerId } } },
-      select: { status: true, items: { where: { sellerId: input.sellerId }, select: { status: true } } },
+      // Returned lines need no carrier facts and must not block the others'.
+      select: { status: true, items: { where: { sellerId: input.sellerId, status: { not: "RETURNED" } }, select: { status: true } } },
     });
     if (!order) throw new Error("Order not found");
 

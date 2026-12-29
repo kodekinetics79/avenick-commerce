@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, expect } from "vitest";
 import { it } from "vitest";
 import { db } from "../index";
+import { adminAdvanceOrder } from "../services/admin-operations";
 import { createCustomerReturnRequests } from "../services/customer-returns";
 import { finalizeInternalOrderPayment } from "../services/payments";
 import { secureCreateOrder } from "../services/secure-checkout";
@@ -131,6 +132,14 @@ run("tracking for lines already marked shipped", () => {
     }
   });
 
+  it("refuses a late record that carries neither a carrier nor a tracking number", async () => {
+    const seller = await makeSeller();
+    const order = await paidOrder([{ seller, quantity: 1 }]);
+    await mark(order, seller, "SHIPPED");
+    await expect(record(order, seller, {})).rejects.toThrow(/carrier or tracking number/);
+    expect(await db.shipment.count({ where: { orderId: order } })).toBe(0);
+  });
+
   it("lets the seller keep advancing a late shipment", async () => {
     const seller = await makeSeller();
     const order = await paidOrder([{ seller, quantity: 1 }]);
@@ -156,19 +165,42 @@ run("returns on a multi-seller order", () => {
     expect(observed).toBe("created 1");
   });
 
-  it("can refund that line without stopping the other seller from delivering", async () => {
+  /** Seller A delivered, buyer returned A's line, platform refunded it; seller B has not shipped. */
+  async function returnedBeforeOtherSellerShips() {
     const sellerA = await makeSeller();
     const sellerB = await makeSeller();
     const order = await paidOrder([{ seller: sellerA, quantity: 1 }, { seller: sellerB, quantity: 1 }]);
     await advance(order, sellerA, "DELIVERED");
     const line = await db.orderItem.findFirstOrThrow({ where: { orderId: order, sellerId: sellerA.id } });
     const [request] = await createCustomerReturnRequests({ userId: buyerId, orderId: order, reason: "Damaged", selections: [{ orderItemId: line.id, quantity: 1 }] });
+    const adminId = await user("ADMIN");
     for (const status of ["APPROVED", "RECEIVED", "REFUNDED"] as const) {
-      await setReturnStatus({ returnId: request!.id, status, actorId: sellerA.ownerId, ...(status === "REFUNDED" ? { refundReference: `REF-${request!.id}` } : {}) });
+      await setReturnStatus({ returnId: request!.id, status, actorId: adminId, ...(status === "REFUNDED" ? { refundReference: `REF-${request!.id}` } : {}) });
     }
+    // A wholly refunded line is recorded as returned.
+    await db.orderItem.update({ where: { id: line.id }, data: { status: "RETURNED" } });
+    return { order, sellerA, sellerB, adminId, returnedLineId: line.id };
+  }
+  const outcome = async (orderId: string, returnedLineId: string) => ({
+    order: (await db.order.findUniqueOrThrow({ where: { id: orderId } })).status,
+    returned: (await db.orderItem.findUniqueOrThrow({ where: { id: returnedLineId } })).status,
+  });
+
+  it("can refund that line without stopping the other seller from delivering", async () => {
+    const { order, sellerB, returnedLineId } = await returnedBeforeOtherSellerShips();
     await advance(order, sellerB, "DELIVERED");
-    expect((await db.order.findUniqueOrThrow({ where: { id: order } })).status).toBe("DELIVERED");
+    expect(await outcome(order, returnedLineId)).toEqual({ order: "DELIVERED", returned: "RETURNED" });
     expect(await db.refund.count({ where: { orderId: order } })).toBe(1);
+  });
+
+  it("lets operations advance the rest of the order past a returned line", async () => {
+    const { order, sellerA, adminId, returnedLineId } = await returnedBeforeOtherSellerShips();
+    const shipped = () => db.inventoryMovement.count({ where: { stockId: sellerA.stockId, type: "OUT" } });
+    const before = await shipped();
+    await adminAdvanceOrder({ orderId: order, to: "DELIVERED", actorId: adminId });
+    expect(await outcome(order, returnedLineId)).toEqual({ order: "DELIVERED", returned: "RETURNED" });
+    // The returned units were consumed once, when seller A first shipped them.
+    expect(await shipped()).toBe(before);
   });
 
   it("still refuses a line that has not been delivered", async () => {

@@ -52,8 +52,12 @@ export async function advanceSellerOrderItemsInTx(tx: Prisma.TransactionClient, 
       throw new Error(`Order is not released for seller fulfillment (${order.status})`);
     }
 
-    const sellerItems = order.items.filter((item) => item.sellerId === input.sellerId);
-    if (sellerItems.length === 0) throw new Error("Order does not contain items for this seller");
+    const ownItems = order.items.filter((item) => item.sellerId === input.sellerId);
+    if (ownItems.length === 0) throw new Error("Order does not contain items for this seller");
+    // A returned line has finished its journey: it neither moves nor holds the
+    // rest back. With nothing else left, the per-line check below refuses.
+    const inFlight = ownItems.filter((item) => item.status !== "RETURNED");
+    const sellerItems = inFlight.length ? inFlight : ownItems;
 
     const targetRank = rank(input.status);
     const shipments = await tx.shipment.findMany({ where: { orderId: order.id, sellerId: input.sellerId }, select: { status: true } });
@@ -133,12 +137,12 @@ export async function advanceSellerOrderItemsInTx(tx: Prisma.TransactionClient, 
     }
 
     await tx.orderItem.updateMany({
-      where: { orderId: order.id, sellerId: input.sellerId },
+      where: { orderId: order.id, sellerId: input.sellerId, status: { not: "RETURNED" } },
       data: { status: input.status },
     });
 
     const refreshed = await tx.orderItem.findMany({
-      where: { orderId: order.id },
+      where: { orderId: order.id, status: { not: "RETURNED" } },
       select: { status: true },
     });
     const fulfillmentRanks = refreshed.map((item) => rank(item.status));

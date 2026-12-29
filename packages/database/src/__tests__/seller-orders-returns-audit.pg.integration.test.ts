@@ -191,6 +191,17 @@ run("Task 4 seller order and return boundaries", () => {
     expect((await db.orderItem.findUniqueOrThrow({ where: { id: partial.items[1]!.id } })).status).toBe("CONFIRMED");
   });
 
+  it("does not let a returned line hold back the rest of the same seller's lines", async () => {
+    const o = await order("DELIVERED", [0, 0]);
+    await db.orderItem.update({ where: { id: o.items[0]!.id }, data: { status: "RETURNED" } });
+    const input = { orderId: o.id, sellerId: ids.sellers[0]!, actorId: owners[0]! };
+    await expect(createSellerShipment({ ...input, trackingNumber: "AFTER-RETURN" })).resolves.toMatchObject({ status: "DELIVERED" });
+    await advanceSellerOrderItems({ ...input, status: "DELIVERED" });
+    const lines = await db.orderItem.findMany({ where: { orderId: o.id }, select: { status: true } });
+    expect(lines.map((line) => line.status).sort()).toEqual(["DELIVERED", "RETURNED"]);
+    await db.shipment.deleteMany({ where: { orderId: o.id } });
+  });
+
   it("serializes buyer return retries and supports the receive-before-refund path", async () => {
     const o = await order("DELIVERED");
     const outcomes = await Promise.allSettled([createCustomerReturnRequests(request(o)), createCustomerReturnRequests(request(o))]);
