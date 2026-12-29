@@ -27,7 +27,8 @@ export interface CreateRFQInput {
   buyerId: string;
   companyId?: string;
   creationKey?: string;
-  /** Personal buyer invitation only; never combine with company scope. */
+  /** Personal buyer invitation only; never combine with company scope.
+   * Omitted: the public sellers of the requested products are invited. */
   inviteSellerIds?: string[];
   responseDueAt?: Date;
   awardByAt?: Date;
@@ -93,16 +94,31 @@ export async function createRFQ(input: CreateRFQInput) {
       }
       // Replays do not revalidate elapsed deadlines or mutable catalogue facts.
       validateInvitedRFQRequirements({ ...input, responseDueAt, awardByAt });
-      const sellers = await tx.sellerProfile.findMany({
-        where: { ...PERSONAL_RFQ_PUBLIC_SELLER, id: { in: sellerIds } },
-        select: { id: true, userId: true },
-      });
-      if (sellers.length !== sellerIds.length) throw new Error("Every invited supplier must be active in the public marketplace");
       const productIds = [...new Set(input.items.flatMap((item) => item.productId ? [item.productId] : []))];
-      if (productIds.length && await tx.product.count({ where: {
+      const products = productIds.length ? await tx.product.findMany({ where: {
         id: { in: productIds }, status: "ACTIVE", deletedAt: null, isPubliclyDiscoverable: true,
         seller: { status: "ACTIVE", deletedAt: null },
-      } }) !== productIds.length) throw new Error("Referenced RFQ products must be active in the public marketplace");
+      }, select: { id: true, sellerId: true } }) : [];
+      if (products.length !== productIds.length) throw new Error("Referenced RFQ products must be active in the public marketplace");
+      // A request nobody is invited to is never seen. Without an explicit list,
+      // invite the public sellers of the requested products, in request order.
+      // Resolved after the replay check: it is a server default, not buyer intent.
+      let invitedIds = sellerIds;
+      if (input.inviteSellerIds === undefined) {
+        const sellerByProduct = new Map(products.map((product) => [product.id, product.sellerId]));
+        const productSellerIds = [...new Set(productIds.map((id) => sellerByProduct.get(id)!))];
+        const publicIds = new Set((await tx.sellerProfile.findMany({
+          where: { ...PERSONAL_RFQ_PUBLIC_SELLER, id: { in: productSellerIds } }, select: { id: true },
+        })).map((seller) => seller.id));
+        invitedIds = productSellerIds.filter((id) => publicIds.has(id)).slice(0, 3);
+        // Clients with no supplier picker show this text, so it names the other way out.
+        if (!invitedIds.length) throw new Error("Request a quote from a catalogue product, or select between 1 and 3 distinct valid suppliers");
+      }
+      const sellers = await tx.sellerProfile.findMany({
+        where: { ...PERSONAL_RFQ_PUBLIC_SELLER, id: { in: invitedIds } },
+        select: { id: true, userId: true },
+      });
+      if (sellers.length !== invitedIds.length) throw new Error("Every invited supplier must be active in the public marketplace");
       const rfq = await tx.rFQRequest.create({
         data: {
           rfqNumber: generateRfqNumber(), buyerId: input.buyerId, companyId: null, isPersonal: true,
@@ -110,13 +126,13 @@ export async function createRFQ(input: CreateRFQInput) {
           status: "SUBMITTED", currency: input.currency ?? "AED", notes: input.notes?.trim() || null,
           responseDueAt, awardByAt, expiresAt: awardByAt, requiredBy: input.requiredBy,
           items: { create: input.items.map((item) => ({ ...item, nameEn: item.nameEn.trim(), notes: item.notes?.trim() || null })) },
-          invitations: { create: sellerIds.map((sellerId) => ({ sellerId, invitedById: input.buyerId, isBuyerInitiated: true })) },
+          invitations: { create: invitedIds.map((sellerId) => ({ sellerId, invitedById: input.buyerId, isBuyerInitiated: true })) },
         },
         include: { items: true },
       });
       await tx.auditLog.create({ data: {
         actorId: input.buyerId, entityType: "RFQRequest", entityId: rfq.id, action: AuditAction.CREATE,
-        after: { status: rfq.status, isBuyerInitiated: true, invitationCount: sellerIds.length },
+        after: { status: rfq.status, isBuyerInitiated: true, invitationCount: invitedIds.length },
       } });
       await tx.notification.createMany({ data: sellers.map((seller) => ({
         userId: seller.userId, type: "RFQ" as const, titleEn: "New personal RFQ invitation",
@@ -281,6 +297,10 @@ export async function decideRFQ(opts: {
     throw new Error("Expected quote version is required");
   }
   return db.$transaction(async (tx) => {
+    // Company scope is not authority to decide: same rule as a supplier award.
+    const actor = opts.companyId
+      ? await requireCurrentCompanyActor(tx, { companyId: opts.companyId, actorId: opts.buyerId }, ["COMPANY_ADMIN", "COMPANY_BUYER"])
+      : null;
     await tx.$executeRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`rfq-claim:${opts.rfqId}`}))`,
     );
@@ -289,9 +309,12 @@ export async function decideRFQ(opts: {
         id: opts.rfqId,
         ...buyerRfqScope(opts),
       },
-      select: { id: true, status: true, quoteVersion: true, totalQuoted: true, invitations: { take: 1, select: { id: true } } },
+      select: { id: true, buyerId: true, status: true, quoteVersion: true, totalQuoted: true, invitations: { take: 1, select: { id: true } } },
     });
     if (!rfq) throw new Error("RFQ not found");
+    if (actor?.role === "COMPANY_BUYER" && rfq.buyerId !== opts.buyerId) {
+      throw new Error("Only a company admin may decide another buyer's RFQ");
+    }
     // Invited RFQs must select an immutable supplier revision. Company awards
     // create a PO; personal awards never do. Legacy decisions represent neither.
     if (rfq.invitations.length) throw new Error("An explicit supplier quote award is required for an invited RFQ");

@@ -382,6 +382,14 @@ export async function eraseUserData(
     deletedCounts.refreshTokens = (await tx.refreshToken.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.deviceTokens = (await tx.deviceToken.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.companyMembership = (await tx.companyMember.deleteMany({ where: { userId: subjectId } })).count;
+    // Join notifications sit in the company admins' inboxes but name the
+    // applicant, so they go too — found while the request that links them exists.
+    const joinRequest = await tx.companyJoinRequest.findUnique({ where: { userId: subjectId }, select: { id: true } });
+    if (joinRequest) {
+      deletedCounts.joinNotifications = (await tx.notification.deleteMany({
+        where: { data: { path: ["joinRequestId"], equals: joinRequest.id } },
+      })).count;
+    }
     deletedCounts.joinRequests = (await tx.companyJoinRequest.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.sellerMemberships = (await tx.sellerMembership.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.customerActivities = (await tx.customerActivity.deleteMany({ where: { buyerId: subjectId } })).count;

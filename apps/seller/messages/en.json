@@ -1935,7 +1935,7 @@
     "shell": {
       "skipToContent": "Skip to main content",
       "navAriaLabel": "Seller Central sections",
-      "navItemWithCount": "{label} ({count})",
+      "navItemWithCount": "{label}, {count}",
       "openMenu": "Open navigation menu",
       "expandNav": "Expand navigation",
       "collapseNav": "Collapse navigation",
@@ -1947,7 +1947,7 @@
       "performance": "Performance",
       "signOut": "Sign out",
       "messages": "Messages",
-      "messagesUnread": "Messages ({count} unread)",
+      "messagesUnread": "Messages, {count} unread",
       "accountMenu": "Account menu",
       "accountMenuFor": "Account menu for {name}",
       "dismiss": "Dismiss notification",
@@ -1973,7 +1973,7 @@
     "notifications": {
       "loading": "Loading notifications…",
       "trigger": "Notifications",
-      "triggerUnread": "Notifications ({count} unread)",
+      "triggerUnread": "Notifications, {count} unread",
       "title": "Notifications",
       "markAllRead": "Mark all read",
       "markFailedTitle": "Couldn't mark these as read",

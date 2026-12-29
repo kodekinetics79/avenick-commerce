@@ -180,6 +180,14 @@ run("admin operations: product suppress / restore", () => {
     await expect(restoreProduct({ productId: product.id, actorId: adminId })).resolves.toEqual({ status: "DRAFT" });
   });
 
+  it("restores a paused listing whose approval was withdrawn to DRAFT, not INACTIVE", async () => {
+    // The seller can switch INACTIVE back to ACTIVE, which would publish content no one reviewed.
+    const product = await makeProduct("restore-edited", { status: "INACTIVE" });
+    await suppressProduct({ productId: product.id, actorId: adminId, reason: "Docs" });
+    await db.product.update({ where: { id: product.id }, data: { publishedAt: null } });
+    await expect(restoreProduct({ productId: product.id, actorId: adminId })).resolves.toEqual({ status: "DRAFT" });
+  });
+
   it("refuses to suppress a listing that is not live or paused", async () => {
     const product = await makeProduct("suppress-pending", { status: "PENDING_REVIEW", publishedAt: null });
     await expect(suppressProduct({ productId: product.id, actorId: adminId, reason: "Nope" })).rejects.toBeInstanceOf(AdminOperationError);
@@ -261,6 +269,20 @@ run("admin operations: stock adjustment", () => {
     expect(audit?.sellerId).toBe(sellerId);
   });
 
+  it("refreshes the listing's stock issue and health like any other stock change", async () => {
+    const product = await makeProduct("health", { status: "ACTIVE" });
+    const stock = await db.inventoryStock.create({ data: { productId: product.id, locationId, qty: 5, reservedQty: 0 } });
+    created.stocks.push(stock.id);
+    const openNoStock = () => db.productIssue.count({ where: { productId: product.id, issueType: "NO_STOCK", resolvedAt: null } });
+
+    await adminAdjustStock({ stockId: stock.id, newQty: 0, reason: "Damage", actorId: adminId });
+    expect(await openNoStock()).toBe(1);
+    await adminAdjustStock({ stockId: stock.id, newQty: 3, reason: "Found", actorId: adminId });
+    expect(await openNoStock()).toBe(0);
+    const health = await db.listingHealthSnapshot.findMany({ where: { productId: product.id } });
+    expect(health.map((row) => row.hasStock).sort()).toEqual([false, true]);
+  });
+
   it("serialises a competing adjustment behind the stock fence so it reads the committed count", async () => {
     await db.inventoryStock.update({ where: { id: stockId }, data: { qty: 10, reservedQty: 4 } });
     let release!: () => void;
@@ -291,6 +313,22 @@ run("admin operations: orders", () => {
     const history = await db.orderStatusHistory.findFirst({ where: { orderId: order.id, status: "CANCELLED" } });
     expect(history).toMatchObject({ message: "Customer asked", actorId: adminId });
     await expect(adminCancelOrder({ orderId: order.id, actorId: adminId, reason: "Again" })).rejects.toThrow(/already cancelled/i);
+  });
+
+  it("gives back the promotion use a cancelled order was holding", async () => {
+    const order = await makeOrder({ status: "PENDING_PAYMENT" });
+    const kept = await makeOrder({ status: "PENDING_PAYMENT" });
+    const promotionId = `${stamp}-promo`;
+    for (const orderId of [order.id, kept.id]) {
+      await db.promotionRedemption.create({ data: { promotionId, userId: buyerId, orderId, discountAmount: 10, currency: "AED" } });
+    }
+    await adminCancelOrder({ orderId: order.id, actorId: adminId, reason: "Customer asked" });
+    // Limits and budgets are counted from these rows, so the row is the counter.
+    await expect(db.promotionRedemption.findMany({ where: { promotionId }, select: { orderId: true } }))
+      .resolves.toEqual([{ orderId: kept.id }]);
+    const audit = await db.auditLog.findFirstOrThrow({ where: { entityType: "Order", entityId: order.id } });
+    expect(audit.after).toMatchObject({ releasedRedemptions: [{ promotionId, couponId: null, discountAmount: "10.00", currency: "AED" }] });
+    await db.promotionRedemption.deleteMany({ where: { promotionId } });
   });
 
   it("records a release shortfall instead of driving reservedQty negative", async () => {

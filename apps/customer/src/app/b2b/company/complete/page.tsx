@@ -8,6 +8,7 @@ import { MainLayout } from "@/components/layout/main-layout";
 import { auth } from "@/lib/auth-instance";
 import { b2bMetadata, getB2BT } from "@/components/b2b/i18n";
 import { CompanyCompletionForm } from "./company-completion-form";
+import { CompanyDocumentsPanel } from "../documents/documents-panel";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata() {
@@ -56,6 +57,7 @@ export default async function CompleteCompanyPage() {
             {t("companyComplete.description")}
           </p>
         </header>
+        <CompanyDocumentsPanel companyId={member.companyId} userId={userId} vatNumber={member.company.vatNumber} />
         <CompanyCompletionForm company={member.company} />
         <Button asChild variant="ghost">
           <Link href="/b2b/register">{t("companyComplete.back")}</Link>

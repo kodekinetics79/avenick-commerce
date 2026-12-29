@@ -362,6 +362,8 @@ async function upsertProduct(
   assetBaseUrl?: string,
   defaultB2CEnabled?: boolean,
   publishQuoteOnly = false,
+  /** An admin takedown or archive: the import must not decide visibility again. */
+  withheld = false,
 ) {
   const category = await ensureCategory(client, row);
   const brand = await ensureBrand(client, row.brand ?? row.manufacturer ?? row.sourceSheet, row.brandAr);
@@ -400,8 +402,7 @@ async function upsertProduct(
       ...(arabicName ? { nameAr: arabicName } : {}),
       ...(arabicDescription ? { descriptionAr: arabicDescription } : {}),
       descriptionEn: row.description?.trim() || null,
-      status,
-      isPubliclyDiscoverable: publiclyDiscoverable,
+      ...(withheld ? {} : { status, isPubliclyDiscoverable: publiclyDiscoverable, publishedAt: publiclyDiscoverable ? new Date() : null }),
       isB2BEnabled: true,
       // The consumer-channel flag is written on re-import ONLY when this import
       // actually states one — on the row, or via the import-wide option. It
@@ -416,8 +417,6 @@ async function upsertProduct(
       dimensions: { cm: row.dimensionsCm ?? null, cbm: row.cbm ?? null, grossWeightKg: row.grossWeightKg ?? null },
       tags: ["pilot-catalog", `source:${slugify(row.sourceSheet)}`],
       moq,
-      publishedAt: publiclyDiscoverable ? new Date() : null,
-      deletedAt: null,
     },
     create: {
       sellerId,
@@ -666,8 +665,11 @@ export async function applyPilotCatalog(file: PilotCatalogFile, options: {
     // transfer another seller's catalog merely because an input SKU collides.
     const existing = await tx.product.findMany({
       where: { sku: { in: file.records.map((row) => row.sku) } },
-      select: { sku: true, sellerId: true, commercialMetadata: { select: { sourceSystem: true } } },
+      select: { sku: true, sellerId: true, status: true, deletedAt: true, commercialMetadata: { select: { sourceSystem: true } } },
     });
+    const withheldSkus = new Set(existing
+      .filter((product) => product.deletedAt || product.status === "SUPPRESSED" || product.status === "SUSPENDED" || product.status === "REJECTED")
+      .map((product) => product.sku));
     const rowBySku = new Map(file.records.map((row) => [row.sku, row]));
     for (const product of existing) {
       const row = rowBySku.get(product.sku);
@@ -698,6 +700,7 @@ export async function applyPilotCatalog(file: PilotCatalogFile, options: {
         options.assetBaseUrl,
         options.defaultB2CEnabled,
         options.publishQuoteOnly === true,
+        withheldSkus.has(row.sku),
       );
       if (applied.hasVerifiedPrice) activeWithVerifiedPrice += 1;
       if (applied.active && !applied.hasVerifiedPrice) quoteOnlyWithoutPrice += 1;

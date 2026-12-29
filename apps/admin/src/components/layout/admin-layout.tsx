@@ -722,7 +722,8 @@ export function AdminLayout({ children, pendingCount = 0 }: { children: React.Re
                   className="grid h-7 w-7 place-items-center rounded-pill bg-surface-1 text-meta font-medium text-ink-2 ring-1 ring-border"
                   aria-hidden="true"
                 >
-                  {initial}
+                  {/* Drawn by CSS, so it is not part of the button's visible label. */}
+                  <span data-initial={initial} className="before:content-[attr(data-initial)]" />
                 </span>
                 <ChevronDown
                   className={cn("h-3 w-3 text-ink-3 transition-transform duration-press ease-standard", profileOpen && "rotate-180")}

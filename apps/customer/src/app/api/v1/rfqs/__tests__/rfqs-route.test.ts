@@ -299,14 +299,28 @@ describe("raising a request", () => {
 
   it("keeps a free-text line's own name, which is what an RFQ is for", async () => {
     mocks.findManyProducts.mockResolvedValue([]);
+    // Free text identifies no supplier, so the buyer has to name one.
     await CREATE(send("/api/v1/rfqs", {
       items: [{ nameEn: "Safety boots, assorted sizes", quantity: 200 }],
       currency: "AED",
+      inviteSellerIds: ["seller_a"],
     }));
     expect(mocks.createRFQ.mock.calls[0]![0].items).toEqual([
       { nameEn: "Safety boots, assorted sizes", quantity: 200, notes: undefined },
     ]);
     expect(mocks.findManyProducts).not.toHaveBeenCalled();
+  });
+
+  it("answers a request no supplier can be resolved from as a validation failure", async () => {
+    mocks.createRFQ.mockRejectedValue(new Error("Request a quote from a catalogue product, or select between 1 and 3 distinct valid suppliers"));
+    const response = await CREATE(send("/api/v1/rfqs", {
+      items: [{ nameEn: "Safety boots, assorted sizes", quantity: 200 }],
+      currency: "AED",
+    }));
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).code).toBe("validation_failed");
+    // The omitted list reaches the service as omitted, so it can resolve suppliers itself.
+    expect(mocks.createRFQ.mock.calls[0]![0].inviteSellerIds).toBeUndefined();
   });
 
   it("refuses a line that neither names a product nor says what is wanted", async () => {

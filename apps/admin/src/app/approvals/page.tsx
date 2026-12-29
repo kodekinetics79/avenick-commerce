@@ -76,6 +76,7 @@ export default async function ApprovalsPage() {
     seller: p.seller?.businessNameEn ?? t("approvals.sellerNotRecorded"),
     category: p.category?.nameEn ?? t("approvals.uncategorised"),
     submitted: format(p.createdAt, "MMM d, yyyy"),
+    updatedAt: p.updatedAt.toISOString(),
   }));
 
   return (

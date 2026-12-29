@@ -135,7 +135,16 @@ export default async function CompanyPage() {
         country: company.country,
         opened: f.month(company.createdAt),
       })}
-      actions={<StatusPill tone={statusCfg.tone} dot>{t(statusCfg.labelKey)}</StatusPill>}
+      actions={
+        <>
+          {ctx.member.role === "COMPANY_ADMIN" && (
+            <Button asChild variant="secondary" size="sm">
+              <Link href="/b2b/company/documents">{t("companyDocs.title")}</Link>
+            </Button>
+          )}
+          <StatusPill tone={statusCfg.tone} dot>{t(statusCfg.labelKey)}</StatusPill>
+        </>
+      }
     >
       <div className="space-y-block">
         {/* Registration. Recessed, because it is the reference data every other

@@ -251,6 +251,7 @@ export default async function AdminProductsPage(props: {
                 <div className="flex justify-end">
                   <ProductControls
                     productId={p.id}
+                    updatedAt={p.updatedAt.toISOString()}
                     status={p.status}
                     restoreTarget={
                       p.status === "SUPPRESSED" ? (p.publishedAt ? "ACTIVE" : "DRAFT") : undefined

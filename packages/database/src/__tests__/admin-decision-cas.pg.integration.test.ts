@@ -12,6 +12,7 @@ import {
   rejectProduct,
   rejectSeller,
   reviewDocument,
+  setUserStatus,
 } from "../services/admin";
 import { SUPERSEDED_REJECTION_REASON, sellerDocumentKeyPrefix } from "../services/seller-documents";
 
@@ -162,7 +163,7 @@ afterAll(async () => {
 run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
   it("refuses approval when the listing has no primary image or active positive price", async () => {
     const product = await makeProduct("PENDING_REVIEW");
-    await expect(approveProduct(product.id, adminId)).rejects.toBeInstanceOf(ProductApprovalEvidenceError);
+    await expect(approveProduct(product.id, adminId, product.updatedAt)).rejects.toBeInstanceOf(ProductApprovalEvidenceError);
     await expect(db.product.findUniqueOrThrow({ where: { id: product.id } })).resolves.toMatchObject({
       status: "PENDING_REVIEW",
       isPubliclyDiscoverable: false,
@@ -172,7 +173,7 @@ run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
 
   it("approves a listing that is awaiting review and stamps publishedAt", async () => {
     const product = await makeProduct("PENDING_REVIEW", null, true);
-    const approved = await approveProduct(product.id, adminId);
+    const approved = await approveProduct(product.id, adminId, product.updatedAt);
     expect(approved.status).toBe("ACTIVE");
     expect(approved.publishedAt).toBeInstanceOf(Date);
     expect(approved.isPubliclyDiscoverable).toBe(true);
@@ -183,7 +184,7 @@ run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
 
   it("refuses to approve a DRAFT the seller withdrew and leaves it DRAFT with no audit row", async () => {
     const product = await makeProduct("DRAFT");
-    const attempt = approveProduct(product.id, adminId);
+    const attempt = approveProduct(product.id, adminId, product.updatedAt);
     await expect(attempt).rejects.toBeInstanceOf(ProductNotPendingError);
     await expect(attempt).rejects.toMatchObject({ productId: product.id, currentStatus: "DRAFT" });
     await expect(db.product.findUniqueOrThrow({ where: { id: product.id } })).resolves.toMatchObject({ status: "DRAFT", publishedAt: null });
@@ -192,7 +193,7 @@ run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
 
   it("refuses a second decision on a listing another admin already approved", async () => {
     const product = await makeProduct("PENDING_REVIEW", null, true);
-    await approveProduct(product.id, adminId);
+    await approveProduct(product.id, adminId, product.updatedAt);
     await expect(rejectProduct(product.id, adminId, "Second reviewer disagreed")).rejects.toMatchObject({ name: "ProductNotPendingError", currentStatus: "ACTIVE" });
     await expect(db.product.findUniqueOrThrow({ where: { id: product.id } })).resolves.toMatchObject({ status: "ACTIVE" });
     expect(await db.productIssue.count({ where: { productId: product.id, issueType: "REJECTED_BY_ADMIN" } })).toBe(0);
@@ -201,9 +202,32 @@ run("admin product decisions compare-and-set on PENDING_REVIEW", () => {
 
   it("refuses to flip a platform-suppressed listing to ACTIVE or REJECTED", async () => {
     const product = await makeProduct("SUPPRESSED", new Date());
-    await expect(approveProduct(product.id, adminId)).rejects.toMatchObject({ name: "ProductNotPendingError", currentStatus: "SUPPRESSED" });
+    await expect(approveProduct(product.id, adminId, product.updatedAt)).rejects.toMatchObject({ name: "ProductNotPendingError", currentStatus: "SUPPRESSED" });
     await expect(rejectProduct(product.id, adminId, "Stale queue")).rejects.toMatchObject({ name: "ProductNotPendingError", currentStatus: "SUPPRESSED" });
     await expect(db.product.findUniqueOrThrow({ where: { id: product.id } })).resolves.toMatchObject({ status: "SUPPRESSED" });
+  });
+
+  it("refuses to approve content the seller changed after the admin loaded it", async () => {
+    const shown = await makeProduct("PENDING_REVIEW", null, true);
+    // The seller edits while the listing is still queued: same status, new content.
+    await db.product.update({ where: { id: shown.id }, data: { nameEn: `Rewritten ${stamp}`, updatedAt: new Date(shown.updatedAt.getTime() + 1000) } });
+    await expect(approveProduct(shown.id, adminId, shown.updatedAt)).rejects.toMatchObject({ name: "ProductChangedError" });
+    await expect(db.product.findUniqueOrThrow({ where: { id: shown.id } })).resolves.toMatchObject({ status: "PENDING_REVIEW", isPubliclyDiscoverable: false });
+    expect(await db.auditLog.count({ where: { entityType: "Product", entityId: shown.id } })).toBe(0);
+  });
+
+  it("refuses to publish into a deactivated category, or under a deactivated parent", async () => {
+    const parent = await db.category.create({ data: { nameEn: `Parent ${stamp}`, nameAr: `Parent ${stamp}`, slug: `parent-${stamp}` } });
+    const child = await db.category.create({ data: { nameEn: `Child ${stamp}`, nameAr: `Child ${stamp}`, slug: `child-${stamp}`, parentId: parent.id } });
+    created.categories.push(child.id, parent.id);
+    const product = await makeProduct("PENDING_REVIEW", null, true);
+    const moved = await db.product.update({ where: { id: product.id }, data: { categoryId: child.id } });
+    for (const inactive of [child.id, parent.id]) {
+      await db.category.updateMany({ where: { id: { in: [child.id, parent.id] } }, data: { isActive: true } });
+      await db.category.update({ where: { id: inactive }, data: { isActive: false } });
+      await expect(approveProduct(product.id, adminId, moved.updatedAt)).rejects.toBeInstanceOf(ProductApprovalEvidenceError);
+    }
+    await expect(db.product.findUniqueOrThrow({ where: { id: product.id } })).resolves.toMatchObject({ status: "PENDING_REVIEW" });
   });
 
   it("rejects a listing that is awaiting review, records the reason and opens the seller-facing issue", async () => {
@@ -363,5 +387,21 @@ run("admin seller decisions compare-and-set on PENDING_REVIEW", () => {
 
   it("reports a seller that does not exist as not found, not as a stale decision", async () => {
     await expect(approveSeller(`${stamp}-missing`, adminId)).rejects.toThrow("Seller not found");
+  });
+});
+
+run("admin suspension ends the account's sessions", () => {
+  it("moves sessionsValidAfter on suspension and again on reactivation", async () => {
+    const user = await db.user.create({ data: { email: `${stamp}-suspend@test.invalid`, firstName: "Sus", lastName: "Pend", role: "CONSUMER", status: "ACTIVE" } });
+    created.users.push(user.id);
+    const change = async (status: "SUSPENDED" | "ACTIVE") => {
+      const startedAt = Date.now();
+      await setUserStatus({ userId: user.id, status, actorId: adminId, actorRole: "ADMIN" });
+      const { sessionsValidAfter } = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+      expect(sessionsValidAfter?.getTime() ?? 0).toBeGreaterThanOrEqual(startedAt);
+    };
+    await change("SUSPENDED");
+    // An account suspended before this cutoff was written must not come back with its old sessions.
+    await change("ACTIVE");
   });
 });

@@ -138,6 +138,8 @@ export async function createSellerShipment(input: {
       }
       return existing;
     }
+    const erpRejected = await tx.orderIntegrationState.findFirst({ where: { orderId: input.orderId, state: "REJECTED" }, select: { orderId: true } });
+    if (erpRejected) throw new Error("Order is not eligible for a new shipment: the ERP system rejected it");
     if (!["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) ||
         order.items.length === 0 || order.items.some((item) => !["CONFIRMED", "PROCESSING"].includes(item.status))) {
       throw new Error("Order lines are not eligible for a new shipment");

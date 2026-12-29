@@ -21,8 +21,10 @@ const mocks = vi.hoisted(() => {
       this.currentStatus = currentStatus;
     }
   }
+  class ProductChangedError extends Error {}
   return {
     ProductNotPendingError,
+    ProductChangedError,
     getCurrentAdmin: vi.fn(),
     approveProduct: vi.fn(),
     rejectProduct: vi.fn(),
@@ -33,6 +35,7 @@ const mocks = vi.hoisted(() => {
 vi.mock("@/lib/auth", () => ({ getCurrentAdmin: mocks.getCurrentAdmin }));
 vi.mock("@avenick/database", () => ({
   ProductNotPendingError: mocks.ProductNotPendingError,
+  ProductChangedError: mocks.ProductChangedError,
   approveProduct: mocks.approveProduct,
   rejectProduct: mocks.rejectProduct,
 }));
@@ -44,9 +47,15 @@ import { PUT as reject } from "../[id]/reject/route";
 const productId = "cprod00000000000001";
 const adminId = "cadmin0000000000001";
 
-function approveCall(id: string) {
+const shownAt = "2026-12-29T08:00:00.000Z";
+
+function approveCall(id: string, body: unknown = { updatedAt: shownAt }) {
   return approve(
-    new Request(`https://admin.test/api/admin/products/${id}/approve`, { method: "PUT" }) as never,
+    new Request(`https://admin.test/api/admin/products/${id}/approve`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }) as never,
     {
       params: Promise.resolve({ id }),
     },
@@ -137,6 +146,21 @@ describe("admin product approve route", () => {
     expect(mocks.logError).not.toHaveBeenCalled();
   });
 
+  it("answers 400 without the version the reviewer saw and never reaches the service", async () => {
+    for (const body of [{}, { updatedAt: "yesterday" }, null]) {
+      expect((await approveCall(productId, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(mocks.approveProduct).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 when the seller changed the listing after it was loaded", async () => {
+    mocks.approveProduct.mockRejectedValue(new mocks.ProductChangedError("changed"));
+    const response = await approveCall(productId);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ success: false, code: "PRODUCT_CHANGED" });
+    expect(mocks.logError).not.toHaveBeenCalled();
+  });
+
   it("passes the id and the acting admin to the service and returns its row", async () => {
     mocks.approveProduct.mockResolvedValue({ id: productId, status: "ACTIVE" });
     const response = await approveCall(productId);
@@ -145,7 +169,7 @@ describe("admin product approve route", () => {
       success: true,
       data: { id: productId, status: "ACTIVE" },
     });
-    expect(mocks.approveProduct).toHaveBeenCalledWith(productId, adminId);
+    expect(mocks.approveProduct).toHaveBeenCalledWith(productId, adminId, new Date(shownAt));
   });
 });
 

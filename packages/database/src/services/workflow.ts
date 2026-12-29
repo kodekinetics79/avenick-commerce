@@ -276,9 +276,19 @@ export async function setReturnStatus(opts: {
       const commercialRatio = target.items.length > 0
         ? (sellerNet > 0 ? refundNetAmount / sellerNet : 0)
         : (sellerMaximum > 0 ? refundAmount / sellerMaximum : 0);
-      const reversal = Number(Math.min(
-        Math.max(0, positiveCommission - reversedCommission),
-        positiveCommission * commercialRatio,
+      // The refund that takes back the last of this seller's merchandise takes
+      // back all the commission left. Pro-rata slices rounded one by one can
+      // fall a cent short, and settlement then holds the seller on a negative
+      // line.
+      const refundedToDate = await tx.refund.aggregate({
+        where: { orderId: target.orderId, status: "COMPLETED", returnRequest: { sellerId: target.sellerId } },
+        _sum: { amount: true },
+      });
+      const fullyRefunded = Math.round(Number(refundedToDate._sum.amount ?? 0) * 100) >= Math.round(sellerMaximum * 100);
+      const commissionLeft = Math.max(0, positiveCommission - reversedCommission);
+      const reversal = Number((fullyRefunded
+        ? commissionLeft
+        : Math.min(commissionLeft, positiveCommission * commercialRatio)
       ).toFixed(2));
       if (reversal > 0) await tx.commission.create({ data: {
         orderId: target.orderId,
@@ -288,10 +298,12 @@ export async function setReturnStatus(opts: {
         currency: target.order.currency,
       } });
 
+      // FAILED is unpaid too: setPayoutStatus retries it, so money left on it
+      // would still be transferred.
       const payoutItems = await tx.sellerPayoutItem.findMany({
         where: {
           orderId: target.orderId,
-          payout: { sellerId: target.sellerId, status: { in: ["PENDING", "PROCESSING"] } },
+          payout: { sellerId: target.sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } },
         },
         include: { payout: { select: { id: true } } },
         orderBy: { id: "asc" },
@@ -315,6 +327,42 @@ export async function setReturnStatus(opts: {
         remainingGross = Number((remainingGross - grossReduction).toFixed(2));
         remainingCommission = Number((remainingCommission - commissionReduction).toFixed(2));
         nettedFromUnpaidPayouts = Number((nettedFromUnpaidPayouts + payoutReduction).toFixed(2));
+      }
+      // A payout netted to zero has nothing to transfer, and PAID otherwise
+      // demands a bank reference that cannot exist. Close it here, without one.
+      // PROCESSING is left alone: that transfer is already in the admin's hands.
+      const emptied = await tx.sellerPayout.findMany({
+        where: {
+          id: { in: payoutItems.map((item) => item.payout.id) },
+          status: { in: ["PENDING", "FAILED"] },
+          amount: { lte: 0 },
+        },
+        select: { id: true, status: true, notes: true },
+      });
+      for (const payout of emptied) {
+        const note = `Netted to zero by refund ${refundReference}; nothing was transferred`;
+        await tx.sellerPayout.update({ where: { id: payout.id }, data: {
+          status: "PAID",
+          processedAt: completedAt,
+          notes: payout.notes ? `${payout.notes}\n${note}` : note,
+        } });
+        await tx.commission.updateMany({
+          where: {
+            sellerId: target.sellerId,
+            settledAt: null,
+            order: { payoutItems: { some: { payoutId: payout.id } } },
+          },
+          data: { settledAt: completedAt },
+        });
+        await tx.auditLog.create({ data: {
+          actorId: opts.actorId,
+          sellerId: target.sellerId,
+          entityType: "SellerPayout",
+          entityId: payout.id,
+          action: AuditAction.STATUS_CHANGE,
+          before: { status: payout.status },
+          after: { status: "PAID", amount: "0.00", reason: note },
+        } });
       }
       const sellerClawback = Number(Math.max(0, refundAmount - reversal - nettedFromUnpaidPayouts).toFixed(2));
       if (sellerClawback > 0) {

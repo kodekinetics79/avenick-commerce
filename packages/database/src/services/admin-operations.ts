@@ -1,4 +1,5 @@
 import { AuditAction, Prisma, type OrderStatus, type ProductStatus } from "@prisma/client";
+import { log } from "@avenick/observability";
 import { db } from "../index";
 import { shipmentFulfillmentRank, ShipmentFulfillmentRequiredError } from "./shipment-fulfillment-guard";
 import {
@@ -7,6 +8,7 @@ import {
   lockProductCommercialRows,
   requireCurrentAdminActor,
 } from "./checkout-invariants";
+import { generateProductIssues, refreshProductHealth } from "./listing-health";
 
 // Admin operational mutations: product suppress/restore, category taxonomy,
 // order overrides and stock adjustments. Every writer here re-resolves admin
@@ -150,9 +152,10 @@ export async function suppressProduct(input: {
 
 /**
  * Lift a suppression. The listing goes back to where it was before the
- * platform took it: a seller-paused (INACTIVE) listing stays paused, and a
- * listing that was never approved (no publishedAt) becomes DRAFT — a restore
- * must never be the event that makes an unreviewed product live.
+ * platform took it: a seller-paused (INACTIVE) listing stays paused. A listing
+ * with no standing approval (no publishedAt) becomes DRAFT, paused or not — a
+ * restore must never be the event that makes an unreviewed product live, and
+ * the seller can switch INACTIVE back to ACTIVE without a review.
  */
 export async function restoreProduct(input: { productId: string; actorId: string }) {
   return db.$transaction(async (tx) => {
@@ -179,7 +182,7 @@ export async function restoreProduct(input: { productId: string; actorId: string
       select: { before: true },
     });
     const previous = (suppression?.before as { status?: string } | null)?.status;
-    const to: ProductStatus = previous === "INACTIVE" ? "INACTIVE" : current.publishedAt ? "ACTIVE" : "DRAFT";
+    const to: ProductStatus = !current.publishedAt ? "DRAFT" : previous === "INACTIVE" ? "INACTIVE" : "ACTIVE";
 
     const { count } = await tx.product.updateMany({
       where: { id: input.productId, status: "SUPPRESSED", deletedAt: null },
@@ -651,6 +654,15 @@ export async function adminCancelOrder(input: {
     });
     if (count !== 1) throw new AdminOperationError("Order changed, reload");
 
+    // Usage limits and campaign budgets are counted straight from these rows
+    // (there is no counter beside them), so releasing the use means removing
+    // them. The audit row below keeps what was removed.
+    const redemptions = await tx.promotionRedemption.findMany({
+      where: { orderId: order.id },
+      select: { promotionId: true, couponId: true, discountAmount: true, currency: true },
+    });
+    await tx.promotionRedemption.deleteMany({ where: { orderId: order.id } });
+
     await tx.orderStatusHistory.create({
       data: { orderId: order.id, status: "CANCELLED", message: reason, actorId: input.actorId },
     });
@@ -661,7 +673,14 @@ export async function adminCancelOrder(input: {
         entityId: order.id,
         action: AuditAction.STATUS_CHANGE,
         before: { status: order.status, paymentStatus: order.paymentStatus, purchaseOrderId: order.purchaseOrderId },
-        after: { status: "CANCELLED", reason, source: "ADMIN_CANCEL", releasedUnits, releaseShortfall: shortfall },
+        after: {
+          status: "CANCELLED",
+          reason,
+          source: "ADMIN_CANCEL",
+          releasedUnits,
+          releaseShortfall: shortfall,
+          releasedRedemptions: redemptions.map((row) => ({ ...row, discountAmount: row.discountAmount.toFixed(2) })),
+        },
       },
     });
     return { status: "CANCELLED" as const, releasedUnits, shortfall };
@@ -721,7 +740,7 @@ export async function adminAdjustStock(input: {
   const reason = input.reason.trim();
   if (!reason) throw new AdminOperationError("An adjustment reason is required", "reason");
 
-  return db.$transaction(async (tx) => {
+  const { productId, ...adjusted } = await db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, input.actorId);
     await lockInventoryStockRows(tx, [input.stockId]);
     await input.afterStockLock?.();
@@ -731,8 +750,8 @@ export async function adminAdjustStock(input: {
     const stock = await tx.inventoryStock.findUnique({
       where: { id: input.stockId },
       include: {
-        product: { select: { sellerId: true } },
-        variant: { select: { product: { select: { sellerId: true } } } },
+        product: { select: { id: true, sellerId: true } },
+        variant: { select: { product: { select: { id: true, sellerId: true } } } },
       },
     });
     if (!stock) throw new AdminOperationError("Stock record not found");
@@ -778,6 +797,23 @@ export async function adminAdjustStock(input: {
         },
       },
     });
-    return { previousQty: stock.qty, qty: input.newQty };
+    return {
+      previousQty: stock.qty,
+      qty: input.newQty,
+      productId: stock.product?.id ?? stock.variant?.product.id ?? null,
+    };
   });
+
+  // Same follow-up as adjustInventory: these helpers open their own
+  // transactions, so they run once the stock fence is released, and a failure
+  // here must not report a committed correction as failed.
+  if (productId) {
+    try {
+      await refreshProductHealth(productId);
+      await generateProductIssues(productId);
+    } catch (error) {
+      log.error("admin stock listing health refresh failed", error, { scope: "admin-operations", productId });
+    }
+  }
+  return adjusted;
 }

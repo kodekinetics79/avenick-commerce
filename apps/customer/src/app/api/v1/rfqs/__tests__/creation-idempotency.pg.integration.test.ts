@@ -11,7 +11,10 @@ vi.mock("@avenick/auth/rate-limit", async (original) => ({
 }));
 import { POST } from "../route";
 const buyers: string[] = [];
-const body = { currency: "AED", items: [{ nameEn: "Cement", quantity: 2 }] };
+const tag = `rfq-post-supplier-${crypto.randomUUID()}`;
+let supplier: { userId: string; sellerId: string; categoryId: string; productId: string };
+// No inviteSellerIds: the server invites the product's seller, and a retry must still replay.
+const body = { currency: "AED", items: [{ productId: "", quantity: 2 }] };
 const post = (data: unknown = body) => POST(new NextRequest("https://customer.test/api/v1/rfqs", {
   method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": "shared-retry" }, body: JSON.stringify(data),
 }));
@@ -21,12 +24,28 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
       email: `rfq-post-${crypto.randomUUID()}@example.test`, firstName: "Retry", lastName: "Buyer", role: "CONSUMER", status: "ACTIVE",
     } })).id);
     session.auth.mockResolvedValue({ user: { id: buyers[0] }, authAt: Math.floor(Date.now() / 1000) });
+    const userId = (await db.user.create({ data: { email: `${tag}@example.test`, firstName: "Retry", lastName: "Seller", role: "SELLER_OWNER", status: "ACTIVE" } })).id;
+    const sellerId = (await db.sellerProfile.create({ data: { userId, businessNameEn: tag, crNumber: tag, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } })).id;
+    const categoryId = (await db.category.create({ data: { nameEn: tag, nameAr: tag, slug: tag } })).id;
+    const productId = (await db.product.create({ data: { sellerId, categoryId, sku: tag, slug: tag, nameEn: "Cement", nameAr: tag, status: "ACTIVE", isB2BEnabled: true, isPubliclyDiscoverable: true } })).id;
+    supplier = { userId, sellerId, categoryId, productId };
+    body.items[0]!.productId = productId;
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await db.auditLog.deleteMany({ where: { actorId: { in: buyers } } });
-    await db.rFQRequest.deleteMany({ where: { buyerId: { in: buyers } } });
-    await db.user.deleteMany({ where: { id: { in: buyers } } });
+    await db.$transaction(async (tx) => {
+      // Personal invitations are immutable records; this suite only runs on a disposable database.
+      await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
+      await tx.notification.deleteMany({ where: { userId: supplier.userId } });
+      await tx.auditLog.deleteMany({ where: { actorId: { in: buyers } } });
+      await tx.rFQSupplierInvitation.deleteMany({ where: { sellerId: supplier.sellerId } });
+      await tx.rFQItem.deleteMany({ where: { rfq: { buyerId: { in: buyers } } } });
+      await tx.rFQRequest.deleteMany({ where: { buyerId: { in: buyers } } });
+      await tx.product.delete({ where: { id: supplier.productId } });
+      await tx.category.delete({ where: { id: supplier.categoryId } });
+      await tx.sellerProfile.delete({ where: { id: supplier.sellerId } });
+      await tx.user.deleteMany({ where: { id: { in: [...buyers, supplier.userId] } } });
+    });
   });
   it("concurrent identical POSTs return one personal RFQ and changed intent is 409", async () => {
     const responses = await Promise.all([post(), post()]);
@@ -36,6 +55,8 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     expect(await db.rFQRequest.count({ where: { buyerId: buyers[0] } })).toBe(1);
     const stored = await db.rFQRequest.findUniqueOrThrow({ where: { id: results[0].data.id } });
     expect(stored).toMatchObject({ companyId: null, isPersonal: true, creationKey: null, buyerCreationKey: "shared-retry" });
+    expect(await db.rFQSupplierInvitation.findMany({ where: { rfqId: stored.id }, select: { sellerId: true } }))
+      .toEqual([{ sellerId: supplier.sellerId }]);
     for (const change of [{ notes: "different" }, { inviteSellerIds: ["unavailable-seller"] }, { items: [{ productId: "unavailable-product", quantity: 2 }] }]) {
       const response = await post({ ...body, ...change });
       expect(response.status).toBe(409);

@@ -265,6 +265,22 @@ export async function updateGovernedCompanyMember(input: {
     });
     if (!current) throw new Error("Company member not found");
 
+    // Only an admin can manage the team, so the last one cannot step down: there
+    // would be nobody left to promote a successor. The company lock above
+    // serialises competing demotions.
+    if (current.role === "COMPANY_ADMIN" && (input.role !== "COMPANY_ADMIN" || input.isActive === false)) {
+      const otherAdmins = await tx.companyMember.count({
+        where: {
+          companyId: input.companyId,
+          id: { not: current.id },
+          role: "COMPANY_ADMIN",
+          isActive: true,
+          user: { status: "ACTIVE", deletedAt: null },
+        },
+      });
+      if (otherAdmins === 0) throw new Error("The company must keep at least one company admin");
+    }
+
     const roleChanged = current.role !== input.role;
     const spendChanged =
       current.spendLimit == null

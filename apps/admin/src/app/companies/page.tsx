@@ -133,7 +133,7 @@ export default async function CompaniesPage(props: PageProps) {
               label: tr("Company"),
               render: (c) => (
                 <>
-                  <span className="block truncate font-medium text-ink-1">{c.nameEn}</span>
+                  <Link href={`/companies/${c.id}`} className="block truncate font-medium text-ink-1 underline-offset-2 hover:underline">{c.nameEn}</Link>
                   {c.nameAr && (
                     <span className="u-meta block truncate text-ink-3" dir="rtl">
                       {c.nameAr}

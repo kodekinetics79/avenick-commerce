@@ -194,4 +194,25 @@ run("PO member-governance concurrency", () => {
     await expect(db.auditLog.findFirstOrThrow({ where: { entityType: "CompanyMember", entityId: member.id }, orderBy: { createdAt: "desc" } }))
       .resolves.toMatchObject({ after: expect.objectContaining({ preservedPlacementClaims: [{ id: po.id, status: "PLACING" }] }) });
   });
+
+  it("never leaves the company without an admin who can sign in", async () => {
+    const { admin, approver, company, approverMember } = await fixture("sole-admin");
+    const adminMember = company.members.find((row) => row.userId === admin.id)!;
+    const demoteSelf = () => updateGovernedCompanyMember({
+      memberId: adminMember.id, companyId: company.id, actorId: admin.id, role: "COMPANY_BUYER", spendLimit: null,
+    });
+
+    await expect(demoteSelf()).rejects.toThrow(/at least one company admin/i);
+    // A second admin who is suspended cannot run the company either.
+    await db.companyMember.update({ where: { id: approverMember.id }, data: { role: "COMPANY_ADMIN" } });
+    await db.user.update({ where: { id: approver.id }, data: { status: "SUSPENDED" } });
+    await expect(demoteSelf()).rejects.toThrow(/at least one company admin/i);
+    // A spend limit is not authority over the team, so the sole admin may set one.
+    await expect(updateGovernedCompanyMember({
+      memberId: adminMember.id, companyId: company.id, actorId: admin.id, role: "COMPANY_ADMIN", spendLimit: 100,
+    })).resolves.toBeDefined();
+    await db.user.update({ where: { id: approver.id }, data: { status: "ACTIVE" } });
+    await expect(demoteSelf()).resolves.toBeDefined();
+    await expect(db.companyMember.findUniqueOrThrow({ where: { id: adminMember.id } })).resolves.toMatchObject({ role: "COMPANY_BUYER" });
+  });
 });

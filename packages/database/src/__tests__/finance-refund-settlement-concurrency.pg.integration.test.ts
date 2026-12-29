@@ -11,7 +11,7 @@ import { setReturnStatus } from "../services/workflow";
 const run = integrationSuite("parallel");
 const cleanupUsers: string[] = [];
 
-async function fixture(label: string, payouts: Array<{ status: "PENDING" | "PROCESSING" | "PAID"; gross: number; commission: number }>) {
+async function fixture(label: string, payouts: Array<{ status: "PENDING" | "PROCESSING" | "PAID" | "FAILED"; gross: number; commission: number }>) {
   const stamp = `${label}-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
   const [buyer, owner, actor] = await Promise.all([
     db.user.create({ data: { email: `refund-buyer-${stamp}@example.test`, firstName: "Refund", lastName: "Buyer", role: "CONSUMER", status: "ACTIVE" } }),
@@ -126,5 +126,35 @@ run("seller refund/settlement ledger invariants", () => {
     expect(payouts.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(0);
     expect(payouts.flatMap((row) => row.items).reduce((sum, row) => sum + Number(row.net), 0)).toBe(0);
     expect(await db.sellerFinancialAdjustment.count({ where: { orderId: f.order.id } })).toBe(0);
+  });
+
+  it("nets a refund out of a FAILED payout, so the retry cannot pay refunded money", async () => {
+    const f = await fixture("failed", [{ status: "FAILED", gross: 105, commission: 5 }]);
+    await setReturnStatus({
+      returnId: f.ret.id, status: "REFUNDED", actorId: f.actor.id,
+      refundReference: `REFUND-${f.stamp}`, refundAmount: 42,
+    });
+    // 42 refunded less 2 commission reversed comes off the 100 still to be retried.
+    const netted = await db.sellerPayout.findUniqueOrThrow({ where: { id: f.payouts[0]!.id } });
+    expect(netted.status).toBe("FAILED");
+    expect(Number(netted.amount)).toBe(60);
+    expect(await db.sellerFinancialAdjustment.count({ where: { orderId: f.order.id } })).toBe(0);
+    await setPayoutStatus({ payoutId: netted.id, status: "PROCESSING", actorId: f.actor.id });
+    const paid = await setPayoutStatus({ payoutId: netted.id, status: "PAID", actorId: f.actor.id, reference: `BANK-${f.stamp}` });
+    expect(Number(paid.amount)).toBe(60);
+  });
+
+  it.each(["PENDING", "FAILED"] as const)("closes a %s payout that a refund nets to zero", async (status) => {
+    const f = await fixture(`zero-${status}`, [{ status, gross: 105, commission: 5 }]);
+    await setReturnStatus({ returnId: f.ret.id, status: "REFUNDED", actorId: f.actor.id, refundReference: `REFUND-${f.stamp}` });
+    const payout = await db.sellerPayout.findUniqueOrThrow({ where: { id: f.payouts[0]!.id } });
+    // Nothing is left to transfer: no reference exists and none may be asked for.
+    expect(payout).toMatchObject({ status: "PAID", reference: null });
+    expect(Number(payout.amount)).toBe(0);
+    expect(payout.processedAt).not.toBeNull();
+    expect(await db.commission.count({ where: { orderId: f.order.id, settledAt: null } })).toBe(0);
+    expect(await db.auditLog.count({ where: { entityType: "SellerPayout", entityId: payout.id } })).toBe(1);
+    await expect(setPayoutStatus({ payoutId: payout.id, status: "PROCESSING", actorId: f.actor.id }))
+      .rejects.toThrow(/cannot move/i);
   });
 });

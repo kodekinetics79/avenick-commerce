@@ -1908,6 +1908,7 @@
     },
     "actions": {
       "alreadyDecided": "This item was already decided — reload to see its current state.",
+      "listingChanged": "This listing changed since you loaded it. Review it again before approving.",
       "invalidProduct": "Invalid product reference",
       "productNotFound": "Product not found",
       "invalidInput": "Invalid input",
@@ -2628,6 +2629,56 @@
     "settlementBody": "Inspect payout, commission, and order exceptions by currency.",
     "auditTitle": "Documented actions",
     "auditBody": "Keep operational decisions attached to the marketplace record."
+  },
+  "adminCompanyDocuments": {
+    "title": "Company verification",
+    "back": "Back to buyer companies",
+    "description": "Approve the Commercial Registration, and the VAT certificate when a VAT number is recorded, before verifying the company. Every decision is written to the audit stream.",
+    "cr": "Commercial registration",
+    "vat": "VAT number",
+    "companyStatus": "Company status",
+    "notRecorded": "Not recorded",
+    "documents": "Documents",
+    "none": "This company has not uploaded any documents.",
+    "missing": "Still to be uploaded: {types}",
+    "uploadedOn": "Uploaded {date}",
+    "expiresOn": "Expires {date}",
+    "reviewedBy": "Reviewed by {name} on {date}",
+    "reason": "Reason: {reason}",
+    "view": "View",
+    "viewFile": "View {name} (opens in a new tab)",
+    "approve": "Approve",
+    "reject": "Reject",
+    "confirmReject": "Confirm rejection",
+    "cancel": "Cancel",
+    "reasonLabel": "Reason for rejecting {name}",
+    "type": {
+      "COMMERCIAL_REGISTRATION": "Commercial Registration (CR)",
+      "VAT_CERTIFICATE": "VAT certificate",
+      "TRADE_LICENSE": "Trade licence",
+      "SASO_CERTIFICATE": "SASO certificate",
+      "SFDA_APPROVAL": "SFDA approval",
+      "HALAL_CERTIFICATE": "Halal certificate",
+      "ESMA_CERTIFICATE": "ESMA certificate",
+      "ISO_CERTIFICATE": "ISO certificate",
+      "DATASHEET": "Product data sheet",
+      "OTHER": "Other document"
+    },
+    "status": {
+      "PENDING_REVIEW": "Waiting for review",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "EXPIRED": "Expired",
+      "REPLACED": "Replaced"
+    },
+    "errors": {
+      "invalid": "That decision is not valid. Reload the page.",
+      "reasonRequired": "Enter the reason the company will see.",
+      "alreadyDecided": "This document was already decided or replaced. Reload to see its current state.",
+      "failed": "The decision was not recorded. Try again.",
+      "unopenable": "This document's file reference cannot be opened.",
+      "storageUnavailable": "File storage is not configured in this environment, so this document cannot be opened."
+    }
   },
   "adminCompanies": {
     "B2B_trade": "B2B trade",

@@ -35,8 +35,8 @@ jobs:
         with:
           node-version: 22
 
-      # Report without blocking. This includes dev tooling, which has open
-      # critical advisories that need major upgrades (vitest, vite, tinypool).
+      # Report without blocking. This includes dev tooling, where some advisories
+      # are only fixed in a new major (zod under puppeteer, parse5 under jsdom).
       - name: Report advisories across all dependencies
         run: pnpm audit --audit-level=high || echo "::warning::pnpm audit reports high or critical advisories"
 

@@ -100,7 +100,7 @@ Because primitives use `bg-primary` (the CSS var) rather than a hardcoded shade,
 ## 7. Component Inventory (`@avenick/ui`)
 
 **Foundation:** Button, Card, Input, Textarea, Select, Checkbox, RadioGroup, Switch, Combobox, Avatar, Dialog
-**Data display:** Badge, StatusBadge, MetricCard, DataTable, **TableShell + TableHead**, CurrencyDisplay, HijriDate
+**Data display:** Badge, StatusBadge, MetricCard, **TableShell + TableHead**, CurrencyDisplay, HijriDate
 **Feedback:** AlertCard, AIInsightCard, EmptyState, Spinner, PageLoader, **Skeleton / SkeletonCard / SkeletonStats / SkeletonTable**
 **Layout:** **PageHeader** (title + breadcrumbs + actions + eyebrow), **SectionHeader** (icon + title + count + action), **Timeline**
 

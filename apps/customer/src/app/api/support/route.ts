@@ -133,9 +133,10 @@ export async function POST(req: NextRequest) {
 
     // If the requester names an order, the ticket can be placed in the
     // seller's support workspace. Trust is relational: the order must belong
-    // to this buyer (or their durable company) and must contain that seller's
-    // line. An unrecognised reference stays a customer/admin ticket; it must
-    // not expose a seller's queue through a guessed order number.
+    // to this buyer (or their durable company) and every line must be that one
+    // seller's. A multi-seller order or an unrecognised reference stays a
+    // customer/admin ticket; it must not expose a seller's queue through a
+    // guessed order number, or hand one seller's dispute to another.
     let sellerId: string | null = null;
     if (orderRef) {
       const member = await db.companyMember.findUnique({
@@ -159,9 +160,9 @@ export async function POST(req: NextRequest) {
           ...readableOrderScope(userId, durableCompany?.companyId),
           items: { some: {} },
         },
-        select: { items: { select: { sellerId: true }, take: 1 } },
+        select: { items: { select: { sellerId: true }, distinct: ["sellerId"], take: 2 } },
       });
-      sellerId = order?.items[0]?.sellerId ?? null;
+      sellerId = order?.items.length === 1 ? order.items[0]!.sellerId : null;
     }
 
     const ticket = await db.supportTicket.create({

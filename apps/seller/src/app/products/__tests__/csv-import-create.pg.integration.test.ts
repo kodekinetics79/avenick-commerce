@@ -513,6 +513,30 @@ integrationSuite()("CSV product creation through the seller server action", () =
     expect((await db.product.findUniqueOrThrow({ where: { id: product.id } })).nameEn).toBe("Other editor's save");
   });
 
+  it.each(["SUPPRESSED", "SUSPENDED"] as const)("voids the approval of a %s listing on a material form or CSV edit, without lifting the takedown", async (status) => {
+    const make = (path: string) => db.product.create({ data: {
+      sellerId, categoryId: created.category, sku: `${status}-${path}-${stamp}`, slug: `${status}-${path}-${stamp}`.toLowerCase(),
+      nameEn: "Approved name", nameAr: "Approved", isB2BEnabled: true, status, publishedAt: new Date("2026-01-01"),
+    } });
+    const viaForm = await make("FORM");
+    const viaCsv = await make("CSV");
+
+    const result = await updateProduct(viaForm.id, {
+      sku: viaForm.sku, nameEn: "Changed while taken down", nameAr: viaForm.nameAr, descriptionEn: "", descriptionAr: "",
+      categoryId: created.category, brandId: null, origin: null, isB2CEnabled: false, isB2BEnabled: true, moq: 1, tags: [], images: [],
+      updatedAtAsLoaded: viaForm.updatedAt.toISOString(),
+    }, "SAVE");
+    // Not "sent for review": the listing stays where the platform put it.
+    expect(result).toMatchObject({ ok: true, reviewRequired: false });
+    expect(await importProductsCsv([{ sku: viaCsv.sku, nameEn: "Changed by spreadsheet" }]))
+      .toMatchObject({ updated: 1, errors: [] });
+
+    for (const id of [viaForm.id, viaCsv.id]) {
+      expect(await db.product.findUniqueOrThrow({ where: { id } }))
+        .toMatchObject({ status, publishedAt: null, isPubliclyDiscoverable: false });
+    }
+  });
+
   it("reports unsupported image and currency-only edits rather than silently ignoring them", async () => {
     const sku = `CSV-IGNORED-${stamp}`;
     await importProductsCsv([{ sku, nameEn: "Unapplied fields", categorySlug: `csv-sensors-${stamp}`, isB2BEnabled: "true" }]);

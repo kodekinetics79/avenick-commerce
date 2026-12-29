@@ -463,7 +463,9 @@ function SellerMark({ name, className }: { name: string; className?: string }) {
         className,
       )}
     >
-      {name.charAt(0).toUpperCase()}
+      {/* Drawn by CSS: as real text the initial counts as part of the account
+          button's visible label, which its spoken name does not contain. */}
+      <span data-initial={name.charAt(0).toUpperCase()} className="before:content-[attr(data-initial)]" />
     </Surface>
   );
 }

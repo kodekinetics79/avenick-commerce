@@ -244,6 +244,22 @@ describe("createPresignedUpload policy", () => {
     expect(okGrant({ principal: BUYER, purpose: "avatar" }).key.startsWith(`public/users/${BUYER.userId}/avatars/`)).toBe(true);
   });
 
+  it("gives a buyer company a private document namespace and nothing else", () => {
+    const company = { kind: "company", companyId: "clcompany00000000000001" } as const;
+    const pdf = { principal: company, purpose: "company-document", filename: "cr.pdf", contentType: "application/pdf" };
+    const upload = okGrant(pdf);
+    expect(upload.visibility).toBe("private");
+    expect(upload.publicUrl).toBeNull();
+    expect(upload.key.startsWith(`private/companies/${company.companyId}/documents/`)).toBe(true);
+    expect(isKeyInUploadNamespace(upload.key, company, "company-document")).toBe(true);
+    expect(isKeyInUploadNamespace(upload.key, { kind: "company", companyId: "clcompany00000000000002" }, "company-document")).toBe(false);
+    expect(grant({ principal: company })).toMatchObject({ ok: false, status: 403 });
+    for (const principal of [SELLER, BUYER]) {
+      expect(grant({ ...pdf, principal })).toMatchObject({ ok: false, status: 403 });
+    }
+    expect(grant({ ...pdf, principal: { kind: "company", companyId: "a/b" } })).toMatchObject({ ok: false, status: 403 });
+  });
+
   it("refuses a principal id that could carry a path segment", () => {
     expect(grant({ principal: { kind: "seller", sellerId: "../other" } })).toMatchObject({ ok: false, status: 403 });
     expect(grant({ principal: { kind: "seller", sellerId: "a/b" } })).toMatchObject({ ok: false, status: 403 });

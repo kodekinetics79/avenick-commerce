@@ -143,7 +143,7 @@ describe("Task 8 notification recovery", () => {
         <NotificationBell />
       </ToastProvider>,
     );
-    await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+    await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
     expect(host.textContent).toContain("Notifications could not be loaded.");
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     const retry = [...host.querySelectorAll("button")].find((x) => x.textContent === "Try again");
@@ -157,7 +157,7 @@ describe("Task 8 notification recovery", () => {
       .mockResolvedValueOnce({ ok: true, json: async () => data })
       .mockResolvedValue({ ok: false, status: 403 });
     await render(<NotificationBell />);
-    await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+    await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
     expect(host.textContent).not.toContain("Recorded reply");
     expect(host.querySelector('button[aria-label="Notifications"]')).not.toBeNull();
   });
@@ -168,7 +168,7 @@ describe("Task 8 notification recovery", () => {
         <NotificationBell />
       </ToastProvider>,
     );
-    await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+    await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
     fetcher.mockResolvedValue({ ok: false, status: 403 });
     await click(
       [...host.querySelectorAll("button")].find((x) => x.textContent?.includes("Mark all read"))!,
@@ -187,10 +187,26 @@ describe("Task 8 notification recovery", () => {
 it("does not claim unread state when a failed mark response is followed by confirmed read state", async () => {
   fetcher.mockResolvedValue({ ok: true, json: async () => data });
   await render(<ToastProvider><NotificationBell /></ToastProvider>);
-  await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+  await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
   fetcher.mockRejectedValueOnce(new Error("lost response")).mockResolvedValue({ ok: true, json: async () => ({ data: { items: data.data.items.map(n => ({ ...n, isRead: true })), unread: 0 } }) });
   await click([...host.querySelectorAll("button")].find(x => x.textContent?.includes("Mark all read"))!);
   expect(host.querySelector('button[aria-label="Notifications"]')).not.toBeNull();
   expect(host.textContent).not.toContain("They are still unread.");
   expect(host.textContent).toContain("The change could not be confirmed.");
+});
+
+// WCAG 2.5.3 (label in name): voice control users say what they see.
+describe("spoken names keep the visible text", () => {
+  it("does not add a decorative initial to the account button's text", async () => {
+    await render(<SellerLayout permissions={["*"]} sellerName="Noor Supplies">Home</SellerLayout>);
+    const trigger = host.querySelector('button[aria-label="Account menu for Noor Supplies"]');
+    expect(trigger?.textContent).toBe("Noor Supplies");
+  });
+  // Assistive-technology checkers drop bracketed text from a name, so a count
+  // in brackets is visible on screen but missing from what can be spoken.
+  it.each([en, ar])("keeps the count outside brackets", (messages) => {
+    const { messagesUnread, navItemWithCount } = messages.sellerShell.shell;
+    for (const label of [messagesUnread, navItemWithCount, messages.sellerShell.notifications.triggerUnread])
+      expect(label.replace(/\([^()]*\)/g, "")).toContain("{count}");
+  });
 });

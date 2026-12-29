@@ -1935,7 +1935,7 @@
     "shell": {
       "skipToContent": "تخطَّ إلى المحتوى الرئيسي",
       "navAriaLabel": "أقسام مركز البائع",
-      "navItemWithCount": "{label} ({count})",
+      "navItemWithCount": "{label}، {count}",
       "openMenu": "فتح قائمة التنقل",
       "expandNav": "توسيع قائمة التنقل",
       "collapseNav": "طي قائمة التنقل",
@@ -1947,7 +1947,7 @@
       "performance": "الأداء",
       "signOut": "تسجيل الخروج",
       "messages": "الرسائل",
-      "messagesUnread": "الرسائل ({count} غير مقروءة)",
+      "messagesUnread": "الرسائل، {count} غير مقروءة",
       "accountMenu": "قائمة الحساب",
       "accountMenuFor": "قائمة الحساب لـ {name}",
       "dismiss": "إغلاق الإشعار",
@@ -1973,7 +1973,7 @@
     "notifications": {
       "loading": "جارٍ تحميل الإشعارات…",
       "trigger": "الإشعارات",
-      "triggerUnread": "الإشعارات ({count} غير مقروءة)",
+      "triggerUnread": "الإشعارات، {count} غير مقروءة",
       "title": "الإشعارات",
       "markAllRead": "تحديد الكل كمقروء",
       "markFailedTitle": "تعذّر تحديد هذه الإشعارات كمقروءة",
