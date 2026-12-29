@@ -2,10 +2,10 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ findMany: vi.fn(), locale: "en" }));
+const mocks = vi.hoisted(() => ({ findMany: vi.fn(), locale: "en", permissions: ["*"] as string[] }));
 vi.mock("@/lib/auth", () => ({ requireSellerAnyPermission: async () => ({
   seller: { id: "seller-a", businessNameEn: "Seller", tier: "STANDARD" },
-  membership: { permissions: ["*"] },
+  membership: { permissions: mocks.permissions },
 }) }));
 vi.mock("@/components/layout/seller-layout", () => ({ SellerLayout: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }));
 vi.mock("@avenick/database", () => ({ db: { returnRequest: { findMany: mocks.findMany } } }));
@@ -32,7 +32,7 @@ async function markup(returns: unknown[] = [received]) {
   return renderToStaticMarkup(await Page({}));
 }
 
-beforeEach(() => { mocks.locale = "en"; });
+beforeEach(() => { mocks.locale = "en"; mocks.permissions = ["*"]; });
 
 describe("seller returns screen", () => {
   it("shows what is coming back, how many and how much", async () => {
@@ -67,5 +67,37 @@ describe("seller returns screen", () => {
     const html = await markup([{ ...received, status: "REQUESTED", refundAmount: null, items: [] }]);
     expect(html).toContain("returns.notItemised");
     expect(html).toContain("returns.amountNotSet");
+  });
+});
+
+describe("what happened to the stock", () => {
+  const row = (status: string, resaleable: boolean, items = received.items) =>
+    markup([{ ...received, status, resaleable, items }]);
+  const inventoryLink = /<a[^>]*href="\/inventory"/;
+
+  it.each([["RECEIVED", "returns.willRestock"], ["REFUNDED", "returns.restocked"]])("says a sellable %s return goes back", async (status, note) => {
+    const html = await row(status, true);
+    expect(html).toContain(note);
+    expect(html).not.toMatch(inventoryLink);
+  });
+
+  it.each([["RECEIVED", "returns.wontRestock"], ["REFUNDED", "returns.notRestocked"]])("points an unticked %s return at the inventory page", async (status, note) => {
+    const html = await row(status, false);
+    expect(html).toContain(note);
+    expect(html).toMatch(inventoryLink);
+  });
+
+  it("offers no inventory link to someone who cannot open it", async () => {
+    mocks.permissions = ["returns.manage"];
+    const html = await row("RECEIVED", false);
+    expect(html).toContain("returns.wontRestock");
+    expect(html).not.toMatch(inventoryLink);
+  });
+
+  it("does not promise a restock when the return has no lines", async () => {
+    const html = await row("REFUNDED", true, []);
+    expect(html).toContain("returns.stockUnknown");
+    expect(html).not.toContain("returns.restocked");
+    expect(html).toMatch(inventoryLink);
   });
 });

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireSellerAnyPermission } from "@/lib/auth";
+import { sellerNavigationAllows } from "@/lib/seller-permissions";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { db } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
@@ -60,6 +61,29 @@ export default async function SellerReturnsPage(props: {
   ]);
   const canManage =
     membership.permissions.includes("*") || membership.permissions.includes("returns.manage");
+
+  const canOpenInventory = sellerNavigationAllows(membership.permissions, ["inventory.view", "inventory.manage"]);
+  // What the refund does to stock. The mark is set once, so an unticked return
+  // has to say where the units can still be added.
+  const stockNote = (status: string, resaleable: boolean, itemised: boolean) => {
+    // Without recorded lines, only a refund of everything sold restocks.
+    const note = !resaleable
+      ? status === "REFUNDED" ? "notRestocked" : "wontRestock"
+      : !itemised ? "stockUnknown" : status === "REFUNDED" ? "restocked" : "willRestock";
+    return (
+      <span className="u-meta block text-ink-2">
+        {t(`returns.${note}`)}
+        {canOpenInventory && (!resaleable || !itemised) && (
+          <>
+            {" "}
+            <Link href="/inventory" className="u-focus rounded-nested text-primary-ink underline underline-offset-2">
+              {t("returns.openInventory")}
+            </Link>
+          </>
+        )}
+      </span>
+    );
+  };
 
   // A status nobody has named yet is still a fact about the record, so it is
   // shown as it reads rather than dropped or relabelled.
@@ -316,7 +340,12 @@ export default async function SellerReturnsPage(props: {
                   receivedForm(r.id)
                 ) : r.status === "RECEIVED" ? (
                   // The seller's part ends here: only the platform records a refund.
-                  <span className="u-meta text-ink-2">{t("returns.awaitingRefund")}</span>
+                  <>
+                    <span className="u-meta text-ink-2">{t("returns.awaitingRefund")}</span>
+                    {stockNote(r.status, r.resaleable, r.items.length > 0)}
+                  </>
+                ) : r.status === "REFUNDED" ? (
+                  stockNote(r.status, r.resaleable, r.items.length > 0)
                 ) : (
                   <span className="u-meta text-ink-3">—</span>
                 ),
