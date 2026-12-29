@@ -17,6 +17,41 @@ function rank(status: OrderStatus) {
 }
 
 /**
+ * This seller's lines waiting to be shipped: not yet shipped, on an order that
+ * is released for fulfilment (the same order states advanceSellerOrderItems
+ * accepts). Lines default to CONFIRMED before payment, so the line status alone
+ * is not enough. The dashboard count and the list it links to both use this.
+ */
+export const SELLER_LINES_TO_FULFIL_WHERE = (sellerId: string): Prisma.OrderItemWhereInput => ({
+  sellerId,
+  status: { in: ["CONFIRMED", "PROCESSING"] },
+  order: { status: { in: SELLER_FULFILLMENT } },
+});
+
+/** Oldest first, so the longest-waiting line is at the top. `total` covers every line, not just the page. */
+export async function getSellerLinesToFulfil(sellerId: string, limit = 200) {
+  const where = SELLER_LINES_TO_FULFIL_WHERE(sellerId);
+  const [lines, total] = await Promise.all([
+    db.orderItem.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+      select: {
+        id: true,
+        sku: true,
+        nameEn: true,
+        nameAr: true,
+        quantity: true,
+        status: true,
+        order: { select: { id: true, orderNumber: true, createdAt: true } },
+      },
+    }),
+    db.orderItem.count({ where }),
+  ]);
+  return { lines, total };
+}
+
+/**
  * Advance only one seller's lines inside a marketplace order. The parent order
  * is derived from the least-advanced seller line, so a single seller can never
  * declare another seller's items shipped/delivered.

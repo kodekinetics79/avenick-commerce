@@ -180,7 +180,7 @@ export default async function DashboardPage() {
       key: "orders",
       label: t("dashboard.queue.orders.label"),
       value: dash.pendingOrders,
-      href: "/orders",
+      href: "/orders/to-fulfil",
       icon: Clock,
       note: t("dashboard.queue.orders.note"),
     },
@@ -425,11 +425,9 @@ export default async function DashboardPage() {
 
         {/* Work that is queued rather than wrong. */}
         <section aria-label={t("dashboard.queue.title")}>
-          {/* The unread-message and RFQ figures ARE counted by their
-              destination's own predicate, but the fulfilment figure counts order
-              LINES while /orders lists orders — so the panel states what each
-              cell counts underneath it rather than making one guarantee for all
-              four that only two of them keep. */}
+          {/* The fulfilment, unread-message and RFQ figures are counted by their
+              destination's own predicate. Each cell states underneath what it
+              counts rather than making one guarantee for all four. */}
           <SectionHeader
             title={t("dashboard.queue.title")}
             description={t("dashboard.queue.description")}

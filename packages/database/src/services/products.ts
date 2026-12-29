@@ -2,6 +2,7 @@ import { db } from "../index";
 import { read } from "../resilient-ops";
 import { countSellerUnreadMessages } from "./messaging";
 import { SELLER_RFQ_INBOX_WHERE } from "./rfq";
+import { SELLER_LINES_TO_FULFIL_WHERE } from "./seller-fulfillment";
 import type { Prisma, ProductStatus, Currency, PricingType } from "@prisma/client";
 
 export interface ProductListParams {
@@ -1029,7 +1030,7 @@ export async function getSellerDashboard(sellerId: string) {
     rfqCount,
   ] = await Promise.all([
     db.orderItem.count({ where: { sellerId, order: { createdAt: { gte: today } } } }),
-    db.orderItem.count({ where: { sellerId, status: "PROCESSING" } }),
+    db.orderItem.count({ where: SELLER_LINES_TO_FULFIL_WHERE(sellerId) }),
     // Count low-stock items using raw SQL for cross-column comparison
     db.$queryRaw<
       [{ count: bigint }]
@@ -1038,7 +1039,7 @@ export async function getSellerDashboard(sellerId: string) {
     ),
     db.productIssue.count({ where: { product: { sellerId, deletedAt: null }, resolvedAt: null } }),
     db.sellerDocument.count({ where: { sellerId, status: "PENDING_REVIEW" } }),
-    db.sellerPayout.groupBy({ by: ["currency"], where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } }, _sum: { amount: true }, orderBy: { currency: "asc" } }),
+    db.sellerPayout.groupBy({ by: ["currency"], where: { sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } }, _sum: { amount: true }, orderBy: { currency: "asc" } }),
     db.product.count({ where: { sellerId, status: "ACTIVE", deletedAt: null } }),
     db.order.findMany({
       where: { items: { some: { sellerId } } },

@@ -968,7 +968,7 @@
       "dateline": "Computed from this seller organization only · downloads are the rows available to this account",
       "kpi": {
         "sales": "Seller-line sales",
-        "salesNote": "{rows} non-cancelled order lines",
+        "salesNote": "{rows} paid order lines · net of completed refunds",
         "returns": "Recorded refunds",
         "returnsNote": "{rows} return records",
         "commission": "Commission recorded",
@@ -1000,14 +1000,28 @@
         "warehouse": "Warehouse",
         "onHand": "On hand",
         "reserved": "Reserved",
-        "available": "Available"
+        "available": "Available",
+        "refunded": "Refunded",
+        "net": "Net"
       },
       "export": "Export CSV",
       "open": "Open register",
       "rows": "{count, plural, one {{n} row} other {{n} rows}}",
       "empty": "No report data is available yet.",
       "emptyBody": "Reports appear when this seller has order, stock or finance records.",
-      "exportNote": "Exports are bounded to the records available on this page. Amounts retain their recorded currency."
+      "exportNote": "Each download holds at most the newest {limit} rows; the totals above cover every record. Amounts retain their recorded currency.",
+      "rowsCapped": "Newest {shown} of {total} rows"
+    },
+    "toFulfil": {
+      "title": "Order lines to fulfil",
+      "dateline": "Your lines on released orders that are not shipped yet, oldest first · {shown} shown of {total}",
+      "allOrders": "All orders",
+      "columns": {
+        "product": "Product",
+        "quantity": "Quantity"
+      },
+      "emptyHeadline": "Nothing is waiting to ship.",
+      "emptyBody": "A line appears here once its order is released for fulfilment and leaves when you mark it shipped."
     }
   },
   "sellerRelations": {
@@ -2109,7 +2123,7 @@
         "description": "Each figure says underneath it exactly what it counts, and links to the page that holds those rows.",
         "orders": {
           "label": "Order lines to fulfil",
-          "note": "Your order lines still in PROCESSING."
+          "note": "Your lines on released orders that are not shipped yet."
         },
         "rfqs": {
           "label": "Open RFQs",
@@ -2191,7 +2205,7 @@
       "kpi": {
         "totalRevenueIn": "Total revenue ({currency})",
         "totalRevenue": "Total revenue",
-        "totalRevenueNote": "Every order line outside cancelled and unpaid orders.",
+        "totalRevenueNote": "Every order line outside cancelled and unpaid orders, less completed refunds.",
         "thisMonth": "This month",
         "thisMonthNote": "Order lines placed since the 1st.",
         "orders": "Orders",
@@ -2248,7 +2262,7 @@
         "description": "What buyers looked at, and how much of that attention turned into an order. Worst-converting traffic first.",
         "dateline": "Views and units over the last {days} days · ranked by the attention that did not convert",
         "provenance": "Views are de-duplicated storefront views, at most one per visitor per listing per day. They are a measure of attention, not an audited counter, and nothing financial reads them. Conversion counts units in every currency, because a view has none.",
-        "excluded": "The sales column shows one currency only; {count, plural, one {# order line was} other {# order lines were}} placed in {currencies} and are not in it.",
+        "excluded": "The sales column shows {currency} only; {count, plural, one {# order line was} other {# order lines were}} placed in {currencies} and are not in it.",
         "noViewsTitle": "No views recorded in this window, so there is no conversion to state.",
         "kpi": {
           "views": "Views",
@@ -2316,7 +2330,7 @@
       },
       "monthly": {
         "title": "Monthly orders",
-        "dateline": "Orders containing a line of yours, by the month they were placed · last six calendar months",
+        "dateline": "Paid orders containing a line of yours, by the month they were placed · last six calendar months",
         "chartLabel": "Orders by month",
         "exact": "{count, plural, one {{n} order} other {{n} orders}}"
       }

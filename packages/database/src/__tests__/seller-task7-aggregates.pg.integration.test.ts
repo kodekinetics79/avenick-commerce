@@ -60,7 +60,7 @@ run("Task 7 real PostgreSQL aggregate truth", () => {
     expect((await getSellerDashboard(a.seller.id)).lowStockItems).toBe(2);
   });
 
-  it("separates dashboard money by currency and includes processing payouts", async () => {
+  it("separates dashboard money by currency and includes processing and failed payouts", async () => {
     const a = await fixture(),
       b = await fixture();
     const p = await a.product(),
@@ -86,7 +86,8 @@ run("Task 7 real PostgreSQL aggregate truth", () => {
     ]);
     expect(moneyRows(dash.pendingPayoutByCurrency)).toEqual([
       ["AED", 30],
-      ["SAR", 40],
+      // FAILED can be retried (FAILED -> PROCESSING), so it is still owed; PAID is not.
+      ["SAR", 90],
     ]);
   });
 

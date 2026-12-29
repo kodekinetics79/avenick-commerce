@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
-import { db } from "@avenick/database";
+import { SELLER_SALES_LINE_WHERE, db, getSellerRefundedByLine, getSellerReportTotals } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency } from "@avenick/utils";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { CellGrid, Dateline, EmptyState, PageHeader, Stat, Surface } from "@avenick/ui";
@@ -11,6 +11,9 @@ export async function generateMetadata() {
   const t = await getTranslations("sellerOps.reports");
   return { title: t("title") };
 }
+
+/** Rows per download. Headline figures are not limited by it. */
+const EXPORT_LIMIT = 1000;
 
 function money(value: number, currency: string) {
   return isSupportedCurrency(currency) ? formatCurrency(value, currency) : `${currency} ${value.toFixed(2)}`;
@@ -34,49 +37,35 @@ export default async function ReportsPage() {
   const canFinance = can("finance.view");
   const canInventory = can("inventory.view", "inventory.manage");
   const canReturns = can("returns.view", "returns.manage");
-  const [lines, inventory, returns, invoices, payouts, commissions] = await Promise.all([
+  // Every figure comes from getSellerReportTotals, which covers all rows. The
+  // two row lists exist only for the downloads, which are capped and say so.
+  const [totals, refunded, lines, inventory, inventoryCount] = await Promise.all([
+    getSellerReportTotals(seller.id),
+    getSellerRefundedByLine(seller.id),
     db.orderItem.findMany({
-      where: { sellerId: seller.id, status: { not: "CANCELLED" }, order: { paymentStatus: "PAID", status: { notIn: ["CANCELLED", "PENDING_PAYMENT"] } } },
+      where: SELLER_SALES_LINE_WHERE(seller.id),
       orderBy: { createdAt: "desc" },
-      take: 1000,
+      take: EXPORT_LIMIT,
       include: { order: { select: { orderNumber: true, currency: true, createdAt: true, user: { select: { firstName: true, lastName: true } }, company: { select: { nameEn: true } } } } },
     }),
     canInventory ? db.inventoryStock.findMany({
       where: { product: { sellerId: seller.id, deletedAt: null } },
       include: { product: { select: { sku: true, nameEn: true } }, location: { include: { warehouse: { select: { nameEn: true } } } } },
-      take: 1000,
+      orderBy: { updatedAt: "desc" },
+      take: EXPORT_LIMIT,
     }) : [],
-    canReturns ? db.returnRequest.findMany({ where: { sellerId: seller.id }, include: { order: { select: { orderNumber: true, currency: true } }, refund: { select: { status: true, amount: true } } }, orderBy: { createdAt: "desc" }, take: 500 }) : [],
-    canFinance ? db.taxInvoice.findMany({ where: { sellerId: seller.id }, orderBy: { createdAt: "desc" }, take: 500 }) : [],
-    canFinance ? db.sellerPayout.findMany({ where: { sellerId: seller.id }, orderBy: { createdAt: "desc" }, take: 500 }) : [],
-    canFinance ? db.commission.findMany({ where: { sellerId: seller.id }, orderBy: { createdAt: "desc" }, take: 1000 }) : [],
+    canInventory ? db.inventoryStock.count({ where: { product: { sellerId: seller.id, deletedAt: null } } }) : 0,
   ]);
 
-  const currencies = [...new Set(lines.map(line => line.order.currency))].sort();
-  const salesByCurrency = new Map<string, number>();
-  for (const line of lines) salesByCurrency.set(line.order.currency, (salesByCurrency.get(line.order.currency) ?? 0) + Number(line.total));
-  const paidSales = lines.length;
-  const groupMoney = (rows: Array<{ currency: string; amount: unknown }>) => {
-    const totals = new Map<string, number>();
-    for (const row of rows) totals.set(row.currency, (totals.get(row.currency) ?? 0) + Number(row.amount));
-    return [...totals.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([currency, amount]) => money(amount, currency))
-      .join(" · ") || "—";
-  };
-  const returnValue = groupMoney(returns.filter(row => row.refund?.status === "COMPLETED").map((row) => ({
-    currency: row.order.currency,
-    amount: row.refund!.amount,
-  })));
-  const commissionValue = groupMoney(commissions.map((row) => ({ currency: row.currency, amount: row.amount })));
-  const pendingPayout = groupMoney(
-    payouts
-      .filter((row) => ["PENDING", "PROCESSING"].includes(row.status))
-      .map((row) => ({ currency: row.currency, amount: row.amount })),
-  );
+  const perCurrency = (rows: Array<{ currency: string; amount: unknown }>) =>
+    rows.map((row) => money(Number(row.amount), row.currency)).join(" · ") || "—";
+  // Total is before refunds; Net adds up to the sales figure above.
   const salesCsv = downloadData([
-    [t("columns.order"), t("columns.date"), t("columns.sku"), t("columns.product"), t("columns.buyer"), t("columns.quantity"), t("columns.currency"), t("columns.total")],
-    ...lines.map((line) => [line.order.orderNumber, line.order.createdAt.toISOString(), line.sku, line.nameEn, line.order.company?.nameEn ?? `${line.order.user.firstName} ${line.order.user.lastName}`.trim(), line.quantity, line.order.currency, Number(line.total).toFixed(2)]),
+    [t("columns.order"), t("columns.date"), t("columns.sku"), t("columns.product"), t("columns.buyer"), t("columns.quantity"), t("columns.currency"), t("columns.total"), t("columns.refunded"), t("columns.net")],
+    ...lines.map((line) => {
+      const back = Number(refunded.get(line.id) ?? 0);
+      return [line.order.orderNumber, line.order.createdAt.toISOString(), line.sku, line.nameEn, line.order.company?.nameEn ?? `${line.order.user.firstName} ${line.order.user.lastName}`.trim(), line.quantity, line.order.currency, Number(line.total).toFixed(2), back.toFixed(2), (Number(line.total) - back).toFixed(2)];
+    }),
   ]);
   const inventoryCsv = downloadData([
     [t("columns.sku"), t("columns.product"), t("columns.warehouse"), t("columns.onHand"), t("columns.reserved"), t("columns.available")],
@@ -84,11 +73,11 @@ export default async function ReportsPage() {
   ]);
 
   const reportRows = [
-    { key: "sales", title: t("reports.sales"), description: t("reports.salesBody"), href: salesCsv, icon: ShoppingCart, count: lines.length },
-    ...(canInventory ? [{ key: "inventory", title: t("reports.inventory"), description: t("reports.inventoryBody"), href: inventoryCsv, icon: Package, count: inventory.length }] : []),
-    ...(canReturns ? [{ key: "returns", title: t("reports.returns"), description: t("reports.returnsBody"), icon: RotateCcw, count: returns.length }] : []),
-    ...(canFinance ? [{ key: "invoices", title: t("reports.invoices"), description: t("reports.invoicesBody"), icon: Receipt, count: invoices.length }] : []),
-    ...(canFinance ? [{ key: "payouts", title: t("reports.payouts"), description: t("reports.payoutsBody"), icon: Wallet, count: payouts.length }] : []),
+    { key: "sales", title: t("reports.sales"), description: t("reports.salesBody"), href: salesCsv, icon: ShoppingCart, count: totals.salesLineCount, shown: lines.length },
+    ...(canInventory ? [{ key: "inventory", title: t("reports.inventory"), description: t("reports.inventoryBody"), href: inventoryCsv, icon: Package, count: inventoryCount, shown: inventory.length }] : []),
+    ...(canReturns ? [{ key: "returns", title: t("reports.returns"), description: t("reports.returnsBody"), icon: RotateCcw, count: totals.returnCount }] : []),
+    ...(canFinance ? [{ key: "invoices", title: t("reports.invoices"), description: t("reports.invoicesBody"), icon: Receipt, count: totals.invoiceCount }] : []),
+    ...(canFinance ? [{ key: "payouts", title: t("reports.payouts"), description: t("reports.payoutsBody"), icon: Wallet, count: totals.payoutCount }] : []),
   ];
 
   return (
@@ -96,10 +85,10 @@ export default async function ReportsPage() {
       <div className="space-y-block">
         <PageHeader eyebrow={t("eyebrow")} title={t("title")} description={t("description")} dateline={t("dateline")} />
         <CellGrid cols={{ base: 2, lg: 4 }}>
-          <Stat label={t("kpi.sales")} value={currencies.map((currency) => money(salesByCurrency.get(currency) ?? 0, currency)).join(" · ") || "—"} rank="section" icon={ShoppingCart} note={t("kpi.salesNote", { rows: String(paidSales) })} />
-          {canReturns && <Stat label={t("kpi.returns")} value={returnValue} icon={RotateCcw} note={t("kpi.returnsNote", { rows: String(returns.length) })} />}
-          {canFinance && <Stat label={t("kpi.commission")} value={commissionValue} icon={Receipt} note={t("kpi.commissionNote", { rows: String(commissions.length) })} />}
-          {canFinance && <Stat label={t("kpi.payouts")} value={pendingPayout} icon={Wallet} note={t("kpi.payoutsNote", { rows: String(payouts.length) })} />}
+          <Stat label={t("kpi.sales")} value={perCurrency(totals.salesByCurrency)} rank="section" icon={ShoppingCart} note={t("kpi.salesNote", { rows: String(totals.salesLineCount) })} />
+          {canReturns && <Stat label={t("kpi.returns")} value={perCurrency(totals.refundsByCurrency)} icon={RotateCcw} note={t("kpi.returnsNote", { rows: String(totals.returnCount) })} />}
+          {canFinance && <Stat label={t("kpi.commission")} value={perCurrency(totals.commissionByCurrency)} icon={Receipt} note={t("kpi.commissionNote", { rows: String(totals.commissionCount) })} />}
+          {canFinance && <Stat label={t("kpi.payouts")} value={perCurrency(totals.pendingPayoutByCurrency)} icon={Wallet} note={t("kpi.payoutsNote", { rows: String(totals.payoutCount) })} />}
         </CellGrid>
         {reportRows.length === 0 ? <EmptyState headline={t("empty")} body={t("emptyBody")} /> : (
           <Surface rung={2} className="divide-y divide-hairline overflow-hidden">
@@ -111,7 +100,11 @@ export default async function ReportsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="u-ui font-medium text-ink-1">{report.title}</p>
                     <p className="u-meta mt-1 text-ink-2">{report.description}</p>
-                    <Dateline className="mt-1">{t("rows", { count: report.count, n: String(report.count) })}</Dateline>
+                    <Dateline className="mt-1">
+                      {report.shown !== undefined && report.shown < report.count
+                        ? t("rowsCapped", { shown: String(report.shown), total: String(report.count) })
+                        : t("rows", { count: report.count, n: String(report.count) })}
+                    </Dateline>
                   </div>
                   {report.href ? <a href={report.href} download={`seller-${report.key}.csv`} className="inline-flex min-h-9 items-center gap-2 rounded-nested bg-primary px-3 text-ui font-medium text-ink-inv"><Download className="h-3.5 w-3.5" aria-hidden="true" />{t("export")}</a> : <Link href={report.key === "returns" ? "/returns" : report.key === "invoices" ? "/invoices" : "/payouts"} className="inline-flex min-h-9 items-center rounded-nested border border-border px-3 text-ui text-ink-1">{t("open")}</Link>}
                 </div>
@@ -119,7 +112,7 @@ export default async function ReportsPage() {
             })}
           </Surface>
         )}
-        <Dateline><FileSpreadsheet className="inline h-3.5 w-3.5" aria-hidden="true" /> {t("exportNote")}</Dateline>
+        <Dateline><FileSpreadsheet className="inline h-3.5 w-3.5" aria-hidden="true" /> {t("exportNote", { limit: String(EXPORT_LIMIT) })}</Dateline>
       </div>
     </SellerLayout>
   );

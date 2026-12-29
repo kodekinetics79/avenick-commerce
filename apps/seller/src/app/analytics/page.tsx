@@ -1,6 +1,6 @@
 import { requireSellerPermission } from "@/lib/auth";
 import { SellerLayout } from "@/components/layout/seller-layout";
-import { LISTING_TRAFFIC_WINDOW_DAYS, db, loadSellerListingTraffic } from "@avenick/database";
+import { LISTING_TRAFFIC_WINDOW_DAYS, db, getSellerRefundedByLine, loadSellerListingTraffic } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
 import {
   CellGrid,
@@ -54,13 +54,16 @@ export default async function AnalyticsPage() {
   // is a finding about the listing.
   const traffic = await loadSellerListingTraffic(seller.id).catch(() => null);
 
-  const allItems = await db.orderItem.findMany({
+  const paidItems = await db.orderItem.findMany({
     where: { sellerId: seller.id, status: { not: "CANCELLED" }, order: { paymentStatus: "PAID", status: { notIn: ["CANCELLED", "PENDING_PAYMENT"] } } },
     include: {
       order: { select: { id: true, createdAt: true, currency: true } },
       product: { select: { nameEn: true, category: { select: { nameEn: true } } } },
     },
   });
+  // Every revenue figure below is net of what was refunded on the line.
+  const refunded = await getSellerRefundedByLine(seller.id);
+  const allItems = paidItems.map((item) => ({ ...item, total: Number(item.total) - Number(refunded.get(item.id) ?? 0) }));
 
   // Order lines carry the order's currency, and a GCC seller can sell in more
   // than one. Adding lines across currencies and calling the sum "AED" (what
@@ -379,7 +382,12 @@ export default async function AnalyticsPage() {
                     label: tTraffic("columns.sales"),
                     numeric: true,
                     hideOnMobile: true,
-                    render: (row) => (row.orderedProductSales === null ? "—" : money(row.orderedProductSales)),
+                    // The traffic window picks its own currency, which can differ from
+                    // the all-time currency the figures above are in.
+                    render: (row) =>
+                      row.orderedProductSales === null || !traffic.currency
+                        ? "—"
+                        : formatCurrency(row.orderedProductSales, traffic.currency as never),
                   },
                 ]}
                 // Unreachable: the branch above renders the empty state instead
@@ -403,6 +411,7 @@ export default async function AnalyticsPage() {
                       count: traffic.excludedLineCount,
                       n: String(traffic.excludedLineCount),
                       currencies: traffic.excludedCurrencies.join(", "),
+                      currency: traffic.currency ?? "",
                     })}
                   </>
                 )}
