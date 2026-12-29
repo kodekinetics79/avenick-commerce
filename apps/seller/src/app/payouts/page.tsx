@@ -2,7 +2,8 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
-import { committedReceivableWhere, db } from "@avenick/database";
+import { sellerNavigationAllows } from "@/lib/seller-permissions";
+import { committedReceivableWhere, db, getSellerPayoutStatements } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
 import {
@@ -16,6 +17,8 @@ import {
   EmptyState,
   StatusPill,
   Button,
+  Surface,
+  Divider,
   type PillTone,
 } from "@avenick/ui";
 import { Wallet } from "lucide-react";
@@ -83,13 +86,11 @@ function MoneyLines({ totals, currencies }: { totals: Record<string, number>; cu
 export default async function PayoutsPage() {
   const t = await getTranslations("sellerOps");
   const { seller, membership } = await requireSellerPermission("finance.view");
+  // The order page's own gate: finance.view alone lands on /forbidden there.
+  const canOpenOrders = sellerNavigationAllows(membership.permissions, ["orders.view", "orders.fulfill"]);
 
   const [payouts, receivables] = await Promise.all([
-    db.sellerPayout.findMany({
-      where: { sellerId: seller.id },
-      orderBy: { createdAt: "desc" },
-      include: { items: { select: { amount: true, commission: true, net: true } } },
-    }),
+    getSellerPayoutStatements(seller.id),
     db.sellerFinancialAdjustment.groupBy({
       by: ["currency"],
       // The same debts the next settlement run will deduct.
@@ -136,6 +137,8 @@ export default async function PayoutsPage() {
           // no combined total anywhere on this screen, on purpose.
           dateline={t("payouts.dateline")}
         />
+
+        <p className="u-body text-ink-2">{t("payouts.discountNotice")}</p>
 
         <CellGrid cols={{ base: 1, sm: 2, lg: 4 }}>
           <div>
@@ -225,8 +228,8 @@ export default async function PayoutsPage() {
               label: t("payouts.history.col.gross"),
               numeric: true,
               render: (p) => {
-                if (p.items.length === 0) return <span className="text-ink-3">—</span>;
-                const gross = p.items.reduce((s, i) => s + Number(i.amount), 0);
+                if (p.lines.length === 0) return <span className="text-ink-3">—</span>;
+                const gross = p.lines.reduce((s, i) => s + Number(i.gross), 0);
                 return <span className="text-ink-2">{money(gross, p.currency)}</span>;
               },
             },
@@ -236,8 +239,8 @@ export default async function PayoutsPage() {
               numeric: true,
               hideOnMobile: true,
               render: (p) => {
-                if (p.items.length === 0) return <span className="text-ink-3">—</span>;
-                const comm = p.items.reduce((s, i) => s + Number(i.commission), 0);
+                if (p.lines.length === 0) return <span className="text-ink-3">—</span>;
+                const comm = p.lines.reduce((s, i) => s + Number(i.commission), 0);
                 // A true minus sign rather than a hyphen, and the metadata ink
                 // rather than red: a commission deduction is the agreed terms
                 // working, not an error state, and colour in this portal means
@@ -312,6 +315,103 @@ export default async function PayoutsPage() {
             />
           }
         />
+
+        {payouts.some((p) => p.lines.length > 0) && (
+          <section aria-labelledby="payout-orders" className="space-y-2">
+            <div>
+              <h2 id="payout-orders" className="u-h3 text-ink-1">{t("payouts.orders.title")}</h2>
+              <Dateline className="mt-0.5">{t("payouts.orders.dateline")}</Dateline>
+            </div>
+            {payouts.filter((p) => p.lines.length > 0).map((p, index) => {
+              const deducted = Number(p.receivableDeducted);
+              const difference = Number(p.difference);
+              const period = `${format(p.periodFrom, "MMM d")} – ${format(p.periodTo, "MMM d, yyyy")}`;
+              return (
+                <Surface key={p.id} rung={1} className="overflow-hidden">
+                  <details open={index === 0}>
+                    <summary className="cursor-pointer px-4 py-3 text-ui text-ink-1">
+                      <span className="font-medium">{period}</span>
+                      {" · "}
+                      <span className="fig">{money(Number(p.amount), p.currency)}</span>
+                      {" · "}
+                      {payoutStatus(p.status).label}
+                    </summary>
+                    <LedgerTable
+                      title={t("payouts.orders.tableTitle", { period })}
+                      rows={p.lines}
+                      getRowKey={(line) => line.orderId}
+                      density="compact"
+                      columns={[
+                        {
+                          key: "orderNumber",
+                          label: t("payouts.orders.col.order"),
+                          render: (line) =>
+                            canOpenOrders ? (
+                              <Link href={`/orders/${line.orderId}`} className="u-mono underline">
+                                {line.orderNumber}
+                              </Link>
+                            ) : (
+                              <span className="u-mono">{line.orderNumber}</span>
+                            ),
+                        },
+                        {
+                          key: "discount",
+                          label: t("payouts.orders.col.discount"),
+                          numeric: true,
+                          render: (line) =>
+                            line.discount === null
+                              ? <span className="text-ink-3">—</span>
+                              : money(Number(line.discount), p.currency),
+                        },
+                        {
+                          key: "gross",
+                          label: t("payouts.orders.col.gross"),
+                          numeric: true,
+                          render: (line) => money(Number(line.gross), p.currency),
+                        },
+                        {
+                          key: "commission",
+                          label: t("payouts.orders.col.commission"),
+                          numeric: true,
+                          render: (line) => `−${money(Number(line.commission), p.currency)}`,
+                        },
+                        {
+                          key: "net",
+                          label: t("payouts.orders.col.net"),
+                          numeric: true,
+                          render: (line) => money(Number(line.net), p.currency),
+                        },
+                      ]}
+                      empty={null}
+                    />
+                    <Divider tone="strong" />
+                    {/* The orders' net, then whatever separates it from what is paid. */}
+                    <dl className="ms-auto w-full max-w-sm space-y-1 px-4 py-3">
+                      {[
+                        { label: t("payouts.orders.linesNet"), value: money(Number(p.linesNet), p.currency) },
+                        ...(deducted > 0
+                          ? [{ label: t("payouts.orders.deduction"), value: `−${money(deducted, p.currency)}` }]
+                          : []),
+                        ...(difference !== 0
+                          ? [{
+                              label: t(difference > 0 ? "payouts.orders.uncoveredRefund" : "payouts.orders.otherDifference"),
+                              value: `${difference > 0 ? "+" : "−"}${money(Math.abs(difference), p.currency)}`,
+                            }]
+                          : []),
+                        { label: t("payouts.orders.amount"), value: money(Number(p.amount), p.currency) },
+                      ].map((row) => (
+                        <div key={row.label} className="flex items-baseline justify-between gap-4">
+                          <dt><Eyebrow as="span">{row.label}</Eyebrow></dt>
+                          <dd className="fig text-ui text-ink-1">{row.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
+                </Surface>
+              );
+            })}
+          </section>
+        )}
       </div>
     </SellerLayout>
   );
