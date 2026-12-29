@@ -7,11 +7,12 @@ import { afterAll, beforeAll, expect } from "vitest";
 import { it } from "vitest";
 import { db } from "../index";
 import { createCustomerReturnRequests } from "../services/customer-returns";
-import { getSellerFinancialPosition, setPayoutStatus } from "../services/finance";
+import { getFinanceOverview, getSellerFinancialPosition, getVatSummary, setPayoutStatus } from "../services/finance";
 import { finalizeInternalOrderPayment } from "../services/payments";
 import { getSellerDashboard } from "../services/products";
 import { secureCreateOrder } from "../services/secure-checkout";
 import { advanceSellerOrderItems } from "../services/seller-fulfillment";
+import { loadSellerPerformanceSignals } from "../services/seller-settings";
 import { createSellerShipment } from "../services/seller-shipments";
 import { loadSellerListingTraffic } from "../services/seller-traffic";
 import { generateSellerPayouts } from "../services/settlements";
@@ -102,15 +103,38 @@ async function sellerInDebt(quantity = 1) {
   return { seller, debt };
 }
 
-async function refundInFull(orderId: string, seller: Seller) {
+async function refund(orderId: string, seller: Seller, quantity?: number) {
   const line = await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } });
   const [ret] = await createCustomerReturnRequests({
-    userId: buyerId, orderId, reason: "ledger", selections: [{ orderItemId: line.id, quantity: line.quantity }],
+    userId: buyerId, orderId, reason: "ledger", selections: [{ orderItemId: line.id, quantity: quantity ?? line.quantity }],
   });
   for (const status of ["APPROVED", "RECEIVED", "REFUNDED"] as const) {
     await setReturnStatus({ returnId: ret!.id, status, actorId: adminId, ...(status === "REFUNDED" ? { refundReference: `REF-${ret!.id}` } : {}) });
   }
   return ret!.id;
+}
+
+const refundInFull = (orderId: string, seller: Seller) => refund(orderId, seller);
+
+const stockQty = async (seller: Seller) =>
+  (await db.inventoryStock.findUniqueOrThrow({ where: { id: seller.stockId } })).qty;
+
+/** The order's and this seller's line statuses, as the buyer and seller would read them. */
+async function statuses(orderId: string, seller: Seller) {
+  const order = await db.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } });
+  return {
+    order: order.status,
+    payment: order.paymentStatus,
+    line: order.items.find((item) => item.sellerId === seller.id)!.status,
+  };
+}
+
+/** Sales as the dashboard and the traffic report state them. */
+async function sales(seller: Seller) {
+  return {
+    dashboard: Number((await getSellerDashboard(seller.id)).monthRevenue),
+    traffic: (await loadSellerListingTraffic(seller.id)).totals.orderedProductSales,
+  };
 }
 
 function runSettlement(seller: Seller) {
@@ -268,5 +292,122 @@ run("seller ledger: refunds reach a payout that failed", () => {
     await pay(payoutId);
     expect(await payoutAmount(payoutId)).toBeCloseTo(original / 2, 2);
     expect(await openReceivable(seller.id)).toBe(0);
+  });
+});
+
+run("seller ledger: a refunded return reaches stock, the order and the sales figures", () => {
+  it("restocks and closes the order when everything comes back", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller, 2);
+    expect(await stockQty(seller), "setup: shipping consumed 2 units of 40").toBe(38);
+
+    await refundInFull(order, seller);
+
+    expect(await stockQty(seller)).toBe(40);
+    expect(await statuses(order, seller)).toEqual({ order: "RETURNED", payment: "REFUNDED", line: "RETURNED" });
+    const movement = await db.inventoryMovement.findFirst({ where: { stockId: seller.stockId, type: "IN" } });
+    expect(movement?.qty).toBe(2);
+    expect(await db.orderStatusHistory.count({ where: { orderId: order, status: "RETURNED" } })).toBe(1);
+  });
+
+  it("does not count a fully refunded sale as revenue, and still counts it as shipped", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    expect((await sales(seller)).dashboard, "setup: the sale is counted before the refund").toBeGreaterThan(0);
+
+    await refundInFull(order, seller);
+
+    expect(await sales(seller)).toEqual({ dashboard: 0, traffic: 0 });
+    expect(await loadSellerPerformanceSignals(seller.id)).toMatchObject({ fulfilment: { good: 1, total: 1 } });
+    expect((await runSettlement(seller)).heldAccrualCount).toBe(0);
+  });
+
+  it("leaves the line and order open after a partial return and takes only that amount off sales", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller, 2);
+    const full = (await sales(seller)).dashboard;
+
+    await refund(order, seller, 1);
+
+    expect(await stockQty(seller)).toBe(39);
+    expect(await statuses(order, seller)).toEqual({ order: "DELIVERED", payment: "PAID", line: "DELIVERED" });
+    const half = await sales(seller);
+    expect(half.dashboard).toBeCloseTo(full / 2, 2);
+    expect(half.traffic).toBeCloseTo(full / 2, 2);
+
+    await refund(order, seller, 1);
+
+    expect(await stockQty(seller)).toBe(40);
+    expect(await statuses(order, seller)).toEqual({ order: "RETURNED", payment: "REFUNDED", line: "RETURNED" });
+    expect(await sales(seller)).toEqual({ dashboard: 0, traffic: 0 });
+  });
+
+  it("closes only the returning seller's line on a shared order", async () => {
+    const returning = await makeSeller();
+    const keeping = await makeSeller();
+    const order = await paidOrder([{ seller: returning, quantity: 1 }, { seller: keeping, quantity: 1 }]);
+    await advance(order, returning, "DELIVERED");
+    await advance(order, keeping, "DELIVERED");
+    const kept = await sales(keeping);
+
+    await refundInFull(order, returning);
+
+    expect(await statuses(order, returning)).toEqual({ order: "DELIVERED", payment: "PAID", line: "RETURNED" });
+    expect((await statuses(order, keeping)).line).toBe("DELIVERED");
+    expect(await sales(returning)).toEqual({ dashboard: 0, traffic: 0 });
+    expect(await sales(keeping)).toEqual(kept);
+  });
+
+  it("takes an unitemized partial refund off sales without restocking", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    const full = (await sales(seller)).dashboard;
+    const ret = await db.returnRequest.create({ data: {
+      returnNumber: `${base}-legacy-${seq++}`, orderId: order, sellerId: seller.id,
+      status: "RECEIVED", reason: "ledger", refundAmount: 15,
+    } });
+
+    await setReturnStatus({ returnId: ret.id, status: "REFUNDED", actorId: adminId, refundReference: `REF-${ret.id}` });
+
+    expect(await stockQty(seller)).toBe(39);
+    expect(await statuses(order, seller)).toEqual({ order: "DELIVERED", payment: "PAID", line: "DELIVERED" });
+    const after = await sales(seller);
+    expect(after.dashboard).toBeCloseTo(full - 15, 2);
+    expect(after.traffic).toBeCloseTo(full - 15, 2);
+  });
+
+  it("closes a receivable left on a never-settled order once it is returned in full", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller, 2);
+    await refund(order, seller, 1);
+    // What earlier releases booked for a refund made before settlement.
+    const earlier = await db.refund.findFirstOrThrow({ where: { orderId: order } });
+    const row = await db.sellerFinancialAdjustment.create({ data: {
+      sellerId: seller.id, orderId: order, refundId: earlier.id, amount: -110, currency: "SAR", reason: "earlier release",
+    } });
+
+    await refund(order, seller, 1);
+
+    expect((await db.sellerFinancialAdjustment.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("APPLIED");
+  });
+
+  it("subtracts a full refund from platform GMV and VAT once, not twice", async () => {
+    // BHD is used by no other database test, so the platform-wide figures are ours.
+    const platform = async () => ({
+      gmv: Number((await getFinanceOverview()).gmvMonth.find((row) => row.currency === "BHD")?.amount ?? 0),
+      vat: Number((await getVatSummary()).byCurrency.find((row) => row.currency === "BHD")?.vat ?? 0),
+    });
+    const before = await platform();
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    await db.order.update({ where: { id: order }, data: { currency: "BHD" } });
+    await db.commission.updateMany({ where: { orderId: order }, data: { currency: "BHD" } });
+    expect((await platform()).gmv, "setup: the sale is in platform GMV").toBeCloseTo(before.gmv + 115, 2);
+
+    await refundInFull(order, seller);
+
+    const after = await platform();
+    expect(after.gmv).toBeCloseTo(before.gmv, 2);
+    expect(after.vat).toBeCloseTo(before.vat, 2);
   });
 });

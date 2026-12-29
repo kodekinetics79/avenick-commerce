@@ -2,7 +2,8 @@ import { db } from "../index";
 import { read } from "../resilient-ops";
 import { countSellerUnreadMessages } from "./messaging";
 import { SELLER_RFQ_INBOX_WHERE } from "./rfq";
-import type { Prisma, ProductStatus, Currency, PricingType } from "@prisma/client";
+import { Prisma, type ProductStatus, type Currency, type PricingType } from "@prisma/client";
+import { SOLD_ORDER_SQL } from "./order-sales";
 
 export interface ProductListParams {
   page?: number;
@@ -1065,14 +1066,22 @@ export async function getSellerDashboard(sellerId: string) {
     db.rFQRequest.count({ where: SELLER_RFQ_INBOX_WHERE(sellerId) }),
   ]);
 
-  // Currency belongs to the order; aggregate seller lines through that join.
+  // Currency belongs to the order; aggregate seller lines through that join,
+  // less what has been refunded on the same orders.
+  const soldThisMonth = Prisma.sql`o.status <> 'CANCELLED' AND ${SOLD_ORDER_SQL} AND o."createdAt" >= ${monthStart}`;
   const monthRevenueByCurrency = await db.$queryRaw<Array<{ currency: Currency; amount: Prisma.Decimal }>>`
-    SELECT o.currency::text AS currency, SUM(i.total) AS amount
-    FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
-    WHERE i."sellerId" = ${sellerId} AND i.status <> 'CANCELLED'
-      AND o.status <> 'CANCELLED' AND o."paymentStatus" = 'PAID'
-      AND o."createdAt" >= ${monthStart}
-    GROUP BY o.currency ORDER BY o.currency::text`;
+    SELECT currency, SUM(amount) AS amount FROM (
+      SELECT o.currency::text AS currency, i.total AS amount
+      FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
+      WHERE i."sellerId" = ${sellerId} AND i.status <> 'CANCELLED' AND ${soldThisMonth}
+      UNION ALL
+      SELECT o.currency::text AS currency, -r.amount AS amount
+      FROM "Refund" r
+      JOIN "ReturnRequest" rr ON rr.id = r."returnRequestId"
+      JOIN "Order" o ON o.id = r."orderId"
+      WHERE rr."sellerId" = ${sellerId} AND r.status = 'COMPLETED' AND ${soldThisMonth}
+    ) AS sales
+    GROUP BY currency ORDER BY currency`;
   const pendingPayoutByCurrency = pendingPayout.map(row => ({ currency: row.currency, amount: row._sum.amount ?? 0 }));
 
   return {

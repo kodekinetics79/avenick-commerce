@@ -14,6 +14,7 @@ import {
   parseSellerBankDetails,
 } from "./seller-settings";
 import { committedReceivableWhere } from "./seller-receivables";
+import { SOLD_ORDER_SQL, SOLD_ORDER_WHERE } from "./order-sales";
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -81,14 +82,14 @@ export async function getFinanceOverview() {
   ] = await Promise.all([
     db.order.groupBy({
       by: ["currency"],
-      where: { paymentStatus: "PAID", createdAt: { gte: monthStart } },
+      where: { ...SOLD_ORDER_WHERE, createdAt: { gte: monthStart } },
       _sum: { total: true },
       _count: { _all: true },
     }),
     // Year-to-date GMV and output VAT come off the same grouped scan.
     db.order.groupBy({
       by: ["currency"],
-      where: { paymentStatus: "PAID", createdAt: { gte: yearStart } },
+      where: { ...SOLD_ORDER_WHERE, createdAt: { gte: yearStart } },
       _sum: { total: true, vatAmount: true },
       _count: { _all: true },
     }),
@@ -158,7 +159,7 @@ export async function getFinanceOverview() {
         SELECT o.currency::text AS currency, date_trunc('month', o."createdAt") AS month,
                SUM(o.total) AS gmv, SUM(o."vatAmount") AS vat
         FROM "Order" o
-        WHERE o."paymentStatus" = 'PAID' AND o."createdAt" >= ${yearStart}
+        WHERE ${SOLD_ORDER_SQL} AND o."createdAt" >= ${yearStart}
         GROUP BY 1, 2
       ), refunded AS (
         SELECT o.currency::text AS currency,
@@ -680,7 +681,7 @@ export async function getVatSummary() {
       WITH sales AS (
         SELECT o.currency, SUM(o."vatAmount") AS vat, SUM(o.total) AS gross, COUNT(*) AS orders
         FROM "Order" o
-        WHERE o."paymentStatus" = 'PAID' AND o."createdAt" >= ${yearStart}
+        WHERE ${SOLD_ORDER_SQL} AND o."createdAt" >= ${yearStart}
         GROUP BY o.currency
       ), refunded AS (
         SELECT o.currency, SUM(r."vatAmount") AS vat, SUM(r.amount) AS gross
@@ -702,7 +703,7 @@ export async function getVatSummary() {
         SELECT date_trunc('month', o."createdAt") AS month, o.currency::text AS currency,
                SUM(o."vatAmount") AS vat, COUNT(*) AS orders
         FROM "Order" o
-        WHERE o."paymentStatus" = 'PAID' AND o."createdAt" >= ${yearStart}
+        WHERE ${SOLD_ORDER_SQL} AND o."createdAt" >= ${yearStart}
         GROUP BY 1, 2
       ), refunded AS (
         SELECT date_trunc('month', COALESCE(r."processedAt", r."createdAt")) AS month,

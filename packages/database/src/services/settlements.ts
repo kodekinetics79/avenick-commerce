@@ -234,6 +234,8 @@ export async function generateSellerPayouts(
       createdAt: { gte: periodFrom, lte: periodTo },
       ...(sellerId ? { sellerId } : {}),
       OR: [{ order: { paymentStatus: { not: "PAID" } } }, { order: { status: "CANCELLED" } }],
+      // A returned order is not held: its accrual is cancelled by its reversal.
+      NOT: { order: { paymentStatus: "REFUNDED", status: "RETURNED" } },
     },
   });
 

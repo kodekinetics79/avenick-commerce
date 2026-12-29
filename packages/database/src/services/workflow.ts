@@ -5,7 +5,12 @@ import {
   type RFQStatus,
   type ReturnStatus,
 } from "../index";
-import { lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
+import {
+  inventoryStockIdentityWhere,
+  lockInventoryStockRows,
+  lockSellerCommercialRows,
+  lockUserCommerceRows,
+} from "./checkout-invariants";
 import { sellerCommittedOrderWhere } from "./seller-receivables";
 
 // ─── RFQs (admin oversight) ───────────────────────────────────────────────────
@@ -104,6 +109,142 @@ export async function getAdminReturns(filters: AdminReturnFilters) {
   ]);
 
   return { returns, total, statusCounts };
+}
+
+/**
+ * The goods side of a refunded return: put the units back into stock, mark the
+ * lines that are now wholly returned, and close the order once every line is.
+ * A partial return leaves the line and the order as they were.
+ */
+async function applyReturnToOrder(
+  tx: Prisma.TransactionClient,
+  opts: {
+    returnId: string;
+    returnNumber: string;
+    orderId: string;
+    sellerId: string;
+    actorId: string;
+    items: Array<{ orderItemId: string; quantity: number }>;
+  },
+) {
+  const order = await tx.order.findUniqueOrThrow({
+    where: { id: opts.orderId },
+    select: {
+      orderNumber: true,
+      paymentStatus: true,
+      items: {
+        where: { status: { not: "CANCELLED" } },
+        select: { id: true, sellerId: true, productId: true, variantId: true, quantity: true, total: true, status: true },
+      },
+    },
+  });
+  const [returned, refunded] = await Promise.all([
+    tx.returnRequestItem.groupBy({
+      by: ["orderItemId"],
+      where: { returnRequest: { orderId: opts.orderId, status: "REFUNDED" } },
+      _sum: { quantity: true },
+    }),
+    tx.refund.aggregate({
+      where: { orderId: opts.orderId, status: "COMPLETED", returnRequest: { sellerId: opts.sellerId } },
+      _sum: { amount: true },
+    }),
+  ]);
+  const returnedQuantity = new Map(returned.map((row) => [row.orderItemId, row._sum.quantity ?? 0]));
+  const sellerLines = order.items.filter((item) => item.sellerId === opts.sellerId);
+  const sellerTotal = sellerLines.reduce((sum, item) => sum.add(item.total), new Prisma.Decimal(0));
+  const allRefunded = (refunded._sum.amount ?? new Prisma.Decimal(0)).gte(sellerTotal);
+
+  // An itemised return names the units that came back. A return without lines
+  // only says so when it completes the refund of everything the seller sold.
+  const restock = opts.items.length > 0
+    ? opts.items
+    : allRefunded
+      ? sellerLines.map((line) => ({ orderItemId: line.id, quantity: line.quantity - (returnedQuantity.get(line.id) ?? 0) }))
+      : [];
+  await restockReturnedUnits(tx, {
+    reference: order.orderNumber,
+    notes: `Return ${opts.returnNumber} refunded — goods restocked`,
+    actorId: opts.actorId,
+    units: restock.flatMap(({ orderItemId, quantity }) => {
+      const line = sellerLines.find((item) => item.id === orderItemId);
+      return line && quantity > 0 ? [{ productId: line.productId, variantId: line.variantId, quantity }] : [];
+    }),
+  });
+
+  const returnedLineIds = sellerLines
+    .filter((line) => allRefunded || (returnedQuantity.get(line.id) ?? 0) >= line.quantity)
+    .map((line) => line.id);
+  if (returnedLineIds.length === 0) return;
+  await tx.orderItem.updateMany({ where: { id: { in: returnedLineIds } }, data: { status: "RETURNED" } });
+  if (!order.items.every((item) => item.status === "RETURNED" || returnedLineIds.includes(item.id))) return;
+
+  await tx.order.update({
+    where: { id: opts.orderId },
+    data: {
+      status: "RETURNED",
+      ...(order.paymentStatus === "PAID" || order.paymentStatus === "PARTIALLY_PAID"
+        ? { paymentStatus: "REFUNDED" }
+        : {}),
+    },
+  });
+  await tx.orderStatusHistory.create({
+    data: { orderId: opts.orderId, status: "RETURNED", actorId: opts.actorId, message: "All items returned and refunded" },
+  });
+  // Nothing on this order is left to settle, so a receivable booked against
+  // money that was never committed (earlier releases did) has been netted.
+  for (const sellerId of new Set(order.items.map((item) => item.sellerId))) {
+    const committed = await tx.order.count({ where: { id: opts.orderId, ...sellerCommittedOrderWhere(sellerId) } });
+    if (committed === 0) {
+      await tx.sellerFinancialAdjustment.updateMany({
+        where: { orderId: opts.orderId, sellerId, status: "OPEN" },
+        data: { status: "APPLIED", appliedAt: new Date() },
+      });
+    }
+  }
+}
+
+/** Return units to the stock row they were shipped from, with an inventory movement. */
+async function restockReturnedUnits(
+  tx: Prisma.TransactionClient,
+  opts: {
+    reference: string;
+    notes: string;
+    actorId: string;
+    units: Array<{ productId: string; variantId: string | null; quantity: number }>;
+  },
+) {
+  if (opts.units.length === 0) return;
+  const rows = await tx.inventoryStock.findMany({
+    where: { OR: opts.units.map((unit) => inventoryStockIdentityWhere(unit.productId, unit.variantId)) },
+    orderBy: { id: "asc" },
+    select: { id: true, productId: true, variantId: true },
+  });
+  // The same fence every stock writer takes.
+  await lockInventoryStockRows(tx, rows.map((row) => row.id));
+  for (const unit of opts.units) {
+    const stockIds = rows
+      .filter((row) => row.productId === unit.productId && row.variantId === unit.variantId)
+      .map((row) => row.id);
+    // Not stock-tracked: there is no quantity to put the units back into.
+    if (stockIds.length === 0) continue;
+    const shipped = await tx.inventoryMovement.findFirst({
+      where: { stockId: { in: stockIds }, type: "OUT", reference: opts.reference },
+      orderBy: { createdAt: "desc" },
+      select: { stockId: true },
+    });
+    const stockId = shipped?.stockId ?? stockIds[0]!;
+    await tx.inventoryStock.update({ where: { id: stockId }, data: { qty: { increment: unit.quantity } } });
+    await tx.inventoryMovement.create({
+      data: {
+        stockId,
+        type: "IN",
+        qty: unit.quantity,
+        reference: opts.reference,
+        notes: opts.notes,
+        createdBy: opts.actorId,
+      },
+    });
+  }
 }
 
 const RETURN_TRANSITIONS: Record<ReturnStatus, ReturnStatus[]> = {
@@ -341,6 +482,14 @@ export async function setReturnStatus(opts: {
           reason: `Completed refund ${refundReference} was not recoverable from an unpaid payout`,
         } });
       }
+      await applyReturnToOrder(tx, {
+        returnId: target.id,
+        returnNumber: ret.returnNumber,
+        orderId: target.orderId,
+        sellerId: target.sellerId,
+        actorId: opts.actorId,
+        items: target.items,
+      });
     }
     return ret;
   });
