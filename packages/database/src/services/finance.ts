@@ -165,7 +165,7 @@ export async function getFinanceOverview() {
     // month alone would have netted a SAR refund off AED sales.
     db.$queryRaw<
       Array<{ currency: Currency; month: Date; gmv: Prisma.Decimal; vat: Prisma.Decimal }>
-    >`
+    >(Prisma.sql`
       WITH sales AS (
         SELECT o.currency::text AS currency, date_trunc('month', o."createdAt") AS month,
                SUM(o.total) AS gmv, SUM(o."vatAmount") AS vat
@@ -185,7 +185,7 @@ export async function getFinanceOverview() {
              COALESCE(s.gmv, 0) - COALESCE(r.gmv, 0) AS gmv,
              COALESCE(s.vat, 0) - COALESCE(r.vat, 0) AS vat
       FROM sales s FULL OUTER JOIN refunded r ON r.currency = s.currency AND r.month = s.month
-      ORDER BY 1, 2`,
+      ORDER BY 1, 2`),
   ]);
 
   const refundsMonth = refundsCompletedRows.map((r) => ({ currency: r.currency, amount: r.month }));
@@ -715,7 +715,7 @@ export async function getVatSummary() {
   const [byCurrency, monthly, invoiceCount] = await Promise.all([
     db.$queryRaw<
       Array<{ currency: Currency; vat: Prisma.Decimal; gross: Prisma.Decimal; orders: bigint }>
-    >`
+    >(Prisma.sql`
       WITH sales AS (
         SELECT o.currency, SUM(o."vatAmount") AS vat, SUM(o.total) AS gross, COUNT(*) AS orders
         FROM "Order" o
@@ -732,11 +732,11 @@ export async function getVatSummary() {
              COALESCE(s.gross, 0) - COALESCE(r.gross, 0) AS gross,
              COALESCE(s.orders, 0) AS orders
       FROM sales s FULL OUTER JOIN refunded r ON r.currency = s.currency
-      ORDER BY 1`,
+      ORDER BY 1`),
     // Grouped by currency as well as month. The refund leg joins Order for the
     // currency it has none of; matching on month alone netted a 15% KSA refund
     // off 5% UAE output VAT.
-    db.$queryRaw<Array<{ month: Date; currency: Currency; vat: Prisma.Decimal; orders: bigint }>>`
+    db.$queryRaw<Array<{ month: Date; currency: Currency; vat: Prisma.Decimal; orders: bigint }>>(Prisma.sql`
       WITH sales AS (
         SELECT date_trunc('month', o."createdAt") AS month, o.currency::text AS currency,
                SUM(o."vatAmount") AS vat, COUNT(*) AS orders
@@ -755,7 +755,7 @@ export async function getVatSummary() {
              COALESCE(s.vat, 0) - COALESCE(r.vat, 0) AS vat,
              COALESCE(s.orders, 0) AS orders
       FROM sales s FULL OUTER JOIN refunded r ON r.month = s.month AND r.currency = s.currency
-      ORDER BY 1, 2`,
+      ORDER BY 1, 2`),
     // Draft/rejected records are operational work, not issued tax invoices.
     db.taxInvoice.count({ where: { submissionStatus: { in: ["REPORTED", "CLEARED"] } } }),
   ]);
