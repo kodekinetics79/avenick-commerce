@@ -3,6 +3,7 @@ import { read } from "../resilient-ops";
 import { countSellerUnreadMessages } from "./messaging";
 import { SELLER_RFQ_INBOX_WHERE } from "./rfq";
 import type { Prisma, ProductStatus, Currency, PricingType } from "@prisma/client";
+import { sellerOrderStatus } from "./seller-order-projections";
 
 export interface ProductListParams {
   page?: number;
@@ -1051,7 +1052,7 @@ export async function getSellerDashboard(sellerId: string) {
         currency: true,
         createdAt: true,
         type: true,
-        items: { where: { sellerId }, select: { total: true } },
+        items: { where: { sellerId }, select: { total: true, status: true } },
       },
     }),
     // Both badges are counted the way their destination counts and lists —
@@ -1089,6 +1090,7 @@ export async function getSellerDashboard(sellerId: string) {
     monthRevenueByCurrency,
     recentOrders: recentOrders.map(({ items, ...order }) => ({
       ...order,
+      status: sellerOrderStatus(order.status, items),
       total: items.reduce((sum, item) => sum + Number(item.total), 0),
     })),
     unreadMessages,

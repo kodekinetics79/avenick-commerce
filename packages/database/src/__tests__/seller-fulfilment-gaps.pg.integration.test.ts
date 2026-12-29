@@ -6,10 +6,12 @@
 import { afterAll, beforeAll, expect } from "vitest";
 import { it } from "vitest";
 import { db } from "../index";
+import { createCustomerReturnRequests } from "../services/customer-returns";
 import { finalizeInternalOrderPayment } from "../services/payments";
 import { secureCreateOrder } from "../services/secure-checkout";
 import { advanceSellerOrderItems } from "../services/seller-fulfillment";
 import { advanceSellerShipment, createSellerShipment } from "../services/seller-shipments";
+import { setReturnStatus } from "../services/workflow";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 
 const run = integrationSuite();
@@ -63,6 +65,13 @@ async function paidOrder(lines: Array<{ seller: Seller; quantity: number }>) {
   ids.orders.push(order.id);
   await finalizeInternalOrderPayment({ orderId: order.id, method: "MOCK", pilotMockAllowed: true, actorId: buyerId });
   return order.id;
+}
+
+async function advance(orderId: string, seller: Seller, to: "SHIPPED" | "DELIVERED") {
+  const path = ["PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
+  for (const status of path.slice(0, path.indexOf(to) + 1)) {
+    await advanceSellerOrderItems({ orderId, sellerId: seller.id, status, actorId: seller.ownerId });
+  }
 }
 
 beforeAll(async () => {
@@ -129,5 +138,57 @@ run("tracking for lines already marked shipped", () => {
     const shipment = await record(order, seller, { carrier: "Aramex" });
     await advanceSellerShipment({ id: shipment.id, sellerId: seller.id, actorId: seller.ownerId, expectedStatus: "PICKED_UP" });
     expect((await db.shipment.findUniqueOrThrow({ where: { id: shipment.id } })).status).toBe("IN_TRANSIT");
+  });
+});
+
+run("returns on a multi-seller order", () => {
+  it("lets the buyer return a delivered line while another seller has not delivered", async () => {
+    const sellerA = await makeSeller();
+    const sellerB = await makeSeller();
+    const order = await paidOrder([{ seller: sellerA, quantity: 1 }, { seller: sellerB, quantity: 1 }]);
+    await advance(order, sellerA, "DELIVERED");
+    const line = await db.orderItem.findFirstOrThrow({ where: { orderId: order, sellerId: sellerA.id } });
+    const orderStatus = (await db.order.findUniqueOrThrow({ where: { id: order } })).status;
+    expect(line.status, "setup: seller A line delivered").toBe("DELIVERED");
+    expect(orderStatus, "setup: the order as a whole is not delivered").not.toBe("DELIVERED");
+    const observed = await createCustomerReturnRequests({ userId: buyerId, orderId: order, reason: "Damaged", selections: [{ orderItemId: line.id, quantity: 1 }] })
+      .then((rows) => `created ${rows.length}`, (error: Error) => `rejected: ${error.message}`);
+    expect(observed).toBe("created 1");
+  });
+
+  it("can refund that line without stopping the other seller from delivering", async () => {
+    const sellerA = await makeSeller();
+    const sellerB = await makeSeller();
+    const order = await paidOrder([{ seller: sellerA, quantity: 1 }, { seller: sellerB, quantity: 1 }]);
+    await advance(order, sellerA, "DELIVERED");
+    const line = await db.orderItem.findFirstOrThrow({ where: { orderId: order, sellerId: sellerA.id } });
+    const [request] = await createCustomerReturnRequests({ userId: buyerId, orderId: order, reason: "Damaged", selections: [{ orderItemId: line.id, quantity: 1 }] });
+    for (const status of ["APPROVED", "RECEIVED", "REFUNDED"] as const) {
+      await setReturnStatus({ returnId: request!.id, status, actorId: sellerA.ownerId, ...(status === "REFUNDED" ? { refundReference: `REF-${request!.id}` } : {}) });
+    }
+    await advance(order, sellerB, "DELIVERED");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order } })).status).toBe("DELIVERED");
+    expect(await db.refund.count({ where: { orderId: order } })).toBe(1);
+  });
+
+  it("still refuses a line that has not been delivered", async () => {
+    const sellerA = await makeSeller();
+    const sellerB = await makeSeller();
+    const order = await paidOrder([{ seller: sellerA, quantity: 1 }, { seller: sellerB, quantity: 1 }]);
+    await advance(order, sellerA, "DELIVERED");
+    const lines = await db.orderItem.findMany({ where: { orderId: order } });
+    await expect(createCustomerReturnRequests({ userId: buyerId, orderId: order, reason: "Damaged", selections: lines.map((line) => ({ orderItemId: line.id, quantity: 1 })) }))
+      .rejects.toThrow("RETURN_ORDER_NOT_DELIVERED");
+    expect(await db.returnRequest.count({ where: { orderId: order } })).toBe(0);
+  });
+
+  it("refuses returns on a cancelled order even for a delivered line", async () => {
+    const seller = await makeSeller();
+    const order = await paidOrder([{ seller, quantity: 1 }]);
+    await advance(order, seller, "DELIVERED");
+    await db.order.update({ where: { id: order }, data: { status: "CANCELLED" } });
+    const line = await db.orderItem.findFirstOrThrow({ where: { orderId: order } });
+    await expect(createCustomerReturnRequests({ userId: buyerId, orderId: order, reason: "Damaged", selections: [{ orderItemId: line.id, quantity: 1 }] }))
+      .rejects.toThrow("RETURN_ORDER_NOT_DELIVERED");
   });
 });

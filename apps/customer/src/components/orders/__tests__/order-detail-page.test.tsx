@@ -45,3 +45,13 @@ it("shows the buyer the carrier, tracking number and shipment status", async () 
 it("shows the shipment status in Arabic", async () => {
   expect(await render("ar")).toContain("استلمتها شركة الشحن");
 });
+
+it("offers a return as soon as one line is delivered, but not on a cancelled order", async () => {
+  const line = { id: "line", nameEn: "Valve", nameAr: "صمام", sku: "V-1", quantity: 1, unitPrice: 100, total: 105, status: "DELIVERED" };
+  mocks.order.mockResolvedValue({ ...order, items: [line, { ...line, id: "other", status: "SHIPPED" }] });
+  expect(await render("en")).toContain('href="/returns"');
+  mocks.order.mockResolvedValue({ ...order, items: [{ ...line, status: "SHIPPED" }] });
+  expect(await render("en")).not.toContain('href="/returns"');
+  mocks.order.mockResolvedValue({ ...order, status: "CANCELLED", items: [line] });
+  expect(await render("en")).not.toContain('href="/returns"');
+});

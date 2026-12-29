@@ -260,6 +260,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const shipping = Number(order.shippingAmount);
   const statusTone = STATUS_TONE[order.status] ?? "neutral";
   const isDelivered = order.status === "DELIVERED";
+  const canReturn = !["CANCELLED", "REFUNDED", "RETURNED"].includes(order.status) &&
+    order.items.some((item) => item.status === "DELIVERED");
   const currency = order.currency as never;
   const money = (value: number) => formatCurrency(value, currency, locale);
   const payment = paymentLabel(order);
@@ -633,7 +635,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               </Surface>
             )}
             <div className="flex flex-col gap-3">
-              {isDelivered && (
+              {canReturn && (
                 <Button asChild variant="secondary">
                   <Link href={returnHref}>
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />{" "}
