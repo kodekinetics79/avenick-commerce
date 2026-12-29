@@ -244,6 +244,46 @@ run("Task 7 server pages with real PostgreSQL and durable seller authorization",
     expect((await dashboardApi()).status).toBe(403);
   });
 
+  it.each([
+    { who: "owner", permissions: null, finance: true, orders: true },
+    { who: "dashboard.view only", permissions: [], finance: false, orders: false },
+    { who: "finance.view", permissions: ["finance.view"], finance: true, orders: false },
+    { who: "orders.view", permissions: ["orders.view"], finance: false, orders: true },
+    { who: "orders.fulfill", permissions: ["orders.fulfill"], finance: false, orders: true },
+  ])(
+    "dashboard money and orders follow the capability: $who",
+    async ({ permissions, finance, orders }) => {
+      const f = await fixture();
+      const p = await f.product();
+      const order = await f.order(p.id, { total: 105 });
+      await f.payout("AED", 777);
+      if (permissions) await staff(f, ["dashboard.view", ...permissions]);
+
+      const { dashboard } = (await (await dashboardApi()).json()).data;
+      for (const key of [
+        "monthRevenue",
+        "monthRevenueByCurrency",
+        "pendingPayoutAmount",
+        "pendingPayoutByCurrency",
+      ])
+        expect(key in dashboard, key).toBe(finance);
+      expect("recentOrders" in dashboard).toBe(orders);
+      expect(JSON.stringify(dashboard).includes(order.orderNumber)).toBe(orders);
+      expect(dashboard).toMatchObject({ activeListings: 1, todayOrderCount: 1 });
+
+      const page = await DashboardPage();
+      const html = render(page);
+      expect(stat(page, "Revenue this month")).toBe(finance ? "AED 105.00" : undefined);
+      expect(stat(page, "Pending payout")).toBe(finance ? "AED 777.00" : undefined);
+      expect(stat(page, "Active listings")).toBe(1);
+      expect(html.includes("AED 777.00")).toBe(finance);
+      expect(html.includes("AED 105.00")).toBe(finance || orders);
+      expect(html.includes(order.orderNumber)).toBe(orders);
+      expect(html.includes(en.sellerShell.dashboard.trading.dateline)).toBe(finance);
+      expect(html.includes(en.sellerShell.dashboard.recentOrders.title)).toBe(orders);
+    },
+  );
+
   it("withholds finance, inventory and return report data from analytics-only staff", async () => {
     const f = await fixture();
     await f.payout("AED", 777);

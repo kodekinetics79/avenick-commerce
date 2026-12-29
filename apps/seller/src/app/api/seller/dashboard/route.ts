@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { countSellerActionableRfqInvitations, db, getSellerDashboard } from "@avenick/database";
 import { getServerSellerContext, sellerHasPermission } from "@/lib/seller-server";
 import { sellerDashboardProfile } from "@/lib/seller-dashboard-profile";
+import { scopeSellerDashboard } from "@/lib/seller-dashboard-scope";
 
 export async function GET() {
   try {
@@ -34,7 +35,7 @@ export async function GET() {
       success: true,
       data: {
         seller: sellerDashboardProfile(ctx.seller),
-        dashboard: { ...dashboard, rfqCount },
+        dashboard: { ...scopeSellerDashboard(dashboard, ctx), rfqCount },
         expiringDocs,
       },
     });
