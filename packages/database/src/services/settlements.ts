@@ -569,6 +569,39 @@ function hasValidPayoutBeneficiary(value: unknown): boolean {
   }
 }
 
+/** A payout account changed this recently is worth confirming with the seller before paying it. */
+const RECENT_BANK_CHANGE_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * When the payout account was last changed, for whoever is about to send money.
+ * Only the date leaves here, never the account. A paid payout keeps the date
+ * captured when its transfer began; an open one reads the live account, and says
+ * so when that changed after the transfer was started.
+ */
+function payoutAccountChange(payout: {
+  status: PayoutStatus;
+  beneficiarySnapshot: unknown;
+  seller: { bankDetails: unknown };
+}) {
+  const snapshot = isPayoutBeneficiarySnapshot(payout.beneficiarySnapshot) ? payout.beneficiarySnapshot : null;
+  let changedAt: string | null = null;
+  if (payout.status === "PAID") {
+    changedAt = snapshot?.bankDetailsUpdatedAt ?? null;
+  } else {
+    try {
+      changedAt = parseSellerBankDetails(payout.seller.bankDetails)?.updatedAt || null;
+    } catch {
+      // Unreadable details already hold the payout (beneficiaryReady).
+    }
+  }
+  return {
+    bankDetailsChangedAt: changedAt,
+    bankDetailsChangedRecently: changedAt !== null && Date.now() - Date.parse(changedAt) < RECENT_BANK_CHANGE_MS,
+    bankDetailsChangedSinceTransferStarted:
+      payout.status === "PROCESSING" && snapshot !== null && changedAt !== snapshot.bankDetailsUpdatedAt,
+  };
+}
+
 /**
  * Everything the settlements screen renders: the real payout rows with their
  * lines, per-currency status totals (never a cross-currency sum), and the
@@ -691,6 +724,7 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
         beneficiaryReady: payout.status === "PENDING" || payout.status === "FAILED"
           ? hasValidPayoutBeneficiary(bankDetails)
           : isPayoutBeneficiarySnapshot(payout.beneficiarySnapshot),
+        ...payoutAccountChange(payout),
         /** Sum of every line on this payout, not just the previewed ones. */
         lineTotals: totalsByPayout.get(payout.id) ?? { gross: ZERO, commission: ZERO, net: ZERO },
         previewLimit: PAYOUT_LINE_PREVIEW,

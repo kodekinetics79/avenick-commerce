@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { db } from "../index";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
@@ -11,6 +12,7 @@ const stamp = `task6-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const ids = { users: [] as string[], sellers: [] as string[], products: [] as string[] };
 let owner = "", otherOwner = "", staff = "", admin = "", seller = "", otherSeller = "", product = "", category = "";
 const bank = { iban: "SA0380000000608010167519", bankName: "Task Six Test Bank", accountName: "Task Six Test Supplier" };
+const currentPassword = "task six owner password";
 const profile = { businessNameEn: "Updated Task Six Supplier", businessNameAr: null, description: "Profile update", descriptionAr: null, city: "Dubai" };
 const input = () => ({ sellerId: seller, actorId: owner, productId: product, type: "DATASHEET" as const,
   fileKey: `private/sellers/${seller}/product-documents/upload-aabbccddeeff.pdf`, fileName: "data.pdf", fileSize: 100,
@@ -22,7 +24,7 @@ beforeAll(async () => {
   vi.stubEnv("PII_ENCRYPTION_KEYS", JSON.stringify({ test: Buffer.alloc(32, 7).toString("base64") }));
   vi.stubEnv("PII_ENCRYPTION_ACTIVE_KEY_ID", "test");
   for (const [label, role] of [["owner", "SELLER_OWNER"], ["other", "SELLER_OWNER"], ["staff", "SELLER_STAFF"], ["admin", "ADMIN"]] as const) {
-    ids.users.push((await db.user.create({ data: { email: `${stamp}-${label}@test.invalid`, firstName: "Task", lastName: "Six", role, status: "ACTIVE" } })).id);
+    ids.users.push((await db.user.create({ data: { email: `${stamp}-${label}@test.invalid`, firstName: "Task", lastName: "Six", role, status: "ACTIVE", passwordHash: await bcrypt.hash(currentPassword, 4) } })).id);
   }
   [owner, otherOwner, staff, admin] = ids.users;
   for (const userId of [owner, otherOwner]) {
@@ -59,7 +61,7 @@ run("settings and product compliance PostgreSQL boundaries", () => {
     }
   });
   it("encrypts every bank field and writes only a change marker to the audit", async () => {
-    expect(await updateSellerSettings({ sellerId: seller, actorId: owner, bank })).toEqual({ changed: ["bankDetails"] });
+    expect(await updateSellerSettings({ sellerId: seller, actorId: owner, bank, currentPassword })).toEqual({ changed: ["bankDetails"] });
     const row = await db.sellerProfile.findUniqueOrThrow({ where: { id: seller } });
     expect(row.bankDetails).toMatchObject({ version: 2 });
     for (const value of Object.values(bank)) expect(JSON.stringify(row.bankDetails)).not.toContain(value);
@@ -69,7 +71,7 @@ run("settings and product compliance PostgreSQL boundaries", () => {
     expect(audit.after).toEqual({ bankDetails: "changed" });
     for (const value of Object.values(bank)) expect(JSON.stringify(audit)).not.toContain(value);
     const count = await db.auditLog.count({ where: { entityId: seller } });
-    expect(await updateSellerSettings({ sellerId: seller, actorId: owner, bank })).toEqual({ changed: [] });
+    expect(await updateSellerSettings({ sellerId: seller, actorId: owner, bank, currentPassword })).toEqual({ changed: [] });
     expect(await db.auditLog.count({ where: { entityId: seller } })).toBe(count);
   });
   it("denies wildcard staff banking and applies neither part of a mixed profile/bank request", async () => {

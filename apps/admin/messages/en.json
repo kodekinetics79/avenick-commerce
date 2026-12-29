@@ -468,6 +468,8 @@
       },
       "lineMismatch": "lines total {amount}",
       "record": {
+        "bankChanged": "Bank details changed on {date}",
+        "bankChangedSinceTransfer": "Bank details changed on {date}, after this transfer was started. Confirm with the seller before paying.",
         "settled": "Settled",
         "retry": "Retry transfer",
         "markInTransfer": "Mark in transfer",

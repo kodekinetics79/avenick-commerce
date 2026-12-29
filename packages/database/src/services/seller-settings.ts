@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { AuditAction, Prisma, type OrderStatus } from "@prisma/client";
 import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { db } from "../index";
@@ -141,6 +142,15 @@ export interface UpdateSellerSettingsInput {
   profile?: SellerProfileEdit;
   /** Omit to leave payout details untouched. Never partially applied. */
   bank?: SellerBankEdit;
+  /** Required with `bank`: a live session alone must not be able to move payouts. */
+  currentPassword?: string;
+}
+
+export class SellerPasswordMismatchError extends Error {
+  constructor() {
+    super("Your current password is incorrect");
+    this.name = "SellerPasswordMismatchError";
+  }
 }
 
 type SellerBankActor = {
@@ -179,6 +189,12 @@ export async function updateSellerSettings(input: UpdateSellerSettingsInput): Pr
     const actor = await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "settings.manage");
     if (input.bank && !sellerCanChangeBankDetails(actor, input.sellerId)) {
       throw new Error("Only the seller owner can change the payout account");
+    }
+    if (input.bank) {
+      const account = await tx.user.findUnique({ where: { id: input.actorId }, select: { passwordHash: true } });
+      if (!account?.passwordHash || !(await bcrypt.compare(input.currentPassword ?? "", account.passwordHash))) {
+        throw new SellerPasswordMismatchError();
+      }
     }
 
     const current = await tx.sellerProfile.findUnique({

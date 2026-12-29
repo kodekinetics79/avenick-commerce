@@ -1482,6 +1482,8 @@
         "contactSupport": "Contact support to change registration details."
       },
       "payout": {
+        "currentPassword": "Current password",
+        "currentPasswordHint": "Required to change where payouts are sent. We email you when the account changes.",
         "title": "Banking & payouts",
         "description": "Bank account details held on file for payouts",
         "iban": "IBAN",
@@ -1511,6 +1513,9 @@
       "action": "Go to an assigned workspace"
     },
     "settingsErrors": {
+      "currentPasswordRequired": "Enter your current password to change the payout account.",
+      "currentPasswordWrong": "Your current password is incorrect.",
+      "payoutRateLimited": "Too many attempts. Wait 15 minutes and try again.",
       "businessNameRequired": "Business name is required",
       "cityRequired": "City is required",
       "ibanTooLong": "IBAN is too long",

@@ -468,6 +468,8 @@
       },
       "lineMismatch": "إجمالي السطور {amount}",
       "record": {
+        "bankChanged": "تم تغيير البيانات البنكية بتاريخ {date}",
+        "bankChangedSinceTransfer": "تم تغيير البيانات البنكية بتاريخ {date} بعد بدء هذا التحويل. تأكد من البائع قبل الدفع.",
         "settled": "مسوّاة",
         "retry": "إعادة محاولة التحويل",
         "markInTransfer": "تعليمها قيد التحويل",
