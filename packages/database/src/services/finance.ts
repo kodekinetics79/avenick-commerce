@@ -13,7 +13,7 @@ import {
   normaliseIban,
   parseSellerBankDetails,
 } from "./seller-settings";
-import { committedReceivableWhere } from "./seller-receivables";
+import { committedReceivableWhere, deductReceivablesFromPayout } from "./seller-receivables";
 import { SOLD_ORDER_SQL, SOLD_ORDER_WHERE } from "./order-sales";
 
 const ZERO = new Prisma.Decimal(0);
@@ -517,6 +517,8 @@ export async function setPayoutStatus(opts: {
         id: true,
         status: true,
         sellerId: true,
+        amount: true,
+        currency: true,
         beneficiarySnapshot: true,
         seller: { select: { bankDetails: true } },
       },
@@ -560,6 +562,9 @@ export async function setPayoutStatus(opts: {
       });
       if (reused) throw new Error("This transfer reference is already recorded against another payout");
     }
+    const deducted = current.status === "PROCESSING" && opts.status === "FAILED"
+      ? await deductReceivablesFromPayout(tx, current)
+      : ZERO;
     const processedAt = opts.status === "PAID" ? new Date() : undefined;
     const payout = await tx.sellerPayout.update({
       where: { id: target.id },
@@ -584,6 +589,7 @@ export async function setPayoutStatus(opts: {
         before: { status: current.status },
         after: {
           status: opts.status,
+          ...(deducted.gt(0) ? { receivableDeducted: deducted.toFixed(2) } : {}),
           ...(transferReference ? { reference: transferReference.reference } : {}),
           ...(beneficiarySnapshot
             ? {

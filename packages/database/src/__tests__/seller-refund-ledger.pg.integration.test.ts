@@ -295,6 +295,84 @@ run("seller ledger: refunds reach a payout that failed", () => {
   });
 });
 
+run("seller ledger: a refund while the transfer is with the bank", () => {
+  const transition = (payoutId: string, status: "PROCESSING" | "PAID" | "FAILED") =>
+    setPayoutStatus({ payoutId, status, actorId: adminId, ...(status === "PAID" ? { reference: `BANK-${payoutId}` } : {}) });
+
+  /** A two-order payout of 2 units with one of them refunded after the transfer started. */
+  async function refundedInFlight() {
+    const seller = await makeSeller();
+    const refundedOrder = await deliveredOrder(seller);
+    await deliveredOrder(seller);
+    const payoutId = await settle(seller);
+    const original = await payoutAmount(payoutId);
+    await transition(payoutId, "PROCESSING");
+    await refundInFull(refundedOrder, seller);
+    return { seller, payoutId, original, unit: original / 2 };
+  }
+
+  it("leaves the amount in flight alone and takes the refund off the next payout, once", async () => {
+    const { seller, payoutId, original, unit } = await refundedInFlight();
+    expect(await payoutAmount(payoutId)).toBeCloseTo(original, 2);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-unit, 2);
+    await transition(payoutId, "PAID");
+
+    await deliveredOrder(seller, 2);
+    const next = await payoutRow(await settle(seller));
+    expect(Number(next.amount)).toBeCloseTo(unit, 2);
+    expect(Number(next.receivableDeducted)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("takes the refund off the payout when the transfer fails, and not again later", async () => {
+    const { seller, payoutId, unit } = await refundedInFlight();
+    await transition(payoutId, "FAILED");
+    const failed = await payoutRow(payoutId);
+    expect(Number(failed.amount)).toBeCloseTo(unit, 2);
+    expect(Number(failed.receivableDeducted)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+    await pay(payoutId);
+    expect(await payoutAmount(payoutId)).toBeCloseTo(unit, 2);
+
+    await deliveredOrder(seller);
+    const next = await payoutRow(await settle(seller));
+    expect(Number(next.amount)).toBeCloseTo(unit, 2);
+    expect(Number(next.receivableDeducted)).toBe(0);
+  });
+
+  it("owes back only the refunded part, net of its commission reversal", async () => {
+    const seller = await makeSeller();
+    await db.sellerProfile.update({ where: { id: seller.id }, data: { commissionRate: 10 } });
+    const order = await deliveredOrder(seller, 2);
+    const payoutId = await settle(seller);
+    const original = await payoutAmount(payoutId);
+    await transition(payoutId, "PROCESSING");
+
+    await refund(order, seller, 1);
+
+    const reversal = await db.commission.findFirstOrThrow({ where: { orderId: order, amount: { lt: 0 } } });
+    expect(Number(reversal.amount), "setup: the refund reverses commission").toBeLessThan(0);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-original / 2, 2);
+    await transition(payoutId, "FAILED");
+    expect(await payoutAmount(payoutId)).toBeCloseTo(original / 2, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("keeps the rest of a refund larger than the failed payout as a debt", async () => {
+    const { seller, debt } = await sellerInDebt();
+    const order = await deliveredOrder(seller, 2);
+    const payoutId = await settle(seller);
+    expect(await payoutAmount(payoutId), "setup: 2 units less the 1-unit debt").toBeCloseTo(debt, 2);
+    await transition(payoutId, "PROCESSING");
+    await refundInFull(order, seller);
+
+    await transition(payoutId, "FAILED");
+
+    expect(await payoutAmount(payoutId)).toBe(0);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-debt, 2);
+  });
+});
+
 run("seller ledger: a refunded return reaches stock, the order and the sales figures", () => {
   it("restocks and closes the order when everything comes back", async () => {
     const seller = await makeSeller();

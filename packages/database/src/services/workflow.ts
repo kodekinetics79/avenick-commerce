@@ -439,7 +439,8 @@ export async function setReturnStatus(opts: {
         where: {
           orderId: target.orderId,
           // FAILED payouts are retried for their stored amount, so they give back too.
-          payout: { sellerId: target.sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } },
+          // A PROCESSING amount is already with the bank: its share becomes a debt.
+          payout: { sellerId: target.sellerId, status: { in: ["PENDING", "FAILED"] } },
         },
         include: { payout: { select: { id: true, amount: true } } },
         orderBy: { id: "asc" },

@@ -113,7 +113,8 @@ run("seller refund/settlement ledger invariants", () => {
     const payout = await db.sellerPayout.findUniqueOrThrow({ where: { id: f.payouts[0]!.id } });
     const open = await db.sellerFinancialAdjustment.aggregate({ where: { orderId: f.order.id, status: "OPEN" }, _sum: { amount: true } });
     expect(payout.status).toBe("PAID");
-    expect(Number(payout.amount) + Number(open._sum.amount ?? 0)).toBe(0);
+    expect(Number(payout.amount)).toBe(100);
+    expect(Number(open._sum.amount ?? 0)).toBe(-100);
   });
 
   it("allocates one refund across split unpaid payout items exactly once", async () => {
@@ -122,9 +123,13 @@ run("seller refund/settlement ledger invariants", () => {
       { status: "PROCESSING", gross: 45, commission: 2 },
     ]);
     await setReturnStatus({ returnId: f.ret.id, status: "REFUNDED", actorId: f.actor.id, refundReference: `REFUND-${f.stamp}` });
-    const payouts = await db.sellerPayout.findMany({ where: { id: { in: f.payouts.map((row) => row.id) } }, include: { items: true } });
-    expect(payouts.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(0);
-    expect(payouts.flatMap((row) => row.items).reduce((sum, row) => sum + Number(row.net), 0)).toBe(0);
-    expect(await db.sellerFinancialAdjustment.count({ where: { orderId: f.order.id } })).toBe(0);
+    const [pending, processing] = await Promise.all(f.payouts.map((row) =>
+      db.sellerPayout.findUniqueOrThrow({ where: { id: row.id }, include: { items: true } })));
+    expect(Number(pending!.amount)).toBe(0);
+    expect(Number(pending!.items[0]!.net)).toBe(0);
+    // The bank already has the PROCESSING amount, so its share is a debt instead.
+    expect(Number(processing!.amount)).toBe(43);
+    const debts = await db.sellerFinancialAdjustment.findMany({ where: { orderId: f.order.id, status: "OPEN" } });
+    expect(debts.map((row) => Number(row.amount))).toEqual([-43]);
   });
 });
