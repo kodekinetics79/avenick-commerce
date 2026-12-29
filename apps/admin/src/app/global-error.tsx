@@ -105,7 +105,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         <style dangerouslySetInnerHTML={{ __html: css }} />
       </head>
       <body>
-        <div className="g-wrap">
+        <div data-error-boundary="" className="g-wrap">
           <div className="g-plate">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="g-mark" src={mark} width={40} height={40} alt={name} />
