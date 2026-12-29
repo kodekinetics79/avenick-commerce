@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   locale: "en" as "en" | "ar",
   lineDiscounts: new Map<string, number>(),
   payouts: [] as unknown[],
+  granted: ["*"],
   permission: vi.fn(),
 }));
 
@@ -27,7 +28,7 @@ vi.mock("next-intl/server", async () => {
 vi.mock("@/lib/auth", () => {
   const session = async (permission: unknown) => {
     state.permission(permission);
-    return { seller: { id: "s1", businessNameEn: "Own Co", tier: "STANDARD", commissionRate: 10 }, membership: { permissions: ["*"] } };
+    return { seller: { id: "s1", businessNameEn: "Own Co", tier: "STANDARD", commissionRate: 10 }, membership: { permissions: state.granted } };
   };
   return { requireSellerPermission: session, requireSellerAnyPermission: session };
 });
@@ -67,6 +68,7 @@ beforeEach(() => {
   state.locale = "en";
   state.lineDiscounts = new Map();
   state.payouts = [];
+  state.granted = ["*"];
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -114,6 +116,27 @@ it("lists the orders a payout covers, with the deduction that makes them add up"
   }
   expect(page).not.toContain(en.sellerOps.payouts.orders.uncoveredRefund);
   expect(page).not.toContain(en.sellerOps.payouts.orders.otherDifference);
+});
+
+it.each(["orders.view", "orders.fulfill"])("links the order numbers for a viewer with %s", async (permission) => {
+  state.granted = ["finance.view", permission];
+  state.payouts = [payout];
+  expect(await payouts()).toContain('href="/orders/o1"');
+});
+
+it("shows the order numbers as text to a viewer who cannot open orders", async () => {
+  state.granted = ["finance.view"];
+  state.payouts = [payout];
+  const html = await payouts();
+  expect(text(html)).toContain("AV-1001");
+  expect(html).not.toContain('href="/orders/');
+});
+
+it("says a refund recovered as a debt is not in the sales figure", async () => {
+  state.payouts = [payout];
+  const page = text(await payouts());
+  expect(page).toContain("refunds netted against the order itself");
+  expect(page).toContain("a refund recovered as a debt is shown under the table instead");
 });
 
 it("states a refund the payout could not cover", async () => {

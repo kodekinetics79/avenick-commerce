@@ -952,7 +952,7 @@
       "discountNotice": "Discounts applied to your items reduce what you are paid.",
       "orders": {
         "title": "Orders covered by each payout",
-        "dateline": "Your lines only · sales include VAT and are after discounts and any refunds taken off before payment · the discount is shown before VAT, as given when the order was placed, and is already taken off the sales figure · net is sales less commission",
+        "dateline": "Your lines only · sales include VAT and are after discounts and any refunds netted against the order itself; a refund recovered as a debt is shown under the table instead · the discount is shown before VAT, as given when the order was placed, and is already taken off the sales figure · net is sales less commission",
         "tableTitle": "Orders in the payout for {period}",
         "col": {
           "order": "Order",

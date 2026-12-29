@@ -2,6 +2,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
+import { sellerNavigationAllows } from "@/lib/seller-permissions";
 import { committedReceivableWhere, db, getSellerPayoutStatements } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
@@ -85,6 +86,8 @@ function MoneyLines({ totals, currencies }: { totals: Record<string, number>; cu
 export default async function PayoutsPage() {
   const t = await getTranslations("sellerOps");
   const { seller, membership } = await requireSellerPermission("finance.view");
+  // The order page's own gate: finance.view alone lands on /forbidden there.
+  const canOpenOrders = sellerNavigationAllows(membership.permissions, ["orders.view", "orders.fulfill"]);
 
   const [payouts, receivables] = await Promise.all([
     getSellerPayoutStatements(seller.id),
@@ -342,11 +345,14 @@ export default async function PayoutsPage() {
                         {
                           key: "orderNumber",
                           label: t("payouts.orders.col.order"),
-                          render: (line) => (
-                            <Link href={`/orders/${line.orderId}`} className="u-mono underline">
-                              {line.orderNumber}
-                            </Link>
-                          ),
+                          render: (line) =>
+                            canOpenOrders ? (
+                              <Link href={`/orders/${line.orderId}`} className="u-mono underline">
+                                {line.orderNumber}
+                              </Link>
+                            ) : (
+                              <span className="u-mono">{line.orderNumber}</span>
+                            ),
                         },
                         {
                           key: "discount",
