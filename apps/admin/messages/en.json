@@ -1852,6 +1852,29 @@
       "cancel": "Cancel",
       "confirmReject": "Confirm rejection"
     },
+    "licenceExpiry": {
+      "expires": "Expires {date}",
+      "missingApproved": "No expiry date on file. This licence no longer counts as approval evidence; ask the seller to upload it again with its expiry date.",
+      "missingPending": "No expiry date. It cannot be approved; reject it and ask the seller to upload it again with one.",
+      "approvalRefused": "This trade licence has no expiry date and cannot be approved. Reject it and ask the seller to upload it again with one.",
+      "queueEyebrow": "Needs review",
+      "queueTitle": "Approved trade licences without an expiry date",
+      "queueBody": "These sellers are still listed. Ask each one to upload the licence again with its expiry date."
+    },
+    "vat": {
+      "label": "VAT number",
+      "notRecorded": "Not recorded"
+    },
+    "reopen": {
+      "eyebrow": "Rejected application",
+      "title": "Reopen this application",
+      "body": "Returns the seller to the review queue. It does not approve them: approval still needs the required documents.",
+      "reasonLabel": "Reason for reopening",
+      "reasonHint": "Written to the audit log.",
+      "reasonRequired": "A reason is required.",
+      "submit": "Return to review",
+      "notRecorded": "The application was not reopened."
+    },
     "sellerDetail": {
       "bankReveal": {
         "eyebrow": "Payouts",

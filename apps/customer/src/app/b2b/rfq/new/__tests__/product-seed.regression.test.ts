@@ -159,3 +159,13 @@ describe("rfqHrefForProduct", () => {
       .toBe("/quotes/new?product=p%261");
   });
 });
+
+describe("readRfqProductSeed verification basis", () => {
+  it("does not let an undated trade licence back the supplier's mark", async () => {
+    mocks.findFirst.mockResolvedValue(row);
+    await readRfqProductSeed({ product: "cprod123" }, { locale: "en", isCompanyMember: true });
+    const { where } = mocks.findFirst.mock.calls[0]![0].select.seller.select.documents;
+    expect(where.OR).toContainEqual({ expiryDate: null, type: { notIn: ["TRADE_LICENSE"] } });
+    expect(where.OR).not.toContainEqual({ expiryDate: null });
+  });
+});

@@ -29,7 +29,7 @@
  * (or a `previewInvitation(token)`) and for this file to call it, so there is
  * one copy rather than two that agree today.
  */
-import { CompanyStatus, db, UserRole, UserStatus } from "@avenick/database";
+import { CompanyStatus, db, SellerStatus, UserRole, UserStatus } from "@avenick/database";
 import { fingerprintMatches } from "@/lib/password-reset";
 import { verifyInviteToken } from "@/lib/invite-token";
 import type { IdentityLocale } from "../identity-copy";
@@ -96,24 +96,57 @@ export async function previewInvite(
           company: { select: { nameEn: true, nameAr: true, status: true, deletedAt: true } },
         },
       },
+      sellerMemberships: {
+        select: {
+          isActive: true,
+          seller: { select: { businessNameEn: true, businessNameAr: true, status: true, deletedAt: true } },
+        },
+      },
     },
   });
 
-  const member = user?.companyMember;
-  const company = member?.company;
-
-  const usable = Boolean(
+  const account = Boolean(
     user &&
       !user.deletedAt &&
       user.status === UserStatus.PENDING &&
       // The credential test, not just the status test: an account that already
       // has a password is somebody's working account, whatever its status says.
       user.passwordHash === null &&
-      INVITABLE_ROLES.has(user.role) &&
       // Single use, from the fingerprint rather than a "redeemed" column: the
       // token was minted against a null hash, and writing the first real one
       // kills it. Someone who has already accepted lands here.
-      fingerprintMatches(verified.payload.hf, user.passwordHash) &&
+      fingerprintMatches(verified.payload.hf, user.passwordHash),
+  );
+  // From the signed `exp` rather than from INVITE_TTL_SECONDS, so the instant
+  // this page promises is the instant the verifier will actually enforce for
+  // THIS token — a link minted before the constant last changed included.
+  const expiresAt = new Date(verified.payload.exp * 1000);
+
+  // A supplier's staff invitation: the seat is the SellerMembership row.
+  if (user?.role === UserRole.SELLER_STAFF) {
+    const seat = user.sellerMemberships[0];
+    const seller = seat?.seller;
+    if (
+      !account || !seat?.isActive || !seller || seller.deletedAt ||
+      seller.status === SellerStatus.SUSPENDED || seller.status === SellerStatus.REJECTED
+    ) {
+      return { ok: false, reason: "dead" };
+    }
+    return {
+      ok: true,
+      companyName: (locale === "ar" ? seller.businessNameAr : null) || seller.businessNameEn,
+      role: user.role,
+      expiresAt,
+    };
+  }
+
+  const member = user?.companyMember;
+  const company = member?.company;
+
+  const usable = Boolean(
+    account &&
+      user &&
+      INVITABLE_ROLES.has(user.role) &&
       member &&
       // Revocation without a stored row: the administrator deactivates the
       // membership and the outstanding link dies that instant.
@@ -135,9 +168,6 @@ export async function previewInvite(
     // script, and neither name is a translation of the other — both are as filed.
     companyName: (locale === "ar" ? company.nameAr : null) || company.nameEn,
     role: member.role,
-    // From the signed `exp` rather than from INVITE_TTL_SECONDS, so the instant
-    // this page promises is the instant the verifier will actually enforce for
-    // THIS token — a link minted before the constant last changed included.
-    expiresAt: new Date(verified.payload.exp * 1000),
+    expiresAt,
   };
 }

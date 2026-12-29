@@ -186,6 +186,8 @@ run("Task 7 real PostgreSQL aggregate truth", () => {
           reviewedBy: a.owner.id,
           reviewedAt: new Date("2026-01-02"),
           uploadedAt: new Date("2026-01-01"),
+          // A licence with no expiry date no longer counts as approval.
+          expiryDate: new Date("2099-01-01"),
         },
         {
           sellerId: a.seller.id,

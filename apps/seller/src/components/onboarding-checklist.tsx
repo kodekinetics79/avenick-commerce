@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { db } from "@avenick/database";
+import { db, documentMissingRequiredExpiry } from "@avenick/database";
 import { cn } from "@avenick/utils";
 import { Button, Dateline, Eyebrow, Meter, Num, Surface } from "@avenick/ui";
 import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
@@ -60,7 +60,7 @@ export async function OnboardingChecklist({
   ];
   const approvedRequiredCount = requiredDocumentTypes.filter((type) => {
     const document = governingDocuments.get(type)?.governing;
-    return document?.status === "APPROVED" && documentIsInDate(document, now);
+    return document?.status === "APPROVED" && documentIsInDate(document, now) && !documentMissingRequiredExpiry(document);
   }).length;
 
   const steps = [

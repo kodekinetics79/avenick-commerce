@@ -48,9 +48,14 @@ run("dashboard checklist PostgreSQL document projection", () => {
     await document("TRADE_LICENSE", null, null, new Date("2026-02-01"));
     expect((await render()).includes("1 of 2 required documents approved.")).toBe(true);
   });
-  it("counts fully reviewed in-date documents selected through the real source query", async () => {
+  it("does not count an approved trade licence that has no expiry date", async () => {
     await document("COMMERCIAL_REGISTRATION", "admin-reviewer", new Date());
     await document("TRADE_LICENSE", "admin-reviewer", new Date());
+    expect((await render()).includes("1 of 2 required documents approved.")).toBe(true);
+  });
+  it("counts fully reviewed in-date documents selected through the real source query", async () => {
+    await document("COMMERCIAL_REGISTRATION", "admin-reviewer", new Date());
+    await document("TRADE_LICENSE", "admin-reviewer", new Date(), new Date("2026-01-01"), new Date("2099-01-01"));
     expect((await render()).includes("2 of 2 required documents approved.")).toBe(true);
   });
 });

@@ -83,6 +83,15 @@ describe("Task 8 capability navigation", () => {
       expect(host.querySelector(`a[href="${route}"]`)).toBeNull();
     expect(host.querySelector('a[href="/products"]')).not.toBeNull();
   });
+  it("offers team management to the owner only, in the sidebar and the palette", async () => {
+    await render(<SellerLayout permissions={["settings.manage"]}>Staff</SellerLayout>);
+    await openPalette();
+    expect(host.querySelector('a[href="/team"]')).toBeNull();
+    expect([...host.querySelectorAll('[role="option"]')].some((x) => x.textContent === "Team")).toBe(false);
+    await render(<SellerLayout permissions={["*"]}>Owner</SellerLayout>);
+    expect(host.querySelector('a[href="/team"]')).not.toBeNull();
+    expect([...host.querySelectorAll('[role="option"]')].some((x) => x.textContent === "Team")).toBe(true);
+  });
   it("keeps owner shortcuts and marks only the most specific current route", async () => {
     navigation.path = "/quotes/submit";
     await render(<SellerLayout permissions={["*"]}>Quote</SellerLayout>);

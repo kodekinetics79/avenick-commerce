@@ -51,11 +51,18 @@ describe("Task 2 durable access boundaries", () => {
     }
   });
 
-  it.each([null, { ...membership, isActive: false }])("denies missing/revoked staff memberships", async (current) => {
-    mocks.membership.mockResolvedValue(current);
+  it("denies a missing staff membership", async () => {
+    mocks.membership.mockResolvedValue(null);
     await expect(requireSellerSession()).rejects.toThrow("redirect:/login");
     expect(await getServerSellerContext()).toBeNull();
     expect(await getSellerAccountState()).toBeNull();
+  });
+
+  it("denies a revoked staff membership and explains it without disclosing the organization", async () => {
+    mocks.membership.mockResolvedValue({ ...membership, isActive: false });
+    await expect(requireSellerSession()).rejects.toThrow("redirect:/pending");
+    expect(await getServerSellerContext()).toBeNull();
+    expect(await getSellerAccountState()).toMatchObject({ seller: null, membership: null, accessRemoved: true });
   });
 
   it.each(["SELLER_OWNER", "SELLER_STAFF"])("restricts non-active %s organizations without looping the pending resolver", async (role) => {

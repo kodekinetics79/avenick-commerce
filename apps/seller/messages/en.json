@@ -1339,7 +1339,8 @@
         "PENDING_REVIEW": "Under review",
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "underReviewBanner": {
         "title": "Your application is under review — upload the documents below to complete it.",
@@ -1390,7 +1391,9 @@
       "typeLabel": "Document type",
       "selectType": "Select a type…",
       "expiryLabel": "Expiry date (optional)",
+      "expiryRequiredLabel": "Expiry date",
       "expiryHint": "Used to warn you before this document lapses. Leave blank if the document does not state one.",
+      "expiryRequiredHint": "Required for a trade licence. Use the date printed on it.",
       "fileLabel": "File",
       "fileHint": "Accepted: {accepted} · up to {max}. The file is stored privately and is only visible to you and the review team.",
       "submit": "Upload for review",
@@ -1425,6 +1428,7 @@
       "tooLarge": "The reported file size exceeds the upload ceiling.",
       "expiryInvalid": "Expiry date is not a valid date.",
       "expiryNotFuture": "The expiry date must be in the future — an already-expired document cannot be filed.",
+      "expiryRequired": "Enter the expiry date printed on the trade licence.",
       "rateLimited": "Too many document uploads in the last hour. Please try again later.",
       "notRecorded": "The document could not be recorded. The file was uploaded, but no record was created — please try again."
     },
@@ -1448,7 +1452,8 @@
         "PENDING_REVIEW": "Pending review",
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "columns": {
         "documentType": "Document type",
@@ -1576,7 +1581,8 @@
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
         "MISSING": "Not on file",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "stepState": {
         "COMPLETE": "Complete",
@@ -1591,8 +1597,7 @@
       },
       "profileFields": {
         "businessNameAr": "Arabic business name",
-        "description": "Business description",
-        "logo": "Store logo"
+        "description": "Business description"
       },
       "required": {
         "COMMERCIAL_REGISTRATION": {
@@ -1609,7 +1614,7 @@
       "steps": {
         "profile": {
           "label": "Business profile",
-          "complete": "Arabic name, description, and logo are all on file.",
+          "complete": "Arabic name and description are on file.",
           "missing": "Still missing: {fields}."
         },
         "documents": {
@@ -1645,6 +1650,10 @@
       "sellerCentral": "Seller Central",
       "signedInAs": "Signed in as <strong>{email}</strong>",
       "signOut": "Sign out",
+      "removed": {
+        "title": "Your access was removed.",
+        "body": "You are no longer a member of this seller's team. If you think this is a mistake, ask the owner to invite you again."
+      },
       "noOrg": {
         "title": "Your account is not attached to a seller organisation.",
         "body": "This login has a seller role but no seller profile behind it, so there is nothing to show here.",
@@ -1906,6 +1915,95 @@
       "headline": "There is no page at this address in Seller Central.",
       "body": "It may have moved, or the link that brought you here may be out of date. Nothing on your account has changed.",
       "action": "Back to Seller Central"
+    },
+    "team": {
+      "metaTitle": "Team",
+      "eyebrow": "Account",
+      "title": "Team",
+      "description": "Invite the people who work on this supplier account and choose what each of them can do.",
+      "membersTitle": "Team members",
+      "empty": "No one has been invited yet.",
+      "inviteTitle": "Invite a team member",
+      "inviteHint": "We email them a link to choose a password. Only you, the account owner, can manage the team.",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "email": "Work email",
+      "jobTitle": "Job title (optional)",
+      "permissions": "Permissions",
+      "permissionsHint": "Choose at least one.",
+      "send": "Send invitation",
+      "remove": "Remove",
+      "removeNamed": "Remove {name}",
+      "invited": "Invitation sent to {email}.",
+      "restored": "Access restored. They can sign in with their existing password.",
+      "removed": "Access removed.",
+      "state": {
+        "INVITED": "Invited",
+        "ACTIVE": "Active",
+        "REMOVED": "Removed"
+      },
+      "errors": {
+        "NOT_AUTHORIZED": "Only the account owner can manage the team.",
+        "INVALID_INPUT": "Check the name and email, and choose at least one permission.",
+        "EMAIL_TAKEN": "This email already belongs to another account and cannot be added.",
+        "ALREADY_MEMBER": "This person is already on your team. Remove them first to change their permissions.",
+        "NOT_FOUND": "That person is not on your team.",
+        "emailUnavailable": "Invitations cannot be sent from this environment. Nothing was saved.",
+        "notSent": "The team member was saved, but the invitation email was not sent. Invite the same email again to resend it.",
+        "rateLimited": "Too many invitations. Try again later.",
+        "failed": "We could not complete that. Please try again."
+      },
+      "permission": {
+        "dashboard": {
+          "view": "View the dashboard"
+        },
+        "analytics": {
+          "view": "View analytics and reports"
+        },
+        "catalog": {
+          "view": "View products",
+          "manage": "Manage products"
+        },
+        "pricing": {
+          "manage": "Manage prices"
+        },
+        "inventory": {
+          "view": "View inventory",
+          "manage": "Manage inventory"
+        },
+        "orders": {
+          "view": "View orders",
+          "fulfill": "Fulfil orders"
+        },
+        "shipments": {
+          "view": "View shipments",
+          "manage": "Manage shipments"
+        },
+        "returns": {
+          "view": "View returns",
+          "manage": "Manage returns"
+        },
+        "rfqs": {
+          "view": "View RFQs and messages"
+        },
+        "quotes": {
+          "submit": "Submit quotes"
+        },
+        "finance": {
+          "view": "View payouts and invoices"
+        },
+        "documents": {
+          "view": "View documents",
+          "manage": "Manage documents"
+        },
+        "settings": {
+          "manage": "Edit the business profile"
+        },
+        "support": {
+          "view": "View support tickets",
+          "manage": "Open and reply to support tickets"
+        }
+      }
     }
   },
   "sellerShell": {
@@ -1987,7 +2085,8 @@
       "accountMenuFor": "Account menu for {name}",
       "dismiss": "Dismiss notification",
       "themeToDark": "Switch to dark mode",
-      "themeToLight": "Switch to light mode"
+      "themeToLight": "Switch to light mode",
+      "team": "Team"
     },
     "command": {
       "groups": {
@@ -2181,7 +2280,7 @@
         "profile": {
           "label": "Complete business profile",
           "cta": "Complete profile",
-          "done": "Arabic name, description and logo on file.",
+          "done": "Arabic name and description on file.",
           "missing": "Still missing: {fields}."
         },
         "product": {

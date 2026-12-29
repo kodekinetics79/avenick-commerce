@@ -15,6 +15,7 @@ import {
 import { quoteApprovalEvidence, resolveDeliverySite } from "./purchase-order-snapshots";
 import { validateInvitedRFQRequirements } from "./rfq-invitations";
 import { assertMatchingIdempotencyFingerprint } from "./commerce-governance";
+import { verificationBasisWhere } from "./verification-basis";
 
 function generateRfqNumber(): string {
   const year = new Date().getFullYear();
@@ -238,11 +239,7 @@ export async function getRFQForBuyer(opts: { rfqId: string; buyerId: string; com
           // sellers that have no reviewed document. Type and date only — the
           // file, its name and the reviewer never leave this function.
           documents: {
-            where: {
-              status: "APPROVED",
-              reviewedAt: { not: null },
-              OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
-            },
+            where: verificationBasisWhere(),
             orderBy: { reviewedAt: "desc" },
             take: 1,
             select: { type: true, reviewedAt: true },
