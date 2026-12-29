@@ -11,6 +11,7 @@ import { appIconPath } from "@/components/seo/app-icons";
 import { JsonLd } from "@/components/seo/json-ld";
 import { siteIdentity } from "@/components/seo/structured-data";
 import { CookieConsent } from "@/components/legal/cookie-consent";
+import { TermsUpdatePrompt } from "@/components/legal/terms-update-prompt";
 import "./globals.css";
 
 // "The leading platform" (المنصة الرائدة) was a market-position claim nothing
@@ -170,6 +171,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </Suspense>
         <NextIntlClientProvider messages={messages} locale={locale}>
           <CookieConsent />
+          <TermsUpdatePrompt locale={locale} />
           <AuthProvider>{children}</AuthProvider>
         </NextIntlClientProvider>
       </body>

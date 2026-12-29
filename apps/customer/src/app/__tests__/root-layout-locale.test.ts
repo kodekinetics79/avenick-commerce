@@ -15,6 +15,9 @@ vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
 }));
 
+// Reads the session and the database, neither of which this test is about.
+vi.mock("@/components/legal/terms-update-prompt", () => ({ TermsUpdatePrompt: () => null }));
+
 import RootLayout from "../layout";
 
 describe("root layout locale", () => {

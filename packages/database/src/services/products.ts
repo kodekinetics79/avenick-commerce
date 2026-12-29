@@ -436,18 +436,20 @@ export interface ProductRating {
  * demo data can support an internal rehearsal without becoming customer
  * testimony, a rating, or a seller-performance claim.
  */
+export const DEMO_REVIEW_MARKER = "[DEMO REVIEW — not a real customer]";
+
 export const PUBLIC_PRODUCT_REVIEW_WHERE = {
   AND: [
     {
       OR: [
         { title: null },
-        { NOT: { title: { startsWith: "[DEMO REVIEW — not a real customer]" } } },
+        { NOT: { title: { startsWith: DEMO_REVIEW_MARKER } } },
       ],
     },
     {
       OR: [
         { body: null },
-        { NOT: { body: { startsWith: "[DEMO REVIEW — not a real customer]" } } },
+        { NOT: { body: { startsWith: DEMO_REVIEW_MARKER } } },
       ],
     },
     { NOT: { user: { email: { endsWith: "@demo-reviewer.avenick.test" } } } },
