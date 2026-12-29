@@ -2,7 +2,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
-import { db } from "@avenick/database";
+import { committedReceivableWhere, db } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
 import {
@@ -92,7 +92,8 @@ export default async function PayoutsPage() {
     }),
     db.sellerFinancialAdjustment.groupBy({
       by: ["currency"],
-      where: { sellerId: seller.id, status: "OPEN" },
+      // The same debts the next settlement run will deduct.
+      where: committedReceivableWhere(seller.id),
       _sum: { amount: true },
       _count: { _all: true },
     }),
@@ -106,7 +107,7 @@ export default async function PayoutsPage() {
   type Totals = Record<string, number>;
   const sumBy = (rows: Array<{ currency: string; amount: unknown }>): Totals =>
     rows.reduce<Totals>((acc, r) => ({ ...acc, [r.currency]: (acc[r.currency] ?? 0) + Number(r.amount) }), {});
-  const pendingByCurrency = sumBy(payouts.filter((p) => ["PENDING", "PROCESSING"].includes(p.status)));
+  const pendingByCurrency = sumBy(payouts.filter((p) => ["PENDING", "PROCESSING", "FAILED"].includes(p.status)));
   const paidByCurrency = sumBy(payouts.filter((p) => p.status === "PAID"));
   const receivableByCurrency: Totals = Object.fromEntries(
     receivables.map((r) => [r.currency, Math.abs(Number(r._sum.amount ?? 0))]),
@@ -249,10 +250,20 @@ export default async function PayoutsPage() {
               label: t("payouts.history.col.net"),
               numeric: true,
               render: (p) => {
-                const net = p.items.reduce((s, i) => s + Number(i.net), 0);
                 // The one figure a seller opens this page for, so it is the one
-                // figure in the row carrying full ink and weight.
-                return <span className="font-medium text-ink-1">{money(net || Number(p.amount), p.currency)}</span>;
+                // figure in the row carrying full ink and weight. It is what the
+                // payout pays, which a deducted refund debt puts below the lines.
+                const deducted = Number(p.receivableDeducted);
+                return (
+                  <>
+                    <span className="font-medium text-ink-1">{money(Number(p.amount), p.currency)}</span>
+                    {deducted > 0 && (
+                      <span className="u-meta block text-ink-3">
+                        {t("payouts.history.deducted", { amount: money(deducted, p.currency) })}
+                      </span>
+                    )}
+                  </>
+                );
               },
             },
             {

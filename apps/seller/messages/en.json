@@ -859,7 +859,9 @@
         "reason": "Reason",
         "requested": "Requested",
         "status": "Status",
-        "decision": "Decision"
+        "decision": "Decision",
+        "items": "Items",
+        "amount": "Refund amount"
       },
       "status": {
         "REQUESTED": "Requested",
@@ -873,7 +875,7 @@
       "reject": "Reject",
       "approveAria": "Approve return {number}",
       "rejectAria": "Reject return {number}",
-      "awaitingRefund": "Awaiting platform refund",
+      "awaitingRefund": "Finance confirms the refund",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No buyer has raised a return against your products.",
@@ -888,8 +890,8 @@
       },
       "inTransit": "Mark in transit",
       "received": "Mark received",
-      "refundReference": "Refund reference",
-      "refund": "Record refund"
+      "notItemised": "No item detail",
+      "amountNotSet": "Not set"
     },
     "payouts": {
       "metaTitle": "Payouts",
@@ -899,7 +901,7 @@
       "dateline": "Payout and adjustment totals, as recorded, each in its own currency · no conversion is applied",
       "pending": {
         "label": "Pending payout",
-        "dateline": "Payouts recorded as pending or processing"
+        "dateline": "Payouts not yet paid: pending, processing or failed and awaiting retry"
       },
       "paid": {
         "label": "Paid out",
@@ -923,7 +925,8 @@
       },
       "history": {
         "title": "Payout history",
-        "dateline": "Every payout raised on your account, as recorded · gross, commission and net are summed from that payout's own lines",
+        "dateline": "Every payout raised on your account, as recorded · gross and commission are summed from that payout's own lines, net is what the payout pays",
+        "deducted": "After {amount} of refund debt was deducted",
         "footer": "{count, plural, one {{n} payout recorded} other {{n} payouts recorded}}",
         "col": {
           "period": "Period",

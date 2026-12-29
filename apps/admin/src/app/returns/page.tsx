@@ -244,33 +244,20 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
             {
               key: "items",
               label: t("columns.items"),
-              hideOnMobile: true,
-              render: (r) => {
-                const [firstItem, ...otherItems] = r.items;
-                const itemTitle = r.items
-                  .map((i) => `${i.orderItem.nameEn} × ${i.quantity}`)
-                  .join("\n");
-                if (!firstItem) {
+              // Every line, on every screen size: this is what the person
+              // confirming the refund checks the amount against.
+              render: (r) =>
+                r.items.length > 0 ? (
+                  <ul className="max-w-[240px] space-y-0.5 py-1 text-ink-1">
+                    {r.items.map((i) => (
+                      <li key={i.id}>{`${i.orderItem.nameEn} × ${i.quantity}`}</li>
+                    ))}
+                  </ul>
+                ) : (
                   // Legacy/admin-opened returns predate line selection; there is
                   // nothing itemised to show and nothing to infer.
-                  return <span className="u-meta text-ink-3">{t("notItemised")}</span>;
-                }
-                return (
-                  <div className="max-w-[200px] py-1">
-                    <p className="truncate text-ink-1" title={itemTitle}>
-                      {firstItem.orderItem.nameEn} × {firstItem.quantity}
-                    </p>
-                    {otherItems.length > 0 && (
-                      <p className="u-meta text-ink-3">
-                        {t("moreLines", {
-                          count: otherItems.length,
-                          value: String(otherItems.length),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                );
-              },
+                  <span className="u-meta text-ink-3">{t("notItemised")}</span>
+                ),
             },
             {
               key: "reason",

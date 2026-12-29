@@ -4,6 +4,7 @@ import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { db } from "../index";
 import { requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
 import { documentMissingRequiredExpiry } from "./seller-documents";
+import { SOLD_ORDER_WHERE } from "./order-sales";
 
 // ─── SELLER-EDITABLE PROFILE ─────────────────────────────────────────────────
 //
@@ -448,7 +449,7 @@ export async function loadSellerPerformanceSignals(sellerId: string, now = new D
   const paidLine: Prisma.OrderItemWhereInput = {
     ...inWindow,
     status: { not: "CANCELLED" },
-    order: { paymentStatus: "PAID", status: { not: "CANCELLED" } },
+    order: { ...SOLD_ORDER_WHERE, status: { not: "CANCELLED" } },
   };
 
   const [paidLines, shippedLines, quotedRfqs, activeProducts, healthyProducts, currentDocuments] = await Promise.all([

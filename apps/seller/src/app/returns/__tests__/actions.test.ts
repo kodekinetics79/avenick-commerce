@@ -24,6 +24,11 @@ describe("return action failure privacy", () => {
     mocks.apply.mockRejectedValue(new Error(reason));
     await expect(setReturnStatus("return-a", "REFUNDED")).rejects.toThrow(`/returns?returnError=${encodeURIComponent(reason)}`);
   });
+  it("tells the seller why it cannot confirm a refund", async () => {
+    const reason = "Only a platform administrator can confirm a refund";
+    mocks.apply.mockRejectedValue(new Error(reason));
+    await expect(setReturnStatus("return-a", "REFUNDED")).rejects.toThrow(`/returns?returnError=${encodeURIComponent(reason)}`);
+  });
   it("denies view-only staff before reading or mutating a return", async () => {
     mocks.authorize.mockRejectedValue(new Error("Seller permission required: returns.manage"));
     await expect(setReturnStatus("return-a", "APPROVED")).rejects.toThrow("Seller permission required");

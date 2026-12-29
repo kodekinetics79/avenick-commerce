@@ -404,7 +404,7 @@
         "createdNone": "Settlement run created no payouts.",
         "examined": "{count, plural, one {{value} seller examined} other {{value} sellers examined}}",
         "claimed": "{value} had no unclaimed accrual left in that window",
-        "unpayable": "{value} had nothing payable (claimable orders refunded in full)",
+        "unpayable": "{value} had nothing payable (orders refunded in full, or less than the refund debt owed)",
         "heldSellers": "{value} held (closed seller account)",
         "heldAccruals": "{count, plural, one {{value} accrual held because the order is cancelled or unpaid} other {{value} accruals held because the order is cancelled or unpaid}}",
         "pendingNote": " New payouts are PENDING until you record the transfer below.",
@@ -467,6 +467,7 @@
         "truncated": "First {shown} of {total} lines shown; the totals cover every line."
       },
       "lineMismatch": "lines total {amount}",
+      "receivableDeducted": "{amount} refund debt deducted",
       "record": {
         "viewBankDetails": "View bank details",
         "bankChanged": "Bank details changed on {date}",
@@ -1119,7 +1120,6 @@
         "actions": "Actions"
       },
       "notItemised": "Not itemised",
-      "moreLines": "{count, plural, one {+{value} more line} other {+{value} more lines}}",
       "amountNotSet": "Not set",
       "amountNotSetTitle": "No authorised refund amount is recorded on this request.",
       "empty": {
@@ -1134,6 +1134,38 @@
         "showing": "Showing <n>{shown}</n> of <n>{total}</n> {count, plural, one {return} other {returns}}{scope}",
         "scope": " with status {status}",
         "newest": "Newest first, latest {count} shown"
+      },
+      "actions": {
+        "notReceived": "The goods have not been received, so confirming this refund will not put them back into stock.",
+        "approve": "Approve",
+        "reject": "Reject",
+        "recordRefund": "Record refund",
+        "forReturnShort": "return {number}",
+        "forReturnRefund": "for return {number}",
+        "awaitingGoods": "Awaiting the goods",
+        "settled": "Settled",
+        "approveLabel": "Approve return {number}",
+        "rejectLabel": "Reject return {number}",
+        "refundLabel": "Record a refund for return {number}",
+        "refundWarning": "Record a refund against <n>{number}</n> only after the gateway or bank refund has succeeded. This writes the platform's record of money already returned; it does not move any.",
+        "amountLabel": "Refund amount ({currency})",
+        "amountHint": "At most {amount} {currency}.",
+        "referenceLabel": "Gateway or bank reference",
+        "referencePlaceholder": "The reference the refund was issued under",
+        "approveQuestion": "Approve return <n>{number}</n>? The buyer is told to send the goods back.",
+        "rejectQuestion": "Reject return <n>{number}</n>? The reason below is shown to the buyer.",
+        "noteLabel": "Resolution note (optional)",
+        "reasonLabel": "Reason the buyer will see",
+        "cancel": "Cancel",
+        "confirmApproval": "Confirm approval",
+        "confirmRejection": "Confirm rejection",
+        "confirmRefund": "Record the refund",
+        "reasonRequired": "A reason is required — the buyer is shown it.",
+        "amountPositive": "Enter a refund amount greater than zero.",
+        "amountCeiling": "The refund cannot exceed {amount} {currency}.",
+        "referenceRequired": "Enter the gateway or bank reference the refund was issued under.",
+        "updateFailed": "Failed to update return",
+        "unreachable": "The platform could not be reached, so nothing was written. Retry when the connection is back."
       }
     },
     "segments": {
@@ -2182,7 +2214,6 @@
         "performance": "Database-derived seller performance reporting.",
         "orders": "Sellers own fulfilment transitions.",
         "shipments": "Static example shipments; seller registers hold live records.",
-        "returns": "Static example returns; not the governed register.",
         "warehouse": "Warehouse summary.",
         "crm": "Account activity; no external CRM synchronisation.",
         "segments": "Database-derived customer segmentation.",

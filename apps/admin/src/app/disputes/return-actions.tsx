@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { CheckCircle, XCircle, Banknote } from "lucide-react";
 import { Button, Input, Surface, Textarea } from "@avenick/ui";
 import { DecisionNoticeInline } from "@/app/approvals/decision-notice";
@@ -17,6 +18,9 @@ interface Props {
 }
 
 type Mode = "approve" | "reject" | "refund";
+
+/** The return number set in the mono face inside a translated sentence. */
+const mono = (chunks: ReactNode) => <span className="u-mono">{chunks}</span>;
 
 /**
  * Approve, reject or record a refund against a return request.
@@ -37,6 +41,7 @@ type Mode = "approve" | "reject" | "refund";
  */
 export function ReturnActions({ returnId, returnNumber, status, orderTotal, currency }: Props) {
   const router = useRouter();
+  const t = useTranslations("adminCommerce.returns.actions");
   const [pending, setPending] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
   const [resolution, setResolution] = useState("");
@@ -68,13 +73,13 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setRefusal(json.error ?? "Failed to update return");
+        setRefusal(json.error ?? t("updateFailed"));
         return;
       }
       close();
       router.refresh();
     } catch {
-      setRefusal("The platform could not be reached, so nothing was written. Retry when the connection is back.");
+      setRefusal(t("unreachable"));
     } finally {
       setPending(false);
     }
@@ -90,7 +95,7 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
     if (mode === "reject") {
       const trimmed = resolution.trim();
       if (!trimmed) {
-        setFieldError({ on: "resolution", message: "A reason is required — the buyer is shown it." });
+        setFieldError({ on: "resolution", message: t("reasonRequired") });
         return;
       }
       void transition("REJECTED", { resolution: trimmed });
@@ -98,49 +103,49 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
     }
     const value = Number(amount);
     if (!Number.isFinite(value) || value <= 0) {
-      setFieldError({ on: "amount", message: "Enter a refund amount greater than zero." });
+      setFieldError({ on: "amount", message: t("amountPositive") });
       return;
     }
     if (value > orderTotal) {
-      setFieldError({ on: "amount", message: `The refund cannot exceed ${orderTotal.toFixed(2)} ${currency}.` });
+      setFieldError({ on: "amount", message: t("amountCeiling", { amount: orderTotal.toFixed(2), currency }) });
       return;
     }
     if (reference.trim().length < 3) {
-      setFieldError({ on: "reference", message: "Enter the gateway or bank reference the refund was issued under." });
+      setFieldError({ on: "reference", message: t("referenceRequired") });
       return;
     }
     void transition("REFUNDED", { refundAmount: value, refundReference: reference.trim() });
   }
 
   if (mode) {
+    const panelLabel = mode === "approve" ? t("approveLabel", { number: returnNumber })
+      : mode === "reject" ? t("rejectLabel", { number: returnNumber })
+      : t("refundLabel", { number: returnNumber });
     return (
       <div className="flex flex-col items-end gap-2">
-        <Surface rung={1} as="form" onSubmit={submit} aria-label={`${mode} return ${returnNumber}`} className="w-full max-w-sm space-y-2 p-3 text-start">
+        <Surface rung={1} as="form" onSubmit={submit} aria-label={panelLabel} className="w-full max-w-sm space-y-2 p-3 text-start">
           {mode === "refund" ? (
             <>
               {/* The warning is stated ONCE, at the top of the panel, in body ink
                   rather than as fine print: recording a refund the bank has not
                   actually issued is the one mistake this control can cause. */}
-              <p className="u-meta text-ink-1">
-                Record a refund against <span className="u-mono">{returnNumber}</span> only after the gateway or bank
-                refund has succeeded. This writes the platform&apos;s record of money already returned; it does not move
-                any.
-              </p>
+              <p className="u-meta text-ink-1">{t.rich("refundWarning", { n: mono, number: returnNumber })}</p>
+              {status === "APPROVED" && <p className="u-meta text-warning-ink">{t("notReceived")}</p>}
               <Input
                 autoFocus
-                label={`Refund amount (${currency})`}
+                label={t("amountLabel", { currency })}
                 inputMode="decimal"
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
                 disabled={pending}
-                hint={`At most ${orderTotal.toFixed(2)} ${currency}.`}
+                hint={t("amountHint", { amount: orderTotal.toFixed(2), currency })}
                 error={fieldError?.on === "amount" ? fieldError.message : undefined}
               />
               <Input
-                label="Gateway or bank reference"
+                label={t("referenceLabel")}
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
-                placeholder="The reference the refund was issued under"
+                placeholder={t("referencePlaceholder")}
                 disabled={pending}
                 error={fieldError?.on === "reference" ? fieldError.message : undefined}
               />
@@ -148,15 +153,13 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
           ) : (
             <>
               <p className="u-meta text-ink-1">
-                {mode === "approve" ? (
-                  <>Approve return <span className="u-mono">{returnNumber}</span>? The buyer is told to send the goods back.</>
-                ) : (
-                  <>Reject return <span className="u-mono">{returnNumber}</span>? The reason below is shown to the buyer.</>
-                )}
+                {mode === "approve"
+                  ? t.rich("approveQuestion", { n: mono, number: returnNumber })
+                  : t.rich("rejectQuestion", { n: mono, number: returnNumber })}
               </p>
               <div>
                 <label htmlFor={`resolution-${returnId}`} className="u-ui mb-1.5 block font-medium text-ink-1">
-                  {mode === "approve" ? "Resolution note (optional)" : "Reason the buyer will see"}
+                  {mode === "approve" ? t("noteLabel") : t("reasonLabel")}
                 </label>
                 <Textarea
                   id={`resolution-${returnId}`}
@@ -179,10 +182,10 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
           )}
           <div className="flex items-center justify-end gap-1.5">
             <Button type="button" variant="ghost" size="xs" disabled={pending} onClick={close}>
-              Cancel
+              {t("cancel")}
             </Button>
             <Button type="submit" variant={mode === "reject" ? "danger" : "secondary"} size="xs" loading={pending}>
-              {mode === "approve" ? "Confirm approval" : mode === "reject" ? "Confirm rejection" : "Record the refund"}
+              {mode === "approve" ? t("confirmApproval") : mode === "reject" ? t("confirmRejection") : t("confirmRefund")}
             </Button>
           </div>
         </Surface>
@@ -197,26 +200,26 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
         {status === "REQUESTED" && (
           <>
             <Button type="button" variant="secondary" size="xs" className="text-success-ink" onClick={() => setMode("approve")}>
-              <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" /> Approve
-              <span className="sr-only"> return {returnNumber}</span>
+              <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" /> {t("approve")}
+              <span className="sr-only"> {t("forReturnShort", { number: returnNumber })}</span>
             </Button>
             <Button type="button" variant="ghost" size="xs" className="hover:text-danger-ink" onClick={() => setMode("reject")}>
-              <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> Reject
-              <span className="sr-only"> return {returnNumber}</span>
+              <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> {t("reject")}
+              <span className="sr-only"> {t("forReturnShort", { number: returnNumber })}</span>
             </Button>
           </>
         )}
         {(status === "APPROVED" || status === "RECEIVED") && (
           <Button type="button" variant="secondary" size="xs" onClick={() => setMode("refund")}>
-            <Banknote className="h-3.5 w-3.5" aria-hidden="true" /> Record refund
-            <span className="sr-only"> for return {returnNumber}</span>
+            <Banknote className="h-3.5 w-3.5" aria-hidden="true" /> {t("recordRefund")}
+            <span className="sr-only"> {t("forReturnRefund", { number: returnNumber })}</span>
           </Button>
         )}
         {(status === "REJECTED" || status === "REFUNDED" || status === "IN_TRANSIT") && (
           // Not an em dash. A closed return has no decision left to take, and
           // saying so is a fact; a dash is a shrug that reads as a bug.
           <span className="u-meta text-ink-3">
-            {status === "IN_TRANSIT" ? "Awaiting the goods" : "Settled"}
+            {status === "IN_TRANSIT" ? t("awaitingGoods") : t("settled")}
           </span>
         )}
       </div>

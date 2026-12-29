@@ -13,6 +13,8 @@ import {
   normaliseIban,
   parseSellerBankDetails,
 } from "./seller-settings";
+import { committedReceivableWhere, deductReceivablesFromPayout } from "./seller-receivables";
+import { SOLD_ORDER_SQL, SOLD_ORDER_WHERE } from "./order-sales";
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -54,6 +56,22 @@ const negated = (rows: Array<{ currency: Currency; amount: Prisma.Decimal }>) =>
 // ─── OVERVIEW ─────────────────────────────────────────────────────────────────
 
 /**
+ * Open receivables on committed orders, by the same rule as the seller's own
+ * view. The rule ties an order's payout to the debtor, so it is built per seller.
+ */
+async function openCommittedReceivables() {
+  const debtors = await db.sellerFinancialAdjustment.findMany({
+    where: { status: "OPEN" }, distinct: ["sellerId"], select: { sellerId: true },
+  });
+  return db.sellerFinancialAdjustment.groupBy({
+    by: ["currency"],
+    where: { OR: debtors.map((row) => committedReceivableWhere(row.sellerId)) },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+}
+
+/**
  * Everything the finance dashboard renders, per currency throughout.
  *
  * Previously every figure here was a single cross-currency `SUM` handed to the
@@ -80,14 +98,14 @@ export async function getFinanceOverview() {
   ] = await Promise.all([
     db.order.groupBy({
       by: ["currency"],
-      where: { paymentStatus: "PAID", createdAt: { gte: monthStart } },
+      where: { ...SOLD_ORDER_WHERE, createdAt: { gte: monthStart } },
       _sum: { total: true },
       _count: { _all: true },
     }),
     // Year-to-date GMV and output VAT come off the same grouped scan.
     db.order.groupBy({
       by: ["currency"],
-      where: { paymentStatus: "PAID", createdAt: { gte: yearStart } },
+      where: { ...SOLD_ORDER_WHERE, createdAt: { gte: yearStart } },
       _sum: { total: true, vatAmount: true },
       _count: { _all: true },
     }),
@@ -141,12 +159,7 @@ export async function getFinanceOverview() {
       FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
       WHERE r.status = 'COMPLETED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
       GROUP BY 1`,
-    db.sellerFinancialAdjustment.groupBy({
-      by: ["currency"],
-      where: { status: "OPEN" },
-      _sum: { amount: true },
-      _count: { _all: true },
-    }),
+    openCommittedReceivables(),
     // Monthly GMV/VAT series for the chart. The refund leg joins Order for the
     // same reason, and the outer join matches on (currency, month): joining on
     // month alone would have netted a SAR refund off AED sales.
@@ -157,7 +170,7 @@ export async function getFinanceOverview() {
         SELECT o.currency::text AS currency, date_trunc('month', o."createdAt") AS month,
                SUM(o.total) AS gmv, SUM(o."vatAmount") AS vat
         FROM "Order" o
-        WHERE o."paymentStatus" = 'PAID' AND o."createdAt" >= ${yearStart}
+        WHERE ${SOLD_ORDER_SQL} AND o."createdAt" >= ${yearStart}
         GROUP BY 1, 2
       ), refunded AS (
         SELECT o.currency::text AS currency,
@@ -211,7 +224,8 @@ export async function getFinanceOverview() {
 
   const pendingPayouts = foldByCurrency(
     payoutTotals
-      .filter((p) => p.status === "PENDING" || p.status === "PROCESSING")
+      // A failed payout is still owed: it is waiting to be retried.
+      .filter((p) => p.status !== "PAID")
       .map((p) => ({ currency: p.currency, amount: p._sum.amount, count: p._count._all })),
   );
   const paidPayouts = foldByCurrency(
@@ -419,11 +433,11 @@ export async function getSellerFinancialPosition(sellerId: string) {
   const [payable, receivable] = await Promise.all([
     db.sellerPayout.groupBy({
       by: ["currency"],
-      where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } },
+      where: { sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } },
       _sum: { amount: true }, _count: { _all: true },
     }),
     db.sellerFinancialAdjustment.groupBy({
-      by: ["currency"], where: { sellerId, status: "OPEN" },
+      by: ["currency"], where: committedReceivableWhere(sellerId),
       _sum: { amount: true }, _count: { _all: true },
     }),
   ]);
@@ -515,6 +529,8 @@ export async function setPayoutStatus(opts: {
         id: true,
         status: true,
         sellerId: true,
+        amount: true,
+        currency: true,
         beneficiarySnapshot: true,
         seller: { select: { bankDetails: true } },
       },
@@ -526,6 +542,8 @@ export async function setPayoutStatus(opts: {
         `Cannot move a ${current.status.toLowerCase()} payout to ${opts.status.toLowerCase()}`,
       );
     }
+    if (opts.status === "PAID" && current.amount.lte(0))
+      throw new Error("There is nothing left to pay on this payout, so it cannot be marked paid");
     // Every attempt to enter PROCESSING is a new transfer attempt, so it locks
     // the seller's beneficiary as configured at that moment. PAID must settle
     // exactly that locked attempt; it must never substitute bank settings that
@@ -558,6 +576,9 @@ export async function setPayoutStatus(opts: {
       });
       if (reused) throw new Error("This transfer reference is already recorded against another payout");
     }
+    const deducted = current.status === "PROCESSING" && opts.status === "FAILED"
+      ? await deductReceivablesFromPayout(tx, current)
+      : ZERO;
     const processedAt = opts.status === "PAID" ? new Date() : undefined;
     const payout = await tx.sellerPayout.update({
       where: { id: target.id },
@@ -582,6 +603,7 @@ export async function setPayoutStatus(opts: {
         before: { status: current.status },
         after: {
           status: opts.status,
+          ...(deducted.gt(0) ? { receivableDeducted: deducted.toFixed(2) } : {}),
           ...(transferReference ? { reference: transferReference.reference } : {}),
           ...(beneficiarySnapshot
             ? {
@@ -679,7 +701,7 @@ export async function getVatSummary() {
       WITH sales AS (
         SELECT o.currency, SUM(o."vatAmount") AS vat, SUM(o.total) AS gross, COUNT(*) AS orders
         FROM "Order" o
-        WHERE o."paymentStatus" = 'PAID' AND o."createdAt" >= ${yearStart}
+        WHERE ${SOLD_ORDER_SQL} AND o."createdAt" >= ${yearStart}
         GROUP BY o.currency
       ), refunded AS (
         SELECT o.currency, SUM(r."vatAmount") AS vat, SUM(r.amount) AS gross
@@ -701,7 +723,7 @@ export async function getVatSummary() {
         SELECT date_trunc('month', o."createdAt") AS month, o.currency::text AS currency,
                SUM(o."vatAmount") AS vat, COUNT(*) AS orders
         FROM "Order" o
-        WHERE o."paymentStatus" = 'PAID' AND o."createdAt" >= ${yearStart}
+        WHERE ${SOLD_ORDER_SQL} AND o."createdAt" >= ${yearStart}
         GROUP BY 1, 2
       ), refunded AS (
         SELECT date_trunc('month', COALESCE(r."processedAt", r."createdAt")) AS month,

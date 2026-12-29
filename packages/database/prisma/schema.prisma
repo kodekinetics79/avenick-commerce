@@ -844,6 +844,8 @@ model SellerPayout {
   id                    String       @id @default(cuid())
   sellerId              String
   amount                Decimal      @db.Decimal(12, 2)
+  /// Open refund receivables netted out of this payout: amount was reduced by it.
+  receivableDeducted    Decimal      @default(0) @db.Decimal(12, 2)
   currency              Currency
   status                PayoutStatus @default(PENDING)
   reference             String?

@@ -9,8 +9,7 @@ const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 const ids = { users: [] as string[], sellers: [] as string[], products: [] as string[], returns: [] as string[] };
 let orderId = "";
 let categoryId = "";
-let actorId = "";
-let sellerTwoActorId = "";
+let adminId = "";
 let sellerOneId = "";
 let sellerTwoId = "";
 let payoutId = "";
@@ -20,9 +19,9 @@ beforeAll(async () => {
   const buyer = await db.user.create({ data: { email: `returns-buyer-${stamp}@example.test`, firstName: "Return", lastName: "Buyer", role: "CONSUMER", status: "ACTIVE" } });
   const ownerOne = await db.user.create({ data: { email: `returns-one-${stamp}@example.test`, firstName: "Seller", lastName: "One", role: "SELLER_OWNER", status: "ACTIVE" } });
   const ownerTwo = await db.user.create({ data: { email: `returns-two-${stamp}@example.test`, firstName: "Seller", lastName: "Two", role: "SELLER_OWNER", status: "ACTIVE" } });
-  ids.users.push(buyer.id, ownerOne.id, ownerTwo.id);
-  actorId = ownerOne.id;
-  sellerTwoActorId = ownerTwo.id;
+  const admin = await db.user.create({ data: { email: `returns-admin-${stamp}@example.test`, firstName: "Return", lastName: "Admin", role: "ADMIN", status: "ACTIVE" } });
+  adminId = admin.id;
+  ids.users.push(buyer.id, ownerOne.id, ownerTwo.id, admin.id);
 
   const sellerOne = await db.sellerProfile.create({ data: { userId: ownerOne.id, businessNameEn: `Returns One ${stamp}`, crNumber: `RET1-${stamp}`, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
   const sellerTwo = await db.sellerProfile.create({ data: { userId: ownerTwo.id, businessNameEn: `Returns Two ${stamp}`, crNumber: `RET2-${stamp}`, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
@@ -85,7 +84,7 @@ afterAll(async () => {
 
 run("marketplace return isolation", () => {
   it("caps a return to the target seller's own lines", async () => {
-    const result = await setReturnStatus({ returnId: ids.returns[0]!, status: "REFUNDED", actorId, refundReference: `REF-A-${stamp}` });
+    const result = await setReturnStatus({ returnId: ids.returns[0]!, status: "REFUNDED", actorId: adminId, refundReference: `REF-A-${stamp}` });
     expect(Number(result.refundAmount)).toBe(105);
     const refund = await db.refund.findFirst({ where: { orderId, reason: { contains: ids.returns[0]! } } });
     expect(Number(refund?.amount)).toBe(105);
@@ -101,8 +100,8 @@ run("marketplace return isolation", () => {
   it("serializes concurrent refund attempts and creates exactly one refund", async () => {
     const returnId = ids.returns[1]!;
     const outcomes = await Promise.allSettled([
-      setReturnStatus({ returnId, status: "REFUNDED", actorId: sellerTwoActorId, refundReference: `REF-B-${stamp}` }),
-      setReturnStatus({ returnId, status: "REFUNDED", actorId: sellerTwoActorId, refundReference: `REF-B-${stamp}` }),
+      setReturnStatus({ returnId, status: "REFUNDED", actorId: adminId, refundReference: `REF-B-${stamp}` }),
+      setReturnStatus({ returnId, status: "REFUNDED", actorId: adminId, refundReference: `REF-B-${stamp}` }),
     ]);
     expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
     expect(outcomes.filter((outcome) => outcome.status === "rejected")).toHaveLength(1);

@@ -99,7 +99,8 @@ export default async function BillingPage() {
     // fields from a where predicate.
     if (!inv.issuedAt) throw new Error("Accepted invoice is missing its issue date");
     const due = new Date(inv.issuedAt.getTime() + terms * 86400000);
-    const paid = inv.order.paymentStatus === "PAID";
+    // REFUNDED is an order returned in full: nothing is owed on it either.
+    const paid = inv.order.paymentStatus === "PAID" || inv.order.paymentStatus === "REFUNDED";
     const overdue = !paid && due < now;
     const daysOverdue = overdue ? Math.floor((now.getTime() - due.getTime()) / 86400000) : 0;
     return { inv, issuedAt: inv.issuedAt, due, paid, overdue, daysOverdue, currency: inv.currency };

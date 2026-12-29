@@ -37,6 +37,8 @@ export * from "./services/health";
 export * from "./services/migration-state";
 export * from "./services/finance";
 export * from "./services/settlements";
+export * from "./services/seller-receivables";
+export * from "./services/order-sales";
 export * from "./services/workflow";
 export * from "./services/customer-returns";
 export * from "./services/warehouse";

@@ -80,13 +80,13 @@ run("Task 4 shared return refund and authority boundaries", () => {
   it.each([undefined, 315, 105])("rejects an oversized legacy preset even with explicit amount %s, without financial writes", async (refundAmount) => {
     // This seller owns 105, although the marketplace order is worth 315.
     const f = await fixture(315);
-    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.owner!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount, resolution: "Attempted change" })).rejects.toThrow(/refund amount cannot exceed/i);
+    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.admin!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount, resolution: "Attempted change" })).rejects.toThrow(/refund amount cannot exceed/i);
     await expectUnchanged(f);
   });
 
   it.each([0, -1])("rejects invalid legacy authorization value %s even when the caller supplies a positive amount", async (preset) => {
     const f = await fixture(preset);
-    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.owner!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: 52.5 })).rejects.toThrow(/positive refund amount|refund amount cannot exceed/i);
+    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.admin!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: 52.5 })).rejects.toThrow(/positive refund amount|refund amount cannot exceed/i);
     await expectUnchanged(f);
   });
 
@@ -94,7 +94,7 @@ run("Task 4 shared return refund and authority boundaries", () => {
     const f = await fixture();
     await db.$executeRaw(Prisma.sql`UPDATE "ReturnRequest" SET "refundAmount" = 'NaN'::numeric WHERE id = ${f.ret.id}`);
     f.ret = await db.returnRequest.findUniqueOrThrow({ where: { id: f.ret.id } });
-    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.owner!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: 52.5 })).rejects.toThrow(/positive refund amount|refund amount cannot exceed/i);
+    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.admin!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: 52.5 })).rejects.toThrow(/positive refund amount|refund amount cannot exceed/i);
     await expectUnchanged(f);
   });
 
@@ -106,7 +106,7 @@ run("Task 4 shared return refund and authority boundaries", () => {
     await db.order.update({ where: { id: f.order.id }, data: { subtotal: 200.8, vatAmount: 10, total: 210.8 } });
     await db.commission.updateMany({ where: { orderId: f.order.id }, data: { amount: 0 } });
     await db.sellerPayout.update({ where: { id: f.payout.id }, data: { amount: 0.8, items: { updateMany: { where: { orderId: f.order.id }, data: { amount: 0.8, commission: 0, net: 0.8 } } } } });
-    await setReturnStatus({ returnId: f.ret.id, actorId: actors.owner!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}` });
+    await setReturnStatus({ returnId: f.ret.id, actorId: actors.admin!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}` });
     const refund = await db.refund.findUniqueOrThrow({ where: { returnRequestId: f.ret.id } });
     expect(Number(refund.amount)).toBe(0.8);
     expect(Number((await db.sellerPayout.findUniqueOrThrow({ where: { id: f.payout.id } })).amount)).toBe(0);
@@ -118,7 +118,7 @@ run("Task 4 shared return refund and authority boundaries", () => {
     { preset: 52.5, amount: 26.25, expected: 26.25, net: 25, vat: 1.25, unpaid: 75 },
   ])("preserves valid legacy refund semantics: $expected", async ({ preset, amount, expected, net, vat, unpaid }) => {
     const f = await fixture(preset);
-    await setReturnStatus({ returnId: f.ret.id, actorId: actors.owner!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: amount });
+    await setReturnStatus({ returnId: f.ret.id, actorId: actors.admin!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: amount });
     const refund = await db.refund.findUniqueOrThrow({ where: { returnRequestId: f.ret.id } });
     expect(Number(refund.amount)).toBe(expected);
     expect(Number(refund.netAmount)).toBe(net);
@@ -129,19 +129,35 @@ run("Task 4 shared return refund and authority boundaries", () => {
 
   it("rejects an explicit amount above a valid preset and leaves the lower seller selection intact", async () => {
     const f = await fixture(52.5);
-    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.owner!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: 60 })).rejects.toThrow(/cannot exceed/i);
+    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors.admin!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}`, refundAmount: 60 })).rejects.toThrow(/cannot exceed/i);
     await expectUnchanged(f);
   });
 
-  it.each(["APPROVED", "REFUNDED"] as const)("lets wildcard staff perform %s only for their own seller", async (status) => {
-    const f = await fixture(null, status === "APPROVED" ? "REQUESTED" : "RECEIVED");
-    await setReturnStatus({ returnId: f.ret.id, actorId: actors.staff!, status, refundReference: `STAFF-${f.ret.id}` });
-    expect((await db.returnRequest.findUniqueOrThrow({ where: { id: f.ret.id } })).status).toBe(status);
+  it("lets wildcard staff approve only for their own seller", async () => {
+    const f = await fixture(null, "REQUESTED");
+    await setReturnStatus({ returnId: f.ret.id, actorId: actors.staff!, status: "APPROVED" });
+    expect((await db.returnRequest.findUniqueOrThrow({ where: { id: f.ret.id } })).status).toBe("APPROVED");
     const audit = await db.auditLog.findFirstOrThrow({ where: { entityId: f.ret.id } });
     expect(audit).toMatchObject({ actorId: actors.staff, sellerId: sellerIds[0] });
-    if (status === "REFUNDED") {
-      expect(Number((await db.refund.findUniqueOrThrow({ where: { returnRequestId: f.ret.id } })).amount)).toBe(105);
+  });
+
+  it.each(["owner", "staff"])("refuses a refund confirmed by the seller's %s, without financial writes", async (label) => {
+    const f = await fixture();
+    await expect(setReturnStatus({ returnId: f.ret.id, actorId: actors[label]!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}` }))
+      .rejects.toThrow(/only a platform administrator/i);
+    await expectUnchanged(f);
+  });
+
+  it.each(["ADMIN", "SUPER_ADMIN"] as const)("lets a platform %s confirm the refund of goods the seller received", async (role) => {
+    const f = await fixture(null, "IN_TRANSIT");
+    await setReturnStatus({ returnId: f.ret.id, actorId: actors.owner!, status: "RECEIVED" });
+    await db.user.update({ where: { id: actors.admin! }, data: { role } });
+    try {
+      await setReturnStatus({ returnId: f.ret.id, actorId: actors.admin!, status: "REFUNDED", refundReference: `LOCAL-${f.ret.id}` });
+    } finally {
+      await db.user.update({ where: { id: actors.admin! }, data: { role: "ADMIN" } });
     }
+    expect(Number((await db.refund.findUniqueOrThrow({ where: { returnRequestId: f.ret.id } })).amount)).toBe(105);
   });
 
   it("retains literal returns.manage authority and platform-admin authority", async () => {
