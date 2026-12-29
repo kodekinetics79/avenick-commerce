@@ -49,6 +49,12 @@ const STATUS_META: Record<PayoutStatus, { tone: PillTone; icon: typeof CheckCirc
 
 const ZERO = new Prisma.Decimal(0);
 
+/** Lines less the refund receivable netted out; never below zero once later refunds drain a payout. */
+const linesAgree = (p: { amount: Prisma.Decimal; receivableDeducted: Prisma.Decimal; lineTotals: { net: Prisma.Decimal } }) => {
+  const expected = p.lineTotals.net.minus(p.receivableDeducted);
+  return expected.lte(ZERO) ? p.amount.isZero() : expected.equals(p.amount);
+};
+
 /** Money crosses to a string here and nowhere earlier; currency is never blended. */
 const money = (amount: Prisma.Decimal, currency: Currency) =>
   formatCurrency(Number(amount), currency as SupportedCurrency);
@@ -377,7 +383,7 @@ export default async function SettlementsPage(props: PageProps) {
             // variant of its own the wash is REPLACED the moment the pointer
             // lands on the row — i.e. exactly when the operator is reading it.
             // The hover state is a deeper wash of the same hue, never a neutral.
-            className: p.lineTotals.net.equals(p.amount)
+            className: linesAgree(p)
               ? undefined
               : "bg-danger-soft hover:bg-danger/10",
           })}
@@ -497,10 +503,16 @@ export default async function SettlementsPage(props: PageProps) {
                 return (
                   <div className="flex flex-col items-end gap-1 py-1">
                     <Num value={money(p.amount, p.currency)} className="whitespace-nowrap" />
+                    {!p.receivableDeducted.isZero() && (
+                      <span className="u-meta whitespace-nowrap text-ink-3">
+                        {t("receivableDeducted", { amount: money(p.receivableDeducted, p.currency) })}
+                      </span>
+                    )}
                     {/* Refund netting decrements the payout and its lines
-                        together, so these agree unless something wrote one
-                        without the other. Say so rather than pick one. */}
-                    {!lineNet.equals(p.amount) && (
+                        together, so beyond a deducted receivable these agree
+                        unless something wrote one without the other. Say so
+                        rather than pick one. */}
+                    {!linesAgree(p) && (
                       <span className="u-meta inline-flex items-center gap-1 whitespace-nowrap font-medium text-danger-ink">
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                         {t("lineMismatch", { amount: money(lineNet, p.currency) })}

@@ -6,6 +6,7 @@ import {
   type ReturnStatus,
 } from "../index";
 import { lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
+import { sellerCommittedOrderWhere } from "./seller-receivables";
 
 // ─── RFQs (admin oversight) ───────────────────────────────────────────────────
 
@@ -293,9 +294,12 @@ export async function setReturnStatus(opts: {
           orderId: target.orderId,
           payout: { sellerId: target.sellerId, status: { in: ["PENDING", "PROCESSING"] } },
         },
-        include: { payout: { select: { id: true } } },
+        include: { payout: { select: { id: true, amount: true } } },
         orderBy: { id: "asc" },
       });
+      // A payout can be smaller than its lines (receivables netted out of it),
+      // so what it can still give back is its own amount, not the line's.
+      const payoutLeft = new Map(payoutItems.map((item) => [item.payout.id, Number(item.payout.amount)]));
       let remainingGross = refundAmount;
       let remainingCommission = reversal;
       let nettedFromUnpaidPayouts = 0;
@@ -309,15 +313,23 @@ export async function setReturnStatus(opts: {
           commission: Number((Number(item.commission) - commissionReduction).toFixed(2)),
           net: Number(Math.max(0, Number(item.net) - payoutReduction).toFixed(2)),
         } });
+        const left = payoutLeft.get(item.payout.id)!;
+        const recovered = Math.min(left, payoutReduction);
+        payoutLeft.set(item.payout.id, Number((left - recovered).toFixed(2)));
         await tx.sellerPayout.update({ where: { id: item.payout.id }, data: {
-          amount: { decrement: payoutReduction },
+          amount: { decrement: recovered },
         } });
         remainingGross = Number((remainingGross - grossReduction).toFixed(2));
         remainingCommission = Number((remainingCommission - commissionReduction).toFixed(2));
-        nettedFromUnpaidPayouts = Number((nettedFromUnpaidPayouts + payoutReduction).toFixed(2));
+        nettedFromUnpaidPayouts = Number((nettedFromUnpaidPayouts + recovered).toFixed(2));
       }
       const sellerClawback = Number(Math.max(0, refundAmount - reversal - nettedFromUnpaidPayouts).toFixed(2));
-      if (sellerClawback > 0) {
+      // An order whose money was never committed owes nothing back: settlement
+      // nets this refund in the order's own line.
+      const committed = sellerClawback > 0 && await tx.order.count({
+        where: { id: target.orderId, ...sellerCommittedOrderWhere(target.sellerId) },
+      }) > 0;
+      if (committed) {
         await tx.sellerFinancialAdjustment.create({ data: {
           sellerId: target.sellerId,
           orderId: target.orderId,

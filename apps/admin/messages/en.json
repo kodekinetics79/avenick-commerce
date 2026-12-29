@@ -404,7 +404,7 @@
         "createdNone": "Settlement run created no payouts.",
         "examined": "{count, plural, one {{value} seller examined} other {{value} sellers examined}}",
         "claimed": "{value} had no unclaimed accrual left in that window",
-        "unpayable": "{value} had nothing payable (claimable orders refunded in full)",
+        "unpayable": "{value} had nothing payable (orders refunded in full, or less than the refund debt owed)",
         "heldSellers": "{value} held (closed seller account)",
         "heldAccruals": "{count, plural, one {{value} accrual held because the order is cancelled or unpaid} other {{value} accruals held because the order is cancelled or unpaid}}",
         "pendingNote": " New payouts are PENDING until you record the transfer below.",
@@ -467,6 +467,7 @@
         "truncated": "First {shown} of {total} lines shown; the totals cover every line."
       },
       "lineMismatch": "lines total {amount}",
+      "receivableDeducted": "{amount} refund debt deducted",
       "record": {
         "settled": "Settled",
         "retry": "Retry transfer",

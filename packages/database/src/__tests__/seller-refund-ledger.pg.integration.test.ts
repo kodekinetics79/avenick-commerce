@@ -1,0 +1,239 @@
+/**
+ * The seller money ledger around returns. Orders, payment, settlement and
+ * returns go through the real services; only catalogue/seller rows are inserted
+ * directly.
+ */
+import { afterAll, beforeAll, expect } from "vitest";
+import { it } from "vitest";
+import { db } from "../index";
+import { createCustomerReturnRequests } from "../services/customer-returns";
+import { getSellerFinancialPosition, setPayoutStatus } from "../services/finance";
+import { finalizeInternalOrderPayment } from "../services/payments";
+import { getSellerDashboard } from "../services/products";
+import { secureCreateOrder } from "../services/secure-checkout";
+import { advanceSellerOrderItems } from "../services/seller-fulfillment";
+import { createSellerShipment } from "../services/seller-shipments";
+import { loadSellerListingTraffic } from "../services/seller-traffic";
+import { generateSellerPayouts } from "../services/settlements";
+import { setReturnStatus } from "../services/workflow";
+import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
+
+const run = integrationSuite();
+const base = `ledger-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+let seq = 0;
+const ids = {
+  users: [] as string[], sellers: [] as string[], products: [] as string[], categories: [] as string[],
+  warehouses: [] as string[], locations: [] as string[], stocks: [] as string[], orders: [] as string[],
+};
+let buyerId = "";
+let adminId = "";
+
+async function user(role: "CONSUMER" | "SELLER_OWNER" | "ADMIN") {
+  const row = await db.user.create({ data: { email: `${base}-${seq++}@example.test`, firstName: "Ledger", lastName: role, role, status: "ACTIVE" } });
+  ids.users.push(row.id);
+  return row.id;
+}
+
+async function makeSeller() {
+  const tag = `${base}-${seq++}`;
+  const ownerId = await user("SELLER_OWNER");
+  const seller = await db.sellerProfile.create({ data: {
+    userId: ownerId, businessNameEn: tag, crNumber: tag, type: "DISTRIBUTOR", country: "SA", city: "Riyadh", status: "ACTIVE",
+    bankDetails: { iban: "SA0380000000608010167519", bankName: "Ledger Bank", accountName: tag, updatedAt: "2026-01-01T00:00:00.000Z" },
+  } });
+  ids.sellers.push(seller.id);
+  const category = await db.category.create({ data: { nameEn: tag, nameAr: tag, slug: tag } });
+  ids.categories.push(category.id);
+  const product = await db.product.create({ data: {
+    sellerId: seller.id, categoryId: category.id, sku: tag, slug: tag, nameEn: tag, nameAr: tag, status: "ACTIVE",
+    isPubliclyDiscoverable: true, isB2CEnabled: true, isB2BEnabled: true,
+    prices: { create: { type: "B2C", currency: "SAR", minQty: 1, price: 100, vatRate: 15 } },
+  } });
+  ids.products.push(product.id);
+  const warehouse = await db.warehouse.create({ data: { sellerId: seller.id, nameEn: tag, type: "SELLER", country: "SA", city: "Riyadh" } });
+  ids.warehouses.push(warehouse.id);
+  const location = await db.inventoryLocation.create({ data: { warehouseId: warehouse.id, code: "MAIN" } });
+  ids.locations.push(location.id);
+  const stock = await db.inventoryStock.create({ data: { productId: product.id, locationId: location.id, qty: 40, reservedQty: 0, reorderPoint: 0 } });
+  ids.stocks.push(stock.id);
+  return { id: seller.id, ownerId, productId: product.id, stockId: stock.id };
+}
+type Seller = Awaited<ReturnType<typeof makeSeller>>;
+
+async function paidOrder(lines: Array<{ seller: Seller; quantity: number }>) {
+  const order = await secureCreateOrder({
+    userId: buyerId, type: "B2C", currency: "SAR",
+    items: lines.map((line) => ({ productId: line.seller.productId, quantity: line.quantity })),
+    shippingAddress: { label: "Ledger", line1: "Ledger 1", city: "Riyadh", country: "SA" },
+    paymentMethod: "MOCK", idempotencyKey: `${base}-order-${seq++}`,
+  } as Parameters<typeof secureCreateOrder>[0]);
+  ids.orders.push(order.id);
+  await finalizeInternalOrderPayment({ orderId: order.id, method: "MOCK", pilotMockAllowed: true, actorId: buyerId });
+  return order.id;
+}
+
+async function advance(orderId: string, seller: Seller, to: "SHIPPED" | "DELIVERED") {
+  const path = ["PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
+  for (const status of path.slice(0, path.indexOf(to) + 1)) {
+    await advanceSellerOrderItems({ orderId, sellerId: seller.id, status, actorId: seller.ownerId });
+  }
+}
+
+async function pay(payoutId: string) {
+  await setPayoutStatus({ payoutId, status: "PROCESSING", actorId: adminId });
+  await setPayoutStatus({ payoutId, status: "PAID", actorId: adminId, reference: `BANK-${payoutId}` });
+}
+
+async function deliveredOrder(seller: Seller, quantity = 1) {
+  const orderId = await paidOrder([{ seller, quantity }]);
+  await advance(orderId, seller, "DELIVERED");
+  return orderId;
+}
+
+/** A seller who was paid for an order that was then returned: they owe that payout back. */
+async function sellerInDebt(quantity = 1) {
+  const seller = await makeSeller();
+  const order = await deliveredOrder(seller, quantity);
+  const payoutId = await settle(seller);
+  await pay(payoutId);
+  const debt = await payoutAmount(payoutId);
+  await refundInFull(order, seller);
+  expect(await openReceivable(seller.id), "setup: a refund after PAID books a receivable").toBeCloseTo(-debt, 2);
+  return { seller, debt };
+}
+
+async function refundInFull(orderId: string, seller: Seller) {
+  const line = await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } });
+  const [ret] = await createCustomerReturnRequests({
+    userId: buyerId, orderId, reason: "ledger", selections: [{ orderItemId: line.id, quantity: line.quantity }],
+  });
+  for (const status of ["APPROVED", "RECEIVED", "REFUNDED"] as const) {
+    await setReturnStatus({ returnId: ret!.id, status, actorId: adminId, ...(status === "REFUNDED" ? { refundReference: `REF-${ret!.id}` } : {}) });
+  }
+  return ret!.id;
+}
+
+function runSettlement(seller: Seller) {
+  return generateSellerPayouts({
+    periodFrom: new Date(Date.now() - 86_400_000), periodTo: new Date(), actorId: adminId, sellerId: seller.id,
+  });
+}
+
+async function settle(seller: Seller) {
+  const result = await runSettlement(seller);
+  expect(result.failures, "setup: settlement run must not fail").toEqual([]);
+  expect(result.payouts, "setup: settlement run must create one payout").toHaveLength(1);
+  return result.payouts[0]!.payoutId;
+}
+
+const payoutAmount = async (id: string) => Number((await db.sellerPayout.findUniqueOrThrow({ where: { id } })).amount);
+const payoutRow = (id: string) => db.sellerPayout.findUniqueOrThrow({ where: { id } });
+const openReceivable = async (sellerId: string) => Number((await db.sellerFinancialAdjustment.aggregate({
+  where: { sellerId, status: "OPEN" }, _sum: { amount: true },
+}))._sum.amount ?? 0);
+
+beforeAll(async () => {
+  if (!integrationDbEnabled()) return;
+  buyerId = await user("CONSUMER");
+  adminId = await user("ADMIN");
+});
+
+afterAll(async () => {
+  if (!integrationDbEnabled()) return;
+  const orderId = { in: ids.orders };
+  const items = await db.orderItem.findMany({ where: { orderId }, select: { id: true } });
+  await db.sellerPayout.deleteMany({ where: { sellerId: { in: ids.sellers } } });
+  await db.sellerFinancialAdjustment.deleteMany({ where: { orderId } });
+  await db.refund.deleteMany({ where: { orderId } });
+  await db.returnRequest.deleteMany({ where: { orderId } });
+  await db.shipment.deleteMany({ where: { orderId } });
+  await db.orderLinePriceTrace.deleteMany({ where: { orderItemId: { in: items.map((item) => item.id) } } });
+  await db.commission.deleteMany({ where: { orderId } });
+  await db.auditLog.deleteMany({ where: { actorId: { in: ids.users } } });
+  await db.order.deleteMany({ where: { id: orderId } });
+  await db.commercialPriceSnapshot.deleteMany({ where: { productId: { in: ids.products } } });
+  await db.inventoryMovement.deleteMany({ where: { stockId: { in: ids.stocks } } });
+  await db.inventoryStock.deleteMany({ where: { id: { in: ids.stocks } } });
+  await db.inventoryLocation.deleteMany({ where: { id: { in: ids.locations } } });
+  await db.warehouse.deleteMany({ where: { id: { in: ids.warehouses } } });
+  await db.product.deleteMany({ where: { id: { in: ids.products } } });
+  await db.category.deleteMany({ where: { id: { in: ids.categories } } });
+  await db.sellerProfile.deleteMany({ where: { id: { in: ids.sellers } } });
+  await db.user.deleteMany({ where: { id: { in: ids.users } } });
+});
+
+run("seller ledger: receivables are netted from the next payout", () => {
+  it("deducts a receivable raised after payment from the next payout", async () => {
+    const { seller, debt } = await sellerInDebt();
+    await deliveredOrder(seller, 2);
+    const payoutId = await settle(seller);
+    const payout = await payoutRow(payoutId);
+
+    expect(Number(payout.amount)).toBeCloseTo(2 * debt - debt, 2);
+    expect(Number(payout.receivableDeducted)).toBeCloseTo(debt, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("carries a debt larger than the accrual forward instead of raising a negative payout", async () => {
+    const { seller, debt } = await sellerInDebt(2);
+    const unit = debt / 2;
+    await deliveredOrder(seller, 1);
+
+    const short = await runSettlement(seller);
+    expect(short.payouts).toEqual([]);
+    expect(short.sellersNothingPayable).toBe(1);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-debt, 2);
+
+    await deliveredOrder(seller, 2);
+    const payoutId = await settle(seller);
+    // Both held orders are now claimed (3 units), less the 2-unit debt.
+    expect(await payoutAmount(payoutId)).toBeCloseTo(unit, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("applies each receivable exactly once under concurrent settlement runs", async () => {
+    const { seller, debt } = await sellerInDebt();
+    await deliveredOrder(seller, 3);
+
+    const runs = await Promise.all([runSettlement(seller), runSettlement(seller)]);
+    const payouts = runs.flatMap((result) => result.payouts);
+    expect(runs.flatMap((result) => result.failures)).toEqual([]);
+    expect(payouts).toHaveLength(1);
+    expect(await payoutAmount(payouts[0]!.payoutId)).toBeCloseTo(2 * debt, 2);
+    const deducted = await db.sellerPayout.aggregate({ where: { sellerId: seller.id }, _sum: { receivableDeducted: true } });
+    expect(Number(deducted._sum.receivableDeducted)).toBeCloseTo(debt, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("never drives a payout below zero when its lines are refunded after a deduction", async () => {
+    const { seller, debt } = await sellerInDebt();
+    const first = await deliveredOrder(seller);
+    const second = await deliveredOrder(seller);
+    const payoutId = await settle(seller);
+    expect(await payoutAmount(payoutId)).toBeCloseTo(debt, 2);
+
+    await refundInFull(first, seller);
+    expect(await payoutAmount(payoutId)).toBe(0);
+    expect(await openReceivable(seller.id)).toBe(0);
+
+    // Nothing is left on the payout, so the second refund is owed back.
+    await refundInFull(second, seller);
+    expect(await payoutAmount(payoutId)).toBe(0);
+    expect(await openReceivable(seller.id)).toBeCloseTo(-debt, 2);
+  });
+
+  it("nets a refund made before settlement in the order's own line, not as a debt", async () => {
+    const seller = await makeSeller();
+    const refunded = await deliveredOrder(seller);
+    await deliveredOrder(seller);
+    await refundInFull(refunded, seller);
+    expect(await openReceivable(seller.id)).toBe(0);
+    expect((await getSellerFinancialPosition(seller.id)).receivableCount).toBe(0);
+
+    const payoutId = await settle(seller);
+    const payout = await db.sellerPayout.findUniqueOrThrow({ where: { id: payoutId }, include: { items: true } });
+    const sum = payout.items.reduce((total, item) => total + Number(item.net), 0);
+    expect(Number(payout.amount)).toBeCloseTo(sum, 2);
+    expect(Number(payout.receivableDeducted)).toBe(0);
+  });
+});

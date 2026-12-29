@@ -13,6 +13,7 @@ import {
   normaliseIban,
   parseSellerBankDetails,
 } from "./seller-settings";
+import { committedReceivableWhere } from "./seller-receivables";
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -423,7 +424,7 @@ export async function getSellerFinancialPosition(sellerId: string) {
       _sum: { amount: true }, _count: { _all: true },
     }),
     db.sellerFinancialAdjustment.groupBy({
-      by: ["currency"], where: { sellerId, status: "OPEN" },
+      by: ["currency"], where: committedReceivableWhere(sellerId),
       _sum: { amount: true }, _count: { _all: true },
     }),
   ]);

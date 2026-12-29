@@ -915,7 +915,8 @@
       },
       "history": {
         "title": "Payout history",
-        "dateline": "Every payout raised on your account, as recorded · gross, commission and net are summed from that payout's own lines",
+        "dateline": "Every payout raised on your account, as recorded · gross and commission are summed from that payout's own lines, net is what the payout pays",
+        "deducted": "After {amount} of refund debt was deducted",
         "footer": "{count, plural, one {{n} payout recorded} other {{n} payouts recorded}}",
         "col": {
           "period": "Period",
