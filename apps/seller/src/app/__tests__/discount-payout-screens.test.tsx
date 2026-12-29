@@ -39,6 +39,7 @@ vi.mock("@/app/shipments/actions", () => ({ createShipment: async () => undefine
 vi.mock("@/app/shipments/shipment-forms", () => ({ ShipmentDetailsForm: () => null }));
 vi.mock("@avenick/database", () => ({
   sellerOrderStatus: (status: string) => status,
+  isReleasedToSeller: () => true,
   committedReceivableWhere: () => ({}),
   getSellerLineDiscounts: async () => ({
     byLine: state.lineDiscounts,

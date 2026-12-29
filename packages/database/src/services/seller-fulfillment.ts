@@ -17,6 +17,14 @@ function rank(status: OrderStatus) {
 }
 
 /**
+ * Whether the order is released for this seller to fulfil: the order and line
+ * states advanceSellerOrderItems accepts. Until then (and once cancelled) the
+ * seller has no use for the buyer's delivery details.
+ */
+export const isReleasedToSeller = (orderStatus: OrderStatus, ownLines: Array<{ status: OrderStatus }>) =>
+  SELLER_FULFILLMENT.includes(orderStatus) && ownLines.some((line) => SELLER_FULFILLMENT.includes(line.status));
+
+/**
  * This seller's lines waiting to be shipped: not yet shipped, on an order that
  * is released for fulfilment (the same order states advanceSellerOrderItems
  * accepts). Lines default to CONFIRMED before payment, so the line status alone

@@ -769,6 +769,7 @@
       "delivery": {
         "heading": "Delivery address",
         "noAddress": "No delivery address was recorded for this order.",
+        "notReleased": "The delivery address and notes are shown only while the order is released to you to fulfil.",
         "notes": "Order notes"
       }
     },

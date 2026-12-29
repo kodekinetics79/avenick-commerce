@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
-import { db, getSellerLineDiscounts, sellerOrderStatus } from "@avenick/database";
+import { db, getSellerLineDiscounts, isReleasedToSeller, sellerOrderStatus } from "@avenick/database";
 import {
   PageHeader,
   Surface,
@@ -60,7 +60,8 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
       type: true,
       status: true,
       // What is needed to deliver this seller's lines. Readable only because
-      // the query above requires the order to contain them.
+      // the query above requires the order to contain them, and shown only
+      // while the order is released to this seller.
       shippingAddress: true,
       notes: true,
       shipments: { where: { sellerId: seller.id }, select: { id: true }, take: 1 },
@@ -198,19 +199,25 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
 
         <Surface rung={1} className="p-4">
           <Eyebrow>{t("orderDetail.delivery.heading")}</Eyebrow>
-          {addressLines.length ? (
-            <address className="u-body mt-2 not-italic text-ink-1">
-              {addressLines.map((line, index) => (
-                <p key={index} dir="auto">{line}</p>
-              ))}
-            </address>
+          {!isReleasedToSeller(order.status, order.items) ? (
+            <p className="u-body mt-2 text-ink-2">{t("orderDetail.delivery.notReleased")}</p>
           ) : (
-            <p className="u-body mt-2 text-ink-2">{t("orderDetail.delivery.noAddress")}</p>
-          )}
-          {order.notes && (
             <>
-              <Eyebrow className="mt-3">{t("orderDetail.delivery.notes")}</Eyebrow>
-              <p className="u-body mt-1 whitespace-pre-line text-ink-1" dir="auto">{order.notes}</p>
+              {addressLines.length ? (
+                <address className="u-body mt-2 not-italic text-ink-1">
+                  {addressLines.map((line, index) => (
+                    <p key={index} dir="auto">{line}</p>
+                  ))}
+                </address>
+              ) : (
+                <p className="u-body mt-2 text-ink-2">{t("orderDetail.delivery.noAddress")}</p>
+              )}
+              {order.notes && (
+                <>
+                  <Eyebrow className="mt-3">{t("orderDetail.delivery.notes")}</Eyebrow>
+                  <p className="u-body mt-1 whitespace-pre-line text-ink-1" dir="auto">{order.notes}</p>
+                </>
+              )}
             </>
           )}
         </Surface>
