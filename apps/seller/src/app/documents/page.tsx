@@ -6,6 +6,8 @@ import {
   SUPERSEDED_REJECTION_REASON,
   db,
   documentTypeExpires,
+  documentExpiryRequired,
+  documentMissingRequiredExpiry,
   type DocumentStatus,
   type DocumentType,
 } from "@avenick/database";
@@ -62,7 +64,7 @@ export const dynamic = "force-dynamic";
  * the supersession reason was replaced by the seller's own newer upload, not
  * refused by an admin, and is labelled as such.
  */
-type EffectiveStatus = DocumentStatus | "SUPERSEDED";
+type EffectiveStatus = DocumentStatus | "SUPERSEDED" | "EXPIRY_MISSING";
 
 // Enum → tone and icon. Four states, not five hues: a replaced row is neutral
 // because nothing is owed on it. The KEYS are the effective status and are
@@ -73,6 +75,7 @@ const STATUS_CONFIG: Record<EffectiveStatus, { tone: PillTone; icon: typeof Chec
   REJECTED: { tone: "danger", icon: XCircle },
   EXPIRED: { tone: "danger", icon: XCircle },
   SUPERSEDED: { tone: "neutral", icon: RefreshCw },
+  EXPIRY_MISSING: { tone: "warning", icon: Clock },
 };
 
 /** How far ahead of a lapse the seller is warned; the copy quotes this same value. */
@@ -94,12 +97,14 @@ const fmtDate = (d: Date) =>
   d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 function effectiveStatus(doc: {
+  type: string;
   status: DocumentStatus;
   expiryDate: Date | null;
   rejectionReason: string | null;
 }): EffectiveStatus {
   if (doc.status === "REJECTED" && doc.rejectionReason === SUPERSEDED_REJECTION_REASON)
     return "SUPERSEDED";
+  if (doc.status === "APPROVED" && documentMissingRequiredExpiry(doc)) return "EXPIRY_MISSING";
   if (doc.status === "APPROVED" && doc.expiryDate && isExpired(doc.expiryDate)) return "EXPIRED";
   return doc.status;
 }
@@ -118,6 +123,7 @@ function typeOptions(t: (key: string) => string): readonly DocumentTypeOption[] 
     value: type,
     label: documentTypeLabel(type, t),
     expires: documentTypeExpires(type),
+    expiryRequired: documentExpiryRequired(type),
   }));
 }
 
@@ -497,9 +503,11 @@ export default async function DocumentsPage(props: {
                       ? { label: t("documents.followUp.renew"), primary: true }
                       : doc.status === "REJECTED"
                         ? { label: t("documents.followUp.reupload"), primary: true }
-                        : doc.status === "PENDING_REVIEW"
-                          ? { label: t("documents.followUp.replace"), primary: false }
-                          : null;
+                        : doc.status === "EXPIRY_MISSING"
+                          ? { label: t("documents.followUp.reupload"), primary: true }
+                          : doc.status === "PENDING_REVIEW"
+                            ? { label: t("documents.followUp.replace"), primary: false }
+                            : null;
 
                   return (
                     <Surface

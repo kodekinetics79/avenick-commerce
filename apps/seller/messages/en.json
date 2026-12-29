@@ -1320,7 +1320,8 @@
         "PENDING_REVIEW": "Under review",
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "underReviewBanner": {
         "title": "Your application is under review — upload the documents below to complete it.",
@@ -1371,7 +1372,9 @@
       "typeLabel": "Document type",
       "selectType": "Select a type…",
       "expiryLabel": "Expiry date (optional)",
+      "expiryRequiredLabel": "Expiry date",
       "expiryHint": "Used to warn you before this document lapses. Leave blank if the document does not state one.",
+      "expiryRequiredHint": "Required for a trade licence. Use the date printed on it.",
       "fileLabel": "File",
       "fileHint": "Accepted: {accepted} · up to {max}. The file is stored privately and is only visible to you and the review team.",
       "submit": "Upload for review",
@@ -1406,6 +1409,7 @@
       "tooLarge": "The reported file size exceeds the upload ceiling.",
       "expiryInvalid": "Expiry date is not a valid date.",
       "expiryNotFuture": "The expiry date must be in the future — an already-expired document cannot be filed.",
+      "expiryRequired": "Enter the expiry date printed on the trade licence.",
       "rateLimited": "Too many document uploads in the last hour. Please try again later.",
       "notRecorded": "The document could not be recorded. The file was uploaded, but no record was created — please try again."
     },
@@ -1429,7 +1433,8 @@
         "PENDING_REVIEW": "Pending review",
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "columns": {
         "documentType": "Document type",
@@ -1552,7 +1557,8 @@
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
         "MISSING": "Not on file",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "stepState": {
         "COMPLETE": "Complete",

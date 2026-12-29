@@ -27,6 +27,7 @@ import {
   type PillTone,
 } from "@avenick/ui";
 import { DecisionNotice } from "@/app/approvals/decision-notice";
+import { LicenceExpiryFlag } from "./licence-expiry-flag";
 import { documentTypeLabel, sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
 
 /**
@@ -458,6 +459,7 @@ export default function SellerDetailPage() {
                         {String(d.fileName)}
                         <span className="sr-only">{t("sellerDetail.opensNewTab")}</span>
                       </a>
+                      <LicenceExpiryFlag doc={d} />
                       {Boolean(d.rejectionReason) && (
                         <p className="u-meta mt-1 text-danger-ink">
                           {t("sellerDetail.rejectedReason", { reason: String(d.rejectionReason) })}

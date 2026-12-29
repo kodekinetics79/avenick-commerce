@@ -22,6 +22,8 @@ vi.mock("@avenick/database", () => ({
   SELLER_DOCUMENT_TYPES: ["COMMERCIAL_REGISTRATION", "TRADE_LICENSE", "VAT_CERTIFICATE"],
   SELLER_DOCUMENT_TYPE_LABELS: {},
   SUPERSEDED_REJECTION_REASON: "Superseded",
+  documentMissingRequiredExpiry: (doc: { type: string; expiryDate: Date | null }) =>
+    doc.type === "TRADE_LICENSE" && !doc.expiryDate,
   db: {
     sellerDocument: { findMany: mocks.documents },
     product: { count: mocks.products },
@@ -149,7 +151,7 @@ describe("onboarding capability-aware actions", () => {
           status: "APPROVED",
           reviewedBy: "admin",
           reviewedAt: new Date("2026-01-01"),
-          expiryDate: null,
+          expiryDate: new Date("2099-01-01"),
           uploadedAt: new Date("2026-01-01"),
           fileName: `${type}.pdf`,
           rejectionReason: null,
@@ -170,5 +172,24 @@ describe("onboarding capability-aware actions", () => {
     const html = await render();
     expect(html.includes("2 of 2 required documents approved.")).toBe(true);
     expect(html.includes("Renewal pending review")).toBe(true);
+  });
+
+  it("asks for an expiry date on an approved trade licence that has none", async () => {
+    mocks.documents.mockResolvedValue(
+      ["COMMERCIAL_REGISTRATION", "TRADE_LICENSE"].map((type) => ({
+        id: type,
+        type,
+        status: "APPROVED",
+        reviewedBy: "admin",
+        reviewedAt: new Date("2026-01-01"),
+        expiryDate: null,
+        uploadedAt: new Date("2026-01-01"),
+        fileName: `${type}.pdf`,
+        rejectionReason: null,
+      })),
+    );
+    const html = await render();
+    expect(html.includes("1 of 2 required documents approved.")).toBe(true);
+    expect(html.includes("Expiry date needed")).toBe(true);
   });
 });

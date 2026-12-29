@@ -63,6 +63,18 @@ export function documentTypeExpires(type: DocumentType): boolean {
 }
 
 /**
+ * Types that are no evidence at all without an expiry date: an undated licence
+ * would count as current for ever. Other expiring types may be filed undated.
+ */
+export function documentExpiryRequired(type: string): boolean {
+  return type === "TRADE_LICENSE";
+}
+
+export function documentMissingRequiredExpiry(document: { type: string; expiryDate: Date | null }): boolean {
+  return documentExpiryRequired(document.type) && !document.expiryDate;
+}
+
+/**
  * The rejection reason written onto a row of the same type that a newer one
  * has replaced: an older PENDING_REVIEW row when the seller uploads again
  * (recordSellerDocument below), and an older APPROVED row when an admin
@@ -204,6 +216,9 @@ export async function recordSellerDocument(input: RecordSellerDocumentInput): Pr
     throw new Error("File size must be a positive number of bytes");
   }
   if (input.expiryDate && Number.isNaN(input.expiryDate.getTime())) throw new Error("Expiry date is not a valid date");
+  if (documentExpiryRequired(input.type) && !input.expiryDate) {
+    throw new Error("A trade licence needs its expiry date");
+  }
 
   return db.$transaction(async (tx) => {
     await requireCurrentOnboardingSellerActor(tx, input.actorId, input.sellerId, "documents.manage");
