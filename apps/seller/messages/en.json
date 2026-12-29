@@ -887,7 +887,7 @@
       "wontRestock": "Will not be restocked on refund.",
       "notRestocked": "Not restocked.",
       "stockUnknown": "No items recorded, so check the stock after the refund.",
-      "openInventory": "Adjust in Inventory",
+      "openInventory": "Adjust in Inventory if you have not already",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No buyer has raised a return against your products.",

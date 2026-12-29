@@ -62,7 +62,7 @@ export default async function SellerReturnsPage(props: {
   const canManage =
     membership.permissions.includes("*") || membership.permissions.includes("returns.manage");
 
-  const canOpenInventory = sellerNavigationAllows(membership.permissions, ["inventory.view", "inventory.manage"]);
+  const canAdjustStock = sellerNavigationAllows(membership.permissions, ["inventory.manage"]);
   // What the refund does to stock. The mark is set once, so an unticked return
   // has to say where the units can still be added.
   const stockNote = (status: string, resaleable: boolean, itemised: boolean) => {
@@ -73,7 +73,7 @@ export default async function SellerReturnsPage(props: {
     return (
       <span className="u-meta block text-ink-2">
         {t(`returns.${note}`)}
-        {canOpenInventory && (!resaleable || !itemised) && (
+        {canAdjustStock && (!resaleable || !itemised) && (
           <>
             {" "}
             <Link href="/inventory" className="u-focus rounded-nested text-primary-ink underline underline-offset-2">

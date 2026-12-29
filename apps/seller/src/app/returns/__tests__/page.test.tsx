@@ -87,8 +87,9 @@ describe("what happened to the stock", () => {
     expect(html).toMatch(inventoryLink);
   });
 
-  it("offers no inventory link to someone who cannot open it", async () => {
-    mocks.permissions = ["returns.manage"];
+  // Without inventory.manage there is no "Adjust stock" button to send them to.
+  it.each([[["returns.manage"]], [["returns.manage", "inventory.view"]]])("offers no inventory link to someone who cannot adjust stock (%j)", async (permissions) => {
+    mocks.permissions = permissions;
     const html = await row("RECEIVED", false);
     expect(html).toContain("returns.wontRestock");
     expect(html).not.toMatch(inventoryLink);
