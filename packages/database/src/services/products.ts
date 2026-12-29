@@ -1,4 +1,5 @@
 import { db } from "../index";
+import { PUBLIC_CATALOG_SELLER } from "./seller-visibility";
 import { read } from "../resilient-ops";
 import { countSellerUnreadMessages } from "./messaging";
 import { SELLER_RFQ_INBOX_WHERE } from "./rfq";
@@ -358,24 +359,9 @@ function freeTextWhere(term: string): Prisma.ProductWhereInput {
   };
 }
 
-/**
- * The seller states whose products the public catalog may advertise.
- *
- * secure-checkout re-checks exactly this pair before it will accept a line
- * (services/secure-checkout.ts: the seller must be ACTIVE and not soft-deleted),
- * so a product behind a withdrawn seller is visible, indexable and unbuyable —
- * the one combination worse than not listing it at all. Only four models carry
- * `deletedAt` and the client applies no guard of its own, so the predicate has
- * to be written out on every public path; it is defined once here so the rows,
- * the counts that paginate them, and the detail read cannot drift apart.
- *
- * Exported so the storefront home sections reuse this exact predicate rather
- * than restating it. A second copy is how a section starts advertising products
- * behind a withdrawn seller after this one is tightened.
- */
-export const PUBLIC_CATALOG_SELLER: Prisma.SellerProfileRelationFilter = {
-  is: { deletedAt: null, status: "ACTIVE" },
-};
+// The seller half of public visibility lives in ./seller-visibility; a product
+// the storefront will not list must not be reachable any other way either.
+export { PUBLIC_CATALOG_SELLER };
 
 /**
  * Every relation a catalog tile renders, in one place.

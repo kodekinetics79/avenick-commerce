@@ -16,7 +16,7 @@ const post = () =>
   );
 const product = {
   id: "p1", nameEn: "Cable", status: "ACTIVE", isB2BEnabled: true, moq: 1, prices: [], variants: [],
-  inventory: [{ qty: 10, reservedQty: 0 }], seller: { id: "s1", status: "ACTIVE", deletedAt: null },
+  inventory: [{ qty: 10, reservedQty: 0 }], seller: { id: "s1", status: "ACTIVE", deletedAt: null, user: { status: "ACTIVE", deletedAt: null } },
 };
 
 beforeEach(() => vi.clearAllMocks());

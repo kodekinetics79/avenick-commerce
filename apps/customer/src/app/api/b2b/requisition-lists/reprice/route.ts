@@ -1,3 +1,4 @@
+import { TRADING_SELLER_SELECT, isSellerTrading } from "@avenick/database/seller-visibility";
 import { NextResponse } from "next/server";
 import { db } from "@avenick/database";
 import { z } from "zod";
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
       prices: { where: { isActive: true, type: "B2B", currency } },
       variants: { where: { isActive: true }, select: { id: true } },
       inventory: { where: { variantId: null }, select: { qty: true, reservedQty: true } },
-      seller: { select: { id: true, status: true, deletedAt: true } },
+      seller: { select: { id: true, ...TRADING_SELLER_SELECT } },
     },
   });
   const byId = new Map(products.map((product) => [product.id, product]));
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
     const lines = parsed.data.items.map((item) => {
       const quantity = quantities.get(item.productId)!;
       const product = byId.get(item.productId);
-      if (!product || product.status !== "ACTIVE" || !product.isB2BEnabled || product.seller.status !== "ACTIVE" || product.seller.deletedAt) {
+      if (!product || product.status !== "ACTIVE" || !product.isB2BEnabled || !isSellerTrading(product.seller)) {
         throw new Error("A requisition product is no longer available for B2B ordering");
       }
       if (product.variants.length > 0) throw new Error(`Select a variant for "${product.nameEn}" before reordering`);

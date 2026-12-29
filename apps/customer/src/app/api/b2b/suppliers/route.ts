@@ -1,3 +1,4 @@
+import { TRADING_SELLER_WHERE } from "@avenick/database/seller-visibility";
 import { NextResponse } from "next/server";
 import { db } from "@avenick/database";
 import { getServerB2BContext } from "@/lib/b2b-server";
@@ -26,8 +27,7 @@ export async function GET(request: Request) {
 
   const suppliers = await db.sellerProfile.findMany({
     where: {
-      status: "ACTIVE",
-      deletedAt: null,
+      ...TRADING_SELLER_WHERE,
       OR: [
         { businessNameEn: { contains: query, mode: "insensitive" } },
         { businessNameAr: { contains: query, mode: "insensitive" } },

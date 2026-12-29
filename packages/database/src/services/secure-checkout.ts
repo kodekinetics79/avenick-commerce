@@ -1,3 +1,4 @@
+import { TRADING_SELLER_SELECT, isSellerTrading } from "./seller-visibility";
 import type { Currency, PaymentMethod, UserRole } from "@prisma/client";
 import { db } from "../index";
 import { createOrder } from "./orders";
@@ -125,7 +126,7 @@ export async function secureCreateOrder(input: SecureCheckoutInput) {
       isB2CEnabled: true,
       isB2BEnabled: true,
       moq: true,
-      seller: { select: { status: true, deletedAt: true } },
+      seller: { select: TRADING_SELLER_SELECT },
       variants: { select: { id: true, isActive: true } },
     },
   });
@@ -137,7 +138,7 @@ export async function secureCreateOrder(input: SecureCheckoutInput) {
     if (!product || product.status !== "ACTIVE") {
       throw new Error(`Product ${item.productId} is unavailable`);
     }
-    if (product.seller.status !== "ACTIVE" || product.seller.deletedAt) {
+    if (!isSellerTrading(product.seller)) {
       throw new Error(`Seller for "${product.nameEn}" is unavailable`);
     }
     if (input.type === "B2B" && !product.isB2BEnabled) {
