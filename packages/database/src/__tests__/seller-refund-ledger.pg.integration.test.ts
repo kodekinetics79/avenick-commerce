@@ -448,6 +448,19 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     expect(await sales(keeping)).toEqual(kept);
   });
 
+  it("does not restock goods that were refunded before they were received", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller, 2);
+    const returnId = await requestedReturn(order, seller);
+    await setReturnStatus({ returnId, status: "APPROVED", actorId: adminId });
+
+    await confirmRefund(returnId);
+
+    expect(await stockQty(seller)).toBe(38);
+    expect(await db.inventoryMovement.count({ where: { stockId: seller.stockId, type: "IN" } })).toBe(0);
+    expect(await statuses(order, seller)).toEqual({ order: "RETURNED", payment: "REFUNDED", line: "RETURNED" });
+  });
+
   it("closes a shared order when two admins refund both sellers at once", async () => {
     // One admin alone is already serialised by the actor lock.
     const secondAdminId = await user("ADMIN");

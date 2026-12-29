@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { CheckCircle, XCircle, Banknote } from "lucide-react";
 import { Button, Input, Surface, Textarea } from "@avenick/ui";
 import { DecisionNoticeInline } from "@/app/approvals/decision-notice";
@@ -37,6 +38,7 @@ type Mode = "approve" | "reject" | "refund";
  */
 export function ReturnActions({ returnId, returnNumber, status, orderTotal, currency }: Props) {
   const router = useRouter();
+  const t = useTranslations("adminCommerce.returns.actions");
   const [pending, setPending] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
   const [resolution, setResolution] = useState("");
@@ -126,6 +128,7 @@ export function ReturnActions({ returnId, returnNumber, status, orderTotal, curr
                 refund has succeeded. This writes the platform&apos;s record of money already returned; it does not move
                 any.
               </p>
+              {status === "APPROVED" && <p className="u-meta text-warning-ink">{t("notReceived")}</p>}
               <Input
                 autoFocus
                 label={`Refund amount (${currency})`}

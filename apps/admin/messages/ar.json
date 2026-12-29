@@ -1116,6 +1116,9 @@
         "showing": "عرض <n>{shown}</n> من <n>{total}</n> {count, plural, one {طلب إرجاع} two {طلبَي إرجاع} few {طلبات إرجاع} many {طلب إرجاع} other {طلب إرجاع}}{scope}",
         "scope": " حالتها {status}",
         "newest": "الأحدث أولًا، أحدث {count} معروضة"
+      },
+      "actions": {
+        "notReceived": "لم تُستلم البضاعة بعد، لذا فإن تأكيد هذا الاسترداد لن يعيدها إلى المخزون."
       }
     },
     "segments": {

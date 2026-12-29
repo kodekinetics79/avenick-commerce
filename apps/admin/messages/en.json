@@ -1116,6 +1116,9 @@
         "showing": "Showing <n>{shown}</n> of <n>{total}</n> {count, plural, one {return} other {returns}}{scope}",
         "scope": " with status {status}",
         "newest": "Newest first, latest {count} shown"
+      },
+      "actions": {
+        "notReceived": "The goods have not been received, so confirming this refund will not put them back into stock."
       }
     },
     "segments": {

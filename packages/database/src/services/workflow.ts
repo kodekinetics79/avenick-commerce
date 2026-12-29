@@ -112,8 +112,8 @@ export async function getAdminReturns(filters: AdminReturnFilters) {
 }
 
 /**
- * The goods side of a refunded return: put the units back into stock, mark the
- * lines that are now wholly returned, and close the order once every line is.
+ * The goods side of a refunded return: put received units back into stock, mark
+ * the lines that are now wholly returned, and close the order once every line is.
  * A partial return leaves the line and the order as they were.
  */
 async function applyReturnToOrder(
@@ -125,6 +125,8 @@ async function applyReturnToOrder(
     sellerId: string;
     actorId: string;
     items: Array<{ orderItemId: string; quantity: number }>;
+    /** Goods that never arrived must not become sellable stock. */
+    received: boolean;
   },
 ) {
   // Sellers of one order hold different locks, and each must see the other's
@@ -159,14 +161,16 @@ async function applyReturnToOrder(
 
   // An itemised return names the units that came back. A return without lines
   // only says so when it completes the refund of everything the seller sold.
-  const restock = opts.items.length > 0
+  const restock = !opts.received
+    ? []
+    : opts.items.length > 0
     ? opts.items
     : allRefunded
       ? sellerLines.map((line) => ({ orderItemId: line.id, quantity: line.quantity - (returnedQuantity.get(line.id) ?? 0) }))
       : [];
   await restockReturnedUnits(tx, {
     reference: order.orderNumber,
-    notes: `Return ${opts.returnNumber} refunded — goods restocked`,
+    notes: `Return ${opts.returnNumber} refunded — received goods restocked`,
     actorId: opts.actorId,
     units: restock.flatMap(({ orderItemId, quantity }) => {
       const line = sellerLines.find((item) => item.id === orderItemId);
@@ -498,6 +502,7 @@ export async function setReturnStatus(opts: {
         sellerId: target.sellerId,
         actorId: opts.actorId,
         items: target.items,
+        received: target.status === "RECEIVED",
       });
     }
     return ret;
