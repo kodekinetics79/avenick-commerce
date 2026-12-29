@@ -1,4 +1,5 @@
 import { db } from "../index";
+import { verificationBasisWhere } from "./verification-basis";
 
 const BUYER_WORKSPACE_ROLES = new Set(["COMPANY_ADMIN", "COMPANY_BUYER", "COMPANY_APPROVER"]);
 
@@ -156,11 +157,7 @@ export async function getBuyerRFQDealLedger(input: {
                 country: true,
                 city: true,
                 documents: {
-                  where: {
-                    status: "APPROVED",
-                    reviewedAt: { not: null },
-                    OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
-                  },
+                  where: verificationBasisWhere(),
                   orderBy: { reviewedAt: "desc" },
                   take: 1,
                   select: { type: true, reviewedAt: true },

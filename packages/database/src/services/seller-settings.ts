@@ -2,6 +2,7 @@ import { AuditAction, Prisma, type OrderStatus } from "@prisma/client";
 import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { db } from "../index";
 import { requireCurrentSellerActor } from "./checkout-invariants";
+import { documentMissingRequiredExpiry } from "./seller-documents";
 
 // ─── SELLER-EDITABLE PROFILE ─────────────────────────────────────────────────
 //
@@ -429,7 +430,8 @@ export async function loadSellerPerformanceSignals(sellerId: string, now = new D
 
   const approvedTypes = new Set(currentDocuments.filter(
     document => document.status === "APPROVED" && document.reviewedBy !== null && document.reviewedAt !== null
-      && (document.expiryDate === null || document.expiryDate.getTime() > now.getTime()),
+      && (document.expiryDate === null || document.expiryDate.getTime() > now.getTime())
+      && !documentMissingRequiredExpiry(document),
   ).map(document => document.type));
 
   return {

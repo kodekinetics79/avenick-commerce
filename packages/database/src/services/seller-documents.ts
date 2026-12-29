@@ -1,6 +1,7 @@
 import { AuditAction, Prisma, type DocumentStatus, type DocumentType, type SellerStatus } from "@prisma/client";
 import { db } from "../index";
 import { lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
+import { EXPIRY_REQUIRED_DOCUMENT_TYPES } from "./verification-basis";
 
 // ─── SELLER COMPLIANCE DOCUMENTS ─────────────────────────────────────────────
 //
@@ -62,12 +63,8 @@ export function documentTypeExpires(type: DocumentType): boolean {
   return EXPIRING_DOCUMENT_TYPES.includes(type);
 }
 
-/**
- * Types that are no evidence at all without an expiry date: an undated licence
- * would count as current for ever. Other expiring types may be filed undated.
- */
 export function documentExpiryRequired(type: string): boolean {
-  return type === "TRADE_LICENSE";
+  return (EXPIRY_REQUIRED_DOCUMENT_TYPES as readonly string[]).includes(type);
 }
 
 export function documentMissingRequiredExpiry(document: { type: string; expiryDate: Date | null }): boolean {

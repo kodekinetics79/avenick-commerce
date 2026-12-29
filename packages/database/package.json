@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./commerce-governance": "./src/services/commerce-governance.ts",
+    "./verification-basis": "./src/services/verification-basis.ts",
     "./pilot-catalog": "./src/services/pilot-catalog.ts",
     "./testing": "./src/testing/integration-db.ts"
   },

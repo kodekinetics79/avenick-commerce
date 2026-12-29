@@ -2,6 +2,7 @@ import { db } from "../index";
 import { read } from "../resilient-ops";
 import { countSellerUnreadMessages } from "./messaging";
 import { SELLER_RFQ_INBOX_WHERE } from "./rfq";
+import { verificationBasisWhere } from "./verification-basis";
 import type { Prisma, ProductStatus, Currency, PricingType } from "@prisma/client";
 
 export interface ProductListParams {
@@ -901,11 +902,7 @@ export async function getProductBySlug(
           // the most recently reviewed one that has not lapsed. Type and date
           // only: the file, its name and the reviewer never leave this function.
           documents: {
-            where: {
-              status: "APPROVED",
-              reviewedAt: { not: null },
-              OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
-            },
+            where: verificationBasisWhere(),
             orderBy: { reviewedAt: "desc" },
             take: 1,
             select: { type: true, reviewedAt: true },
