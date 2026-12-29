@@ -20,7 +20,16 @@ export function AdjustStock({ stockId, currentQty, reservedQty }: { stockId: str
   const error = state && "error" in state ? t(`errors.${state.error}`) : null;
   if (!open) return <Button variant="link" size="xs" onClick={() => setOpen(true)}>{t("open")}</Button>;
   return (
-    <form action={action} className="min-w-64 space-y-3 p-3">
+    // Not `action={action}`: React resets the fields after a form action, and a
+    // refused "Receive 2" would then be retried as "Set on hand".
+    <form
+      className="min-w-64 space-y-3 p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        React.startTransition(() => action(data));
+      }}
+    >
       <input type="hidden" name="expectedQty" value={currentQty} />
       <div className="grid grid-cols-2 gap-2">
         <label className="u-meta flex flex-col gap-1 text-ink-2">{t("type")}
