@@ -972,7 +972,15 @@
         "deduction": "Refund debt deducted",
         "uncoveredRefund": "Refund not covered by this payout, recorded as a debt",
         "otherDifference": "Other adjustment, not recorded per order",
-        "amount": "Payout amount"
+        "amount": "Payout amount",
+        "pages": "Pages of orders in this payout",
+        "linesNetAll": "Net of all orders in this payout"
+      },
+      "pagination": {
+        "label": "Payout history pages",
+        "previous": "Previous",
+        "next": "Next",
+        "page": "Page {page} of {pages}"
       }
     },
     "support": {
