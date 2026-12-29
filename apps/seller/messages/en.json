@@ -747,19 +747,24 @@
           "unitPrice": "Unit price",
           "vat": "VAT",
           "lineTotal": "Line total",
-          "lineStatus": "Line status"
+          "lineStatus": "Line status",
+          "discount": "Discount"
         },
         "empty": {
           "eyebrow": "Nothing recorded",
           "headline": "This order carries no lines from your account.",
           "body": "You are seeing the order because it did at the time it was opened. Reload to refresh what is recorded."
-        }
+        },
+        "beforeDiscount": "Before discount {amount}"
       },
       "summary": {
         "subtotal": "Subtotal",
         "vat": "VAT",
         "sellerTotal": "Seller total",
-        "dateline": "Summed from your lines above, in the order's own currency · no conversion applied"
+        "dateline": "Summed from your lines above, in the order's own currency · no conversion applied",
+        "subtotalBeforeDiscount": "Subtotal before discount",
+        "discount": "Discount (before VAT)",
+        "discountNotice": "Discounts applied to your items reduce what you are paid."
       },
       "delivery": {
         "heading": "Delivery address",
@@ -925,14 +930,14 @@
       },
       "history": {
         "title": "Payout history",
-        "dateline": "Every payout raised on your account, as recorded · gross and commission are summed from that payout's own lines, net is what the payout pays",
+        "dateline": "Every payout raised on your account, as recorded · sales and commission are summed from that payout's own orders, the payout amount is what the payout pays",
         "deducted": "After {amount} of refund debt was deducted",
         "footer": "{count, plural, one {{n} payout recorded} other {{n} payouts recorded}}",
         "col": {
           "period": "Period",
-          "gross": "Gross",
+          "gross": "Sales after discounts",
           "commission": "Commission",
-          "net": "Net",
+          "net": "Payout amount",
           "status": "Status",
           "reference": "Reference",
           "processed": "Processed"
@@ -943,6 +948,24 @@
           "body": "Payouts are raised by the platform as your delivered orders settle.",
           "action": "Review your orders"
         }
+      },
+      "discountNotice": "Discounts applied to your items reduce what you are paid.",
+      "orders": {
+        "title": "Orders covered by each payout",
+        "dateline": "Your lines only · sales include VAT and are after discounts and any refunds taken off before payment · the discount is shown before VAT, as given when the order was placed, and is already taken off the sales figure · net is sales less commission",
+        "tableTitle": "Orders in the payout for {period}",
+        "col": {
+          "order": "Order",
+          "discount": "Discount already applied",
+          "gross": "Sales incl. VAT",
+          "commission": "Commission",
+          "net": "Net"
+        },
+        "linesNet": "Net of these orders",
+        "deduction": "Refund debt deducted",
+        "uncoveredRefund": "Refund not covered by this payout, recorded as a debt",
+        "otherDifference": "Other adjustment, not recorded per order",
+        "amount": "Payout amount"
       }
     },
     "support": {
