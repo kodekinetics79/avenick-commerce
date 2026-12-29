@@ -420,7 +420,7 @@ export async function getSellerFinancialPosition(sellerId: string) {
   const [payable, receivable] = await Promise.all([
     db.sellerPayout.groupBy({
       by: ["currency"],
-      where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } },
+      where: { sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } },
       _sum: { amount: true }, _count: { _all: true },
     }),
     db.sellerFinancialAdjustment.groupBy({

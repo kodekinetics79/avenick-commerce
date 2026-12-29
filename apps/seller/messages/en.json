@@ -891,7 +891,7 @@
       "dateline": "Payout and adjustment totals, as recorded, each in its own currency · no conversion is applied",
       "pending": {
         "label": "Pending payout",
-        "dateline": "Payouts recorded as pending or processing"
+        "dateline": "Payouts not yet paid: pending, processing or failed and awaiting retry"
       },
       "paid": {
         "label": "Paid out",

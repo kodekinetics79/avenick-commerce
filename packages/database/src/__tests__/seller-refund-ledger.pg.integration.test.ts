@@ -237,3 +237,36 @@ run("seller ledger: receivables are netted from the next payout", () => {
     expect(Number(payout.receivableDeducted)).toBe(0);
   });
 });
+
+run("seller ledger: refunds reach a payout that failed", () => {
+  async function twoOrderPayout() {
+    const seller = await makeSeller();
+    const refundedOrder = await deliveredOrder(seller);
+    await deliveredOrder(seller);
+    const payoutId = await settle(seller);
+    return { seller, refundedOrder, payoutId, original: await payoutAmount(payoutId) };
+  }
+  const setStatus = (payoutId: string, status: "PROCESSING" | "FAILED") =>
+    setPayoutStatus({ payoutId, status, actorId: adminId });
+
+  it("does not pay on retry an amount refunded while the payout was FAILED", async () => {
+    const { seller, refundedOrder, payoutId, original } = await twoOrderPayout();
+    await setStatus(payoutId, "PROCESSING");
+    await setStatus(payoutId, "FAILED");
+    await refundInFull(refundedOrder, seller);
+    expect((await getSellerFinancialPosition(seller.id)).payableAmount).toBeCloseTo(original / 2, 2);
+    await pay(payoutId);
+    expect(await payoutAmount(payoutId)).toBeCloseTo(original / 2, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+
+  it("keeps the refund netted when the payout fails after it and is retried", async () => {
+    const { seller, refundedOrder, payoutId, original } = await twoOrderPayout();
+    await setStatus(payoutId, "PROCESSING");
+    await refundInFull(refundedOrder, seller);
+    await setStatus(payoutId, "FAILED");
+    await pay(payoutId);
+    expect(await payoutAmount(payoutId)).toBeCloseTo(original / 2, 2);
+    expect(await openReceivable(seller.id)).toBe(0);
+  });
+});

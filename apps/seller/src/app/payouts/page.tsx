@@ -107,7 +107,7 @@ export default async function PayoutsPage() {
   type Totals = Record<string, number>;
   const sumBy = (rows: Array<{ currency: string; amount: unknown }>): Totals =>
     rows.reduce<Totals>((acc, r) => ({ ...acc, [r.currency]: (acc[r.currency] ?? 0) + Number(r.amount) }), {});
-  const pendingByCurrency = sumBy(payouts.filter((p) => ["PENDING", "PROCESSING"].includes(p.status)));
+  const pendingByCurrency = sumBy(payouts.filter((p) => ["PENDING", "PROCESSING", "FAILED"].includes(p.status)));
   const paidByCurrency = sumBy(payouts.filter((p) => p.status === "PAID"));
   const receivableByCurrency: Totals = Object.fromEntries(
     receivables.map((r) => [r.currency, Math.abs(Number(r._sum.amount ?? 0))]),
