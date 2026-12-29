@@ -340,6 +340,7 @@ export async function getSupportTicket(id: string) {
     where: { id },
     include: {
       user: { select: { id: true, firstName: true, lastName: true, email: true, role: true } },
+      seller: { select: { businessNameEn: true } },
       replies: {
         orderBy: { createdAt: "asc" },
         select: {

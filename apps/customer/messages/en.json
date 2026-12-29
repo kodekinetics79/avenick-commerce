@@ -1139,5 +1139,13 @@
     "brandsBody": "Already know your preferred manufacturer? Explore the brands in our catalog.",
     "productsBody": "Go straight to the catalog and compare products using the available filters.",
     "sceneLabel": "Connected sourcing"
+  },
+  "supportVisibility": {
+    "formNote": "If you enter an order number, the supplier of that order can see the subject, your messages and the platform team's replies. Your email address and phone number are not shown to them, so leave contact details out of your message. If the order has items from more than one supplier, or you enter no order number, only the platform team sees the ticket.",
+    "supplier": "The supplier of this order can see this ticket and its replies. Your email address and phone number are not shown to them.",
+    "platformOnly": "Only the platform team can see this ticket. No supplier can.",
+    "submittedSupplier": "Ticket submitted. The supplier of this order can see it; your email address and phone number are not shown to them.",
+    "submittedMultiple": "Ticket submitted. This order has items from more than one supplier, so only the platform team can see the ticket.",
+    "submittedPlatform": "Ticket submitted. Only the platform team can see it."
   }
 }

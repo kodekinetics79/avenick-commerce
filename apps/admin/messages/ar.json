@@ -2838,6 +2838,8 @@
     "Seller": "البائع",
     "Reply_to_the_requester": "الرد على صاحب الطلب",
     "Send_reply": "إرسال الرد",
+    "Visible_to_supplier": "مرئية للمورّد {supplier}. يرى المورّد الموضوع والرسائل وردودك، ولا يرى أبداً بريد المشتري أو هاتفه.",
+    "Not_visible_to_any_supplier": "غير مرئية لأي مورّد. لا يقرؤها إلا فريق المنصة ومقدّم الطلب.",
     "Every_transition_is_written_to_the_audit_stream_with_the_acting_administrator": "يُسجّل كل انتقال في سجل التدقيق مع هوية المسؤول المنفّذ.",
     "dateline": "فُتحت {opened} · حُدّثت {updated} UTC · تُسجّل تغييرات الحالة في سجل التدقيق"
   }

@@ -1722,7 +1722,7 @@
       "metaTitle": "Support tickets",
       "eyebrow": "Support",
       "title": "Support tickets",
-      "description": "Every support ticket recorded against your account, most recent first.",
+      "description": "Every support ticket on your account, including buyers' order tickets, most recent first.",
       "dateline": "Read from your own support records · a ticket appears here as soon as it exists",
       "capped": "The {shown} most recent of {total} tickets on this account · counts describe the rows listed here",
       "created": "Support ticket {ticket} created.",
@@ -1737,7 +1737,7 @@
       "listedNote": "Rows shown on this page.",
       "groups": {
         "open": "Waiting on the platform",
-        "openNote": "Open and in-progress tickets you have raised.",
+        "openNote": "Open and in-progress tickets, yours and your buyers'.",
         "settled": "Resolved and closed",
         "settledNote": "Tickets the platform has finished with."
       },
@@ -1757,6 +1757,7 @@
       "emptyHeadline": "No support ticket has been raised for this seller.",
       "emptyBody": "Open a ticket with the platform when an order, payment, listing or compliance issue needs investigation. A staff member with support write access can add replies; every ticket and reply is seller-scoped and audit logged.",
       "latest": "Latest {shown} of {total} messages.",
+      "buyerTicket": "Filed by a buyer about their order. The buyer can read your replies.",
       "conversation": "Support conversation",
       "platform": "Platform",
       "seller": "Seller",

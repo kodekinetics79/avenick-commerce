@@ -2838,6 +2838,8 @@
     "Seller": "Seller",
     "Reply_to_the_requester": "Reply to the requester",
     "Send_reply": "Send reply",
+    "Visible_to_supplier": "Visible to {supplier}. The supplier sees the subject, the messages and your replies, but never a buyer's email or phone.",
+    "Not_visible_to_any_supplier": "Not visible to any supplier. Only the platform team and the requester can read it.",
     "Every_transition_is_written_to_the_audit_stream_with_the_acting_administrator": "Every transition is written to the audit stream with the acting administrator.",
     "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited"
   }
