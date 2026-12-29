@@ -103,15 +103,27 @@ async function sellerInDebt(quantity = 1) {
   return { seller, debt };
 }
 
-async function refund(orderId: string, seller: Seller, quantity?: number) {
+async function requestedReturn(orderId: string, seller: Seller, quantity?: number) {
   const line = await db.orderItem.findFirstOrThrow({ where: { orderId, sellerId: seller.id } });
   const [ret] = await createCustomerReturnRequests({
     userId: buyerId, orderId, reason: "ledger", selections: [{ orderItemId: line.id, quantity: quantity ?? line.quantity }],
   });
-  for (const status of ["APPROVED", "RECEIVED", "REFUNDED"] as const) {
-    await setReturnStatus({ returnId: ret!.id, status, actorId: adminId, ...(status === "REFUNDED" ? { refundReference: `REF-${ret!.id}` } : {}) });
-  }
   return ret!.id;
+}
+
+async function receivedReturn(orderId: string, seller: Seller, quantity?: number) {
+  const returnId = await requestedReturn(orderId, seller, quantity);
+  for (const status of ["APPROVED", "RECEIVED"] as const) await setReturnStatus({ returnId, status, actorId: adminId });
+  return returnId;
+}
+
+const confirmRefund = (returnId: string, actorId = adminId) =>
+  setReturnStatus({ returnId, status: "REFUNDED", actorId, refundReference: `REF-${returnId}` });
+
+async function refund(orderId: string, seller: Seller, quantity?: number) {
+  const returnId = await receivedReturn(orderId, seller, quantity);
+  await confirmRefund(returnId);
+  return returnId;
 }
 
 const refundInFull = (orderId: string, seller: Seller) => refund(orderId, seller);
@@ -434,6 +446,24 @@ run("seller ledger: a refunded return reaches stock, the order and the sales fig
     expect((await statuses(order, keeping)).line).toBe("DELIVERED");
     expect(await sales(returning)).toEqual({ dashboard: 0, traffic: 0 });
     expect(await sales(keeping)).toEqual(kept);
+  });
+
+  it("closes a shared order when two admins refund both sellers at once", async () => {
+    // One admin alone is already serialised by the actor lock.
+    const secondAdminId = await user("ADMIN");
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const [first, second] = [await makeSeller(), await makeSeller()];
+      const order = await paidOrder([{ seller: first, quantity: 1 }, { seller: second, quantity: 1 }]);
+      await advance(order, first, "DELIVERED");
+      await advance(order, second, "DELIVERED");
+      const returns: string[] = [];
+      for (const seller of [first, second]) returns.push(await receivedReturn(order, seller));
+
+      await Promise.all(returns.map((id, index) => confirmRefund(id, index ? secondAdminId : adminId)));
+
+      expect(await statuses(order, first)).toEqual({ order: "RETURNED", payment: "REFUNDED", line: "RETURNED" });
+      expect(await db.orderStatusHistory.count({ where: { orderId: order, status: "RETURNED" } })).toBe(1);
+    }
   });
 
   it("takes an unitemized partial refund off sales without restocking", async () => {

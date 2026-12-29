@@ -127,6 +127,9 @@ async function applyReturnToOrder(
     items: Array<{ orderItemId: string; quantity: number }>;
   },
 ) {
+  // Sellers of one order hold different locks, and each must see the other's
+  // RETURNED lines. Not FOR UPDATE: the refund insert already holds the FK lock.
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`order-return:${opts.orderId}`}))`);
   const order = await tx.order.findUniqueOrThrow({
     where: { id: opts.orderId },
     select: {
