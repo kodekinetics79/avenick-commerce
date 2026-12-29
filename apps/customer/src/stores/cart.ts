@@ -99,6 +99,13 @@ export const replaceCartCommercialSelection = (existing: CartItem, selected: Omi
   id: existing.id,
 });
 
+/**
+ * Counts adds since this page loaded, so the header can tell "something was put
+ * in the cart" from a quantity stepper moving the same total. Kept outside the
+ * persisted store: it is not part of the basket.
+ */
+export const useCartAddSignal = create<{ count: number }>(() => ({ count: 0 }));
+
 export const useCartStore = create<CartStore>()(
   persist(
     (set, get) => ({
@@ -110,6 +117,7 @@ export const useCartStore = create<CartStore>()(
       addItem: (item) => {
         const channel = item.channel ?? "B2C";
         const key = `${channel}-${item.productId}-${item.variantId ?? ""}`;
+        useCartAddSignal.setState((state) => ({ count: state.count + 1 }));
         set((state) => {
           const existing = state.items.find(
             (i) => `${i.channel ?? "B2C"}-${i.productId}-${i.variantId ?? ""}` === key,

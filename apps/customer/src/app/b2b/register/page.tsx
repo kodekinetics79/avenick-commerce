@@ -22,6 +22,7 @@ import {
   INDUSTRY_VALUES,
   LANGUAGE_VALUES,
   RegisterBusinessSchema,
+  TERMS_VERSION,
 } from "@avenick/types";
 import { checkIdentifier, describeIdentifier } from "@avenick/utils/gcc-identifiers";
 import { claimableDomainOf } from "@avenick/utils";
@@ -35,6 +36,8 @@ import {
   type SurfaceTone,
 } from "@avenick/ui";
 import { MainLayout } from "@/components/layout/main-layout";
+import { termsCopy } from "@/components/legal/consent-copy";
+import { TermsAcceptance } from "@/components/legal/terms-acceptance";
 import { ValidatedPasswordField } from "@/components/auth/password-field";
 import { identityCopy, toIdentityLocale } from "@/app/auth/identity-copy";
 import {
@@ -165,6 +168,11 @@ async function registerBusinessAction(
   // line on an Arabic page that is not in Arabic.
   const t: B2BT = b2bT((await cookies()).get("AVENICK_LOCALE")?.value);
 
+  if (formData.get("acceptTerms") !== "on") {
+    const message = termsCopy((await cookies()).get("AVENICK_LOCALE")?.value).error;
+    return { error: message, fieldErrors: { acceptTerms: message } };
+  }
+
   const value = (key: string) => String(formData.get(key) ?? "").trim();
   const payload = {
     companyNameEn: value("companyNameEn"),
@@ -182,6 +190,7 @@ async function registerBusinessAction(
     // Never trimmed: a password's leading/trailing space is part of it.
     password: String(formData.get("password") ?? ""),
     language: value("language"),
+    acceptTerms: true,
   };
 
   const store = await headers();
@@ -305,6 +314,11 @@ async function registerBusinessForCurrentUserAction(
   if (owner.companyMember) redirect("/b2b/register");
   if (owner.companyJoinRequest) return { error: t("register.existing.error.joinPending") };
 
+  if (formData.get("acceptTerms") !== "on") {
+    const message = termsCopy((await cookies()).get("AVENICK_LOCALE")?.value).error;
+    return { error: message, fieldErrors: { acceptTerms: message } };
+  }
+
   const value = (key: string) => String(formData.get(key) ?? "").trim();
   const parsed = CompanyRegistrationSchema.safeParse({
     companyNameEn: value("companyNameEn"),
@@ -404,6 +418,10 @@ async function registerBusinessForCurrentUserAction(
           members: { create: { userId, role: "COMPANY_ADMIN" } },
         },
         include: { members: { select: { id: true }, take: 1 } },
+      });
+      await tx.user.update({
+        where: { id: userId },
+        data: { termsVersion: TERMS_VERSION, termsAcceptedAt: new Date() },
       });
       await tx.auditLog.createMany({
         data: [
@@ -1001,6 +1019,9 @@ export default async function B2BRegisterPage(props: {
                 </div>
 
                 <div>
+                  <div className="mb-4">
+                    <TermsAcceptance locale={locale} />
+                  </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <Button type="submit" variant="primary">
                       {t(userId ? "register.existing.submit" : "register.submit")}

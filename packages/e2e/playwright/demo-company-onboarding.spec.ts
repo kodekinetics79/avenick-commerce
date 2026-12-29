@@ -1,10 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./lib/login";
+import { isLocalTarget } from "../targets.mjs";
 
 const ADMIN = "http://localhost:13102";
 const CUSTOMER = "http://localhost:13100";
 
 test("admin creates a buyer company and its owner completes the profile", async ({ browser }) => {
+  expect(process.env.E2E_ALLOW_CERTIFICATION_WRITES, "Refusing a write journey without E2E_ALLOW_CERTIFICATION_WRITES=1").toBe("1");
+  expect(
+    (["customer", "admin"] as const).every((portal) => isLocalTarget(portal)),
+    "Write journeys are restricted to disposable loopback environments",
+  ).toBe(true);
+  const database = new URL(process.env.DATABASE_URL || "postgresql://invalid");
+  expect(["localhost", "127.0.0.1", "[::1]"]).toContain(database.hostname);
   const password = process.env.E2E_SEED_PASSWORD!;
   expect(password, "E2E_SEED_PASSWORD is required").toBeTruthy();
   const stamp = Date.now();
@@ -32,6 +40,7 @@ test("admin creates a buyer company and its owner completes the profile", async 
   await owner.goto(inviteUrl);
   await owner.locator("#invite-password").fill(password);
   await owner.locator("#invite-confirm").fill(password);
+  await owner.getByRole("checkbox", { name: /Terms of Service/ }).check();
   await owner.locator('form:has(#invite-password) button[type="submit"]').click();
   await owner.locator("#main-content").getByRole("link", { name: "Sign in" }).click();
   await owner.waitForURL(/\/login/);

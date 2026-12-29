@@ -67,7 +67,7 @@ export function DataTable<TData>({
                       >
                         {flexRender(header.column.columnDef.header, header.getContext())}
                         {header.column.getCanSort() && (
-                          <span className="text-muted-foreground/50">
+                          <span className="text-muted-foreground">
                             {header.column.getIsSorted() === "asc" ? (
                               <ChevronUp className="h-3 w-3" />
                             ) : header.column.getIsSorted() === "desc" ? (

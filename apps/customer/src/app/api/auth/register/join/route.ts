@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { CompanyStatus, db } from "@avenick/database";
-import { RegisterJoinSchema } from "@avenick/types";
+import { RegisterJoinSchema, TERMS_VERSION } from "@avenick/types";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { domainMatchesCompany, emailDomainOf } from "@avenick/utils";
@@ -245,6 +245,8 @@ export async function POST(req: NextRequest) {
           role: "CONSUMER",
           status: "PENDING",
           language,
+          termsVersion: TERMS_VERSION,
+          termsAcceptedAt: new Date(),
         },
         select: { id: true },
       });

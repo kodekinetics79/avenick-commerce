@@ -13,6 +13,7 @@ import {
 } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
+import { OVERRIDE, requireLocalDatabase } from "../scripts/host-gate.mjs";
 
 const prisma = new PrismaClient();
 const HASH = (password: string) => bcrypt.hash(password, 12);
@@ -41,20 +42,11 @@ if (SEED_PASSWORD_WAS_GENERATED && process.env.CI === "true") {
 const SEED_PASSWORD = process.env.SEED_PASSWORD?.trim() || randomBytes(18).toString("base64url");
 
 function assertSafeDatabase() {
-  const override = process.env.ALLOW_DESTRUCTIVE_SEED === "1";
-  const dbUrl = process.env.DATABASE_URL ?? "";
-  const directUrl = process.env.DIRECT_URL ?? "";
-  const targets = `${dbUrl} ${directUrl}`.toLowerCase();
-  const looksLikeProd =
-    targets.includes("neon.tech") &&
-    !targets.includes("localhost") &&
-    !targets.includes("127.0.0.1");
+  requireLocalDatabase("db:seed");
 
-  if ((process.env.NODE_ENV === "production" || looksLikeProd) && !override) {
-    console.error(
-      "\nRefusing to reset developer identities against a managed database.\n" +
-        "Set ALLOW_DESTRUCTIVE_SEED=1 only for the dedicated development database.\n",
-    );
+  // A tunnel can make a production database look local.
+  if (process.env.NODE_ENV === "production" && process.env[OVERRIDE] !== "1") {
+    console.error(`\nBLOCKED  refusing to reset developer identities with NODE_ENV=production.\n`);
     process.exit(1);
   }
 }

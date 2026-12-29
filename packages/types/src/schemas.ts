@@ -99,6 +99,15 @@ export const LoginSchema = z.object({
     .max(128, { message: "Password must be at most 128 characters" }),
 });
 
+/**
+ * The version of the Terms of Service and Privacy Policy a new account accepts.
+ * Stored on User.termsVersion. Change it when either document changes materially.
+ */
+export const TERMS_VERSION = "2026-12-28";
+
+/** A literal `true`: a missing, false or stringly value is a refusal. */
+const acceptTerms = z.literal(true, { error: "You must accept the Terms and Privacy Policy" });
+
 export const RegisterConsumerSchema = z.object({
   firstName: z.string().min(2).max(50),
   lastName: z.string().min(2).max(50),
@@ -111,6 +120,7 @@ export const RegisterConsumerSchema = z.object({
     .regex(/[A-Z]/, "Must contain uppercase letter")
     .regex(/[0-9]/, "Must contain a number"),
   language: z.enum(LANGUAGE_VALUES).default("AR"),
+  acceptTerms,
 });
 
 /**
@@ -151,6 +161,7 @@ export const RegisterJoinSchema = z.object({
   requestedRole: z.enum(["COMPANY_BUYER", "COMPANY_APPROVER"]).default("COMPANY_BUYER"),
   department: optionalText(z.string().max(60)),
   language: z.enum(LANGUAGE_VALUES).default("AR"),
+  acceptTerms,
 });
 
 export const RegisterBusinessSchema = z.object({
@@ -179,6 +190,7 @@ export const RegisterBusinessSchema = z.object({
     .regex(/[A-Z]/, "Password must contain an uppercase letter")
     .regex(/[0-9]/, "Password must contain a number"),
   language: z.enum(LANGUAGE_VALUES).default("AR"),
+  acceptTerms,
 });
 
 /**

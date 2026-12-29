@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { TERMS_VERSION } from "@avenick/types/schemas";
 
 const mocks = vi.hoisted(() => ({ register: vi.fn(), hash: vi.fn(), rate: vi.fn(), info: vi.fn(), error: vi.fn() }));
 vi.mock("@avenick/database", () => ({
@@ -50,6 +51,9 @@ describe("Task 2 registration HTTP boundary", () => {
     expect(input).not.toHaveProperty("password");
     expect(input).not.toHaveProperty("role");
     expect(input).not.toHaveProperty("status");
+    // The accepted version is the server's constant, never the applicant's.
+    expect(TERMS_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(input.termsVersion).toBe(TERMS_VERSION);
   });
 
   it.each(["email", "phone"])("keeps %s collisions indistinguishable from a fresh application", async (field) => {

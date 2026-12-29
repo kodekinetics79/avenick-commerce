@@ -4,9 +4,6 @@ import { auth } from "@/lib/auth-instance";
 import {
   assertGenericCheckoutHasNoPurchaseOrder,
   secureCreateOrder,
-  ShippingZoneUnavailableError,
-  ShippingZoneAmbiguousError,
-  ShippingRateUnavailableError,
   finalizeInternalOrderPayment,
   db,
 } from "@avenick/database";
@@ -24,6 +21,7 @@ import { log } from "@avenick/observability";
 import { z } from "zod";
 import type { PaymentMethod, Currency, OrderStatus } from "@avenick/database";
 import { personalOrderScope } from "@/lib/order-access";
+import { isCommerceRefusal } from "@/lib/commerce-refusals";
 
 const CurrencySchema = z.enum(["AED", "SAR", "QAR", "KWD", "OMR", "BHD", "USD"]);
 const PaymentMethodSchema = z.enum(["MADA", "APPLE_PAY", "CREDIT_CARD", "BANK_TRANSFER", "STC_PAY", "MOCK"]);
@@ -230,13 +228,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: orderResponse(order) });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Failed to create order";
-    const isBusinessError = e instanceof ShippingZoneUnavailableError
-      || e instanceof ShippingZoneAmbiguousError
-      || e instanceof ShippingRateUnavailableError
-      || /price|stock|unavailable|at least one item|account|company|purchase order|B2B|B2C|permitted|coupon|promotion|quantity|payment|idempotency|select a product variant/i.test(message);
-    if (!isBusinessError) log.error("orders.create failed", e, { path: "/api/orders" });
-    return NextResponse.json({ success: false, error: message }, { status: isBusinessError ? 409 : 500 });
+    if (isCommerceRefusal(e)) return NextResponse.json({ success: false, error: e.message }, { status: 409 });
+    log.error("orders.create failed", e, { path: "/api/orders" });
+    return NextResponse.json({ success: false, error: "Failed to create order" }, { status: 500 });
   }
 }
 

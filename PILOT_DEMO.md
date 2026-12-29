@@ -101,3 +101,5 @@ curl -fsS https://avenick-admin.onrender.com/api/ready
 
 Run `pnpm --filter @avenick/database db:seed` only against the dedicated pilot
 database. The seed intentionally resets demo transactions to a known state.
+Against a database that is not local, `db:seed` and `db:import-pilot --apply`
+refuse unless `I_KNOW_THIS_HITS_PRODUCTION=1` is set.

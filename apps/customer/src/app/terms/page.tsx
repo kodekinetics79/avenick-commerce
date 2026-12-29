@@ -41,14 +41,14 @@ function buildSections(legalEmail: string | null): PolicySection[] {
     titleAr: "١. قبول الشروط والأحكام",
     contentEn: (
       <>
-        <p>By registering for, accessing, or using the {name} trading platform, you agree to be bound by these Terms of Service. These terms constitute a legally binding agreement between you (and your company, if registering as a business entity) and {name}.</p>
-        <p>If you do not agree with any part of these terms, you must not access the platform or use our services.</p>
+        <p>These Terms of Service set out the conditions for holding an account on the {name} trading platform and trading through it. Where you accept them when registering, they form an agreement between you (and your company, if registering as a business entity) and {name}.</p>
+        <p>If you do not agree with any part of these terms, do not register for an account or place orders.</p>
       </>
     ),
     contentAr: (
       <>
-        <p>من خلال التسجيل أو الوصول أو استخدام منصة {name} للتجارة، فإنكم توافقون على الالتزام بشروط الخدمة هذه. تشكل هذه الشروط اتفاقية ملزمة قانونياً بينكم (وبين شركتكم، في حال التسجيل ككيان تجاري) وبين المنصة.</p>
-        <p>إذا كنتم لا توافقون على أي جزء من هذه الشروط، فيجب عليكم عدم الدخول إلى المنصة أو استخدام خدماتنا.</p>
+        <p>تحدد شروط الخدمة هذه شروط امتلاك حساب في منصة {name} للتجارة والتعامل من خلالها. وعند قبولكم لها أثناء التسجيل، تكون اتفاقية بينكم (وبين شركتكم، في حال التسجيل ككيان تجاري) وبين {name}.</p>
+        <p>إذا كنتم لا توافقون على أي جزء من هذه الشروط، فلا تسجلوا حساباً ولا تقدموا طلبات.</p>
       </>
     ),
   },
@@ -58,13 +58,13 @@ function buildSections(legalEmail: string | null): PolicySection[] {
     titleAr: "٢. التسجيل وأدوار الحسابات",
     contentEn: (
       <>
-        <p>To access the B2B portal, businesses must submit a valid Commercial Registration (CR) and VAT certificate. You represent that all details provided are accurate and authorize {name} to conduct KYC checks.</p>
+        <p>To register a business, you must give its Commercial Registration (CR) number. A VAT registration number is optional. You represent that all details provided are accurate and authorize {name} to conduct KYC checks.</p>
         <p>Companies can invite team members and delegate specific roles: Company Admin, Company Buyer, and Company Approver. The company assumes full liability for all purchase orders approved and payments committed by their invited users.</p>
       </>
     ),
     contentAr: (
       <>
-        <p>للوصول إلى بوابة الشركات (B2B)، يجب على المنشآت تقديم سجل تجاري ساري المفعول (CR) وشهادة ضريبة القيمة المضافة. وتتعهدون بأن جميع البيانات المقدمة دقيقة وتفوضون {name} لإجراء عمليات التحقق من الهوية (KYC).</p>
+        <p>لتسجيل منشأة، يجب تقديم رقم سجلها التجاري (CR). أما رقم التسجيل في ضريبة القيمة المضافة فاختياري. وتتعهدون بأن جميع البيانات المقدمة دقيقة وتفوضون {name} لإجراء عمليات التحقق من الهوية (KYC).</p>
         <p>يمكن للشركات دعوة أعضاء الفريق وتفويض أدوار محددة لهم: مدير الشركة، المشتري، والمفوّض بالاعتماد. وتتحمل الشركة المسؤولية القانونية الكاملة عن جميع أوامر الشراء التي تمت الموافقة عليها والمدفوعات الملتزم بها من قبل مستخدميها المدعوين.</p>
       </>
     ),
@@ -93,13 +93,25 @@ function buildSections(legalEmail: string | null): PolicySection[] {
     contentEn: (
       <>
         <p>When you submit a Request for Quotation (RFQ), it is recorded and may be assigned to one supplier. {name} does not guarantee that an RFQ is distributed to multiple suppliers or that a quote will be returned. Any validity period or commercial terms stated by the supplier must be confirmed before ordering.</p>
-        <p>Accepting a quotation records your decision and closes the RFQ. It does not currently create an order or Purchase Order (PO), notify the supplier, or carry the quoted price into a later PO. Buyers must confirm with the supplier and raise a PO separately; catalogue pricing is revalidated at that stage.</p>
+        <p>What accepting a quotation does depends on the request:</p>
+        <ul className="list-disc ps-5 space-y-1 mt-2">
+          <li><strong>Company request with invited suppliers:</strong> accepting a supplier&apos;s quotation creates a Purchase Order (PO) at the quoted prices and notifies the supplier. The PO may still need approval or placement.</li>
+          <li><strong>Personal request with an invited supplier:</strong> the acceptance is recorded and the supplier is notified; no order or PO is created.</li>
+          <li><strong>Request with no invited supplier:</strong> accepting records your decision and closes the request; no order or PO is created and the supplier is not notified.</li>
+        </ul>
+        <p>Where no PO is created, arrange the order with the supplier separately; catalogue prices are rechecked when it is placed.</p>
       </>
     ),
     contentAr: (
       <>
         <p>عند إرسال طلب عرض أسعار (RFQ)، يتم تسجيله وقد يُسنَد إلى مورد واحد. ولا تضمن {name} توزيع الطلب على عدة موردين أو ورود عرض أسعار. ويجب تأكيد أي مدة صلاحية أو شروط تجارية يذكرها المورد قبل تقديم الطلب.</p>
-        <p>يسجل قبول عرض السعر قرارك ويغلق طلب العرض، لكنه لا ينشئ حالياً طلباً أو أمر شراء (PO)، ولا يرسل إشعاراً إلى المورد، ولا ينقل السعر المعروض إلى أمر شراء لاحق. يجب على المشتري التأكيد مع المورد وإنشاء أمر شراء بشكل منفصل، حيث يُعاد التحقق من أسعار الكتالوج في تلك المرحلة.</p>
+        <p>يعتمد أثر قبول عرض السعر على نوع الطلب:</p>
+        <ul className="list-disc ps-5 space-y-1 mt-2">
+          <li><strong>طلب شركة مع موردين مدعوين:</strong> عند قبول عرض أحد الموردين تنشئ المنصة أمر شراء (PO) بالأسعار المعروضة وتُشعر المورد. وقد يظل أمر الشراء بحاجة إلى اعتماد أو إصدار.</li>
+          <li><strong>طلب شخصي مع مورد مدعو:</strong> يُسجَّل القبول ويُشعَر المورد، ولا يُنشأ طلب ولا أمر شراء.</li>
+          <li><strong>طلب دون مورد مدعو:</strong> يسجل القبول قرارك ويغلق الطلب، ولا يُنشأ طلب ولا أمر شراء ولا يُشعَر المورد.</li>
+        </ul>
+        <p>وفي الحالات التي لا يُنشأ فيها أمر شراء، رتّبوا الطلب مع المورد بشكل منفصل، ويُعاد التحقق من أسعار الكتالوج عند تقديمه.</p>
       </>
     ),
   },

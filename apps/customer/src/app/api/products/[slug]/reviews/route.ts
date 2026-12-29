@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth-instance";
+import { hasDurableCustomerSession } from "@/lib/durable-session";
 import {
   db,
   createProductReview,
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
   try {
     const session = await auth();
     const userId = session?.user?.id as string | undefined;
-    if (!userId)
+    if (!userId || !(await hasDurableCustomerSession(session)))
       return NextResponse.json(
         { success: false, error: "Please sign in to write a review." },
         { status: 401 },

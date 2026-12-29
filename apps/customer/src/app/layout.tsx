@@ -2,8 +2,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { NextIntlClientProvider } from "next-intl";
-import { getMessages, getTranslations } from "next-intl/server";
-import { cookies } from "next/headers";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { AuthProvider } from "@/components/auth-provider";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { AmbientField, EnvironmentFlags, RevealRoot } from "@avenick/ui";
@@ -97,8 +96,8 @@ export const viewport: Viewport = {
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const cookieStore = await cookies();
-  const locale = cookieStore.get("AVENICK_LOCALE")?.value ?? "en";
+  // Resolved (and restricted to "en" | "ar") by i18n/request.ts, the one reader of the cookie.
+  const locale = await getLocale();
   const messages = await getMessages();
   const dir = locale === "ar" ? "rtl" : "ltr";
   // The site's name, address and logo as structured data, on every page. Only

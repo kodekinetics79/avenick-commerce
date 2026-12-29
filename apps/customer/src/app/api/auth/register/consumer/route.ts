@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@avenick/database";
 import bcrypt from "bcryptjs";
-import { RegisterConsumerSchema } from "@avenick/types";
+import { RegisterConsumerSchema, TERMS_VERSION } from "@avenick/types";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { sendAlreadyRegisteredNotice } from "@/lib/email";
@@ -70,6 +70,8 @@ export async function POST(req: NextRequest) {
           role: "CONSUMER",
           status: "ACTIVE",
           language: language === "AR" ? "AR" : "EN",
+          termsVersion: TERMS_VERSION,
+          termsAcceptedAt: new Date(),
         },
       });
     } catch (e) {

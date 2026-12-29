@@ -69,7 +69,7 @@ const post = (body: Record<string, unknown>) =>
   POST(
     new NextRequest("http://localhost/api/auth/invite/redeem", {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify({ acceptTerms: true, ...body }),
     }),
   );
 

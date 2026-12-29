@@ -6,8 +6,9 @@ import Image from "next/image";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Info, ShoppingCart, TicketPercent } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSession } from "next-auth/react";
-import { Button, Dateline, EmptyState, Eyebrow, Input, Skeleton, StatusPill, Surface } from "@avenick/ui";
+import { Button, Dateline, EmptyState, Eyebrow, IconSwap, Input, Skeleton, StatusPill, Surface } from "@avenick/ui";
 import { cn, formatCurrency } from "@avenick/utils";
+import { privacyNoticeCopy } from "@/components/legal/consent-copy";
 import { cartItemsForChannel, cartQuantityChangeHref, useCartStore, type CartItem } from "@/stores/cart";
 import { summarizeCartCommercial } from "@/lib/cart-commercial";
 import { COMMERCE_OWNER_KEY } from "@/lib/commerce-storage-scope";
@@ -57,6 +58,12 @@ interface OrderResult {
   idempotent: boolean;
   paymentMethod: string;
 }
+
+/** Shown beside the submit button, where the details are actually handed over. */
+const PRIVACY_NOTICE = {
+  en: { text: "We use the details in this order as described in our", link: "Privacy Policy" },
+  ar: { text: "نستخدم البيانات الواردة في هذا الطلب على النحو الموضّح في", link: "سياسة الخصوصية" },
+};
 
 /**
  * The three steps a buyer walks, in order. "success" is an outcome, not a
@@ -862,7 +869,8 @@ function OwnedCheckoutForm({ coverage, mockPaymentsEnabled, ownerId }: CheckoutF
                         : "bg-surface-1 text-ink-3 shadow-elev-1",
                   )}
                 >
-                  {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                  {/* The tick is not mirrored: a check mark reads the same way in Arabic. */}
+                  <IconSwap swapped={done} from={i + 1} fromInstant to={<Check className="h-3.5 w-3.5" />} />
                 </span>
                 <span className={cn("u-ui truncate", active ? "font-medium text-ink-1" : done ? "text-ink-2" : "text-ink-3")}>
                   {c(s.key, s.fallback)}
@@ -1231,7 +1239,15 @@ function OwnedCheckoutForm({ coverage, mockPaymentsEnabled, ownerId }: CheckoutF
                   </Surface>
                 )}
 
-                <div className="mt-5 flex gap-3">
+                <p className="u-meta mt-5 text-ink-2">
+                  {PRIVACY_NOTICE[locale].text}{" "}
+                  <Link href="/privacy" target="_blank" className="u-focus rounded-nested font-medium text-primary-ink underline">
+                    {PRIVACY_NOTICE[locale].link}
+                    <span className="sr-only"> {privacyNoticeCopy(locale).newTab}</span>
+                  </Link>
+                </p>
+
+                <div className="mt-3 flex gap-3">
                   <Button variant="outline" size="lg" onClick={() => setStep("payment")}>{c("checkout.back", "Back")}</Button>
                   {/* The one primary control on the page, and the only one on
                       the money path that writes an order. Disabled only while

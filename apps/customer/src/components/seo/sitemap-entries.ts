@@ -47,6 +47,7 @@ export const SITEMAP_STATIC_PATHS = [
   "/terms",
   "/privacy",
   "/cookies",
+  "/accessibility",
 ] as const;
 
 export interface SitemapSources {

@@ -27,8 +27,8 @@ if [[ -z "${KEY}" || -z "${TARGET_URL}" ]]; then
   exit 2
 fi
 if [[ "${RESTORE_CONFIRM:-}" != "yes" ]]; then
-  echo "[restore] REFUSING: set RESTORE_CONFIRM=yes to confirm a destructive restore into:" >&2
-  echo "          ${TARGET_URL}" >&2
+  # The URL is not echoed: it carries the database password, and the operator has just typed it.
+  echo "[restore] REFUSING: set RESTORE_CONFIRM=yes to confirm a destructive restore into the target you passed." >&2
   exit 3
 fi
 if [[ -z "${S3_BUCKET:-}" || -z "${S3_ENDPOINT:-}" || -z "${S3_ACCESS_KEY:-}" || -z "${S3_SECRET_KEY:-}" ]]; then

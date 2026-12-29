@@ -1,3 +1,4 @@
+import { isCommerceRefusal } from "@/lib/commerce-refusals";
 import type { PlaceOrderRequest } from "@avenick/contracts";
 import type { PaymentMethod } from "@avenick/database";
 import {
@@ -81,18 +82,14 @@ function isExternal(method: PaymentMethod): method is ExternalPaymentMethod {
  * function, and a rule that answered differently depending on which client
  * called would be a second definition of what "the stock moved" means.
  *
- * A message that matches is the endpoint WORKING — a stale basket, a withdrawn
+ * A listed refusal is the endpoint WORKING — a stale basket, a withdrawn
  * seller, a spent coupon — and is answered 409 with the reason. Anything else
  * is unexpected and is rethrown, so the wrapper logs it with its stack and
  * tells the client nothing but the requestId.
  */
-const BUSINESS_REFUSAL =
-  /price|stock|unavailable|at least one item|account|company|purchase order|B2B|B2C|permitted|coupon|promotion|quantity|payment|idempotency/i;
-
 function asContractError(error: unknown): never {
   if (error instanceof V1Error) throw error;
-  const message = error instanceof Error ? error.message : "";
-  if (message && BUSINESS_REFUSAL.test(message)) throw conflict(message);
+  if (isCommerceRefusal(error)) throw conflict(error.message);
   throw error;
 }
 

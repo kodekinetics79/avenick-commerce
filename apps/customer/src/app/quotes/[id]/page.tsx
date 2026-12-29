@@ -34,7 +34,7 @@ export default async function PersonalRfqDetailPage(props: { params: Promise<{ i
   const decisionPending = rfq.status === "QUOTED" || rfq.status === "NEGOTIATING";
   const canDecide = decisionPending && [rfq.awardByAt, rfq.expiresAt].every((date) => !date || date.getTime() > now);
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
       <Link href="/quotes" className="text-sm font-medium text-primary-ink hover:underline">{c.back}</Link>
       <div className="mt-8 flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -112,6 +112,6 @@ export default async function PersonalRfqDetailPage(props: { params: Promise<{ i
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }

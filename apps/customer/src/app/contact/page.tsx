@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { MainLayout } from "@/components/layout/main-layout";
 import { PolicyShell, type PolicySection } from "@/components/legal/policy-shell";
-import { companyHeadquarters, formatAddress, gccOffices, gccTradingEntity } from "@/lib/company";
+import { companyHeadquarters, companyRegistration, formatAddress, gccOffices, gccTradingEntity } from "@/lib/company";
 import { platformContacts, platformName } from "@avenick/utils/portal-config";
 import { canonicalFor } from "@/lib/page-metadata";
 
@@ -38,6 +38,26 @@ export default async function ContactPage() {
   const hq = companyHeadquarters();
   const gcc = gccTradingEntity();
   const offices = gccOffices();
+  const { crNumber, vatNumber } = companyRegistration();
+
+  const registration = (ar: boolean) =>
+    crNumber || vatNumber ? (
+      <p>
+        {crNumber ? (
+          <>
+            <strong className="text-ink-1">{ar ? "السجل التجاري" : "Commercial registration"}</strong>{" "}
+            <span dir="ltr">{crNumber}</span>
+            <br />
+          </>
+        ) : null}
+        {vatNumber ? (
+          <>
+            <strong className="text-ink-1">{ar ? "الرقم الضريبي" : "VAT registration"}</strong>{" "}
+            <span dir="ltr">{vatNumber}</span>
+          </>
+        ) : null}
+      </p>
+    ) : null;
 
   /* Offices are a list of places, so they are marked up as one. A <ul> is what
      a screen reader announces with a count — "list, 3 items" — where three
@@ -77,8 +97,8 @@ export default async function ContactPage() {
           </p>
           {support ? <p>You can also write to {mail(support)}.</p> : null}
           <p>
-            For a question about a specific order, open the order first — the ticket is then attached
-            to it and support can see what you are looking at.
+            For a question about a specific order, enter its order reference in the ticket. When the
+            reference matches one of your orders, a supplier on that order can also see the ticket.
           </p>
         </>
       ),
@@ -89,7 +109,8 @@ export default async function ContactPage() {
           </p>
           {support ? <p>ويمكنك أيضًا المراسلة على {mail(support)}.</p> : null}
           <p>
-            وللسؤال عن طلب بعينه، افتح الطلب أولًا لتُربط التذكرة به ويرى فريق الدعم ما تنظر إليه.
+            وللسؤال عن طلب بعينه، اكتب رقم مرجع الطلب في التذكرة. وعندما يطابق المرجع أحد طلباتك،
+            يمكن لأحد مورّدي ذلك الطلب الاطلاع على التذكرة أيضًا.
           </p>
         </>
       ),
@@ -120,17 +141,14 @@ export default async function ContactPage() {
           ) : (
             // Deliberate. The operator has confirmed a GCC entity exists, but its
             // registered name has not been supplied, and a company name on a
-            // contract page is the least survivable thing to guess. Saying so is
-            // better than an empty corner or an invented line.
+            // contract page is the least survivable thing to guess. No page or
+            // order confirmation names it either, so none is said to.
             <p>
-              The registered trading entity for GCC orders is named on your order confirmation and in
-              the {" "}
-              <Link href="/terms" className="u-focus rounded-nested font-medium text-primary-ink hover:underline">
-                terms of service
-              </Link>
-              .
+              This site does not yet show the registered name of the trading entity for GCC orders.
+              Ask through {supportLink} if you need it before ordering.
             </p>
           )}
+          {registration(false)}
         </>
       ),
       contentAr: (
@@ -154,13 +172,11 @@ export default async function ContactPage() {
             </p>
           ) : (
             <p>
-              يُذكر الكيان التجاري المسجَّل لطلبات الخليج في تأكيد طلبك وفي{" "}
-              <Link href="/terms" className="u-focus rounded-nested font-medium text-primary-ink hover:underline">
-                شروط الخدمة
-              </Link>
-              .
+              لا يعرض هذا الموقع بعد الاسم المسجَّل للكيان التجاري لطلبات الخليج. إذا احتجتم إليه قبل
+              الطلب فاستفسروا عبر {supportLink}.
             </p>
           )}
+          {registration(true)}
         </>
       ),
     },

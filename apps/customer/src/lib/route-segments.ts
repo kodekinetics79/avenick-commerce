@@ -34,6 +34,7 @@ export const KNOWN_TOP_LEVEL_SEGMENTS: readonly string[] = [
   // Route directories under src/app.
   ".well-known",
   "about",
+  "accessibility",
   "account",
   "api",
   "auth",

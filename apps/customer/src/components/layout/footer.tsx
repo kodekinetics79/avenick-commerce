@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Mail, ArrowRight, LifeBuoy, FileText } from "lucide-react";
 import { BrandLockup, Button, Divider, Eyebrow, FieldWell } from "@avenick/ui";
 import { platformContacts, platformName } from "@avenick/utils/portal-config";
 import { SELLER_REGISTER_URL } from "@/lib/portal-urls";
+import { companyRegistration } from "@/lib/company";
+import { CookieSettingsButton } from "@/components/legal/cookie-consent";
 
 type FooterLink = { label: string; href: string; external?: boolean };
 
@@ -19,6 +21,8 @@ export function Footer() {
   const brand = platformName();
   const { support } = platformContacts();
   const t = useTranslations("footer");
+  const isAr = useLocale() === "ar";
+  const { crNumber, vatNumber } = companyRegistration();
 
   /*
    * Every entry below is a DISTINCT destination, and every label now comes out
@@ -204,8 +208,12 @@ export function Footer() {
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-5 sm:flex-row">
         {/* The year is passed as a STRING on purpose. Handed a number, ICU
             formats it for the locale and 2026 renders as "2,026". */}
-        <p className="u-meta text-ink-3">{t("rights", { year: String(year), brand })}</p>
-        <nav aria-label={t("legal")} className="flex gap-2">
+        <div className="u-meta flex flex-col items-center gap-1 text-ink-3 sm:items-start">
+          <p>{t("rights", { year: String(year), brand })}</p>
+          {crNumber && <p>{t("crNumber", { number: crNumber })}</p>}
+          {vatNumber && <p>{t("vatNumber", { number: vatNumber })}</p>}
+        </div>
+        <nav aria-label={t("legal")} className="flex flex-wrap justify-center gap-2 sm:justify-end">
           <Link href="/privacy" className={FOOTER_LINK}>
             {t("privacy")}
           </Link>
@@ -215,6 +223,13 @@ export function Footer() {
           <Link href="/cookies" className={FOOTER_LINK}>
             {t("cookies")}
           </Link>
+          <Link href="/returns-policy" className={FOOTER_LINK}>
+            {t("returnsPolicy")}
+          </Link>
+          <Link href="/accessibility" className={FOOTER_LINK}>
+            {t("accessibility")}
+          </Link>
+          <CookieSettingsButton isAr={isAr} className={FOOTER_LINK} />
         </nav>
       </div>
     </footer>

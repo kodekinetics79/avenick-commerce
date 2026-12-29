@@ -41,6 +41,7 @@ const base = {
   email: "someone@example.test",
   password: "Password1",
   language: "EN",
+  acceptTerms: true,
 };
 
 const post = (body: Record<string, unknown>) =>

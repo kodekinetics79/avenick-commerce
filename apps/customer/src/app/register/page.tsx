@@ -7,6 +7,8 @@ import { useLocale } from "next-intl";
 import { ArrowLeft, Building2, ChevronRight, User } from "lucide-react";
 import { Divider, Input, Button } from "@avenick/ui";
 import { PasswordInput } from "@/components/auth/password-field";
+import { termsCopy } from "@/components/legal/consent-copy";
+import { TermsAcceptance } from "@/components/legal/terms-acceptance";
 import { AuthShell, FormErrorSlot } from "../auth/auth-shell";
 import { identityCopy, toIdentityLocale } from "../auth/identity-copy";
 import { platformName } from "@avenick/utils/portal-config";
@@ -40,6 +42,8 @@ export default function RegisterPage() {
   const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [termsError, setTermsError] = useState("");
   /*
    * The other way out of this page. A buyer sent here from checkout who turns
    * out to HAVE an account presses "Sign in" in the footer, and that link has to
@@ -70,6 +74,10 @@ export default function RegisterPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!accepted) {
+      setTermsError(termsCopy(locale).error);
+      return;
+    }
     setLoading(true);
     setError("");
     // THE FAILED STATE IS A DESIGNED STATE. The fetch and the res.json() had no
@@ -81,7 +89,7 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register/consumer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, acceptTerms: accepted }),
       });
       const data = await res.json();
       if (data.success) {
@@ -259,6 +267,16 @@ export default function RegisterPage() {
               hint={t.phoneHint}
               value={form.phone}
               onChange={(e) => set("phone", e.target.value)}
+            />
+
+            <TermsAcceptance
+              locale={locale}
+              checked={accepted}
+              onCheckedChange={(value) => {
+                setAccepted(value);
+                setTermsError("");
+              }}
+              error={termsError}
             />
 
             <FormErrorSlot message={error} />

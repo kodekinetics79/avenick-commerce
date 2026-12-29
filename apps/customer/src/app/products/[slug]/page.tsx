@@ -19,6 +19,7 @@ import {
   Dateline,
   Divider,
   Eyebrow,
+  IconSwap,
   PriceStack,
   Skeleton,
   SkeletonImageFrame,
@@ -772,11 +773,11 @@ export default function ProductPage({
                       }
                     >
                       {/* An icon-only control never carries meaning in the glyph
-                          alone: the accessible name is on the button above, and the
-                          filled state is one class rather than a second icon. */}
-                      <Heart
-                        className={`h-5 w-5 ${wishlisted ? "fill-current text-danger-ink" : ""}`}
-                        aria-hidden="true"
+                          alone: the accessible name is on the button above. */}
+                      <IconSwap
+                        swapped={wishlisted}
+                        from={<Heart className="h-5 w-5" />}
+                        to={<Heart className="h-5 w-5 fill-current text-danger-ink" />}
                       />
                     </Button>
                   )}

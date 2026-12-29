@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Send } from "lucide-react";
 import { Button, Surface, Textarea } from "@avenick/ui";
 import { cn } from "@avenick/utils";
+import { PrivacyNotice } from "@/components/legal/privacy-notice";
 import { createReturnRequest, type ReturnActionState } from "./actions";
 import {
   IDENTITY_CONTROL_CLASS,
@@ -151,6 +152,8 @@ export function ReturnForm({ locale, orders }: { locale: IdentityLocale; orders:
           </p>
         )}
       </div>
+
+      <PrivacyNotice locale={locale} />
 
       <Button type="submit" disabled={!hydrated} loading={pending}>
         {pending ? (

@@ -90,6 +90,8 @@ export interface SellerRegistrationInput {
   phone?: string;
   language: Language;
   passwordHash: string;
+  /** The Terms version the applicant accepted on their own behalf. */
+  termsVersion: string;
 }
 
 export interface SellerRegistrationResult {
@@ -163,6 +165,8 @@ export async function registerSeller(input: SellerRegistrationInput): Promise<Se
           role: "SELLER_OWNER",
           status: "ACTIVE",
           language: input.language,
+          termsVersion: input.termsVersion,
+          termsAcceptedAt: new Date(),
         },
         select: { id: true },
       });
@@ -236,7 +240,7 @@ export async function registerSeller(input: SellerRegistrationInput): Promise<Se
 //      hiding it from them would only produce a confusing failure.
 
 /** What an administrator may set that a self-registering applicant may not. */
-export interface AdminSellerCreationInput extends Omit<SellerRegistrationInput, "passwordHash"> {
+export interface AdminSellerCreationInput extends Omit<SellerRegistrationInput, "passwordHash" | "termsVersion"> {
   /**
    * Null only for an emailed setup invitation. A null-password identity cannot
    * authenticate through credentials; createSellerAccount refuses it unless a

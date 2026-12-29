@@ -56,6 +56,7 @@ export * from "./hijri-date";
 export * from "./price-stack";
 export * from "./quantity-ladder";
 export * from "./availability-dot";
+export * from "./icon-swap";
 export * from "./facet-rail";
 
 /* ── Layers & chrome ────────────────────────────────────────────────────── */

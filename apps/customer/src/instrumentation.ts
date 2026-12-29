@@ -12,6 +12,9 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { assertProductionSecretIsNotPlaceholder } = await import("@avenick/auth/app-secret");
+    assertProductionSecretIsNotPlaceholder();
+
     const { initObservability } = await import("@avenick/observability/instrumentation");
     initObservability({ serviceName: process.env.OTEL_SERVICE_NAME ?? "avenick-customer" });
 

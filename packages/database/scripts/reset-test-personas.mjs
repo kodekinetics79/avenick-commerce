@@ -21,10 +21,12 @@
  *
  *   TEST_PERSONA_PASSWORD='<choose one>' node packages/database/scripts/reset-test-personas.mjs apply
  *
- * `status` (the default) lists the accounts and changes nothing.
+ * `status` (the default) lists the accounts and changes nothing. `apply` against
+ * a database that is not local also needs I_KNOW_THIS_HITS_PRODUCTION=1.
  */
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { requireLocalDatabase } from "./host-gate.mjs";
 
 const TEST_DOMAIN = "@avenick.test";
 
@@ -40,6 +42,8 @@ const PERSONAS = [
 ];
 
 const mode = process.argv[2] ?? "status";
+// `status` only reads. `apply` sets one shared password, a super admin included.
+if (mode === "apply") requireLocalDatabase("reset-test-personas apply");
 const db = new PrismaClient();
 
 // Belt and braces: the constant is checked, not assumed, so an edit that

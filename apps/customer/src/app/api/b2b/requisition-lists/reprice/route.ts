@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
 import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
+import { log } from "@avenick/observability";
+import { isCommerceRefusal } from "@/lib/commerce-refusals";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +71,8 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ success: true, data: { currency, lines } });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : "Unable to reprice requisition" }, { status: 409 });
+    if (isCommerceRefusal(error)) return NextResponse.json({ success: false, error: error.message }, { status: 409 });
+    log.error("requisition reprice failed", error, { path: "/api/b2b/requisition-lists/reprice" });
+    return NextResponse.json({ success: false, error: "Unable to reprice requisition" }, { status: 500 });
   }
 }

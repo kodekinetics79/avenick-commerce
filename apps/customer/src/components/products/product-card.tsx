@@ -10,6 +10,7 @@ import {
   Button,
   CommitLabel,
   Eyebrow,
+  IconSwap,
   ImageFrame,
   PriceStack,
   QuantityLadder,
@@ -674,7 +675,11 @@ export function ProductCard({
         aria-label={wishlisted ? tc("wishlistRemove", { name }) : tc("wishlistAdd", { name })}
         aria-pressed={wishlisted}
       >
-        <Heart className={`h-4 w-4 ${wishlisted ? "fill-current" : ""}`} aria-hidden="true" />
+        <IconSwap
+          swapped={wishlisted}
+          from={<Heart className="h-4 w-4" />}
+          to={<Heart className="h-4 w-4 fill-current" />}
+        />
       </button>
 
       {/* THE LADDER SITS OUTSIDE THE ANCHOR. A <table> inside a link is valid

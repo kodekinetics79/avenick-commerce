@@ -82,6 +82,7 @@ const USER = {
   status: "ACTIVE",
   deletedAt: null as Date | null,
   sessionsValidAfter: null as Date | null,
+  phoneVerified: new Date("2026-09-01T00:00:00.000Z") as Date | null,
 };
 
 function requestPost(body: unknown) {
@@ -308,14 +309,15 @@ describe("verifying a code", () => {
     });
   });
 
-  it("marks the number verified, because answering the code proved it", async () => {
+  it("refuses an account whose phone number was never verified", async () => {
     mocks.findUniqueChallenge.mockResolvedValue(challengeRow());
-    mocks.findUniqueUser.mockResolvedValue({ ...USER });
-    await VERIFY(verifyPost(body()));
-    expect(mocks.updateManyUser).toHaveBeenCalledWith({
-      where: { id: "usr_1", phoneVerified: null },
-      data: { phoneVerified: expect.any(Date) },
-    });
+    mocks.findUniqueUser.mockResolvedValue({ ...USER, phoneVerified: null });
+    const response = await VERIFY(verifyPost(body()));
+    expect(response.status).toBe(401);
+    expect((await errorOf(response)).message).toBe("That code is not valid. Request a new one.");
+    expect(mocks.createToken).not.toHaveBeenCalled();
+    expect(mocks.updateManyUser).not.toHaveBeenCalled();
+    expect(mocks.findUniqueUser.mock.calls[0]![0].select.phoneVerified).toBe(true);
   });
 
   it.each([

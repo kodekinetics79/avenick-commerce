@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@avenick/database";
 import bcrypt from "bcryptjs";
-import { RegisterBusinessSchema } from "@avenick/types";
+import { RegisterBusinessSchema, TERMS_VERSION } from "@avenick/types";
 // Subpath, not the barrel: the table is 550 lines and this route is the only
 // thing that needs it.
 import { checkIdentifier, describeIdentifier } from "@avenick/utils/gcc-identifiers";
@@ -37,6 +37,7 @@ const FIELD_LABELS: Record<string, string> = {
   phone: "Phone number",
   password: "Password",
   language: "Preferred language",
+  acceptTerms: "Terms and Privacy Policy",
 };
 
 function labelFor(field: string) {
@@ -240,6 +241,8 @@ export async function POST(req: NextRequest) {
           role: "CONSUMER",
           status: "ACTIVE",
           language,
+          termsVersion: TERMS_VERSION,
+          termsAcceptedAt: new Date(),
         },
       });
 

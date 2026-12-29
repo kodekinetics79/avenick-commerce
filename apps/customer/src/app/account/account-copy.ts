@@ -80,6 +80,12 @@ interface AccountDictionary {
       readonly submitting: string;
     };
   };
+  readonly dataRights: {
+    readonly title: string;
+    readonly download: string;
+    readonly requestDeletion: string;
+    readonly deletionNote: string;
+  };
   readonly status: {
     readonly eyebrow: string;
     readonly title: string;
@@ -207,6 +213,12 @@ const EN: AccountDictionary = {
       submitting: "Submitting…",
     },
   },
+  dataRights: {
+    title: "Your data",
+    download: "Download my data",
+    requestDeletion: "Request account deletion",
+    deletionNote: "Deleting an account is not automatic: an administrator carries it out after you ask through support.",
+  },
   status: {
     eyebrow: "System",
     title: "System status",
@@ -320,6 +332,12 @@ const AR: AccountDictionary = {
       submit: "إرسال طلب الإرجاع",
       submitting: "جارٍ الإرسال…",
     },
+  },
+  dataRights: {
+    title: "بياناتك",
+    download: "تنزيل بياناتي",
+    requestDeletion: "طلب حذف الحساب",
+    deletionNote: "حذف الحساب ليس تلقائياً: ينفّذه أحد المسؤولين بعد أن تطلبه عبر الدعم.",
   },
   status: {
     eyebrow: "النظام",
