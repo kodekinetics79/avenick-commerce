@@ -8,6 +8,7 @@ import { verificationBasisWhere } from "./verification-basis";
 import { Prisma, type ProductStatus, type Currency, type PricingType } from "@prisma/client";
 import { sellerOrderStatus } from "./seller-order-projections";
 import { SOLD_ORDER_SQL } from "./order-sales";
+import { getSellerPendingPayouts } from "./seller-receivables";
 
 export interface ProductListParams {
   page?: number;
@@ -1008,7 +1009,7 @@ export async function getSellerDashboard(sellerId: string) {
     lowStockItems,
     issueCount,
     pendingCompliance,
-    pendingPayout,
+    pendingPayoutByCurrency,
     activeListings,
     recentOrders,
     unreadMessages,
@@ -1024,7 +1025,7 @@ export async function getSellerDashboard(sellerId: string) {
     ),
     db.productIssue.count({ where: { product: { sellerId, deletedAt: null }, resolvedAt: null } }),
     db.sellerDocument.count({ where: { sellerId, status: "PENDING_REVIEW" } }),
-    db.sellerPayout.groupBy({ by: ["currency"], where: { sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } }, _sum: { amount: true }, orderBy: { currency: "asc" } }),
+    getSellerPendingPayouts(sellerId),
     db.product.count({ where: { sellerId, status: "ACTIVE", deletedAt: null } }),
     db.order.findMany({
       where: { items: { some: { sellerId } } },
@@ -1067,7 +1068,6 @@ export async function getSellerDashboard(sellerId: string) {
       WHERE rr."sellerId" = ${sellerId} AND r.status = 'COMPLETED' AND ${soldThisMonth}
     ) AS sales
     GROUP BY currency ORDER BY currency`;
-  const pendingPayoutByCurrency = pendingPayout.map(row => ({ currency: row.currency, amount: row._sum.amount ?? 0 }));
 
   return {
     todayOrderCount,

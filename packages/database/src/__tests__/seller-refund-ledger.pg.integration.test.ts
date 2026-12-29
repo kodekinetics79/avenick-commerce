@@ -10,6 +10,7 @@ import { createCustomerReturnRequests } from "../services/customer-returns";
 import { getFinanceOverview, getSellerFinancialPosition, getVatSummary, setPayoutStatus } from "../services/finance";
 import { applyCheckoutPaymentEvent, finalizeInternalOrderPayment } from "../services/payments";
 import { getSellerDashboard } from "../services/products";
+import { getSellerReportTotals } from "../services/seller-reports";
 import { secureCreateOrder } from "../services/secure-checkout";
 import { advanceSellerOrderItems } from "../services/seller-fulfillment";
 import { loadSellerPerformanceSignals } from "../services/seller-settings";
@@ -680,6 +681,33 @@ run("seller ledger: a refund debt is taken off a payout that already exists", ()
     const payoutId = await settle(seller);
     return { seller, paidOrderId, payoutId, unit: paidAmount / paidUnits };
   }
+
+  const shownAsPending = async (seller: Seller) => ({
+    dashboard: Number((await getSellerDashboard(seller.id)).pendingPayoutAmount),
+    reports: Number((await getSellerReportTotals(seller.id)).pendingPayoutByCurrency[0]?.amount ?? 0),
+  });
+  const both = (amount: number) => ({ dashboard: expect.closeTo(amount, 2), reports: expect.closeTo(amount, 2) });
+
+  it("shows the seller as pending only what will reach them, before and after the transfer starts", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await refundInFull(paidOrderId, seller);
+    expect(await shownAsPending(seller)).toEqual(both(unit));
+    await move(payoutId, "PROCESSING");
+    expect(await shownAsPending(seller)).toEqual(both(unit));
+  });
+
+  it("shows nothing pending, never a negative figure, when the debt is larger than what waits", async () => {
+    const { seller, paidOrderId } = await paidThenWaiting(2, 1);
+    await refundInFull(paidOrderId, seller);
+    expect(await shownAsPending(seller)).toEqual(both(0));
+  });
+
+  it("still shows a transfer already under way in full, because it is sent in full", async () => {
+    const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);
+    await move(payoutId, "PROCESSING");
+    await refundInFull(paidOrderId, seller);
+    expect(await shownAsPending(seller)).toEqual(both(2 * unit));
+  });
 
   it("takes it off a PENDING payout before the transfer starts, and only once", async () => {
     const { seller, paidOrderId, payoutId, unit } = await paidThenWaiting(1, 2);

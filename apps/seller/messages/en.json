@@ -2261,7 +2261,7 @@
         },
         "pendingPayout": {
           "label": "Pending payout",
-          "note": "Payouts recorded and not yet settled."
+          "note": "Payouts not yet paid, less refunds you still owe back."
         },
         "activeListings": {
           "label": "Active listings",

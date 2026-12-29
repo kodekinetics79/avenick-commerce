@@ -1,5 +1,6 @@
 import { Prisma, type Currency } from "@prisma/client";
 import { db } from "../index";
+import { getSellerPendingPayouts } from "./seller-receivables";
 
 type CurrencyAmount = { currency: Currency; amount: Prisma.Decimal };
 
@@ -71,7 +72,7 @@ export async function getSellerReportTotals(sellerId: string) {
   // Same order set as SELLER_SALES_LINE_WHERE.
   const salesOrders = Prisma.sql`o.status NOT IN ('CANCELLED', 'PENDING_PAYMENT')
     AND (o."paymentStatus" = 'PAID' OR (o."paymentStatus" = 'REFUNDED' AND o.status = 'RETURNED'))`;
-  const [sales, salesRefunds, salesLineCount, refunds, returnCount, commissions, commissionCount, pendingPayouts, payoutCount, invoiceCount] =
+  const [sales, salesRefunds, salesLineCount, refunds, returnCount, commissions, commissionCount, pendingPayoutByCurrency, payoutCount, invoiceCount] =
     await Promise.all([
       db.$queryRaw<CurrencyAmount[]>`
         SELECT o.currency::text AS currency, SUM(i.total) AS amount
@@ -97,8 +98,7 @@ export async function getSellerReportTotals(sellerId: string) {
       db.returnRequest.count({ where: { sellerId } }),
       db.commission.groupBy({ by: ["currency"], where: { sellerId }, _sum: { amount: true } }),
       db.commission.count({ where: { sellerId } }),
-      // FAILED is still owed: it is retried.
-      db.sellerPayout.groupBy({ by: ["currency"], where: { sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } }, _sum: { amount: true } }),
+      getSellerPendingPayouts(sellerId),
       db.sellerPayout.count({ where: { sellerId } }),
       db.taxInvoice.count({ where: { sellerId } }),
     ]);
@@ -119,7 +119,7 @@ export async function getSellerReportTotals(sellerId: string) {
     returnCount,
     commissionByCurrency: summed(commissions),
     commissionCount,
-    pendingPayoutByCurrency: summed(pendingPayouts),
+    pendingPayoutByCurrency,
     payoutCount,
     invoiceCount,
   };

@@ -1,4 +1,5 @@
 import { Prisma, type Currency } from "@prisma/client";
+import { db } from "../index";
 
 /**
  * An order whose money is already committed to the seller: it sits on one of
@@ -63,4 +64,32 @@ export async function deductReceivablesFromPayout(
     });
   }
   return deducted;
+}
+
+/**
+ * What is still to be sent to the seller, per currency. A transfer under way is
+ * sent as it stands; a payout not yet started loses the open committed debt first.
+ */
+export async function getSellerPendingPayouts(sellerId: string) {
+  const [payouts, debts] = await Promise.all([
+    db.sellerPayout.groupBy({
+      by: ["currency", "status"],
+      // FAILED is still owed: it is retried.
+      where: { sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } },
+      _sum: { amount: true },
+    }),
+    db.sellerFinancialAdjustment.groupBy({ by: ["currency"], where: committedReceivableWhere(sellerId), _sum: { amount: true } }),
+  ]);
+  const zero = new Prisma.Decimal(0);
+  return [...new Set(payouts.map((row) => row.currency))].sort((a, b) => a.localeCompare(b)).map((currency) => {
+    let sending = zero;
+    let waiting = zero;
+    for (const row of payouts.filter((payout) => payout.currency === currency)) {
+      const amount = row._sum.amount ?? zero;
+      if (row.status === "PROCESSING") sending = sending.plus(amount);
+      else waiting = waiting.plus(amount);
+    }
+    const owed = (debts.find((debt) => debt.currency === currency)?._sum.amount ?? zero).abs();
+    return { currency, amount: sending.plus(Prisma.Decimal.max(waiting.minus(owed), zero)) };
+  });
 }
