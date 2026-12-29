@@ -1000,14 +1000,16 @@
         "warehouse": "Warehouse",
         "onHand": "On hand",
         "reserved": "Reserved",
-        "available": "Available"
+        "available": "Available",
+        "refunded": "Refunded",
+        "net": "Net"
       },
       "export": "Export CSV",
       "open": "Open register",
       "rows": "{count, plural, one {{n} row} other {{n} rows}}",
       "empty": "No report data is available yet.",
       "emptyBody": "Reports appear when this seller has order, stock or finance records.",
-      "exportNote": "Each download holds at most the newest 1000 rows; the totals above cover every record. Amounts retain their recorded currency.",
+      "exportNote": "Each download holds at most the newest {limit} rows; the totals above cover every record. Amounts retain their recorded currency.",
       "rowsCapped": "Newest {shown} of {total} rows"
     },
     "toFulfil": {

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
-import { SELLER_SALES_LINE_WHERE, db, getSellerReportTotals } from "@avenick/database";
+import { SELLER_SALES_LINE_WHERE, db, getSellerRefundedByLine, getSellerReportTotals } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency } from "@avenick/utils";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { CellGrid, Dateline, EmptyState, PageHeader, Stat, Surface } from "@avenick/ui";
@@ -39,8 +39,9 @@ export default async function ReportsPage() {
   const canReturns = can("returns.view", "returns.manage");
   // Every figure comes from getSellerReportTotals, which covers all rows. The
   // two row lists exist only for the downloads, which are capped and say so.
-  const [totals, lines, inventory, inventoryCount] = await Promise.all([
+  const [totals, refunded, lines, inventory, inventoryCount] = await Promise.all([
     getSellerReportTotals(seller.id),
+    getSellerRefundedByLine(seller.id),
     db.orderItem.findMany({
       where: SELLER_SALES_LINE_WHERE(seller.id),
       orderBy: { createdAt: "desc" },
@@ -58,9 +59,13 @@ export default async function ReportsPage() {
 
   const perCurrency = (rows: Array<{ currency: string; amount: unknown }>) =>
     rows.map((row) => money(Number(row.amount), row.currency)).join(" · ") || "—";
+  // Total is before refunds; Net adds up to the sales figure above.
   const salesCsv = downloadData([
-    [t("columns.order"), t("columns.date"), t("columns.sku"), t("columns.product"), t("columns.buyer"), t("columns.quantity"), t("columns.currency"), t("columns.total")],
-    ...lines.map((line) => [line.order.orderNumber, line.order.createdAt.toISOString(), line.sku, line.nameEn, line.order.company?.nameEn ?? `${line.order.user.firstName} ${line.order.user.lastName}`.trim(), line.quantity, line.order.currency, Number(line.total).toFixed(2)]),
+    [t("columns.order"), t("columns.date"), t("columns.sku"), t("columns.product"), t("columns.buyer"), t("columns.quantity"), t("columns.currency"), t("columns.total"), t("columns.refunded"), t("columns.net")],
+    ...lines.map((line) => {
+      const back = Number(refunded.get(line.id) ?? 0);
+      return [line.order.orderNumber, line.order.createdAt.toISOString(), line.sku, line.nameEn, line.order.company?.nameEn ?? `${line.order.user.firstName} ${line.order.user.lastName}`.trim(), line.quantity, line.order.currency, Number(line.total).toFixed(2), back.toFixed(2), (Number(line.total) - back).toFixed(2)];
+    }),
   ]);
   const inventoryCsv = downloadData([
     [t("columns.sku"), t("columns.product"), t("columns.warehouse"), t("columns.onHand"), t("columns.reserved"), t("columns.available")],
@@ -107,7 +112,7 @@ export default async function ReportsPage() {
             })}
           </Surface>
         )}
-        <Dateline><FileSpreadsheet className="inline h-3.5 w-3.5" aria-hidden="true" /> {t("exportNote")}</Dateline>
+        <Dateline><FileSpreadsheet className="inline h-3.5 w-3.5" aria-hidden="true" /> {t("exportNote", { limit: String(EXPORT_LIMIT) })}</Dateline>
       </div>
     </SellerLayout>
   );

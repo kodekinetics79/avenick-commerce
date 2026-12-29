@@ -14,6 +14,55 @@ export const SELLER_SALES_LINE_WHERE = (sellerId: string): Prisma.OrderItemWhere
 });
 
 /**
+ * What completed refunds took off each of this seller's order lines. A refund is
+ * split by value over the lines its return lists, or over all the seller's lines
+ * on the order when it lists none (legacy rows), to the cent, so the lines add up
+ * to the refunds exactly.
+ */
+export async function getSellerRefundedByLine(sellerId: string) {
+  const refunds = await db.refund.findMany({
+    where: { status: "COMPLETED", returnRequest: { sellerId } },
+    select: {
+      amount: true,
+      returnRequest: {
+        select: {
+          items: {
+            where: { orderItem: { status: { not: "CANCELLED" } } },
+            orderBy: { orderItemId: "asc" },
+            select: { orderItemId: true, grossAmount: true },
+          },
+          order: {
+            select: {
+              items: { where: { sellerId, status: { not: "CANCELLED" } }, orderBy: { id: "asc" }, select: { id: true, total: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const refunded = new Map<string, Prisma.Decimal>();
+  const zero = new Prisma.Decimal(0);
+  for (const { amount, returnRequest } of refunds) {
+    const listed = returnRequest!.items.map((item) => ({ id: item.orderItemId, value: item.grossAmount }));
+    const lines = listed.length
+      ? listed
+      : returnRequest!.order.items.map((item) => ({ id: item.id, value: item.total }));
+    const whole = lines.reduce((sum, line) => sum.plus(line.value), zero);
+    if (whole.lte(0)) continue;
+    let seen = zero;
+    let given = zero;
+    for (const line of lines) {
+      seen = seen.plus(line.value);
+      const upTo = amount.times(seen).dividedBy(whole).toDecimalPlaces(2);
+      refunded.set(line.id, (refunded.get(line.id) ?? zero).plus(upTo.minus(given)));
+      given = upTo;
+    }
+  }
+  return refunded;
+}
+
+/**
  * The seller reports' headline figures, computed by the database over every row
  * rather than over the capped lists the page shows. Money is per currency and
  * never added across currencies.

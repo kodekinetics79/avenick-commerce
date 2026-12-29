@@ -54,7 +54,13 @@ function elements(node: React.ReactNode, type: unknown): React.ReactElement<Reco
 const statProps = (page: React.ReactNode, label: string) =>
   elements(page, Stat).find((e) => e.props.label === label)?.props;
 
-async function refunded(f: Fixture, order: Awaited<ReturnType<Fixture["order"]>>, amount: number) {
+/** `listLines: false` is a legacy refund that does not say which lines it was for. */
+async function refunded(
+  f: Fixture,
+  order: Awaited<ReturnType<Fixture["order"]>>,
+  amount: number,
+  { listLines = true } = {},
+) {
   const item = order.items[0]!;
   const ret = await db.returnRequest.create({
     data: {
@@ -64,7 +70,9 @@ async function refunded(f: Fixture, order: Awaited<ReturnType<Fixture["order"]>>
       reason: "Returned",
       status: "REFUNDED",
       refundAmount: amount,
-      items: { create: { orderItemId: item.id, quantity: 1, netAmount: amount, vatAmount: 0, grossAmount: amount } },
+      ...(listLines
+        ? { items: { create: { orderItemId: item.id, quantity: 1, netAmount: amount, vatAmount: 0, grossAmount: amount } } }
+        : {}),
     },
   });
   await db.refund.create({
@@ -128,7 +136,9 @@ run("seller report and dashboard figures", () => {
     const html = render(page);
     expect(html).toContain("Newest 1000 of 1001 rows");
     expect(html).toContain("501 rows");
-  });
+    expect(html).toContain("at most the newest 1000 rows");
+    // Seeds about 3,000 rows; the default 5s is too short when every suite runs at once.
+  }, 30_000);
 
   it("subtracts completed refunds from report and analytics sales", async () => {
     const f = await fixture();
@@ -142,6 +152,53 @@ run("seller report and dashboard figures", () => {
 
     expect(statProps(await ReportsPage(), "Seller-line sales")?.value).toBe("AED 70.00");
     expect(statProps(await AnalyticsPage(), "Total revenue (AED)")?.value).toBe("AED 70.00");
+  });
+
+  it("gives a sales download whose net column adds up to the sales figure", async () => {
+    // Another seller's refunds must not touch this seller's figures.
+    const other = await fixture();
+    await refunded(other, await other.order((await other.product()).id, { total: 400 }), 400);
+
+    const f = await fixture();
+    const p = await f.product();
+    const partly = await f.order(p.id, { total: 100 });
+    await refunded(f, partly, 30);
+    const full = await f.order(p.id, { total: 50, status: "RETURNED", paymentStatus: "REFUNDED", lineStatus: "RETURNED" });
+    await refunded(f, full, 50);
+    const legacy = await f.order(p.id, { total: 100 });
+    const line = legacy.items[0]!;
+    await db.orderItem.create({
+      data: {
+        orderId: legacy.id, sellerId: f.seller.id, productId: p.id, sku: line.sku, nameEn: line.nameEn,
+        nameAr: line.nameAr, quantity: 1, unitPrice: 200, vatAmount: 0, total: 200,
+      },
+    });
+    await refunded(f, legacy, 10, { listLines: false });
+
+    const page = await ReportsPage();
+    expect(statProps(page, "Seller-line sales")?.value).toBe("AED 360.00");
+    expect(statProps(page, "Seller-line sales")?.note).toContain("4");
+
+    const href: string = elements(page, "a").find((a) => a.props.download === "seller-sales.csv")!.props.href;
+    const [header, ...rows] = decodeURIComponent(href.slice(href.indexOf(",") + 1))
+      .split("\n")
+      .map((row) => row.split(","));
+    expect(header!.slice(-3)).toEqual(["Total", "Refunded", "Net"]);
+    expect(rows.map((row) => [row[0], ...row.slice(-3)].join(" ")).sort()).toEqual(
+      [
+        `${partly.orderNumber} 100.00 30.00 70.00`,
+        `${full.orderNumber} 50.00 50.00 0.00`,
+        // 10 split 1:2 over the two lines of the legacy refund's order.
+        ...(await db.orderItem.findMany({ where: { orderId: legacy.id }, orderBy: { id: "asc" } })).map((item) =>
+          Number(item.total) === 100
+            ? `${legacy.orderNumber} 100.00 3.33 96.67`
+            : `${legacy.orderNumber} 200.00 6.67 193.33`,
+        ),
+      ].sort(),
+    );
+    expect(rows.reduce((sum, row) => sum + Number(row.at(-1)), 0).toFixed(2)).toBe("360.00");
+    // Analytics nets the same refunds, including the one that lists no lines.
+    expect(statProps(await AnalyticsPage(), "Total revenue (AED)")?.value).toBe("AED 360.00");
   });
 
   it("shows listing-traffic sales in the currency they were taken in", async () => {

@@ -1,6 +1,6 @@
 import { requireSellerPermission } from "@/lib/auth";
 import { SellerLayout } from "@/components/layout/seller-layout";
-import { LISTING_TRAFFIC_WINDOW_DAYS, db, loadSellerListingTraffic } from "@avenick/database";
+import { LISTING_TRAFFIC_WINDOW_DAYS, db, getSellerRefundedByLine, loadSellerListingTraffic } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
 import {
   CellGrid,
@@ -59,14 +59,11 @@ export default async function AnalyticsPage() {
     include: {
       order: { select: { id: true, createdAt: true, currency: true } },
       product: { select: { nameEn: true, category: { select: { nameEn: true } } } },
-      returnItems: { where: { returnRequest: { refund: { status: "COMPLETED" } } }, select: { grossAmount: true } },
     },
   });
   // Every revenue figure below is net of what was refunded on the line.
-  const allItems = paidItems.map(({ returnItems, total, ...item }) => ({
-    ...item,
-    total: Number(total) - returnItems.reduce((sum, returned) => sum + Number(returned.grossAmount), 0),
-  }));
+  const refunded = await getSellerRefundedByLine(seller.id);
+  const allItems = paidItems.map((item) => ({ ...item, total: Number(item.total) - Number(refunded.get(item.id) ?? 0) }));
 
   // Order lines carry the order's currency, and a GCC seller can sell in more
   // than one. Adding lines across currencies and calling the sum "AED" (what
