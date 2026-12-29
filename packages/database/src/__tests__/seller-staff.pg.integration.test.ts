@@ -116,4 +116,60 @@ run("seller staff management", () => {
     await expect(invite(sellerId, ownerId, email)).resolves.toMatchObject({ userId: first.userId, needsInvitation: false });
     await expect(canAct(first.userId, sellerId)).resolves.toBeTruthy();
   });
+
+  it("deletes a never-accepted account on removal, so the address is free and the old link is dead", async () => {
+    const { sellerId, ownerId } = await company();
+    const email = freshEmail();
+    const invited = await invite(sellerId, ownerId, email);
+
+    await removeSellerStaff({ sellerId, actorId: ownerId, membershipId: invited.membershipId });
+
+    // The emailed link is bound to this user id, which no longer exists.
+    expect(await db.user.findUnique({ where: { id: invited.userId } })).toBeNull();
+    expect(await db.sellerMembership.count({ where: { sellerId } })).toBe(0);
+    await expect(listSellerStaff({ sellerId, actorId: ownerId })).resolves.toEqual([]);
+    await expect(db.auditLog.findFirstOrThrow({ where: { entityType: "SellerMembership", entityId: invited.membershipId, action: "DELETE" } }))
+      .resolves.toMatchObject({ actorId: ownerId, after: { userId: invited.userId, accountDeleted: true } });
+
+    const again = await invite(sellerId, ownerId, email);
+    expect(again).toMatchObject({ needsInvitation: true });
+    expect(again.userId).not.toBe(invited.userId);
+    await removeSellerStaff({ sellerId, actorId: ownerId, membershipId: again.membershipId });
+    // Self-registration creates its own row under the same address.
+    await expect(db.user.create({ data: { email, firstName: "Sara", lastName: "Buyer", role: "CONSUMER", status: "ACTIVE" } }))
+      .resolves.toMatchObject({ role: "CONSUMER" });
+  });
+
+  it.each([
+    ["accepted", async (userId: string) => { await accept(userId); }],
+    ["a pending account that already has a password", async (userId: string) => {
+      await db.user.update({ where: { id: userId }, data: { passwordHash: "set" } });
+    }],
+    ["no longer pending", async (userId: string) => {
+      await db.user.update({ where: { id: userId }, data: { status: "SUSPENDED" } });
+    }],
+    ["also a company member", async (userId: string) => {
+      const firm = await db.company.create({ data: { nameEn: `${stamp}-${(seq += 1)}`, industry: "OTHER", size: "SMALL", country: "SA", city: "Riyadh", status: "ACTIVE" } });
+      await db.companyMember.create({ data: { userId, companyId: firm.id, role: "COMPANY_BUYER" } });
+    }],
+  ])("keeps the account on removal when it is %s", async (_name, change) => {
+    const { sellerId, ownerId } = await company();
+    const member = await invite(sellerId, ownerId, freshEmail());
+    await change(member.userId);
+
+    await removeSellerStaff({ sellerId, actorId: ownerId, membershipId: member.membershipId });
+
+    expect(await db.user.findUnique({ where: { id: member.userId } })).not.toBeNull();
+    expect(await db.sellerMembership.findUniqueOrThrow({ where: { id: member.membershipId } })).toMatchObject({ isActive: false });
+  });
+
+  it("never touches an account that has another role", async () => {
+    const { sellerId, ownerId } = await company();
+    const member = await invite(sellerId, ownerId, freshEmail());
+    await db.user.update({ where: { id: member.userId }, data: { role: "CONSUMER" } });
+
+    await expect(removeSellerStaff({ sellerId, actorId: ownerId, membershipId: member.membershipId }))
+      .rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await db.user.findUnique({ where: { id: member.userId } })).not.toBeNull();
+  });
 });

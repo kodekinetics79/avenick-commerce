@@ -150,7 +150,12 @@ export async function inviteSellerStaff(input: InviteSellerStaffInput): Promise<
   }
 }
 
-/** Deactivate a seat. Takes effect on the person's next request. */
+/**
+ * End a seat. Takes effect on the person's next request. An account that never
+ * accepted its invitation exists only for this seat, so it goes with it: the
+ * address is free to register or be invited again, and the mailed link, which
+ * is bound to the user id, stays dead.
+ */
 export async function removeSellerStaff(input: { sellerId: string; actorId: string; membershipId: string }) {
   const { sellerId, actorId, membershipId } = input;
   const target = await db.sellerMembership.findFirst({ where: { id: membershipId, sellerId }, select: { userId: true } });
@@ -161,15 +166,29 @@ export async function removeSellerStaff(input: { sellerId: string; actorId: stri
       select: { id: true, userId: true, isActive: true },
     });
     if (!membership) throw new SellerStaffError("NOT_FOUND", "That person is not on this team");
+    const audit = (action: AuditAction, after: Prisma.InputJsonObject) =>
+      tx.auditLog.create({
+        data: {
+          actorId, entityType: "SellerMembership", entityId: membership.id, action,
+          before: { isActive: membership.isActive }, after,
+        },
+      });
+    // Every condition is re-checked by the delete itself, so an acceptance that
+    // commits first keeps its account. The membership goes by cascade.
+    const { count: neverAccepted } = await tx.user.deleteMany({
+      where: {
+        id: membership.userId, role: UserRole.SELLER_STAFF, status: UserStatus.PENDING, passwordHash: null,
+        companyMember: { is: null }, companyJoinRequest: { is: null }, sellerProfile: { is: null }, adminProfile: { is: null },
+      },
+    });
+    if (neverAccepted) {
+      await audit(AuditAction.DELETE, { userId: membership.userId, accountDeleted: true });
+      return { userId: membership.userId };
+    }
     await tx.sellerMembership.update({ where: { id: membership.id }, data: { isActive: false } });
     // Ends every session already issued, so nothing waits for a token to expire.
     await tx.user.update({ where: { id: membership.userId }, data: { sessionsValidAfter: new Date() } });
-    await tx.auditLog.create({
-      data: {
-        actorId, entityType: "SellerMembership", entityId: membership.id, action: AuditAction.UPDATE,
-        before: { isActive: membership.isActive }, after: { isActive: false },
-      },
-    });
+    await audit(AuditAction.UPDATE, { isActive: false });
     return { userId: membership.userId };
   });
 }
