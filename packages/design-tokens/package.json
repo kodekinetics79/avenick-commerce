@@ -12,12 +12,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "postcss": "^8.5.23"
+    "postcss": "^8.5.35"
   },
   "devDependencies": {
     "@avenick/config": "workspace:*",
     "@types/node": "^22.10.2",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   }
