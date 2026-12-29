@@ -7,6 +7,19 @@ import { db } from "../client";
 
 const ZERO = new Prisma.Decimal(0);
 
+export const SELLER_PAYOUTS_PER_PAGE = 12;
+
+/** One query takes at most 32,767 bind parameters, so long id lists are read in parts. */
+const IDS_PER_QUERY = 10_000;
+
+async function readInChunks<T>(ids: string[], read: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
+  const rows: T[] = [];
+  for (let start = 0; start < ids.length; start += IDS_PER_QUERY) {
+    for (const row of await read(ids.slice(start, start + IDS_PER_QUERY))) rows.push(row);
+  }
+  return rows;
+}
+
 /**
  * What promotions and coupons took off each of this seller's lines, before VAT.
  * A line with no price trace (older or quote-backed) or no discount is absent.
@@ -14,15 +27,15 @@ const ZERO = new Prisma.Decimal(0);
 export async function getSellerLineDiscounts(sellerId: string, orderIds: string[]) {
   const byLine = new Map<string, Prisma.Decimal>();
   const byOrder = new Map<string, Prisma.Decimal>();
-  const items = await db.orderItem.findMany({
-    where: { sellerId, orderId: { in: orderIds } },
+  const items = await readInChunks(orderIds, (chunk) => db.orderItem.findMany({
+    where: { sellerId, orderId: { in: chunk } },
     select: { id: true, orderId: true },
-  });
+  }));
   const orderOf = new Map(items.map((item) => [item.id, item.orderId]));
-  const traces = await db.orderLinePriceTrace.findMany({
-    where: { orderItemId: { in: [...orderOf.keys()] } },
+  const traces = await readInChunks([...orderOf.keys()], (chunk) => db.orderLinePriceTrace.findMany({
+    where: { orderItemId: { in: chunk } },
     select: { orderItemId: true, promotionDiscount: true, couponDiscount: true },
-  });
+  }));
   for (const trace of traces) {
     const discount = trace.promotionDiscount.add(trace.couponDiscount);
     if (discount.lte(0)) continue;
@@ -34,17 +47,20 @@ export async function getSellerLineDiscounts(sellerId: string, orderIds: string[
 }
 
 /**
- * This seller's payouts, newest first, each with the orders it covers.
+ * One page of this seller's payouts, newest first, each with the orders it
+ * covers. Figures for the whole history are not to be summed from a page.
  *
  * A payout pays `linesNet - receivableDeducted + difference`. The difference is
  * zero unless a refund was larger than what was left on the payout: the lines
  * give up the whole refund, the payout only what it holds, and the rest is
  * booked as a debt (workflow.setReturnStatus).
  */
-export async function getSellerPayoutStatements(sellerId: string) {
+export async function getSellerPayoutStatements(sellerId: string, page = 1) {
   const payouts = await db.sellerPayout.findMany({
     where: { sellerId },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * SELLER_PAYOUTS_PER_PAGE,
+    take: SELLER_PAYOUTS_PER_PAGE,
     select: {
       id: true,
       amount: true,

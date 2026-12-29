@@ -13,6 +13,9 @@ const state = vi.hoisted(() => ({
   locale: "en" as "en" | "ar",
   lineDiscounts: new Map<string, number>(),
   payouts: [] as unknown[],
+  /** Whole-history rows as the groupBy returns them; null means "just the page's payouts". */
+  history: null as null | Array<{ currency: string; status: string; _sum: { amount: number }; _count: { _all: number } }>,
+  requestedPage: vi.fn(),
   granted: ["*"],
   permission: vi.fn(),
 }));
@@ -44,8 +47,16 @@ vi.mock("@avenick/database", () => ({
     byLine: state.lineDiscounts,
     byOrder: new Map(state.lineDiscounts.size ? [["o1", [...state.lineDiscounts.values()].reduce((a, b) => a + b, 0)]] : []),
   }),
-  getSellerPayoutStatements: async () => state.payouts,
+  getSellerPayoutStatements: async (_sellerId: string, page: number) => {
+    state.requestedPage(page);
+    return state.payouts;
+  },
+  SELLER_PAYOUTS_PER_PAGE: 12,
   db: {
+    sellerPayout: {
+      groupBy: async () => state.history ?? (state.payouts as Array<{ currency: string; status: string; amount: number }>)
+        .map((p) => ({ currency: p.currency, status: p.status, _sum: { amount: p.amount }, _count: { _all: 1 } })),
+    },
     sellerFinancialAdjustment: { groupBy: async () => [] },
     order: {
       findFirst: async () => ({
@@ -68,13 +79,16 @@ beforeEach(() => {
   state.locale = "en";
   state.lineDiscounts = new Map();
   state.payouts = [];
+  state.history = null;
+  state.requestedPage.mockClear();
   state.granted = ["*"];
 });
 afterEach(() => vi.unstubAllGlobals());
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const order = async () => text(renderToStaticMarkup(await OrderDetail({ params: Promise.resolve({ id: "o1" }) })));
-const payouts = async () => renderToStaticMarkup(await Payouts());
+const payouts = async (page?: string) =>
+  renderToStaticMarkup(await Payouts({ searchParams: Promise.resolve(page === undefined ? {} : { page }) }));
 
 it("shows the price before discount, the discount and the seller's discount total", async () => {
   state.lineDiscounts = new Map([["l1", 20]]);
@@ -154,4 +168,42 @@ it("renders both screens in Arabic", async () => {
   const page = text(await payouts());
   expect(page).toContain(ar.sellerOps.payouts.discountNotice);
   expect(page).toContain(ar.sellerOps.payouts.orders.title);
+});
+
+const longHistory = [
+  { currency: "SAR", status: "PENDING", _sum: { amount: 900 }, _count: { _all: 3 } },
+  { currency: "SAR", status: "PAID", _sum: { amount: 4100 }, _count: { _all: 27 } },
+];
+
+it("reports totals and the payout count for the whole history, not for the page shown", async () => {
+  state.history = longHistory;
+  state.payouts = [payout];
+  const page = text(await payouts("2"));
+  expect(page).toContain("SAR 900.00");
+  expect(page).toContain("SAR 4,100.00");
+  expect(page).toContain("30 payouts recorded");
+});
+
+// 30 payouts make three pages of 12.
+it.each([
+  { asked: undefined, shown: 1, previous: null, next: "/payouts?page=2" },
+  { asked: "2", shown: 2, previous: "/payouts", next: "/payouts?page=3" },
+  { asked: "3", shown: 3, previous: "/payouts?page=2", next: null },
+  { asked: "999", shown: 3, previous: "/payouts?page=2", next: null },
+  { asked: "-1", shown: 1, previous: null, next: "/payouts?page=2" },
+  { asked: "x", shown: 1, previous: null, next: "/payouts?page=2" },
+])("shows page $shown with its links when asked for $asked", async ({ asked, shown, previous, next }) => {
+  state.history = longHistory;
+  state.payouts = [payout];
+  const html = await payouts(asked);
+  expect(state.requestedPage).toHaveBeenLastCalledWith(shown);
+  expect(text(html)).toContain(`Page ${shown} of 3`);
+  const link = (label: string) => html.match(new RegExp(`<a[^>]*href="([^"]*)"[^>]*>${label}</a>`))?.[1] ?? null;
+  expect(link("Previous")).toBe(previous);
+  expect(link("Next")).toBe(next);
+});
+
+it("shows no page links when the history fits on one page", async () => {
+  state.payouts = [payout];
+  expect(text(await payouts())).not.toContain("Page 1 of 1");
 });

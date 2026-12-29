@@ -366,7 +366,7 @@ run("Task 7 server pages with real PostgreSQL and durable seller authorization",
   it("does not treat an absent commission breakdown as zero commission", async () => {
     const f = await fixture();
     await f.payout("AED", 42);
-    const table = elements(await PayoutsPage(), LedgerTable)[0]!;
+    const table = elements(await PayoutsPage({ searchParams: Promise.resolve({}) }), LedgerTable)[0]!;
     const column = table.props.columns.find((c: { key: string }) => c.key === "commission");
     expect(render(column.render(table.props.rows[0]))).toContain("—");
   });
@@ -388,7 +388,7 @@ run("Task 7 server pages with real PostgreSQL and durable seller authorization",
   it("does not invent gross and commission figures for a payout without line detail", async () => {
     const f = await fixture();
     await f.payout("AED", 42);
-    const table = elements(await PayoutsPage(), LedgerTable)[0]!;
+    const table = elements(await PayoutsPage({ searchParams: Promise.resolve({}) }), LedgerTable)[0]!;
     const row = table.props.rows[0];
     const gross = table.props.columns.find((c: { key: string }) => c.key === "gross");
     const commission = table.props.columns.find((c: { key: string }) => c.key === "commission");

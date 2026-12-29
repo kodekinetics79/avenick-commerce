@@ -39,6 +39,7 @@ vi.mock("@avenick/database", () => ({
   committedReceivableWhere: () => ({}),
   getSellerLineDiscounts: async () => ({ byLine: new Map([["l1", 20]]), byOrder: new Map([["o1", 20]]) }),
   getSellerPayoutStatements: async () => state.payouts,
+  SELLER_PAYOUTS_PER_PAGE: 12,
   getSellerLinesToFulfil: async () => ({
     total: 1,
     lines: [{
@@ -57,6 +58,10 @@ vi.mock("@avenick/database", () => ({
     rows: [{ productId: "p1", nameEn: "Pump", sku: "P-1", status: "ACTIVE", views: 10, unitsOrdered: 2, conversion: 0.2, orderedProductSales: 4321 }],
   }),
   db: {
+    sellerPayout: {
+      groupBy: async () => (state.payouts as Array<{ currency: string; status: string; amount: number }>)
+        .map((p) => ({ currency: p.currency, status: p.status, _sum: { amount: p.amount }, _count: { _all: 1 } })),
+    },
     sellerFinancialAdjustment: { groupBy: async () => [{ currency: "SAR", _sum: { amount: -500 }, _count: { _all: 1 } }] },
     inventoryStock: { findMany: async () => [], count: async () => 0 },
     orderItem: {
@@ -124,7 +129,7 @@ it("names a line in Arabic when the product has an Arabic name", async () => {
 });
 
 it("shows payout amounts in Arabic, with each sign in front of its amount", async () => {
-  const page = await render(Payouts());
+  const page = await render(Payouts({ searchParams: Promise.resolve({}) }));
   for (const figure of [signed("−", 28), signed("−", 60), signed("+", 40), sar(150), sar(278), sar(250)]) {
     expect(page).toContain(figure);
   }
@@ -134,7 +139,7 @@ it("shows payout amounts in Arabic, with each sign in front of its amount", asyn
 });
 
 it("shows the payout period in Arabic", async () => {
-  expect(await render(Payouts())).toContain(`${day("2026-12-01")} – ${day("2026-12-28")}`);
+  expect(await render(Payouts({ searchParams: Promise.resolve({}) }))).toContain(`${day("2026-12-01")} – ${day("2026-12-28")}`);
 });
 
 it("shows order amounts in Arabic, with the discount's sign in front", async () => {
@@ -147,7 +152,7 @@ it("shows order amounts in Arabic, with the discount's sign in front", async () 
 
 it("keeps English amounts free of direction marks", async () => {
   state.locale = "en";
-  const page = await render(Payouts());
+  const page = await render(Payouts({ searchParams: Promise.resolve({}) }));
   expect(page).toContain("−SAR 28.00");
   expect(page).not.toContain("\u200E");
 });

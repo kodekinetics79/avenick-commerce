@@ -5,7 +5,7 @@ import { requireSellerPermission } from "@/lib/auth";
 import { formatMoney } from "@/lib/localized-money";
 import { formatCalendarDate } from "@/lib/localized-date";
 import { sellerNavigationAllows } from "@/lib/seller-permissions";
-import { committedReceivableWhere, db, getSellerPayoutStatements } from "@avenick/database";
+import { committedReceivableWhere, db, getSellerPayoutStatements, SELLER_PAYOUTS_PER_PAGE } from "@avenick/database";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import {
   PageHeader,
@@ -76,7 +76,7 @@ function MoneyLines({ totals, currencies, locale }: { totals: Record<string, num
   );
 }
 
-export default async function PayoutsPage() {
+export default async function PayoutsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const t = await getTranslations("sellerOps");
   const locale = await getLocale();
   const money = (amount: number, code: string, sign: "" | "+" | "−" = "") => formatMoney(amount, code, locale, sign);
@@ -84,8 +84,15 @@ export default async function PayoutsPage() {
   // The order page's own gate: finance.view alone lands on /forbidden there.
   const canOpenOrders = sellerNavigationAllows(membership.permissions, ["orders.view", "orders.fulfill"]);
 
-  const [payouts, receivables] = await Promise.all([
-    getSellerPayoutStatements(seller.id),
+  // The history is listed a page at a time, so the totals and the count are
+  // read over every payout rather than summed from the page.
+  const [history, receivables] = await Promise.all([
+    db.sellerPayout.groupBy({
+      by: ["currency", "status"],
+      where: { sellerId: seller.id },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
     db.sellerFinancialAdjustment.groupBy({
       by: ["currency"],
       // The same debts the next settlement run will deduct.
@@ -95,16 +102,22 @@ export default async function PayoutsPage() {
     }),
   ]);
 
+  const payoutCount = history.reduce((n, r) => n + r._count._all, 0);
+  const pageCount = Math.max(1, Math.ceil(payoutCount / SELLER_PAYOUTS_PER_PAGE));
+  const page = Math.min(pageCount, Math.max(1, Math.floor(Number((await searchParams).page)) || 1));
+  const payouts = await getSellerPayoutStatements(seller.id, page);
+  const pageHref = (n: number) => (n === 1 ? "/payouts" : `/payouts?page=${n}`);
+
   // Payouts and adjustments carry their own currency, and a GCC seller can
   // legitimately hold AED and SAR payouts side by side. Summing Number(amount)
   // across rows and labelling the result "AED" (what this page used to do)
   // reported a figure that existed in no ledger. Everything here is grouped by
   // currency and rendered one line per currency instead.
   type Totals = Record<string, number>;
-  const sumBy = (rows: Array<{ currency: string; amount: unknown }>): Totals =>
-    rows.reduce<Totals>((acc, r) => ({ ...acc, [r.currency]: (acc[r.currency] ?? 0) + Number(r.amount) }), {});
-  const pendingByCurrency = sumBy(payouts.filter((p) => ["PENDING", "PROCESSING", "FAILED"].includes(p.status)));
-  const paidByCurrency = sumBy(payouts.filter((p) => p.status === "PAID"));
+  const sumBy = (rows: typeof history): Totals =>
+    rows.reduce<Totals>((acc, r) => ({ ...acc, [r.currency]: (acc[r.currency] ?? 0) + Number(r._sum.amount) }), {});
+  const pendingByCurrency = sumBy(history.filter((r) => ["PENDING", "PROCESSING", "FAILED"].includes(r.status)));
+  const paidByCurrency = sumBy(history.filter((r) => r.status === "PAID"));
   const receivableByCurrency: Totals = Object.fromEntries(
     receivables.map((r) => [r.currency, Math.abs(Number(r._sum.amount ?? 0))]),
   );
@@ -202,7 +215,7 @@ export default async function PayoutsPage() {
           getRowKey={(p) => p.id}
           density="compact"
           stickyHead
-          footer={t("payouts.history.footer", { count: payouts.length, n: String(payouts.length) })}
+          footer={t("payouts.history.footer", { count: payoutCount, n: String(payoutCount) })}
           columns={[
             {
               key: "period",
@@ -310,6 +323,28 @@ export default async function PayoutsPage() {
             />
           }
         />
+
+        {pageCount > 1 && (
+          <nav aria-label={t("payouts.pagination.label")} className="flex items-center justify-between gap-4">
+            <div>
+              {page > 1 && (
+                <Button variant="secondary" size="sm" asChild>
+                  <Link href={pageHref(page - 1)}>{t("payouts.pagination.previous")}</Link>
+                </Button>
+              )}
+            </div>
+            <p className="u-meta text-ink-2">
+              {t("payouts.pagination.page", { page: String(page), pages: String(pageCount) })}
+            </p>
+            <div>
+              {page < pageCount && (
+                <Button variant="secondary" size="sm" asChild>
+                  <Link href={pageHref(page + 1)}>{t("payouts.pagination.next")}</Link>
+                </Button>
+              )}
+            </div>
+          </nav>
+        )}
 
         {payouts.some((p) => p.lines.length > 0) && (
           <section aria-labelledby="payout-orders" className="space-y-2">
