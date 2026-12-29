@@ -49,3 +49,22 @@ it.each([
   expect(alert).toContain(message);
   expect(alert).not.toContain(body.error);
 });
+
+const describedBy = () => document.getElementById(field().getAttribute("aria-describedby") ?? "")?.textContent;
+
+it("ties the hint to the reason field and marks it required", () => {
+  expect(field().getAttribute("aria-required")).toBe("true");
+  expect(describedBy()).toBe(copy.reasonHint);
+});
+
+it("reports a missing reason on the field itself and moves the keyboard there", async () => {
+  await submit();
+
+  expect(field().getAttribute("aria-invalid")).toBe("true");
+  expect(describedBy()).toBe(copy.reasonRequired);
+  expect(document.activeElement).toBe(field());
+
+  await reason();
+  expect(field().getAttribute("aria-invalid")).toBeNull();
+  expect(describedBy()).toBe(copy.reasonHint);
+});
