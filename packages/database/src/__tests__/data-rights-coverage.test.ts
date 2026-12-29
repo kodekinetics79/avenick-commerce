@@ -39,6 +39,7 @@ vi.mock("../index", async () => {
 });
 
 import { eraseUserData, exportUserData, USER_RELATION_POLICY } from "../services/data-rights";
+import { PUBLIC_PRODUCT_REVIEW_WHERE } from "../services/products";
 
 const SUBJECT = "user-subject";
 const COLLEAGUE = "user-colleague";
@@ -99,7 +100,9 @@ describe("erasure", () => {
 
   it("strips free text without removing the rows other records depend on", async () => {
     await eraseUserData(SUBJECT, "admin");
-    expect(find("productReview", "updateMany")?.args).toEqual({ where: { userId: SUBJECT }, data: { title: null, body: null } });
+    expect(find("productReview", "updateMany")?.args).toEqual({
+      where: { userId: SUBJECT, ...PUBLIC_PRODUCT_REVIEW_WHERE }, data: { title: null, body: null },
+    });
     expect(find("sellerCustomer", "updateMany")?.args).toEqual({ where: { buyerId: SUBJECT }, data: { notes: null, tags: [] } });
   });
 

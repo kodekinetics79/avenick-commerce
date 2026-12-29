@@ -867,7 +867,7 @@ export function SellerLayout({
       {/* No background on the shell. <body> paints --surface-0 and the ambient
           field sits behind it at z-index -1; an opaque wrapper here would cover
           both, which is how a tinted ground silently becomes flat white again. */}
-      <div className="seller-shell flex h-dvh overflow-hidden">
+      <div className="seller-shell flex h-[calc(100dvh-var(--terms-banner-height,0px))] overflow-hidden">
         {/* Desktop rail. The width is deliberately NOT transitioned: width is a
             layout property, and animating one thrashes layout on every frame of
             the collapse. The state has already changed, so it arrives at once. */}

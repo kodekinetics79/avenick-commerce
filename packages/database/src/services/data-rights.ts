@@ -18,7 +18,8 @@
  */
 import { AuditAction, db, Prisma } from "../index";
 import { logAudit } from "./audit";
-import { lockCompanyApprovalRows, lockUserCommerceRows } from "./checkout-invariants";
+import { lockCompanyApprovalRows, lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
+import { DEMO_REVIEW_MARKER, PUBLIC_PRODUCT_REVIEW_WHERE } from "./products";
 
 type RelationPolicy = {
   /** Prisma delegate that holds the related rows. */
@@ -34,7 +35,7 @@ type RelationPolicy = {
  * somebody decides what a data-subject request does with it.
  */
 export const USER_RELATION_POLICY: Record<string, RelationPolicy> = {
-  sellerProfile: { model: "sellerProfile", exported: true, erasure: "retain", reason: "Belongs to the store, which keeps trading with its staff; closing it is a separate admin action" },
+  sellerProfile: { model: "sellerProfile", exported: true, erasure: "retain", reason: "The store's record is kept; an active store is suspended when its owner is erased" },
   adminProfile: { model: "adminProfile", exported: true, erasure: "retain", reason: "Holds ids and a date only" },
   companyMember: { model: "companyMember", exported: true, erasure: "delete", reason: "The person's own seat; company records are untouched" },
   companyJoinRequest: { model: "companyJoinRequest", exported: true, erasure: "delete", reason: "The person's own application" },
@@ -389,11 +390,36 @@ export async function eraseUserData(
     deletedCounts.notifications = (await tx.notification.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.sessions = (await tx.session.deleteMany({ where: { userId: subjectId } })).count;
 
+    // A store cannot keep selling without the person who answers for it. Only an
+    // ACTIVE store changes: a rejected one stays rejected, and a pending one can
+    // no longer be approved because its owner is gone.
+    const store = await tx.sellerProfile.findUnique({ where: { userId: subjectId }, select: { id: true } });
+    if (store) {
+      await lockSellerCommercialRows(tx, [store.id]);
+      const closed = await tx.sellerProfile.updateMany({ where: { id: store.id, status: "ACTIVE" }, data: { status: "SUSPENDED" } });
+      if (closed.count) {
+        await tx.auditLog.create({
+          data: {
+            actorId,
+            sellerId: store.id,
+            entityType: "SellerProfile",
+            entityId: store.id,
+            action: AuditAction.STATUS_CHANGE,
+            before: { status: "ACTIVE" },
+            after: { status: "SUSPENDED", reason: "OWNER_ERASED" },
+          },
+        });
+      }
+    }
+
     // Strip the person's words and notes about them; keep the rows that
     // aggregates and sellers' order totals depend on. A seller organisation
     // ticket (one the requester opened with a SELLER reply) is the store's
-    // record. The seller profile is too, so nothing here touches it.
-    await tx.productReview.updateMany({ where: { userId: subjectId }, data: { title: null, body: null } });
+    // record.
+    // A demo review is hidden by its text or its author's address, and both are
+    // erased here, so it keeps the marker. Run both before the email changes.
+    await tx.productReview.updateMany({ where: { userId: subjectId, ...PUBLIC_PRODUCT_REVIEW_WHERE }, data: { title: null, body: null } });
+    await tx.productReview.updateMany({ where: { userId: subjectId, NOT: PUBLIC_PRODUCT_REVIEW_WHERE }, data: { title: DEMO_REVIEW_MARKER, body: null } });
     await tx.supportTicket.updateMany({
       where: {
         userId: subjectId,

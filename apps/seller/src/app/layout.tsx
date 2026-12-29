@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { AuthProvider } from "@/components/auth-provider";
+import { TermsUpdatePrompt } from "@/components/terms-update-prompt";
 import { AmbientField, EnvironmentFlags, RevealRoot } from "@avenick/ui";
 import { platformName, selfOrigin } from "@avenick/utils/portal-config";
 import "./globals.css";
@@ -80,6 +81,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             see the customer layout for why this is a component and not a query. */}
         <EnvironmentFlags />
         <NextIntlClientProvider messages={messages} locale={locale}>
+          <TermsUpdatePrompt locale={locale} />
           <AuthProvider>
             {children}
           </AuthProvider>
