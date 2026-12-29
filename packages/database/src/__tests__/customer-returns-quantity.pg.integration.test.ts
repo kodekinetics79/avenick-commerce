@@ -17,7 +17,7 @@ run("customer return line quantity accounting", () => {
     const item = order.items[0]!;
     const [first] = await request(order.id, item.id, 1);
     await setReturnStatus({ returnId: first!.id, actorId: f.owner.id, status: "APPROVED" });
-    await setReturnStatus({ returnId: first!.id, actorId: f.owner.id, status: "REFUNDED", refundReference: `local-${first!.id}` });
+    await setReturnStatus({ returnId: first!.id, actorId: f.admin.id, status: "REFUNDED", refundReference: `local-${first!.id}` });
     expect((await db.refund.findUniqueOrThrow({ where: { returnRequestId: first!.id } })).amount.toNumber()).toBe(105);
     const second = await request(order.id, item.id, 4);
     expect(second).toHaveLength(1);

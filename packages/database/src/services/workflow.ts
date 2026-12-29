@@ -314,6 +314,11 @@ export async function setReturnStatus(opts: {
     if (!actor || actor.status !== "ACTIVE" || actor.deletedAt || (!platformAdmin && !activeSellerActor)) {
       throw new Error("Current return-management authority is required");
     }
+    // A refund states that money left the platform, so only the platform can
+    // record it. A seller's part ends at "goods received".
+    if (opts.status === "REFUNDED" && !platformAdmin) {
+      throw new Error("Only a platform administrator can confirm a refund");
+    }
     if (!RETURN_TRANSITIONS[target.status].includes(opts.status)) {
       throw new Error(`Cannot move a ${target.status.toLowerCase()} return to ${opts.status.toLowerCase()}`);
     }

@@ -851,7 +851,9 @@
         "reason": "Reason",
         "requested": "Requested",
         "status": "Status",
-        "decision": "Decision"
+        "decision": "Decision",
+        "items": "Items",
+        "amount": "Refund amount"
       },
       "status": {
         "REQUESTED": "Requested",
@@ -865,7 +867,7 @@
       "reject": "Reject",
       "approveAria": "Approve return {number}",
       "rejectAria": "Reject return {number}",
-      "awaitingRefund": "Awaiting platform refund",
+      "awaitingRefund": "Finance confirms the refund",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No buyer has raised a return against your products.",
@@ -880,8 +882,8 @@
       },
       "inTransit": "Mark in transit",
       "received": "Mark received",
-      "refundReference": "Refund reference",
-      "refund": "Record refund"
+      "notItemised": "No item detail",
+      "amountNotSet": "Not set"
     },
     "payouts": {
       "metaTitle": "Payouts",

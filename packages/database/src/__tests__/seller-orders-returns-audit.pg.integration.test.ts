@@ -13,7 +13,7 @@ import { setReturnStatus } from "../services/workflow";
 const run = integrationSuite();
 const stamp = `task4-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 const ids = { users: [] as string[], sellers: [] as string[], products: [] as string[], orders: [] as string[] };
-let buyerId = "", staffId = "", categoryId = "";
+let buyerId = "", staffId = "", adminId = "", categoryId = "";
 const owners: string[] = [];
 
 beforeAll(async () => {
@@ -24,6 +24,9 @@ beforeAll(async () => {
   }
   [buyerId, staffId] = ids.users as [string, string];
   owners.push(...ids.users.slice(2));
+  // Only the platform confirms a refund.
+  adminId = (await db.user.create({ data: { email: `${stamp}-admin@test.invalid`, firstName: "Audit", lastName: "Admin", role: "ADMIN", status: "ACTIVE" } })).id;
+  ids.users.push(adminId);
   categoryId = (await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: stamp } })).id;
   for (const [i, userId] of owners.entries()) {
     const seller = await db.sellerProfile.create({ data: { userId, businessNameEn: `${stamp}-${i}`, crNumber: `${stamp}-${i}`, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
@@ -159,12 +162,12 @@ run("Task 4 seller order and return boundaries", () => {
     expect(ret).toMatchObject({ sellerId: ids.sellers[0], status: "REQUESTED" });
     expect(Number(ret!.refundAmount)).toBe(105);
     await expect(setReturnStatus({ returnId, actorId: owners[1]!, status: "APPROVED" })).rejects.toThrow(/authority/i);
-    await expect(setReturnStatus({ returnId, actorId: owners[0]!, status: "REFUNDED", refundReference: "REF" })).rejects.toThrow(/cannot move/i);
+    await expect(setReturnStatus({ returnId, actorId: adminId, status: "REFUNDED", refundReference: "REF" })).rejects.toThrow(/cannot move/i);
     await setReturnStatus({ returnId, actorId: owners[0]!, status: "APPROVED" });
-    await expect(setReturnStatus({ returnId, actorId: owners[0]!, status: "REFUNDED" })).rejects.toThrow(/reference/i);
-    await expect(setReturnStatus({ returnId, actorId: owners[0]!, status: "REFUNDED", refundReference: "REF", refundAmount: 106 })).rejects.toThrow(/exceed/i);
-    await setReturnStatus({ returnId, actorId: owners[0]!, status: "REFUNDED", refundReference: "REF" });
-    await expect(setReturnStatus({ returnId, actorId: owners[0]!, status: "REFUNDED", refundReference: "REF" })).rejects.toThrow(/cannot move/i);
+    await expect(setReturnStatus({ returnId, actorId: adminId, status: "REFUNDED" })).rejects.toThrow(/reference/i);
+    await expect(setReturnStatus({ returnId, actorId: adminId, status: "REFUNDED", refundReference: "REF", refundAmount: 106 })).rejects.toThrow(/exceed/i);
+    await setReturnStatus({ returnId, actorId: adminId, status: "REFUNDED", refundReference: "REF" });
+    await expect(setReturnStatus({ returnId, actorId: adminId, status: "REFUNDED", refundReference: "REF" })).rejects.toThrow(/cannot move/i);
     expect(await db.refund.count({ where: { returnRequestId: returnId } })).toBe(1);
     expect(await db.returnRequest.count({ where: { orderId: o.id, sellerId: ids.sellers[1] } })).toBe(0);
   });
@@ -199,7 +202,7 @@ run("Task 4 seller order and return boundaries", () => {
     expect(await db.returnRequest.count({ where: { orderId: o.id } })).toBe(1);
     const ret = await db.returnRequest.findFirstOrThrow({ where: { orderId: o.id } });
     for (const status of ["APPROVED", "IN_TRANSIT", "RECEIVED", "REFUNDED"] as const) {
-      await setReturnStatus({ returnId: ret.id, actorId: owners[0]!, status, refundReference: "RECEIVED-REF" });
+      await setReturnStatus({ returnId: ret.id, actorId: status === "REFUNDED" ? adminId : owners[0]!, status, refundReference: "RECEIVED-REF" });
     }
     expect(await db.refund.count({ where: { returnRequestId: ret.id } })).toBe(1);
     expect(await db.auditLog.count({ where: { entityType: "ReturnRequest", entityId: ret.id } })).toBe(5);

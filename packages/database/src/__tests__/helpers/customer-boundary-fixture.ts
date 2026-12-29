@@ -3,11 +3,11 @@ import { db, type OrderStatus } from "../../index";
 /** Disposable rows for the customer export and partial-return regressions. */
 export async function customerBoundaryFixture() {
   const stamp = `customer-boundary-${crypto.randomUUID()}`;
-  const users = await Promise.all(["buyer", "colleague", "seller", "seller2"].map((label) => db.user.create({
+  const users = await Promise.all(["buyer", "colleague", "seller", "seller2", "admin"].map((label) => db.user.create({
     data: { email: `${stamp}-${label}@example.test`, firstName: label, lastName: stamp,
-      role: label.startsWith("seller") ? "SELLER_OWNER" : "CONSUMER", status: "ACTIVE" },
+      role: label.startsWith("seller") ? "SELLER_OWNER" : label === "admin" ? "ADMIN" : "CONSUMER", status: "ACTIVE" },
   })));
-  const [buyer, colleague, owner, otherOwner] = users;
+  const [buyer, colleague, owner, otherOwner, admin] = users;
   const companies = await Promise.all(["current", "other"].map((label) => db.company.create({
     data: { nameEn: `${stamp}-${label}`, crNumber: `${stamp}-${label}`, industry: "MANUFACTURING", size: "SMALL", country: "AE", city: "Dubai", status: "ACTIVE" },
   })));
@@ -52,5 +52,5 @@ export async function customerBoundaryFixture() {
     await db.company.deleteMany({ where: { id: { in: companies.map((company) => company.id) } } });
     await db.user.deleteMany({ where: { id: { in: users.map((user) => user.id) } } });
   }
-  return { buyer: buyer!, colleague: colleague!, owner: owner!, companies, sellers, order, cleanup };
+  return { buyer: buyer!, colleague: colleague!, owner: owner!, admin: admin!, companies, sellers, order, cleanup };
 }

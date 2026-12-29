@@ -1102,7 +1102,6 @@
         "actions": "Actions"
       },
       "notItemised": "Not itemised",
-      "moreLines": "{count, plural, one {+{value} more line} other {+{value} more lines}}",
       "amountNotSet": "Not set",
       "amountNotSetTitle": "No authorised refund amount is recorded on this request.",
       "empty": {
@@ -2129,7 +2128,6 @@
         "performance": "Database-derived seller performance reporting.",
         "orders": "Sellers own fulfilment transitions.",
         "shipments": "Static example shipments; seller registers hold live records.",
-        "returns": "Static example returns; not the governed register.",
         "warehouse": "Warehouse summary.",
         "crm": "Account activity; no external CRM synchronisation.",
         "segments": "Database-derived customer segmentation.",

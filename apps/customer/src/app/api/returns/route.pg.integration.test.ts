@@ -27,7 +27,7 @@ run("return API remaining quantities from PostgreSQL", () => {
     const consumed = order.items.find((item) => item.sellerId === f.sellers[1]!.id && item.status === "DELIVERED")!;
     const [prior] = await createCustomerReturnRequests({ userId: f.buyer.id, orderId: order.id, reason: "Damaged", selections: [{ orderItemId: partial.id, quantity: 1 }] });
     await setReturnStatus({ returnId: prior!.id, actorId: f.owner.id, status: "APPROVED" });
-    await setReturnStatus({ returnId: prior!.id, actorId: f.owner.id, status: "REFUNDED", refundReference: `local-${prior!.id}` });
+    await setReturnStatus({ returnId: prior!.id, actorId: f.admin.id, status: "REFUNDED", refundReference: `local-${prior!.id}` });
     await createCustomerReturnRequests({ userId: f.buyer.id, orderId: order.id, reason: "Damaged", selections: [{ orderItemId: consumed.id, quantity: 1 }] });
     await f.order({ userId: f.colleague.id });
     await f.order({ companyId: f.companies[0]!.id });

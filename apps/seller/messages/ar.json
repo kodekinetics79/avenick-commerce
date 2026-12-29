@@ -851,7 +851,9 @@
         "reason": "السبب",
         "requested": "تاريخ الطلب",
         "status": "الحالة",
-        "decision": "القرار"
+        "decision": "القرار",
+        "items": "الأصناف",
+        "amount": "مبلغ الاسترداد"
       },
       "status": {
         "REQUESTED": "مطلوب",
@@ -865,7 +867,7 @@
       "reject": "رفض",
       "approveAria": "الموافقة على المرتجع {number}",
       "rejectAria": "رفض المرتجع {number}",
-      "awaitingRefund": "بانتظار الاسترداد من المنصة",
+      "awaitingRefund": "يؤكد قسم المالية الاسترداد",
       "empty": {
         "eyebrow": "لا يوجد سجل",
         "headline": "لم يرفع أي مشترٍ طلب إرجاع على منتجاتك.",
@@ -880,8 +882,8 @@
       },
       "inTransit": "تحديد قيد النقل",
       "received": "تحديد الاستلام",
-      "refundReference": "مرجع الاسترداد",
-      "refund": "تسجيل الاسترداد"
+      "notItemised": "لا توجد تفاصيل للأصناف",
+      "amountNotSet": "غير محدد"
     },
     "payouts": {
       "metaTitle": "المدفوعات",

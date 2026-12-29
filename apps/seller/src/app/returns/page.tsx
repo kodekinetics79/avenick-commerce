@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { format } from "date-fns";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { requireSellerAnyPermission } from "@/lib/auth";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { db } from "@avenick/database";
+import { formatCurrency } from "@avenick/utils";
 import { setReturnStatus } from "./actions";
 import {
   PageHeader,
@@ -52,6 +53,7 @@ export default async function SellerReturnsPage(props: {
 }) {
   const searchParams = await props.searchParams;
   const t = await getTranslations("sellerOps");
+  const locale = await getLocale();
   const { seller, membership } = await requireSellerAnyPermission([
     "returns.view",
     "returns.manage",
@@ -77,9 +79,11 @@ export default async function SellerReturnsPage(props: {
         select: {
           orderNumber: true,
           user: { select: { firstName: true, lastName: true } },
+          currency: true,
           company: { select: { nameEn: true } },
         },
       },
+      items: { select: { id: true, quantity: true, orderItem: { select: { nameEn: true, nameAr: true } } } },
     },
   });
 
@@ -202,6 +206,35 @@ export default async function SellerReturnsPage(props: {
               ),
             },
             {
+              key: "items",
+              label: t("returns.col.items"),
+              render: (r) =>
+                r.items.length > 0 ? (
+                  <ul className="max-w-[220px] space-y-0.5">
+                    {r.items.map((item) => {
+                      const name = (locale === "ar" && item.orderItem.nameAr) || item.orderItem.nameEn;
+                      return <li key={item.id}>{`${name} × ${item.quantity}`}</li>;
+                    })}
+                  </ul>
+                ) : (
+                  // Older returns were raised without picking lines.
+                  <span className="u-meta text-ink-3">{t("returns.notItemised")}</span>
+                ),
+            },
+            {
+              key: "amount",
+              label: t("returns.col.amount"),
+              numeric: true,
+              render: (r) =>
+                r.refundAmount === null ? (
+                  <span className="u-meta text-ink-3">{t("returns.amountNotSet")}</span>
+                ) : (
+                  <span className="fig whitespace-nowrap">
+                    {formatCurrency(Number(r.refundAmount), r.order.currency)}
+                  </span>
+                ),
+            },
+            {
               key: "createdAt",
               label: t("returns.col.requested"),
               hideOnMobile: true,
@@ -275,14 +308,9 @@ export default async function SellerReturnsPage(props: {
                   <form action={setReturnStatus.bind(null, r.id, "RECEIVED")} noValidate>
                     <Button type="submit" variant="secondary" size="xs">{t("returns.received")}</Button>
                   </form>
-                ) : canManage && r.status === "RECEIVED" ? (
-                  <form action={setReturnStatus.bind(null, r.id, "REFUNDED")} noValidate className="flex flex-col items-end gap-2">
-                    <label className="u-meta flex flex-col gap-1 text-ink-2">
-                      {t("returns.refundReference")}
-                      <input name="refundReference" required maxLength={200} className="u-focus min-h-9 rounded-nested border border-input bg-surface-1 px-2" />
-                    </label>
-                    <Button type="submit" variant="primary" size="xs">{t("returns.refund")}</Button>
-                  </form>
+                ) : r.status === "RECEIVED" ? (
+                  // The seller's part ends here: only the platform records a refund.
+                  <span className="u-meta text-ink-2">{t("returns.awaitingRefund")}</span>
                 ) : (
                   <span className="u-meta text-ink-3">—</span>
                 ),
