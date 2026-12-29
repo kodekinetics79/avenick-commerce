@@ -49,6 +49,7 @@ it.each(["en", "ar"] as const)("says in %s that e-invoicing is not connected and
   expect(html).toContain(copy.notConnected);
   expect(html).toContain(copy.status.DRAFT);
   expect(html).not.toContain(">draft<");
+  expect(html).not.toMatch(/Tax invoices issued|الفواتير الضريبية الصادرة/);
 });
 
 it("does not claim the platform creates no invoice records", async () => {

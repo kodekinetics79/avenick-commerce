@@ -17,12 +17,16 @@ import BillingPage from "./page";
 beforeEach(() => { vi.stubGlobal("React", React); mocks.locale = "en"; });
 afterEach(() => vi.unstubAllGlobals());
 const escape = (text: string) => renderToStaticMarkup(<>{text}</>);
+// A buyer on a multi-supplier order has no way to reach a supplier directly.
+const TICKET = { en: "or open a support ticket", ar: "أو افتح تذكرة دعم" } as const;
 
 it.each(["en", "ar"] as const)("tells a company buyer in %s that e-invoicing is not connected", async (locale) => {
   mocks.locale = locale;
   const html = renderToStaticMarkup(await BillingPage());
   expect(html).toContain(escape(b2bT(locale)("billing.einvoicing.notConnected")));
   expect(html).not.toMatch(/Request one from your account contact|اطلبها من جهة التواصل/);
+  expect(b2bT(locale)("billing.einvoicing.notConnected")).toContain(TICKET[locale]);
+  expect(b2bT(locale)("billing.invoices.basis")).not.toMatch(/invoice issued against|كل فاتورة صدرت/);
 });
 
 it.each([["en", "E-invoicing is not connected"], ["ar", "الفوترة الإلكترونية غير مربوطة"]] as const)(
@@ -31,6 +35,7 @@ it.each([["en", "E-invoicing is not connected"], ["ar", "الفوترة الإل
     const html = renderToStaticMarkup(<TaxInvoiceReferences locale={locale} numbers={["INV-1"]} />);
     expect(html).toContain("INV-1");
     expect(html).toContain(notice);
+    expect(html).toContain(TICKET[locale]);
     expect(html).not.toContain("Tax invoice references");
   },
 );

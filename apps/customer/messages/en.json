@@ -1150,6 +1150,6 @@
   },
   "einvoicing": {
     "referencesTitle": "Invoice references",
-    "notConnected": "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice."
+    "notConnected": "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket."
   }
 }

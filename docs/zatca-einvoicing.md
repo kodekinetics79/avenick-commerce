@@ -6,6 +6,24 @@ writes one `TaxInvoice` draft per supplier: amounts, lines and buyer/seller
 snapshots, with no invoice number, XML, hash, QR code or issue date. Nothing
 moves a draft further. The seller, buyer and admin screens say so.
 
+## Open question for a tax adviser (unverified)
+
+Is the platform the deemed supplier for some orders? Search summaries of
+secondary sources say that, from 1 January 2026, amended Article 47(3) of the
+KSA VAT Implementing Regulations generally makes an electronic marketplace the
+deemed supplier for non-resident suppliers and for resident suppliers that are
+not VAT-registered. If so, the platform would have to issue the invoice for
+those sales, and "ask the supplier" would be the wrong instruction to the buyer.
+
+Nobody on this project has read the regulation or the guideline, so treat this
+as a lead to confirm, not as fact. Starting points, not opened:
+
+- https://www.vatupdate.com/2026/01/02/saudi-arabia-clarifies-vat-deemed-supplier-rules-for-electronic-marketplaces/
+- https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/Amendments-to-the-Implementing-Regulation-of-%28VAT%29.PDF
+
+Get the answer before relying on the buyer or seller notices, and before
+designing who signs.
+
 ## What already exists
 
 - Tables `TaxInvoice` and `SellerZatcaConfiguration`.
@@ -20,9 +38,10 @@ moves a draft further. The seller, buyer and admin screens say so.
 
 From the owner and each VAT-registered Saudi supplier:
 
-1. A decision on who issues the invoice. Each supplier is the legal supplier of
-   its lines. If the platform issues on their behalf, that needs a written
-   third-party billing agreement; confirm with a tax adviser.
+1. A decision on who issues the invoice. The code treats each supplier as the
+   legal supplier of its lines; see the open question below. If the platform
+   issues on a supplier's behalf, that needs a written third-party billing
+   agreement; confirm with a tax adviser.
 2. Each supplier's VAT number, CR number and national address, complete and
    checked. Company buyers need the same details for standard invoices.
 3. Onboarding per supplier: a one-time password from the Fatoora portal, a key

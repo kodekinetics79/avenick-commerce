@@ -586,7 +586,7 @@ const en = {
   "billing.title": "Billing & Invoices",
   "billing.description": "Credit terms, exposure and invoices for {company}.",
   "billing.einvoicing.notConnected":
-    "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice.",
+    "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket.",
   "billing.credit.eyebrow": "Credit line · NET {terms}",
   "billing.credit.none":
     "No credit limit is recorded for {company}. There is no self-service credit application; an account manager sets one.",
@@ -617,7 +617,7 @@ const en = {
     "An unpaid invoice is bucketed here by how far past its NET date it has run.",
   "billing.invoices.title": "Invoices",
   "billing.invoices.basis":
-    "Every invoice issued against this company's orders, newest first · the amount column excludes VAT, which is its own column",
+    "Every accepted invoice record for this company's orders, newest first · the amount column excludes VAT, which is its own column",
   "billing.col.invoice": "Invoice #",
   "billing.col.po": "PO",
   "billing.col.issued": "Issued",
@@ -1703,7 +1703,7 @@ const ar: Record<B2BKey, string> = {
   "billing.title": "الفوترة والفواتير",
   "billing.description": "الشروط الائتمانية والمكشوف والفواتير لـ {company}.",
   "billing.einvoicing.notConnected":
-    "الفوترة الإلكترونية غير مربوطة. السجلات على هذه المنصة ليست فواتير ضريبية. اطلب الفاتورة الضريبية من مورّد طلبك.",
+    "الفوترة الإلكترونية غير مربوطة. السجلات على هذه المنصة ليست فواتير ضريبية. اطلب الفاتورة الضريبية من مورّد طلبك، أو افتح تذكرة دعم.",
   "billing.credit.eyebrow": "الخط الائتماني · صافي {terms} يومًا",
   "billing.credit.none":
     "لا يوجد حد ائتماني مسجَّل لـ {company}. لا يوجد طلب ائتمان ذاتي الخدمة؛ يحدده مدير الحساب.",
@@ -1734,7 +1734,7 @@ const ar: Record<B2BKey, string> = {
     "الفاتورة غير المدفوعة تُوضَع هنا بحسب المدة التي تجاوزت بها تاريخ استحقاقها.",
   "billing.invoices.title": "الفواتير",
   "billing.invoices.basis":
-    "كل فاتورة صدرت على طلبات هذه الشركة، الأحدث أولًا · عمود المبلغ لا يشمل الضريبة، ولها عمودها",
+    "كل سجل فاتورة مقبول لطلبات هذه الشركة، الأحدث أولًا · عمود المبلغ لا يشمل الضريبة، ولها عمودها",
   "billing.col.invoice": "رقم الفاتورة",
   "billing.col.po": "أمر الشراء",
   "billing.col.issued": "الإصدار",

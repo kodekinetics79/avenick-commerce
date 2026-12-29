@@ -561,7 +561,7 @@
         "outputVatDateline": "One line per currency · no single-currency total exists",
         "taxableOrders": "Taxable orders (YTD)",
         "currencies": "Currencies",
-        "invoices": "Tax invoices issued"
+        "invoices": "Accepted by ZATCA"
       },
       "byCurrency": {
         "title": "VAT by currency",
