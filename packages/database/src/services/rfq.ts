@@ -29,6 +29,8 @@ export interface CreateRFQInput {
   creationKey?: string;
   /** Personal buyer invitation only; never combine with company scope. */
   inviteSellerIds?: string[];
+  /** Refuse a personal RFQ that would reach no supplier; nobody can route it later. */
+  requireSupplier?: boolean;
   responseDueAt?: Date;
   awardByAt?: Date;
   currency?: Currency;
@@ -93,7 +95,7 @@ export async function createRFQ(input: CreateRFQInput) {
       }
       // Replays do not revalidate elapsed deadlines or mutable catalogue facts.
       validateInvitedRFQRequirements({ ...input, responseDueAt, awardByAt });
-      const sellers = await tx.sellerProfile.findMany({
+      let sellers = await tx.sellerProfile.findMany({
         where: { ...PERSONAL_RFQ_PUBLIC_SELLER, id: { in: sellerIds } },
         select: { id: true, userId: true },
       });
@@ -103,6 +105,19 @@ export async function createRFQ(input: CreateRFQInput) {
         id: { in: productIds }, status: "ACTIVE", deletedAt: null, isPubliclyDiscoverable: true,
         seller: { status: "ACTIVE", deletedAt: null },
       } }) !== productIds.length) throw new Error("Referenced RFQ products must be active in the public marketplace");
+      // No list sent: the sellers of the product lines are who can answer.
+      if (input.inviteSellerIds === undefined) {
+        if (productIds.length) {
+          sellers = await tx.sellerProfile.findMany({
+            where: { AND: [PERSONAL_RFQ_PUBLIC_SELLER, { products: { some: { id: { in: productIds } } } }] },
+            select: { id: true, userId: true },
+          });
+        }
+        if (sellers.length > 3) throw new Error("This request covers products from more than 3 suppliers. Send a separate request for each supplier.");
+        if (!sellers.length && input.requireSupplier) {
+          throw new Error("No supplier can receive this request. Ask for a quote from a product page so it reaches the supplier who sells it.");
+        }
+      }
       const rfq = await tx.rFQRequest.create({
         data: {
           rfqNumber: generateRfqNumber(), buyerId: input.buyerId, companyId: null, isPersonal: true,
@@ -110,13 +125,13 @@ export async function createRFQ(input: CreateRFQInput) {
           status: "SUBMITTED", currency: input.currency ?? "AED", notes: input.notes?.trim() || null,
           responseDueAt, awardByAt, expiresAt: awardByAt, requiredBy: input.requiredBy,
           items: { create: input.items.map((item) => ({ ...item, nameEn: item.nameEn.trim(), notes: item.notes?.trim() || null })) },
-          invitations: { create: sellerIds.map((sellerId) => ({ sellerId, invitedById: input.buyerId, isBuyerInitiated: true })) },
+          invitations: { create: sellers.map((seller) => ({ sellerId: seller.id, invitedById: input.buyerId, isBuyerInitiated: true })) },
         },
         include: { items: true },
       });
       await tx.auditLog.create({ data: {
         actorId: input.buyerId, entityType: "RFQRequest", entityId: rfq.id, action: AuditAction.CREATE,
-        after: { status: rfq.status, isBuyerInitiated: true, invitationCount: sellerIds.length },
+        after: { status: rfq.status, isBuyerInitiated: true, invitationCount: sellers.length },
       } });
       await tx.notification.createMany({ data: sellers.map((seller) => ({
         userId: seller.userId, type: "RFQ" as const, titleEn: "New personal RFQ invitation",
