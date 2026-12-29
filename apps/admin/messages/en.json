@@ -1838,6 +1838,7 @@
       "expires": "Expires {date}",
       "missingApproved": "No expiry date on file. This licence no longer counts as approval evidence; ask the seller to upload it again with its expiry date.",
       "missingPending": "No expiry date. It cannot be approved; reject it and ask the seller to upload it again with one.",
+      "approvalRefused": "This trade licence has no expiry date and cannot be approved. Reject it and ask the seller to upload it again with one.",
       "queueEyebrow": "Needs review",
       "queueTitle": "Approved trade licences without an expiry date",
       "queueBody": "These sellers are still listed. Ask each one to upload the licence again with its expiry date."

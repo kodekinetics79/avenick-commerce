@@ -28,6 +28,7 @@ import {
 } from "@avenick/ui";
 import { DecisionNotice } from "@/app/approvals/decision-notice";
 import { LicenceExpiryFlag } from "./licence-expiry-flag";
+import { documentRefusalMessage } from "./document-refusal";
 import { VatNumberFact } from "./vat-number-fact";
 import { ReopenApplication } from "./reopen-application";
 import { documentTypeLabel, sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
@@ -121,9 +122,8 @@ export default function SellerDetailPage() {
       if (!res.ok || !body?.success) {
         setDocNotice({
           docId,
-          // The route's own wording when it sent one — a 409 names the row's
-          // real state — and only otherwise the console's generic refusal.
-          message: typeof body?.error === "string" ? body.error : t("notice.notRecorded"),
+          // A 409 keeps the route's wording, which names the row's real state.
+          message: documentRefusalMessage(body, t),
           currentStatus: typeof body?.currentStatus === "string" ? body.currentStatus : undefined,
         });
         return false;

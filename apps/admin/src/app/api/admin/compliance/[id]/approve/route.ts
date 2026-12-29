@@ -26,7 +26,7 @@ export async function PUT(_req: NextRequest, props: { params: Promise<{ id: stri
       );
     }
     if (error instanceof DocumentExpiryRequiredError) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 422 });
+      return NextResponse.json({ success: false, error: error.message, code: "EXPIRY_REQUIRED" }, { status: 422 });
     }
     // The service reports a missing row by message; it is the caller's stale
     // reference, not a platform failure.
