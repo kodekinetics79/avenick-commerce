@@ -734,6 +734,32 @@ export async function rejectSeller(sellerId: string, actorId: string, reason: st
   });
 }
 
+export class SellerNotRejectedError extends Error {
+  constructor(sellerId: string, readonly currentStatus: SellerStatus) {
+    super(`Seller ${sellerId} is ${currentStatus}, not REJECTED`);
+    this.name = "SellerNotRejectedError";
+  }
+}
+
+/**
+ * Put a rejected application back in the queue. It grants nothing: approval
+ * still goes through approveSeller with its own evidence check.
+ */
+export async function reopenSellerApplication(sellerId: string, actorId: string, reason: string) {
+  const note = reason.trim();
+  if (!note) throw new Error("Reopening an application needs a reason");
+  return db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, actorId);
+    await lockSellerCommercialRows(tx, [sellerId]);
+    const current = await tx.sellerProfile.findUnique({ where: { id: sellerId }, select: { status: true, deletedAt: true } });
+    if (!current || current.deletedAt) throw new Error("Seller not found");
+    const reopened = await tx.sellerProfile.updateMany({ where: { id: sellerId, status: "REJECTED" }, data: { status: "PENDING_REVIEW" } });
+    if (reopened.count !== 1) throw new SellerNotRejectedError(sellerId, current.status);
+    await tx.auditLog.create({ data: { actorId, sellerId, entityType: "SellerProfile", entityId: sellerId, action: AuditAction.STATUS_CHANGE, before: { status: "REJECTED" }, after: { status: "PENDING_REVIEW", reason: note } } });
+    return tx.sellerProfile.findUniqueOrThrow({ where: { id: sellerId } });
+  });
+}
+
 /**
  * Record a reviewer's decision on a seller compliance document.
  *

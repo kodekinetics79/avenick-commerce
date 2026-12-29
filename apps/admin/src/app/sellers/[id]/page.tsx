@@ -29,6 +29,7 @@ import {
 import { DecisionNotice } from "@/app/approvals/decision-notice";
 import { LicenceExpiryFlag } from "./licence-expiry-flag";
 import { VatNumberFact } from "./vat-number-fact";
+import { ReopenApplication } from "./reopen-application";
 import { documentTypeLabel, sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
 
 /**
@@ -563,6 +564,8 @@ export default function SellerDetailPage() {
         {/* The application decision sits BELOW the evidence, not above it. A
             reviewer reaches it having passed the filed documents, which is both
             the right reading order and the reason it is hard to hit by accident. */}
+        {status === "REJECTED" && <ReopenApplication sellerId={id} />}
+
         {status === "PENDING_REVIEW" && (
           <Surface rung={1} className="space-y-3 p-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
