@@ -106,3 +106,19 @@ it("says in Arabic that a refund debt took the whole payout", async () => {
   expect(html).toContain(ar.adminCommerce.settlements.debtTakesPayout);
   expect(html).not.toContain("DEBT_TAKES_PAYOUT");
 });
+
+it("warns harder when the bank details changed after the transfer started", async () => {
+  state.locale = "en";
+  state.payout = { status: "PROCESSING", bankDetailsChangedRecently: false, bankDetailsChangedSinceTransferStarted: true };
+  const html = await render();
+  const warning = en.adminCommerce.settlements.record.bankChangedSinceTransfer
+    .replace("{date}", new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date("2026-12-20T00:00:00Z")));
+  expect(html).toContain(`text-warning-ink">${warning}`);
+});
+
+it("says nothing about bank details that never changed", async () => {
+  state.locale = "en";
+  state.payout = { bankDetailsChangedAt: null, bankDetailsChangedRecently: false };
+  const html = await render();
+  expect(html).not.toContain(en.adminCommerce.settlements.record.bankChanged.split("{date}")[0]);
+});
