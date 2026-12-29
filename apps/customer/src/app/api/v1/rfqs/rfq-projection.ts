@@ -127,7 +127,11 @@ export function toRfqDetail(rfq: RfqDetailRow): RfqDetail {
   // goods, unit price and terms.
   const only = standingQuote(rfq);
   const quotedByItem = new Map(only?.items.map((item) => [item.rfqItemId, item]));
-  const lineNotes = only && appQuoteLineNotes(rfq.items, only);
+  // A note with no room for the subtotal, VAT and freight makes an open quote
+  // portal-only. Once it can no longer be accepted, keep the SKU and terms.
+  const acceptable = only && ["QUOTED", "NEGOTIATING"].includes(rfq.status) && only.validUntil > new Date();
+  const lineNotes = only && (appQuoteLineNotes(rfq.items, only)
+    ?? (acceptable ? null : appQuoteLineNotes(rfq.items, only, false)));
   return {
     ...common(rfq, rfq.messageTotal),
     items: rfq.items.map((item) => {

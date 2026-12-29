@@ -184,6 +184,35 @@ run("personal invited RFQ decided without a quote id", () => {
     expect((await decide(rfq.id, "REJECTED", 1)).status).toBe(200);
   });
 
+  // Fits the app's 500 characters without the subtotal, VAT and freight lines, not with them.
+  const MIDDLING = "x".repeat(340);
+
+  it("keeps the SKU and terms on an accepted quote whose note has no room for the breakdown", async () => {
+    const rfq = await request(0);
+    const submitted = await quote(rfq, 0, 10, "middling-accepted", { notes: MIDDLING });
+    // While the app could still accept it, it stays portal-only.
+    expect((await read(rfq.id)).items[0].notes).toBeNull();
+    const refused = await decide(rfq.id, "ACCEPTED", 1);
+    expect([refused.status, refused.body.error?.message]).toEqual([409, PORTAL]);
+
+    await acceptPersonalSupplierQuote({ rfqId: rfq.id, quoteId: submitted.id, buyerId, expectedFingerprint: submitted.commercialFingerprint });
+    const { notes } = (await read(rfq.id)).items[0];
+    for (const part of [`SKU ${sellers[0]!.name}`, "Lead time: 3 days", "Payment terms: 0 days", "Valid until: ", `Supplier note: ${MIDDLING}`]) {
+      expect(notes).toContain(part);
+    }
+  });
+
+  it("keeps them on an expired quote too", async () => {
+    const rfq = await request(0);
+    await quote(rfq, 0, 10, "middling-expired", { notes: MIDDLING });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 86_400_000 });
+    try {
+      expect((await read(rfq.id)).items[0].notes).toContain(`SKU ${sellers[0]!.name}`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // After a conflict the app offers Accept again while the lines on screen are still the old ones.
   it.each([
     ["the goods", () => ({ productId: substituteId }), 12],
