@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader,
   CellGrid,
@@ -52,6 +52,7 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.returns");
+  const locale = await getLocale();
 
   const status = Object.values(ReturnStatus).includes(searchParams.status as ReturnStatus)
     ? (searchParams.status as ReturnStatus)
@@ -75,7 +76,7 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
             company: { select: { nameEn: true } },
           },
         },
-        items: { select: { id: true, quantity: true, orderItem: { select: { nameEn: true } } } },
+        items: { select: { id: true, quantity: true, orderItem: { select: { nameEn: true, nameAr: true } } } },
       },
     }),
     // Tiles and tab counts describe the whole marketplace, not the filtered page.
@@ -250,7 +251,7 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
                 r.items.length > 0 ? (
                   <ul className="max-w-[240px] space-y-0.5 py-1 text-ink-1">
                     {r.items.map((i) => (
-                      <li key={i.id}>{`${i.orderItem.nameEn} × ${i.quantity}`}</li>
+                      <li key={i.id}>{`${(locale === "ar" && i.orderItem.nameAr) || i.orderItem.nameEn} × ${i.quantity}`}</li>
                     ))}
                   </ul>
                 ) : (

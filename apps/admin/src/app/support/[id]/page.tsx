@@ -154,7 +154,7 @@ export default async function TicketDetailPage(props: { params: Promise<{ id: st
           <Eyebrow>{tr("Conversation")}</Eyebrow>
           <Dateline className="mt-2">
             {sharedWithSupplier
-              ? tr("Visible_to_supplier", { supplier: ticket.seller?.businessNameEn ?? tr("Seller") })
+              ? tr("Visible_to_supplier", { supplier: (locale === "ar" && ticket.seller?.businessNameAr) || ticket.seller?.businessNameEn || tr("Seller") })
               : tr("Not_visible_to_any_supplier")}
           </Dateline>
           {ticket.replies.length === 0 ? (
