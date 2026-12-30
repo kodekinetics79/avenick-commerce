@@ -26,6 +26,7 @@ import {
 } from "../zatca/model";
 import { divideHalfUp, formatAmount, toHalalas, type Halalas } from "../zatca/money";
 import { qrFromXml, signInvoice } from "../zatca/sign";
+import { readableOrderScope } from "./order-scope";
 import {
   itemHoldReasons,
   orderHoldReasons,
@@ -1019,10 +1020,13 @@ export async function correctInvoice(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Reading: what one supplier's invoice pages show. Callers authorise the actor
-// for the supplier key, as above.
+// Reading: what one supplier's invoice pages show, and what a buyer is given.
+// Callers authorise the actor for the supplier key, as above.
 
 export type InvoiceViewScope = { supplierKey: string };
+
+/** The signed-in buyer, from the session: `companyId` only from a durable membership, never from the request. */
+export type InvoiceBuyer = { userId: string; companyId?: string | null };
 
 const viewInclude = {
   ...invoiceInclude,
@@ -1032,6 +1036,95 @@ type ReadInvoice = Prisma.TaxInvoiceGetPayload<{ include: typeof viewInclude }>;
 type ReadDocument = ReadInvoice["zatcaDocuments"][number];
 
 const invoiceNotFound = () => new ZatcaError("NOT_FOUND", "Invoice not found");
+
+/**
+ * What a buyer may be given: a standard document once ZATCA has cleared it and
+ * the cleared XML is held, a simplified one once issued, and never a rejected or
+ * voided one.
+ */
+const BUYER_DOCUMENTS = {
+  OR: [
+    { profile: "STANDARD", status: "CLEARED", clearedXml: { not: null } },
+    { profile: "SIMPLIFIED", status: { not: "REJECTED" } },
+  ],
+} satisfies Prisma.ZatcaDocumentWhereInput;
+
+/** The orders this buyer owns, narrowed to what a page is showing. */
+function buyerOrders({ userId, companyId }: InvoiceBuyer, narrow: Prisma.OrderWhereInput = {}): Prisma.OrderWhereInput {
+  // Prisma drops an undefined filter, which would match everybody's orders.
+  if (!userId) return { id: { in: [] } };
+  return { AND: [readableOrderScope(userId, companyId), narrow] };
+}
+
+/** The buyer's invoice, and the document asked for (else the standing one) if they may have it. */
+async function readForBuyer(taxInvoiceId: string, buyer: InvoiceBuyer, documentId?: string) {
+  const invoice = await db.taxInvoice.findFirst({
+    where: { id: taxInvoiceId, order: buyerOrders(buyer) },
+    include: viewInclude,
+  });
+  if (!invoice) return null;
+  const wanted = documentId ?? standingDocument(invoice)?.id;
+  const visible =
+    wanted && (await db.zatcaDocument.findFirst({ where: { id: wanted, taxInvoiceId, ...BUYER_DOCUMENTS }, select: { id: true } }));
+  return { invoice, document: visible ? invoice.zatcaDocuments.find((row) => row.id === wanted) : undefined };
+}
+
+/**
+ * The XML a buyer downloads: ZATCA's cleared XML for a standard document, ours
+ * for a simplified one. Null when they may not have it.
+ */
+export async function getBuyerInvoiceXml(
+  taxInvoiceId: string,
+  buyer: InvoiceBuyer,
+  documentId?: string,
+): Promise<{ number: string; xml: string } | null> {
+  const found = await readForBuyer(taxInvoiceId, buyer, documentId);
+  if (!found) return null;
+  const { invoice, document } = found;
+  if (document) {
+    return { number: document.number, xml: document.status === "CLEARED" ? document.clearedXml! : document.signedXml };
+  }
+  // A row accepted before documents existed keeps its download.
+  const accepted =
+    invoice.submissionStatus === "CLEARED" || (invoice.submissionStatus === "REPORTED" && invoice.invoiceType === "SIMPLIFIED");
+  if (documentId || invoice.zatcaDocuments.length || !accepted || !invoice.signedXml) return null;
+  return { number: invoice.invoiceNo ?? invoice.id, xml: invoice.signedXml };
+}
+
+export type BuyerDocument = {
+  id: string;
+  taxInvoiceId: string;
+  number: string;
+  kind: "INVOICE" | "CREDIT_NOTE";
+  total: string;
+  currency: string;
+  issuedAt: Date;
+  isTest: boolean;
+};
+
+/** Every invoice and credit note the buyer may see on the orders matched, oldest first. */
+export async function listBuyerDocuments(buyer: InvoiceBuyer, orders: Prisma.OrderWhereInput = {}): Promise<BuyerDocument[]> {
+  const rows = await db.zatcaDocument.findMany({
+    where: { ...BUYER_DOCUMENTS, taxInvoice: { order: buyerOrders(buyer, orders) } },
+    select: {
+      id: true,
+      taxInvoiceId: true,
+      number: true,
+      typeCode: true,
+      totalAmount: true,
+      issuedAt: true,
+      isTest: true,
+      taxInvoice: { select: { currency: true } },
+    },
+    orderBy: [{ issuedAt: "asc" }, { icv: "asc" }],
+  });
+  return rows.map(({ typeCode, totalAmount, taxInvoice, ...row }) => ({
+    ...row,
+    kind: typeCode === "388" ? ("INVOICE" as const) : ("CREDIT_NOTE" as const),
+    total: totalAmount.toFixed(2),
+    currency: taxInvoice.currency,
+  }));
+}
 
 async function readInvoice(taxInvoiceId: string, scope: InvoiceViewScope): Promise<ReadInvoice> {
   const invoice = await db.taxInvoice.findUnique({ where: { id: taxInvoiceId }, include: viewInclude });
@@ -1110,8 +1203,8 @@ function signedView(invoice: ReadInvoice, document: ReadDocument, profile: Zatca
   const model = document.model as unknown as StoredModel;
   const { print, seller } = model;
   const totals = computeTotals(model);
-  // ZATCA stamps a cleared invoice with its own QR.
-  const cleared = document.status === "CLEARED" && document.clearedXml ? qrFromXml(document.clearedXml) : null;
+  // ZATCA stamps a cleared invoice with its own QR, and ours must not stand in for it.
+  const stamped = document.status === "CLEARED" && !!document.clearedXml;
   return {
     id: invoice.id,
     documentId: document.id,
@@ -1124,6 +1217,7 @@ function signedView(invoice: ReadInvoice, document: ReadDocument, profile: Zatca
     environment: document.unit.environment,
     number: document.number,
     uuid: document.uuid,
+    orderId: invoice.orderId,
     orderNumber: invoice.order.orderNumber,
     issueDate: model.issueDate,
     issueTime: model.issueTime,
@@ -1148,7 +1242,7 @@ function signedView(invoice: ReadInvoice, document: ReadDocument, profile: Zatca
     reference: model.reference ?? null,
     lines: viewLines(model.lines, totals, savedLines(invoice)),
     totals: viewTotals(totals),
-    qr: cleared ?? document.qrCode,
+    qr: stamped ? qrFromXml(document.clearedXml!) : document.qrCode,
   };
 }
 
@@ -1187,6 +1281,7 @@ function unsignedView(invoice: ReadInvoice, profile: ZatcaTaxProfile | null): In
     environment: null,
     number: locked ? invoice.invoiceNo : null,
     uuid: locked ? invoice.invoiceUuid : null,
+    orderId: invoice.orderId,
     orderNumber: invoice.order.orderNumber,
     issueDate: invoice.issuedAt ? riyadhDateTime(invoice.issuedAt).date : null,
     issueTime: invoice.issuedAt ? riyadhDateTime(invoice.issuedAt).time : null,
@@ -1218,10 +1313,21 @@ function unsignedView(invoice: ReadInvoice, profile: ZatcaTaxProfile | null): In
 }
 
 /**
- * What a print page shows: the standing document, else the draft. `documentId`
- * picks one of this invoice's documents, such as a credit note.
+ * What a print page shows. A supplier sees the standing document, else the
+ * draft; a buyer sees only a document they may be given. `documentId` picks one
+ * of this invoice's documents, such as a credit note.
  */
-export async function getInvoiceView(taxInvoiceId: string, scope: InvoiceViewScope, documentId?: string): Promise<InvoiceView> {
+export async function getInvoiceView(
+  taxInvoiceId: string,
+  scope: InvoiceViewScope | { buyer: InvoiceBuyer },
+  documentId?: string,
+): Promise<InvoiceView> {
+  if ("buyer" in scope) {
+    const found = await readForBuyer(taxInvoiceId, scope.buyer, documentId);
+    if (!found?.document) throw invoiceNotFound();
+    const profile = await db.zatcaTaxProfile.findUnique({ where: { supplierKey: issuerOf(found.invoice) } });
+    return signedView(found.invoice, found.document, profile);
+  }
   const invoice = await readInvoice(taxInvoiceId, scope);
   const document = documentId
     ? invoice.zatcaDocuments.find((row) => row.id === documentId)

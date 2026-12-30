@@ -9,6 +9,7 @@
     "./pilot-catalog": "./src/services/pilot-catalog.ts",
     "./seller-visibility": "./src/services/seller-visibility.ts",
     "./rfq-app-quote": "./src/services/rfq-app-quote.ts",
+    "./order-scope": "./src/services/order-scope.ts",
     "./testing": "./src/testing/integration-db.ts"
   },
   "prisma": {

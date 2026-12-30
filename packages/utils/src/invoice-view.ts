@@ -69,6 +69,7 @@ export type InvoiceView = {
   environment: "SANDBOX" | "SIMULATION" | "PRODUCTION" | null;
   number: string | null;
   uuid: string | null;
+  orderId?: string;
   orderNumber: string;
   issueDate: string | null;
   issueTime: string | null;

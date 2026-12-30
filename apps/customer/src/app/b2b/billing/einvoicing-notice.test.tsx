@@ -4,17 +4,17 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { b2bT } from "@/components/b2b/messages";
 import { TaxInvoiceReferences } from "../../orders/[id]/tax-invoice-references";
 
-const mocks = vi.hoisted(() => ({ locale: "en" }));
+const mocks = vi.hoisted(() => ({ locale: "en", documents: vi.fn() }));
 vi.mock("next-intl/server", () => ({ getLocale: async () => mocks.locale }));
 vi.mock("@/components/b2b/b2b-shell", () => ({ B2BShell: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock("@/lib/b2b", () => ({ getB2BContext: async () => ({ companyId: "c", company: { nameEn: "Co", country: "SA", paymentTerms: 30, creditLimit: null } }) }));
+vi.mock("@/lib/b2b", () => ({ getB2BContext: async () => ({ userId: "u", companyId: "c", company: { nameEn: "Co", country: "SA", paymentTerms: 30, creditLimit: null } }) }));
 vi.mock("@avenick/database", () => {
   class Decimal { constructor(public v: number) {} static max() { return new Decimal(0); } }
-  return { Prisma: { Decimal }, db: { taxInvoice: { findMany: async () => [] } } };
+  return { Prisma: { Decimal }, db: { taxInvoice: { findMany: async () => [] } }, listBuyerDocuments: mocks.documents };
 });
 import BillingPage from "./page";
 
-beforeEach(() => { vi.stubGlobal("React", React); mocks.locale = "en"; });
+beforeEach(() => { vi.stubGlobal("React", React); mocks.locale = "en"; mocks.documents.mockReset().mockResolvedValue([]); });
 afterEach(() => vi.unstubAllGlobals());
 const escape = (text: string) => renderToStaticMarkup(<>{text}</>);
 // A buyer on a multi-supplier order has no way to reach a supplier directly.
@@ -39,3 +39,19 @@ it.each([["en", "E-invoicing is not connected"], ["ar", "الفوترة الإل
     expect(html).not.toContain("Tax invoice references");
   },
 );
+
+it("lists the company's invoices and credit notes, newest first, and drops the notice", async () => {
+  const document = {
+    id: "document-1", taxInvoiceId: "invoice-1", number: "INV-000001", kind: "INVOICE",
+    total: "115.00", currency: "SAR", issuedAt: new Date("2026-12-01"), isTest: false,
+  };
+  mocks.documents.mockResolvedValue([document, { ...document, id: "document-2", number: "CRN-000001", kind: "CREDIT_NOTE" }]);
+
+  const html = renderToStaticMarkup(await BillingPage());
+
+  expect(mocks.documents).toHaveBeenCalledWith({ userId: "u", companyId: "c" }, { companyId: "c" });
+  expect(html).toContain('href="/invoices/invoice-1/print?document=document-1"');
+  expect(html).toContain('href="/api/invoices/invoice-1/xml?document=document-2"');
+  expect(html.indexOf("CRN-000001")).toBeLessThan(html.indexOf("INV-000001"));
+  expect(html).not.toContain(escape(b2bT("en")("billing.einvoicing.notConnected")));
+});

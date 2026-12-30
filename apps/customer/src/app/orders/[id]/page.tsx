@@ -27,10 +27,11 @@ import {
 } from "@avenick/ui";
 import { auth } from "@/lib/auth-instance";
 import { hasDurableCustomerSession } from "@/lib/durable-session";
-import { db } from "@avenick/database";
+import { db, listBuyerDocuments } from "@avenick/database";
 import { cn, formatCurrency, isRecordId } from "@avenick/utils";
 import { copyFrom, MoneyRow, Receipt } from "../../cart/_money-path";
 import { TaxInvoiceReferences } from "./tax-invoice-references";
+import { InvoiceDocuments } from "@/components/invoicing/invoice-documents";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { readableOrderScope } from "@/lib/order-access";
 
@@ -239,6 +240,13 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
     },
   });
   if (!order) notFound();
+  const documents = await listBuyerDocuments({ userId, companyId: company?.companyId ?? null }, { id: order.id });
+  // Until a real document is listed, say that the recorded numbers are not tax invoices.
+  const references = documents.some((document) => !document.isTest)
+    ? []
+    : order.taxInvoices
+        .flatMap((invoice) => invoice.invoiceNo ?? [])
+        .filter((number) => !documents.some((document) => document.number === number));
 
   // getTranslations / getLocale, not the client hooks: this page is and stays a
   // Server Component. Nothing here ever gets a "use client" directive to reach
@@ -621,10 +629,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </Surface>
 
             {/* Actions */}
-            <TaxInvoiceReferences
-              locale={locale}
-              numbers={order.taxInvoices.flatMap((invoice) => invoice.invoiceNo ?? [])}
-            />
+            <InvoiceDocuments locale={locale} documents={documents} />
+            <TaxInvoiceReferences locale={locale} numbers={references} />
             <div className="flex flex-col gap-3">
               {canReturn && (
                 <Button asChild variant="secondary">

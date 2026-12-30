@@ -17,10 +17,12 @@ import { setReturnStatus } from "../services/workflow";
 import {
   autoIssueForOrder,
   correctInvoice,
+  getBuyerInvoiceXml,
   getInvoiceDetail,
   getInvoiceView,
   issueCreditNote,
   issueInvoice,
+  listBuyerDocuments,
   reconcileCreditNotes,
   reconcileSellerCreditNotes,
   updateInvoiceDraft,
@@ -1742,6 +1744,234 @@ run("the printed view of an invoice", () => {
       qr: "Q0xFQVJFRA==",
       buyer: { nameAr: "شركة المشتري", vatNumber: "399999999800003", address: { city: "جدة" } },
     });
+  });
+});
+
+run("what the buyer may see and download", () => {
+  const NOT_FOUND = { code: "NOT_FOUND" };
+  type Buyer = Parameters<typeof listBuyerDocuments>[0];
+
+  /** A paid order from a seller with its own unit; the draft is not issued yet. */
+  async function bought(options: OrderOptions = {}) {
+    allowTestUnits();
+    const who = await seller();
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: 100 }], options);
+    await pay(placed.id);
+    const invoice = await invoiceOf(placed.id, who.id);
+    const request = { taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId };
+    return { who, placed, invoice, request };
+  }
+
+  /** A company order with what a standard invoice needs, issued but not yet cleared. */
+  async function companyIssued() {
+    const made = await bought({ company: true });
+    await updateInvoiceDraft({
+      ...made.request,
+      patch: {
+        supplyDate: new Date("2026-12-01T12:00:00+03:00"),
+        buyerDetails: {
+          name: "شركة المشتري",
+          vatNumber: "399999999800003",
+          address: { street: "شارع الأمير", buildingNumber: "3456", plotIdentification: "7890", district: "الروضة", city: "جدة", postalZone: "23435", region: "مكة المكرمة", countryCode: "SA" },
+        },
+      },
+    });
+    const document = await issueStored(made.request);
+    expect(document.profile).toBe("STANDARD");
+    return { ...made, document };
+  }
+
+  const owner = (): Buyer => ({ userId: buyerId, companyId: null });
+  const colleague = (): Buyer => ({ userId: "another-member", companyId: companyBuyerCompanyId });
+
+  const clear = (document: { id: string; signedXml: string; qrCode: string }) => {
+    const clearedXml = document.signedXml.replace(document.qrCode, "Q0xFQVJFRA==");
+    return db.zatcaDocument.update({ where: { id: document.id }, data: { status: "CLEARED", clearedXml } });
+  };
+
+  /** Nothing of this invoice is viewable, downloadable or listed for this buyer. */
+  async function expectHidden(invoiceId: string, buyer: Buyer, documentId?: string) {
+    const { orderId } = await db.taxInvoice.findUniqueOrThrow({ where: { id: invoiceId } });
+    await expect(getInvoiceView(invoiceId, { buyer }, documentId)).rejects.toMatchObject(NOT_FOUND);
+    expect(await getBuyerInvoiceXml(invoiceId, buyer, documentId)).toBeNull();
+    const listed = await listBuyerDocuments(buyer, { id: orderId });
+    expect(listed.filter((row) => (documentId ? row.id === documentId : row.taxInvoiceId === invoiceId))).toEqual([]);
+  }
+
+  it("reads another consumer's invoice as not found", async () => {
+    const { invoice, request } = await bought();
+    const document = await issueStored(request);
+    const stranger = await user("CONSUMER");
+
+    await expectHidden(invoice.id, { userId: stranger, companyId: null });
+    await expectHidden(invoice.id, { userId: stranger, companyId: companyBuyerCompanyId });
+    await expectHidden(invoice.id, { userId: stranger, companyId: null }, document.id);
+    // A personal order stays personal inside a company session too.
+    expect((await getInvoiceView(invoice.id, { buyer: { userId: buyerId, companyId: companyBuyerCompanyId } })).documentId).toBe(document.id);
+  });
+
+  it("keeps a company's invoice to that company's members", async () => {
+    const { invoice, document } = await companyIssued();
+    await clear(document);
+    const other = await db.company.create({
+      data: { nameEn: "Example Other Buyer", nameAr: "شركة أخرى", industry: "OTHER", size: "SMALL", country: "SA", city: "Jeddah" },
+    });
+
+    // The person who placed it, without the membership.
+    await expectHidden(invoice.id, owner());
+    await expectHidden(invoice.id, { userId: buyerId, companyId: other.id });
+    expect((await getInvoiceView(invoice.id, { buyer: colleague() })).documentId).toBe(document.id);
+    expect((await getBuyerInvoiceXml(invoice.id, colleague()))?.number).toBe(document.number);
+  });
+
+  it("shows nothing without a signed-in user", async () => {
+    const { invoice, request } = await bought();
+    await issueStored(request);
+
+    await expectHidden(invoice.id, { userId: "", companyId: null });
+    await expectHidden(invoice.id, { userId: undefined as unknown as string, companyId: undefined });
+  });
+
+  it("does not read another invoice's document through this invoice", async () => {
+    const mine = await bought();
+    await issueStored(mine.request);
+    const theirs = await bought();
+    const document = await issueStored(theirs.request);
+
+    await expectHidden(mine.invoice.id, owner(), document.id);
+  });
+
+  it("hides a draft, held or not", async () => {
+    const { invoice } = await bought();
+    await expectHidden(invoice.id, owner());
+    await db.taxInvoice.update({ where: { id: invoice.id }, data: { holdReason: "Waiting for the seller" } });
+    await expectHidden(invoice.id, owner());
+  });
+
+  it("gives a standard invoice only once ZATCA has cleared it, and then ZATCA's XML", async () => {
+    const { invoice, document } = await companyIssued();
+
+    await expectHidden(invoice.id, colleague());
+    await expectHidden(invoice.id, colleague(), document.id);
+    await db.zatcaDocument.update({ where: { id: document.id }, data: { status: "SUBMITTING" } });
+    await expectHidden(invoice.id, colleague());
+    // Cleared, but the cleared XML was not stored: our own XML is not a substitute.
+    await db.zatcaDocument.update({ where: { id: document.id }, data: { status: "CLEARED" } });
+    await expectHidden(invoice.id, colleague());
+
+    const cleared = await clear(document);
+
+    expect(await getInvoiceView(invoice.id, { buyer: colleague() })).toMatchObject({
+      documentId: document.id,
+      orderId: invoice.orderId,
+      status: "CLEARED",
+      profile: "STANDARD",
+      isTest: true,
+      qr: "Q0xFQVJFRA==",
+    });
+    expect(await getBuyerInvoiceXml(invoice.id, colleague())).toEqual({ number: document.number, xml: cleared.clearedXml });
+    expect(await listBuyerDocuments(colleague(), { id: invoice.orderId })).toEqual([
+      {
+        id: document.id,
+        taxInvoiceId: invoice.id,
+        number: document.number,
+        kind: "INVOICE",
+        total: "115.00",
+        currency: "SAR",
+        issuedAt: document.issuedAt,
+        isTest: true,
+      },
+    ]);
+  });
+
+  // For a standard invoice only ZATCA's QR may be printed, never ours.
+  it("prints no QR rather than ours when the cleared XML carries none", async () => {
+    const { invoice, document } = await companyIssued();
+    await db.zatcaDocument.update({ where: { id: document.id }, data: { status: "CLEARED", clearedXml: "<Invoice/>" } });
+
+    expect((await getInvoiceView(invoice.id, { buyer: colleague() })).qr).toBeNull();
+  });
+
+  it("gives a simplified invoice once issued, and never a rejected one", async () => {
+    const { invoice, request } = await bought();
+    const document = await issueStored(request);
+
+    expect((await getInvoiceView(invoice.id, { buyer: owner() })).status).toBe("PENDING");
+    expect(await getBuyerInvoiceXml(invoice.id, owner())).toEqual({ number: document.number, xml: document.signedXml });
+
+    await db.zatcaDocument.update({ where: { id: document.id }, data: { status: "REPORTED" } });
+    expect((await getInvoiceView(invoice.id, { buyer: owner() })).status).toBe("REPORTED");
+
+    const refused = await bought();
+    const rejected = await issueStored(refused.request);
+    // A voided note is stored the same way: rejected, with a mark in the response.
+    await db.zatcaDocument.update({ where: { id: rejected.id }, data: { status: "REJECTED", response: { voided: true } } });
+    await expectHidden(refused.invoice.id, owner());
+    await expectHidden(refused.invoice.id, owner(), rejected.id);
+  });
+
+  it("lists every invoice and credit note on an order, each on its own", async () => {
+    const { placed, invoice, request } = await bought({ shipping: 20 });
+    await unit(PLATFORM_SUPPLIER_KEY);
+    const original = await issueStored(request);
+    const delivery = await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY);
+    // Once an earlier test has given the platform a unit, its invoice issues itself on payment.
+    const carried =
+      (await db.zatcaDocument.findFirst({ where: { taxInvoiceId: delivery.id } })) ??
+      (await issueStored({ taxInvoiceId: delivery.id, supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId }));
+    const note = await issueCreditNote({ ...request, sourceId: "buyer-1", reason: "Price agreed", amount: "23.00" });
+
+    const listed = await listBuyerDocuments(owner(), { id: placed.id });
+
+    const rows = listed.map((row) => [row.id, row.kind, row.total, row.taxInvoiceId]);
+    expect(rows).toHaveLength(3);
+    expect(rows).toContainEqual([carried.id, "INVOICE", "23.00", delivery.id]);
+    // Oldest first: the invoice before the note that corrects it.
+    expect(rows.filter((row) => row[3] === invoice.id)).toEqual([
+      [original.id, "INVOICE", "115.00", invoice.id],
+      [note.documentId, "CREDIT_NOTE", "23.00", invoice.id],
+    ]);
+    expect((await getInvoiceView(invoice.id, { buyer: owner() }, note.documentId)).kind).toBe("CREDIT_NOTE");
+    expect((await getInvoiceView(invoice.id, { buyer: owner() })).documentId).toBe(original.id);
+    expect((await getBuyerInvoiceXml(invoice.id, owner(), note.documentId))?.number).toMatch(/^SBX-CRN-/);
+  });
+
+  /** A row accepted before documents existed: its XML was always downloadable. */
+  async function legacy(data: { invoiceType: "SIMPLIFIED" | "STANDARD"; submissionStatus: "DRAFT" | "READY" | "REPORTED" | "CLEARED"; company?: boolean }) {
+    const who = await seller({ profile: null });
+    const placed = await order([{ seller: who, net: 100 }], { company: data.company });
+    return db.taxInvoice.create({
+      data: {
+        orderId: placed.id,
+        sellerId: who.id,
+        invoiceNo: next(),
+        issuedAt: new Date(),
+        totalAmount: 115,
+        vatAmount: 15,
+        netAmount: 100,
+        currency: "SAR",
+        invoiceType: data.invoiceType,
+        submissionStatus: data.submissionStatus,
+        buyerSnapshot: {},
+        sellerSnapshot: {},
+        signedXml: "<Invoice>legacy</Invoice>",
+      },
+    });
+  }
+
+  it("still downloads an accepted invoice from before documents, and prints none", async () => {
+    const reported = await legacy({ invoiceType: "SIMPLIFIED", submissionStatus: "REPORTED" });
+    const cleared = await legacy({ invoiceType: "STANDARD", submissionStatus: "CLEARED", company: true });
+    const uncleared = await legacy({ invoiceType: "STANDARD", submissionStatus: "REPORTED", company: true });
+    const unsent = await legacy({ invoiceType: "SIMPLIFIED", submissionStatus: "READY" });
+
+    expect(await getBuyerInvoiceXml(reported.id, owner())).toEqual({ number: reported.invoiceNo, xml: "<Invoice>legacy</Invoice>" });
+    expect((await getBuyerInvoiceXml(cleared.id, colleague()))?.number).toBe(cleared.invoiceNo);
+    expect(await getBuyerInvoiceXml(uncleared.id, colleague())).toBeNull();
+    expect(await getBuyerInvoiceXml(unsent.id, owner())).toBeNull();
+    expect(await getBuyerInvoiceXml(reported.id, { userId: "stranger", companyId: null })).toBeNull();
+    await expect(getInvoiceView(reported.id, { buyer: owner() })).rejects.toMatchObject(NOT_FOUND);
   });
 });
 

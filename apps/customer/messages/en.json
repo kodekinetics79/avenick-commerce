@@ -1164,6 +1164,17 @@
     "submittedPlatform": "Ticket submitted. Only the platform team can see it."
   },
   "einvoicing": {
+    "pageTitle": "Invoice",
+    "documentsTitle": "Tax invoices and credit notes",
+    "invoice": "Invoice",
+    "creditNote": "Credit note",
+    "test": "Test document, not a tax invoice",
+    "view": "View and print",
+    "viewLabel": "View and print {number}",
+    "xml": "Download XML",
+    "xmlLabel": "Download the XML of {number}",
+    "print": "Print or save as PDF",
+    "backToOrder": "Back to the order",
     "referencesTitle": "Invoice references",
     "notConnected": "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket."
   }

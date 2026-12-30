@@ -8,6 +8,7 @@ vi.mock("@avenick/database", async (importOriginal) => {
   const { Prisma } = await importOriginal<typeof import("@avenick/database")>();
   return {
     Prisma,
+    listBuyerDocuments: async () => [],
     db: { taxInvoice: { findMany: async () => [{
       id: "invoice", invoiceNumber: "INV-1", currency: "AED", issuedAt: new Date("2020-01-01"),
       totalAmount: new Prisma.Decimal(100), vatAmount: new Prisma.Decimal(5),

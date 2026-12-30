@@ -2897,8 +2897,10 @@ p, .u-lead, .u-body { text-wrap: pretty; }
 .invoice-sheet .inv-text p, .invoice-sheet .inv-footer p { white-space: pre-line; overflow-wrap: anywhere; }
 .invoice-sheet .inv-footer { margin-top: 14px; padding-top: 8px; border-top: 1px solid #d6dbe2; color: #5b6675; font-size: 7.6pt; }
 
-/* Named, so that only the sheet prints edge to edge: it carries its own margins. */
-@page invoice { size: A4; margin: 0; }
+/* Named, so that only the sheet gets these margins. The top and bottom ones are
+   the page's, so that every page of a long invoice has them; the sheet carries
+   its own at the sides. */
+@page invoice { size: A4; margin: 14mm 0 12mm; }
 
 /* ────────────────────────────────────────────────────────────────────────────
    14. PRINT — a buyer files a product page or a policy into a procurement pack.
@@ -2943,8 +2945,25 @@ p, .u-lead, .u-body { text-wrap: pretty; }
     print-color-adjust: exact;
   }
 
-  /* The invoice sheet takes the whole A4 page. */
-  .invoice-sheet { page: invoice; max-width: none; }
+  /* A page holding an invoice sheet prints the sheet and nothing else: no
+     navigation, banners or buttons, wherever a layout put them. */
+  body:has(.invoice-sheet) :not(:has(.invoice-sheet), .invoice-sheet, .invoice-sheet *) { display: none !important; }
+
+  /* What is left around the sheet must not offset it, clip it or stop it
+     breaking across pages. */
+  :has(.invoice-sheet):not(html) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+
+  .invoice-sheet { page: invoice; max-width: none; padding-block: 0; }
   .invoice-sheet .inv-lines { overflow: visible; }
   .invoice-sheet :is(.inv-party, .inv-foot, .inv-text) { break-inside: avoid; }
 

@@ -128,6 +128,10 @@
           "availability": "operational",
           "evidence": "Authenticated personal RFQ creation with a server-resolved catalogue line."
         },
+        "/invoices/[id]/print": {
+          "availability": "limited",
+          "limitation": "Buyer print view of issued invoices and credit notes, a standard one only once cleared; e-invoicing has not been proven against the real ZATCA service, and PDFs come from the browser's print dialog."
+        },
         "/quotes": {
           "availability": "operational",
           "evidence": "Authenticated personal RFQ register."
@@ -226,7 +230,7 @@
         },
         "/invoices/[id]/print": {
           "availability": "limited",
-          "limitation": "Browser print of the bilingual invoice sheet; the QR code is printed as text, not as a picture."
+          "limitation": "Browser print of the bilingual invoice sheet with its QR code; PDFs come from the browser's print dialog, and e-invoicing has not been proven against the real ZATCA service."
         },
         "/invoicing": {
           "availability": "limited",
