@@ -10,18 +10,22 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type ZatcaTaxProfile, type ZatcaUnit } from "@prisma/client";
 import { db } from "../client";
+import type { InvoiceView, InvoiceViewAddress, InvoiceViewLine, InvoiceViewParty, InvoiceViewTotals } from "@avenick/utils/invoice-view";
 import { openSigner } from "../zatca/keys";
 import {
   FIRST_PREVIOUS_HASH,
+  computeTotals,
   riyadhDateTime,
   validateModel,
+  type ZatcaAddress,
   type ZatcaDocumentModel,
   type ZatcaIdScheme,
   type ZatcaLine,
   type ZatcaParty,
+  type ZatcaTotals,
 } from "../zatca/model";
 import { divideHalfUp, formatAmount, toHalalas, type Halalas } from "../zatca/money";
-import { signInvoice } from "../zatca/sign";
+import { qrFromXml, signInvoice } from "../zatca/sign";
 import {
   itemHoldReasons,
   orderHoldReasons,
@@ -30,7 +34,7 @@ import {
   type InvoiceSnapshotDelivery,
   type InvoiceSnapshotLine,
 } from "./zatca-invoices";
-import { PLATFORM_SUPPLIER_KEY, ZatcaError, issuerKey, lateSupplyKey, profileIssues } from "./zatca-profile";
+import { PLATFORM_SUPPLIER_KEY, ZatcaError, hasArabic, issuerKey, lateSupplyKey, profileIssues } from "./zatca-profile";
 
 export type { ZatcaParty };
 
@@ -103,7 +107,7 @@ async function lockInvoice(tx: Tx, taxInvoiceId: string, supplierKey: string): P
   return invoice;
 }
 
-const invoiceDocuments = (invoice: LockedInvoice) =>
+const invoiceDocuments = <D extends { documentKey: string }>(invoice: { zatcaDocuments: D[] }) =>
   invoice.zatcaDocuments
     .filter((document) => document.documentKey.startsWith("INVOICE:"))
     .sort((a, b) => Number(a.documentKey.slice(8)) - Number(b.documentKey.slice(8)));
@@ -127,14 +131,22 @@ export function voidedNoteHold(
 }
 
 /** The signed invoice that stands now: the latest one, unless ZATCA rejected it. */
-function standingDocument(invoice: LockedInvoice): Document | null {
+function standingDocument<D extends { documentKey: string; status: string }>(invoice: { zatcaDocuments: D[] }): D | null {
   const latest = invoiceDocuments(invoice).at(-1);
   return latest && latest.status !== "REJECTED" ? latest : null;
 }
 
 /** Issued and not rejected: nothing on it may change. */
-const isLocked = (invoice: LockedInvoice) =>
+const isLocked = (invoice: { issuedAt: Date | null; zatcaDocuments: { documentKey: string; status: string }[] }) =>
   invoice.issuedAt !== null && invoiceDocuments(invoice).at(-1)?.status !== "REJECTED";
+
+/** The credit note a correction made is still unanswered, so no new invoice is issued yet. */
+const correctionPending = (invoice: { zatcaDocuments: { documentKey: string; status: string }[] }) =>
+  invoice.zatcaDocuments.some(
+    (document) =>
+      document.documentKey.startsWith("CREDIT:correction-") &&
+      (document.status === "PENDING" || document.status === "SUBMITTING"),
+  );
 
 async function lockUnit(tx: Tx, unitId: string): Promise<ZatcaUnit & { certificate: string }> {
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "ZatcaUnit" WHERE id = ${unitId} FOR UPDATE`);
@@ -145,7 +157,8 @@ async function lockUnit(tx: Tx, unitId: string): Promise<ZatcaUnit & { certifica
   return { ...unit, certificate: unit.certificate };
 }
 
-const testIssuingAllowed = () => process.env.ZATCA_ALLOW_TEST_ISSUING === "1";
+/** Whether units outside production may sign here. */
+export const testIssuingAllowed = () => process.env.ZATCA_ALLOW_TEST_ISSUING === "1";
 
 export const NO_UNIT = "The supplier has no active signing unit";
 
@@ -201,6 +214,44 @@ function requireSameVatNumber(unit: ZatcaUnit, vatNumber: string | undefined | n
   }
 }
 
+/** Printed beside the signed content and frozen with it; no part of the XML. */
+type PrintExtras = {
+  sellerNameEn: string;
+  sellerAddressEn: InvoiceViewAddress;
+  buyerNameEn: string | null;
+  paymentTerms: string | null;
+  bankDetails: string | null;
+  footerNote: string | null;
+};
+type StoredModel = ZatcaDocumentModel & { print?: PrintExtras };
+
+const englishAddress = (profile: ZatcaTaxProfile): InvoiceViewAddress => ({
+  street: profile.streetEn,
+  additionalStreet: profile.additionalStreet,
+  buildingNumber: profile.buildingNumber,
+  plotIdentification: profile.plotIdentification,
+  district: profile.districtEn,
+  city: profile.cityEn,
+  postalZone: profile.postalZone,
+  region: profile.region,
+  countryCode: profile.countryCode,
+});
+
+/** The English name of a company buyer taken from its account, not of one the supplier typed. */
+const buyerEnglishName = (invoice: { buyerDetails: Prisma.JsonValue; order: { company: { nameEn: string } | null } }) =>
+  invoice.buyerDetails ? null : (invoice.order.company?.nameEn ?? null);
+
+function printExtras(profile: ZatcaTaxProfile, invoice: LockedInvoice): PrintExtras {
+  return {
+    sellerNameEn: profile.legalNameEn,
+    sellerAddressEn: englishAddress(profile),
+    buyerNameEn: buyerEnglishName(invoice),
+    paymentTerms: invoice.paymentTerms ?? profile.paymentTerms,
+    bankDetails: profile.bankDetails,
+    footerNote: profile.footerNote,
+  };
+}
+
 /** Takes the next number on the locked unit's chain, signs, stores and advances the chain. */
 async function signAndStore(
   tx: Tx,
@@ -212,6 +263,7 @@ async function signAndStore(
     originalDocumentId?: string;
     reason?: string;
     actorId: string | null;
+    print?: PrintExtras;
   },
 ) {
   const { unit, invoice } = input;
@@ -264,7 +316,7 @@ async function signAndStore(
       hash: signed.hash,
       signedXml: signed.xml,
       qrCode: signed.qr,
-      model: model as unknown as Prisma.InputJsonValue,
+      model: { ...model, print: input.print } as unknown as Prisma.InputJsonValue,
       netAmount: amount(signed.totals.taxExclusive),
       vatAmount: amount(signed.totals.tax),
       totalAmount: amount(signed.totals.payable),
@@ -364,12 +416,7 @@ export async function issueInvoice(input: {
     if (isLocked(invoice)) throw new ZatcaError("CONFLICT", "The invoice has already been issued");
     if (invoice.order.status === "CANCELLED") throw new ZatcaError("NOT_READY", "A cancelled order is not invoiced");
     // Should the authority refuse that note, the previous invoice stands again and a new one would bill twice.
-    const uncorrected = invoice.zatcaDocuments.some(
-      (document) =>
-        document.documentKey.startsWith("CREDIT:correction-") &&
-        (document.status === "PENDING" || document.status === "SUBMITTING"),
-    );
-    if (uncorrected) {
+    if (correctionPending(invoice)) {
       throw new ZatcaError(
         "NOT_READY",
         "The credit note for the previous invoice has not been accepted yet; issue the new invoice after that",
@@ -410,6 +457,7 @@ export async function issueInvoice(input: {
       invoice,
       actorId,
       documentKey: `INVOICE:${previous + 1}`,
+      print: printExtras(supplier, invoice),
       model: {
         kind: "388",
         profile: standard ? "STANDARD" : "SIMPLIFIED",
@@ -688,6 +736,7 @@ async function creditNote(
     documentKey: `${prefix}${earlier + 1}`,
     originalDocumentId: original.id,
     reason: input.reason,
+    print: (original.model as unknown as StoredModel).print,
     model: {
       kind: "381",
       profile: original.profile,
@@ -731,21 +780,29 @@ function invoiceForRefund<T extends { supplierKey: string | null; sellerId: stri
 /** A note made by hand must not stand in for one a refund is still owed: the refund would be credited twice. */
 async function requireRefundsCredited(tx: Tx, invoice: LockedInvoice, live: Document[]) {
   if (isCancelled(invoice.order.status)) return;
-  const order = await tx.order.findUniqueOrThrow({
+  if (await refundOwed(tx, invoice, live)) {
+    throw new ZatcaError("CONFLICT", "A completed refund on this invoice has no credit note yet; make that one first");
+  }
+}
+
+/** A completed refund that falls to this invoice and has no credit note of its own. */
+async function refundOwed(
+  client: Pick<Tx, "order">,
+  invoice: { id: string; orderId: string },
+  live: { documentKey: string }[],
+): Promise<boolean> {
+  const order = await client.order.findUniqueOrThrow({
     where: { id: invoice.orderId },
     select: {
       refunds: { where: { status: "COMPLETED" }, select: refundSelect },
       taxInvoices: { select: { id: true, supplierKey: true, sellerId: true, sellerSnapshot: true } },
     },
   });
-  const owed = order.refunds.some(
+  return order.refunds.some(
     (refund) =>
       invoiceForRefund(refund, order.taxInvoices)?.id === invoice.id &&
       !live.some((document) => document.documentKey.startsWith(`CREDIT:${refund.id}:`)),
   );
-  if (owed) {
-    throw new ZatcaError("CONFLICT", "A completed refund on this invoice has no credit note yet; make that one first");
-  }
 }
 
 export async function issueCreditNote(input: {
@@ -878,8 +935,9 @@ export async function reconcileCreditNotes(
   return notes;
 }
 
-/** Makes the notes that waited for a seller's consent. Never throws. */
-export async function reconcileSellerCreditNotes(sellerId: string): Promise<void> {
+/** Makes the notes that waited for a seller's consent and returns their ids, so they can be sent. Never throws. */
+export async function reconcileSellerCreditNotes(sellerId: string): Promise<string[]> {
+  const notes: string[] = [];
   try {
     const rows = await db.taxInvoice.findMany({
       where: {
@@ -890,10 +948,11 @@ export async function reconcileSellerCreditNotes(sellerId: string): Promise<void
       distinct: ["orderId"],
       select: { orderId: true },
     });
-    for (const { orderId } of rows) await reconcileCreditNotes(orderId);
+    for (const { orderId } of rows) notes.push(...(await reconcileCreditNotes(orderId)));
   } catch (error) {
     console.error(`[zatca] credit notes of seller ${sellerId} were not reconciled:`, error);
   }
+  return notes;
 }
 
 /** A refund no invoice can be picked for is shown on all of the order's invoices. */
@@ -920,16 +979,17 @@ export async function correctInvoice(input: {
   supplierKey: string;
   reason: string;
   actorId: string;
-}): Promise<void> {
+}): Promise<{ documentId: string }> {
   const reason = requireReason(input.reason);
-  await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
     const original = standingDocument(invoice);
     if (!invoice.issuedAt || !original) throw new ZatcaError("NOT_READY", "Only an issued invoice can be corrected");
     if (isCancelled(invoice.order.status)) {
       throw new ZatcaError("CONFLICT", "A cancelled order is not invoiced again");
     }
-    await creditNote(tx, invoice, { sourceId: `correction-${original.id}`, reason, actorId: input.actorId });
+    const source = { sourceId: `correction-${original.id}`, reason, actorId: input.actorId };
+    const documentId = await creditNote(tx, invoice, source);
     await tx.taxInvoice.update({
       where: { id: invoice.id },
       data: {
@@ -950,5 +1010,319 @@ export async function correctInvoice(input: {
       },
     });
     await audit(tx, invoice, input.actorId, "UPDATE", { corrected: original.number, reason });
+    return { documentId };
   }, TX_OPTIONS);
+}
+
+// ---------------------------------------------------------------------------
+// Reading: what one supplier's invoice pages show. Callers authorise the actor
+// for the supplier key, as above.
+
+export type InvoiceViewScope = { supplierKey: string };
+
+const viewInclude = {
+  ...invoiceInclude,
+  zatcaDocuments: { include: { unit: { select: { environment: true } } } },
+} satisfies Prisma.TaxInvoiceInclude;
+type ReadInvoice = Prisma.TaxInvoiceGetPayload<{ include: typeof viewInclude }>;
+type ReadDocument = ReadInvoice["zatcaDocuments"][number];
+
+const invoiceNotFound = () => new ZatcaError("NOT_FOUND", "Invoice not found");
+
+async function readInvoice(taxInvoiceId: string, scope: InvoiceViewScope): Promise<ReadInvoice> {
+  const invoice = await db.taxInvoice.findUnique({ where: { id: taxInvoiceId }, include: viewInclude });
+  if (!invoice || issuerOf(invoice) !== issuerKey(scope.supplierKey)) throw invoiceNotFound();
+  return invoice;
+}
+
+/** The names of the two lines the platform writes itself. */
+const FIXED_LINE_NAMES: Record<string, { en: string; ar: string }> = {
+  [DELIVERY_LINE_NAME]: { en: "Delivery", ar: "التوصيل" },
+  [REFUND_LINE_NAME]: { en: "Refund", ar: "استرداد مبلغ" },
+};
+
+const savedLines = (invoice: ReadInvoice) => (invoice.sellerSnapshot as { lines?: InvoiceSnapshotLine[] }).lines ?? [];
+
+function viewLines(lines: ZatcaLine[], totals: ZatcaTotals, saved: InvoiceSnapshotLine[]): InvoiceViewLine[] {
+  return lines.map((line, index) => {
+    const fixed = FIXED_LINE_NAMES[line.name];
+    // The saved line holds the English name and the code the signed one does not.
+    const row = saved[index]?.nameAr === line.name ? saved[index] : undefined;
+    const money = totals.lines[index]!;
+    return {
+      nameEn: fixed?.en ?? row?.nameEn ?? null,
+      nameAr: fixed?.ar ?? line.name,
+      sku: row?.sku ?? null,
+      quantity: line.quantity,
+      unitPrice: formatAmount(line.unitPrice),
+      discount: formatAmount(money.discount),
+      taxable: formatAmount(money.net),
+      vatRate: String(line.vatRate),
+      vatAmount: formatAmount(money.tax),
+      total: formatAmount(money.gross),
+    };
+  });
+}
+
+const viewTotals = (totals: ZatcaTotals): InvoiceViewTotals => ({
+  beforeDiscount: formatAmount(totals.lineExtension),
+  discount: formatAmount(totals.allowance),
+  taxable: formatAmount(totals.taxExclusive),
+  vat: formatAmount(totals.tax),
+  total: formatAmount(totals.payable),
+  rounding: formatAmount(totals.rounding),
+});
+
+function viewAddress(address: Partial<ZatcaAddress> | InvoiceViewAddress | null | undefined): InvoiceViewAddress | null {
+  if (!address) return null;
+  return {
+    street: address.street || null,
+    additionalStreet: address.additionalStreet || null,
+    buildingNumber: address.buildingNumber || null,
+    plotIdentification: address.plotIdentification || null,
+    district: address.district || null,
+    city: address.city || null,
+    postalZone: address.postalZone || null,
+    region: address.region || null,
+    countryCode: address.countryCode || null,
+  };
+}
+
+function viewBuyer(buyer: ZatcaParty | undefined, englishName: string | null): InvoiceViewParty | null {
+  if (!buyer) return null;
+  const arabic = hasArabic(buyer.name);
+  return {
+    nameEn: englishName || (arabic ? null : buyer.name) || null,
+    nameAr: arabic ? buyer.name : null,
+    vatNumber: buyer.vatNumber || null,
+    id: buyer.id ?? null,
+    address: viewAddress(buyer.address),
+    addressEn: null,
+  };
+}
+
+/** A signed document exactly as it was signed. */
+function signedView(invoice: ReadInvoice, document: ReadDocument, profile: ZatcaTaxProfile | null): InvoiceView {
+  const model = document.model as unknown as StoredModel;
+  const { print, seller } = model;
+  const totals = computeTotals(model);
+  // ZATCA stamps a cleared invoice with its own QR.
+  const cleared = document.status === "CLEARED" && document.clearedXml ? qrFromXml(document.clearedXml) : null;
+  return {
+    id: invoice.id,
+    documentId: document.id,
+    kind: document.typeCode === "388" ? "INVOICE" : "CREDIT_NOTE",
+    profile: document.profile,
+    status: document.status,
+    locked: true,
+    isTest: document.isTest,
+    environment: document.unit.environment,
+    number: document.number,
+    uuid: document.uuid,
+    orderNumber: invoice.order.orderNumber,
+    issueDate: model.issueDate,
+    issueTime: model.issueTime,
+    supplyDate: model.supplyDate ?? null,
+    currency: invoice.currency,
+    paymentMeans: model.paymentMeansCode,
+    purchaseOrderRef: model.orderReference ?? null,
+    notes: model.note ?? null,
+    paymentTerms: print ? print.paymentTerms : (invoice.paymentTerms ?? profile?.paymentTerms ?? null),
+    bankDetails: print ? print.bankDetails : (profile?.bankDetails ?? null),
+    footerNote: print ? print.footerNote : (profile?.footerNote ?? null),
+    seller: {
+      nameEn: print?.sellerNameEn ?? profile?.legalNameEn ?? null,
+      nameAr: seller.name,
+      vatNumber: seller.vatNumber,
+      id: seller.id,
+      address: viewAddress(seller.address),
+      addressEn: viewAddress(print?.sellerAddressEn ?? (profile && englishAddress(profile))),
+    },
+    buyer: viewBuyer(model.buyer, print?.buyerNameEn ?? null),
+    thirdParty: !!model.thirdParty,
+    reference: model.reference ?? null,
+    lines: viewLines(model.lines, totals, savedLines(invoice)),
+    totals: viewTotals(totals),
+    qr: cleared ?? document.qrCode,
+  };
+}
+
+/** A draft as it would be signed now; also a row issued before documents existed. */
+function unsignedView(invoice: ReadInvoice, profile: ZatcaTaxProfile | null): InvoiceView {
+  const locked = isLocked(invoice);
+  const saved = savedLines(invoice);
+  // The oldest drafts hold no line amounts, so only their own totals can be shown.
+  const delivery = (invoice.sellerSnapshot as { delivery?: InvoiceSnapshotDelivery }).delivery;
+  const priced =
+    (saved.length > 0 || !!delivery) && saved.every((line) => line.total != null && line.vatAmount != null && line.unitPrice != null);
+  let lines: InvoiceViewLine[] = [];
+  let totals: InvoiceViewTotals = {
+    beforeDiscount: invoice.netAmount.toFixed(2),
+    discount: "0.00",
+    taxable: invoice.netAmount.toFixed(2),
+    vat: invoice.vatAmount.toFixed(2),
+    total: invoice.totalAmount.toFixed(2),
+    rounding: "0.00",
+  };
+  if (priced) {
+    const body = invoiceLines(invoice);
+    const computed = computeTotals(body);
+    lines = viewLines(body.lines, computed, saved);
+    totals = viewTotals(computed);
+  }
+  const accepted = invoice.submissionStatus === "REPORTED" || invoice.submissionStatus === "CLEARED";
+  return {
+    id: invoice.id,
+    documentId: null,
+    kind: "INVOICE",
+    profile: invoice.invoiceType,
+    status: !locked ? "DRAFT" : accepted ? (invoice.submissionStatus as "REPORTED" | "CLEARED") : "PENDING",
+    locked,
+    isTest: false,
+    environment: null,
+    number: locked ? invoice.invoiceNo : null,
+    uuid: locked ? invoice.invoiceUuid : null,
+    orderNumber: invoice.order.orderNumber,
+    issueDate: invoice.issuedAt ? riyadhDateTime(invoice.issuedAt).date : null,
+    issueTime: invoice.issuedAt ? riyadhDateTime(invoice.issuedAt).time : null,
+    supplyDate: invoice.supplyDate ? riyadhDateTime(invoice.supplyDate).date : null,
+    currency: invoice.currency,
+    paymentMeans: PAYMENT_MEANS[invoice.order.paymentMethod ?? ""] ?? "1",
+    purchaseOrderRef: invoice.purchaseOrderRef,
+    notes: invoice.notes,
+    paymentTerms: invoice.paymentTerms ?? profile?.paymentTerms ?? null,
+    bankDetails: profile?.bankDetails ?? null,
+    footerNote: profile?.footerNote ?? null,
+    seller: {
+      nameEn: profile?.legalNameEn ?? null,
+      nameAr: profile?.legalNameAr ?? null,
+      vatNumber: profile?.vatNumber ?? null,
+      id: profile?.idScheme && profile.idNumber ? { scheme: profile.idScheme, value: profile.idNumber } : null,
+      address: profile
+        ? viewAddress({ ...englishAddress(profile), street: profile.streetAr, district: profile.districtAr, city: profile.cityAr })
+        : null,
+      addressEn: viewAddress(profile && englishAddress(profile)),
+    },
+    buyer: viewBuyer(buyerParty(invoice), buyerEnglishName(invoice)),
+    thirdParty: issuerOf(invoice) !== PLATFORM_SUPPLIER_KEY && !!profile?.thirdPartyAcceptedAt,
+    reference: null,
+    lines,
+    totals,
+    qr: null,
+  };
+}
+
+/**
+ * What a print page shows: the standing document, else the draft. `documentId`
+ * picks one of this invoice's documents, such as a credit note.
+ */
+export async function getInvoiceView(taxInvoiceId: string, scope: InvoiceViewScope, documentId?: string): Promise<InvoiceView> {
+  const invoice = await readInvoice(taxInvoiceId, scope);
+  const document = documentId
+    ? invoice.zatcaDocuments.find((row) => row.id === documentId)
+    : isLocked(invoice)
+      ? standingDocument(invoice)
+      : null;
+  if (documentId && !document) throw invoiceNotFound();
+  const profile = await db.zatcaTaxProfile.findUnique({ where: { supplierKey: issuerOf(invoice) } });
+  return document ? signedView(invoice, document, profile) : unsignedView(invoice, profile);
+}
+
+export type InvoiceDetail = {
+  orderId: string;
+  orderNumber: string;
+  locked: boolean;
+  /** Written before supplier keys existed and never signed. */
+  legacy: boolean;
+  holdReason: string | null;
+  cancelled: boolean;
+  correctionPending: boolean;
+  /** The fields a draft lets the supplier edit. The date is Asia/Riyadh, yyyy-MM-dd. */
+  draft: {
+    supplyDate: string | null;
+    purchaseOrderRef: string | null;
+    paymentTerms: string | null;
+    notes: string | null;
+    buyerDetails: ZatcaParty | null;
+  };
+  documents: {
+    id: string;
+    number: string;
+    kind: "INVOICE" | "CREDIT_NOTE";
+    status: ReadDocument["status"];
+    total: string;
+    issuedAt: Date;
+    isTest: boolean;
+    /** Set aside with a rejected invoice, never refused by ZATCA itself. */
+    voided: boolean;
+    errors: { code: string; message: string }[];
+  }[];
+  /** A refund on this invoice still has no credit note; the system makes that one. */
+  refundOwed: boolean;
+  /** False whenever a note made by hand could credit what the system credits itself. */
+  canCreditByHand: boolean;
+  /** What the standing invoice has left to credit. */
+  remaining: string | null;
+};
+
+const OPEN_RETURNS = ["REQUESTED", "APPROVED", "IN_TRANSIT", "RECEIVED"] as const;
+
+export async function getInvoiceDetail(taxInvoiceId: string, scope: InvoiceViewScope): Promise<InvoiceDetail> {
+  const invoice = await readInvoice(taxInvoiceId, scope);
+  const locked = isLocked(invoice);
+  const standing = locked ? standingDocument(invoice) : null;
+  const cancelled = isCancelled(invoice.order.status);
+  const live = standing
+    ? invoice.zatcaDocuments.filter((document) => document.originalDocumentId === standing.id && document.status !== "REJECTED")
+    : [];
+  const remaining = standing
+    ? toHalalas(standing.totalAmount) - live.reduce((sum, document) => sum + toHalalas(document.totalAmount), 0)
+    : null;
+  const owed = !!standing && !cancelled && (await refundOwed(db, invoice, live));
+  const openReturns =
+    !!standing &&
+    !cancelled &&
+    (await db.returnRequest.count({
+      where: {
+        orderId: invoice.orderId,
+        status: { in: [...OPEN_RETURNS] },
+        ...(invoice.sellerId ? { sellerId: invoice.sellerId } : {}),
+      },
+    })) > 0;
+
+  return {
+    orderId: invoice.orderId,
+    orderNumber: invoice.order.orderNumber,
+    locked,
+    legacy: !invoice.supplierKey && !invoice.zatcaDocuments.length,
+    holdReason: invoice.holdReason,
+    cancelled,
+    correctionPending: correctionPending(invoice),
+    draft: {
+      supplyDate: invoice.supplyDate ? riyadhDateTime(invoice.supplyDate).date : null,
+      purchaseOrderRef: invoice.purchaseOrderRef,
+      paymentTerms: invoice.paymentTerms,
+      notes: invoice.notes,
+      buyerDetails: invoice.buyerDetails as ZatcaParty | null,
+    },
+    documents: [...invoice.zatcaDocuments]
+      .sort((a, b) => a.issuedAt.getTime() - b.issuedAt.getTime() || a.icv - b.icv)
+      .map((document) => {
+        const response = document.response as { voided?: boolean; errors?: { code: string; message: string }[] } | null;
+        return {
+          id: document.id,
+          number: document.number,
+          kind: document.typeCode === "388" ? ("INVOICE" as const) : ("CREDIT_NOTE" as const),
+          status: document.status,
+          total: document.totalAmount.toFixed(2),
+          issuedAt: document.issuedAt,
+          isTest: document.isTest,
+          voided: !!response?.voided,
+          errors: response?.errors ?? [],
+        };
+      }),
+    refundOwed: owed,
+    canCreditByHand: !!remaining && remaining > 0 && !cancelled && !owed && !openReturns,
+    remaining: remaining === null ? null : formatAmount(remaining),
+  };
 }

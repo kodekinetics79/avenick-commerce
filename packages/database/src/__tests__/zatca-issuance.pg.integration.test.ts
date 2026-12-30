@@ -17,9 +17,12 @@ import { setReturnStatus } from "../services/workflow";
 import {
   autoIssueForOrder,
   correctInvoice,
+  getInvoiceDetail,
+  getInvoiceView,
   issueCreditNote,
   issueInvoice,
   reconcileCreditNotes,
+  reconcileSellerCreditNotes,
   updateInvoiceDraft,
 } from "../services/zatca-issuance";
 import { ensureSellerInvoiceDrafts, redraftOrder } from "../services/zatca-invoices";
@@ -1364,6 +1367,27 @@ run("credit notes and the seller's consent", () => {
     return { who, order: placed, request, person, accept, credited };
   }
 
+  it("says which notes were made for a seller, so that they can be sent", async () => {
+    const { who, order: placed, credited } = await ownInvoice();
+    await db.order.update({ where: { id: placed.id }, data: { status: "CANCELLED" } });
+    // Accepted without the profile form, which makes the notes itself.
+    await setProfile(who.id, { thirdPartyAcceptedAt: new Date() });
+
+    const made = await reconcileSellerCreditNotes(who.id);
+
+    expect(await credited()).toEqual(["230.00"]);
+    expect(made).toEqual([(await issuedDocument(placed.id)).id]);
+  });
+
+  it("returns the notes made when the profile form records the consent", async () => {
+    const { order: placed, accept } = await ownInvoice();
+    await db.order.update({ where: { id: placed.id }, data: { status: "CANCELLED" } });
+
+    const { noteIds } = await accept();
+
+    expect(noteIds).toEqual([(await issuedDocument(placed.id)).id]);
+  });
+
   it("lets the seller sign a refund's credit note from their own session, once", async () => {
     const { who, order: placed, person, credited } = await ownInvoice();
     await refund(placed.id, who, placed.items[0]!.id);
@@ -1518,5 +1542,264 @@ run("a product's Arabic name", () => {
     const xml = (await issueStored(await request())).signedXml;
     expect(xml).toContain("كابل");
     expect(xml).not.toContain("سلك كهربائي");
+  });
+});
+
+run("the printed view of an invoice", () => {
+  const PRINTED = { bankDetails: "Example Bank, account 000000", footerNote: "Thank you", paymentTerms: "Net 30" };
+
+  /** A seller with its own unit and a paid order, printed extras set. */
+  async function printable(options: OrderOptions = {}, profile: Partial<TaxProfileInput> = PRINTED) {
+    const who = await seller({ profile });
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: 100, quantity: 2 }], options);
+    await pay(placed.id);
+    const invoice = await invoiceOf(placed.id, who.id);
+    const request = { taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId };
+    return { who, placed, invoice, request, scope: { supplierKey: who.id } };
+  }
+
+  it("shows a draft from the profile and the order, without a number or a QR", async () => {
+    const { placed, invoice, scope } = await printable({ shipping: 20 });
+
+    const view = await getInvoiceView(invoice.id, scope);
+
+    expect(view).toMatchObject({
+      id: invoice.id,
+      documentId: null,
+      kind: "INVOICE",
+      profile: "SIMPLIFIED",
+      status: "DRAFT",
+      locked: false,
+      isTest: false,
+      environment: null,
+      number: null,
+      uuid: null,
+      qr: null,
+      issueDate: null,
+      orderNumber: placed.orderNumber,
+      currency: "SAR",
+      reference: null,
+      ...PRINTED,
+      seller: {
+        nameEn: "Example Supplier Trading",
+        nameAr: "شركة المورد التجريبية",
+        vatNumber: VAT_NUMBER,
+        id: { scheme: "CRN", value: "1010000000" },
+        address: { street: "شارع المثال", city: "الرياض", buildingNumber: "1234" },
+        addressEn: { street: "Example Street", city: "Riyadh", buildingNumber: "1234" },
+      },
+      buyer: { nameEn: "Example CONSUMER", nameAr: null, vatNumber: null },
+      totals: { beforeDiscount: "100.00", discount: "0.00", taxable: "100.00", vat: "15.00", total: "115.00", rounding: "0.00" },
+    });
+    expect(view.lines).toEqual([
+      { nameEn: "Cable", nameAr: "كابل", sku: "sku-0", quantity: 2, unitPrice: "50.00", discount: "0.00", taxable: "100.00", vatRate: "15", vatAmount: "15.00", total: "115.00" },
+    ]);
+    // Delivery is the platform's own supply, on its own invoice.
+    const delivery = await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY);
+    expect((await getInvoiceView(delivery.id, { supplierKey: PLATFORM_SUPPLIER_KEY })).lines).toEqual([
+      { nameEn: "Delivery", nameAr: "التوصيل", sku: null, quantity: 1, unitPrice: "20.00", discount: "0.00", taxable: "20.00", vatRate: "15", vatAmount: "3.00", total: "23.00" },
+    ]);
+  });
+
+  it("reads another supplier's invoice or document as not found", async () => {
+    allowTestUnits();
+    const mine = await printable();
+    const other = await printable();
+    const theirs = await issueInvoice(other.request);
+    const notFound = { code: "NOT_FOUND" };
+
+    await expect(getInvoiceView(mine.invoice.id, other.scope)).rejects.toMatchObject(notFound);
+    await expect(getInvoiceDetail(mine.invoice.id, other.scope)).rejects.toMatchObject(notFound);
+    await expect(getInvoiceView("missing", mine.scope)).rejects.toMatchObject(notFound);
+    await expect(getInvoiceView(mine.invoice.id, mine.scope, theirs.documentId)).rejects.toMatchObject(notFound);
+  });
+
+  it("shows what was signed, marked as a test document outside production", async () => {
+    allowTestUnits();
+    const { invoice, request, scope } = await printable();
+    const made = await issueStored(request);
+
+    const view = await getInvoiceView(invoice.id, scope);
+
+    expect(view).toMatchObject({
+      documentId: made.id,
+      status: "PENDING",
+      locked: true,
+      isTest: true,
+      environment: "SANDBOX",
+      number: made.number,
+      uuid: made.uuid,
+      qr: made.qrCode,
+      totals: { taxable: "100.00", vat: "15.00", total: "115.00" },
+    });
+    expect(view.issueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(view.issueTime).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+  });
+
+  it("prints the names, bank details and terms as they were when it was signed", async () => {
+    allowTestUnits();
+    const { who, invoice, request, scope } = await printable();
+    await issueInvoice(request);
+    await setProfile(who.id, {
+      bankDetails: "Another bank",
+      footerNote: "Another note",
+      paymentTerms: "Other terms",
+      legalNameEn: "Renamed Trading",
+      legalNameAr: "شركة أخرى",
+      streetEn: "Another Street",
+    });
+
+    expect(await getInvoiceView(invoice.id, scope)).toMatchObject({
+      ...PRINTED,
+      seller: {
+        nameEn: "Example Supplier Trading",
+        nameAr: "شركة المورد التجريبية",
+        addressEn: { street: "Example Street" },
+      },
+    });
+  });
+
+  it("shows a credit note with the invoice it corrects and the same bank details", async () => {
+    allowTestUnits();
+    const { who, invoice, request, scope } = await printable();
+    const original = await issueStored(request);
+    await setProfile(who.id, { bankDetails: "Another bank" });
+    const note = await issueCreditNote({ ...request, sourceId: "view-1", reason: "Price agreed", amount: "23.00" });
+
+    const view = await getInvoiceView(invoice.id, scope, note.documentId);
+
+    expect(view).toMatchObject({
+      kind: "CREDIT_NOTE",
+      documentId: note.documentId,
+      number: expect.stringMatching(/^SBX-CRN-/),
+      reference: { number: original.number, reason: "Price agreed" },
+      bankDetails: PRINTED.bankDetails,
+      totals: { taxable: "20.00", vat: "3.00", total: "23.00" },
+    });
+    expect(view.lines).toEqual([expect.objectContaining({ nameEn: "Refund", nameAr: "استرداد مبلغ", total: "23.00" })]);
+    // Without a document id the invoice itself is shown.
+    expect(await getInvoiceView(invoice.id, scope)).toMatchObject({ kind: "INVOICE", documentId: original.id });
+  });
+
+  it("shows the QR of the cleared XML once a standard invoice is cleared", async () => {
+    allowTestUnits();
+    const { invoice, request, scope } = await printable({ company: true });
+    await updateInvoiceDraft({
+      ...request,
+      patch: {
+        supplyDate: new Date("2026-12-01T12:00:00+03:00"),
+        buyerDetails: {
+          name: "شركة المشتري",
+          vatNumber: "399999999800003",
+          address: { street: "شارع الأمير", buildingNumber: "3456", plotIdentification: "7890", district: "الروضة", city: "جدة", postalZone: "23435", region: "مكة المكرمة", countryCode: "SA" },
+        },
+      },
+    });
+    const made = await issueStored(request);
+    expect(made.profile).toBe("STANDARD");
+    const clearedXml = made.signedXml.replace(made.qrCode, "Q0xFQVJFRA==");
+    await db.zatcaDocument.update({ where: { id: made.id }, data: { status: "CLEARED", clearedXml } });
+
+    expect(await getInvoiceView(invoice.id, scope)).toMatchObject({
+      status: "CLEARED",
+      profile: "STANDARD",
+      qr: "Q0xFQVJFRA==",
+      buyer: { nameAr: "شركة المشتري", vatNumber: "399999999800003", address: { city: "جدة" } },
+    });
+  });
+});
+
+run("what the seller can do with an invoice", () => {
+  async function issuedInvoice() {
+    allowTestUnits();
+    const who = await seller();
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: 100 }]);
+    await pay(placed.id);
+    const invoice = await invoiceOf(placed.id, who.id);
+    const request = { taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId };
+    const original = await issueStored(request);
+    const detail = () => getInvoiceDetail(invoice.id, { supplierKey: who.id });
+    return { who, placed, invoice, request, original, detail };
+  }
+
+  const openReturn = (orderId: string, sellerId: string) =>
+    db.returnRequest.create({ data: { returnNumber: next(), orderId, sellerId, reason: "Damaged", status: "APPROVED" } });
+
+  it("gives the editable fields of a draft and why it has not been issued", async () => {
+    const who = await seller();
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: 100 }]);
+    await pay(placed.id);
+    const invoice = await invoiceOf(placed.id, who.id);
+    await updateInvoiceDraft({
+      taxInvoiceId: invoice.id,
+      supplierKey: who.id,
+      actorId: who.ownerId,
+      patch: { supplyDate: new Date("2026-12-01T12:00:00+03:00"), notes: "Ring the bell", purchaseOrderRef: "PO-7" },
+    });
+    await db.taxInvoice.update({ where: { id: invoice.id }, data: { holdReason: "A product has no Arabic name" } });
+
+    expect(await getInvoiceDetail(invoice.id, { supplierKey: who.id })).toMatchObject({
+      orderId: placed.id,
+      orderNumber: placed.orderNumber,
+      locked: false,
+      legacy: false,
+      cancelled: false,
+      correctionPending: false,
+      holdReason: "A product has no Arabic name",
+      draft: { supplyDate: "2026-12-01", notes: "Ring the bell", purchaseOrderRef: "PO-7", paymentTerms: null, buyerDetails: null },
+      documents: [],
+      canCreditByHand: false,
+      remaining: null,
+    });
+  });
+
+  it("lists the documents with what the authority said, and what is left to credit", async () => {
+    const { request, original, detail } = await issuedInvoice();
+    await db.zatcaDocument.update({
+      where: { id: original.id },
+      data: { response: { errors: [{ code: "XSD", message: "Example error" }] } },
+    });
+    const note = await issueCreditNote({ ...request, sourceId: "d-1", reason: "Price agreed", amount: "23.00" });
+
+    const facts = await detail();
+
+    expect(facts).toMatchObject({ locked: true, refundOwed: false, canCreditByHand: true, remaining: "92.00" });
+    expect(facts.documents).toEqual([
+      expect.objectContaining({ id: original.id, kind: "INVOICE", status: "PENDING", total: "115.00", voided: false, errors: [{ code: "XSD", message: "Example error" }] }),
+      expect.objectContaining({ id: note.documentId, kind: "CREDIT_NOTE", total: "23.00", errors: [] }),
+    ]);
+  });
+
+  it("offers no hand-made credit note while the system still owes one", async () => {
+    const { who, placed, detail } = await issuedInvoice();
+    const request = await openReturn(placed.id, who.id);
+    expect(await detail()).toMatchObject({ canCreditByHand: false });
+    await db.returnRequest.update({ where: { id: request.id }, data: { status: "REJECTED" } });
+    expect(await detail()).toMatchObject({ canCreditByHand: true });
+
+    await db.refund.create({
+      data: { orderId: placed.id, amount: 11.5, netAmount: 10, vatAmount: 1.5, status: "COMPLETED" },
+    });
+    expect(await detail()).toMatchObject({ refundOwed: true, canCreditByHand: false });
+  });
+
+  it("offers no credit note or correction by hand on a cancelled order", async () => {
+    const { placed, detail } = await issuedInvoice();
+    await db.order.update({ where: { id: placed.id }, data: { status: "CANCELLED" } });
+
+    expect(await detail()).toMatchObject({ cancelled: true, canCreditByHand: false });
+  });
+
+  it("says that the correction is waiting, and returns the note so it can be sent", async () => {
+    const { request, detail } = await issuedInvoice();
+
+    const { documentId } = await correctInvoice({ ...request, reason: "Wrong buyer" });
+
+    const facts = await detail();
+    expect(facts).toMatchObject({ locked: false, correctionPending: true, canCreditByHand: false });
+    expect(facts.documents.map((document) => document.id)).toContain(documentId);
   });
 });

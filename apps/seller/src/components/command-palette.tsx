@@ -13,6 +13,7 @@ import {
   RotateCcw,
   FileQuestion,
   DollarSign,
+  FileCheck,
   FileText,
   CreditCard,
   FolderOpen,
@@ -131,6 +132,13 @@ const ITEMS: Item[] = [
     href: "/invoices",
     icon: FileText,
     permissions: ["finance.view"],
+  },
+  {
+    group: "goTo",
+    labelKey: "nav.items.invoicing",
+    href: "/invoicing",
+    icon: FileCheck,
+    permissions: ["settings.manage"],
   },
   {
     group: "goTo",

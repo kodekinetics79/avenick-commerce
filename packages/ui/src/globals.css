@@ -2809,6 +2809,98 @@ p, .u-lead, .u-body { text-wrap: pretty; }
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+   THE INVOICE SHEET — <InvoiceSheet>, an A4 tax document. It is paper on screen
+   too: its colours are fixed and do not follow the theme, so what a reader
+   checks is what prints.
+   ──────────────────────────────────────────────────────────────────────────── */
+.invoice-sheet {
+  box-sizing: border-box;
+  width: 210mm;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 14mm 13mm 12mm;
+  background: #fff;
+  color: #17202b;
+  font-family: Arial, "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif;
+  font-size: 8.6pt;
+  line-height: 1.45;
+  text-align: start;
+}
+.invoice-sheet :is(h1, h2, p, dl, dd, figure, table) { margin: 0; padding: 0; font: inherit; letter-spacing: normal; }
+.invoice-sheet .inv-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; }
+.invoice-sheet .inv-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 8px;
+  border-bottom: 2.5px solid #17202b;
+}
+.invoice-sheet .inv-head h1 { font-size: 19pt; font-weight: 700; line-height: 1.2; }
+.invoice-sheet .inv-title-ar { font-size: 14pt; text-align: left; }
+.invoice-sheet .inv-head-supplier { text-align: end; font-weight: 700; }
+.invoice-sheet .inv-warning {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid #d99a00;
+  background: #fff4d6;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.invoice-sheet .inv-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 14px;
+  margin-top: 10px;
+}
+.invoice-sheet dt { color: #5b6675; font-size: 7.6pt; }
+.invoice-sheet .inv-meta dd { font-weight: 700; overflow-wrap: anywhere; }
+.invoice-sheet .inv-reference { margin-top: 8px; }
+.invoice-sheet .inv-parties { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.invoice-sheet .inv-party { border: 1px solid #d6dbe2; border-radius: 4px; padding: 8px 10px; overflow-wrap: anywhere; }
+.invoice-sheet .inv-party h2 { margin-bottom: 4px; color: #5b6675; font-size: 7.6pt; font-weight: 700; }
+.invoice-sheet .inv-name { font-weight: 700; }
+.invoice-sheet .inv-party dl { margin-top: 5px; }
+.invoice-sheet .inv-party dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.invoice-sheet .inv-lines { margin-top: 12px; overflow-x: auto; }
+.invoice-sheet table { width: 100%; border-collapse: collapse; }
+.invoice-sheet th {
+  padding: 5px 4px;
+  background: #17202b;
+  color: #fff;
+  font-size: 7.4pt;
+  font-weight: 700;
+  text-align: end;
+  vertical-align: bottom;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.invoice-sheet td { padding: 5px 4px; border-bottom: 1px solid #e6e9ee; text-align: end; vertical-align: top; }
+.invoice-sheet :is(th, td):nth-child(1) { width: 1.5em; text-align: start; }
+.invoice-sheet :is(th, td):nth-child(2) { text-align: start; }
+.invoice-sheet td strong, .invoice-sheet td small, .invoice-sheet .inv-line-ar { display: block; }
+.invoice-sheet td small { color: #5b6675; font-size: 7pt; }
+.invoice-sheet .inv-line-ar { text-align: left; }
+.invoice-sheet .inv-foot { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 12px; }
+.invoice-sheet .inv-qr { width: 38mm; flex: none; }
+.invoice-sheet .inv-qr-code { width: 38mm; min-height: 38mm; border: 1px solid #d6dbe2; }
+.invoice-sheet .inv-qr-code > :is(svg, img) { display: block; width: 100%; height: auto; }
+.invoice-sheet .inv-qr-code code { display: block; padding: 4px; font-size: 5.4pt; line-height: 1.25; word-break: break-all; }
+.invoice-sheet .inv-qr figcaption { margin-top: 3px; color: #5b6675; font-size: 7pt; text-align: center; }
+.invoice-sheet .inv-totals { width: 100mm; max-width: 100%; }
+.invoice-sheet .inv-totals > div { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid #e6e9ee; }
+.invoice-sheet .inv-totals dt { flex: 1; color: #17202b; font-size: inherit; }
+.invoice-sheet .inv-totals dd { white-space: nowrap; }
+.invoice-sheet .inv-totals > div:last-child { border-top: 2.5px solid #17202b; border-bottom: 0; font-weight: 700; }
+.invoice-sheet .inv-totals > div:last-child dt { font-weight: 700; }
+.invoice-sheet .inv-text { margin-top: 10px; }
+.invoice-sheet .inv-text h2 { color: #5b6675; font-size: 7.6pt; font-weight: 700; }
+.invoice-sheet .inv-text p, .invoice-sheet .inv-footer p { white-space: pre-line; overflow-wrap: anywhere; }
+.invoice-sheet .inv-footer { margin-top: 14px; padding-top: 8px; border-top: 1px solid #d6dbe2; color: #5b6675; font-size: 7.6pt; }
+
+/* Named, so that only the sheet prints edge to edge: it carries its own margins. */
+@page invoice { size: A4; margin: 0; }
+
+/* ────────────────────────────────────────────────────────────────────────────
    14. PRINT — a buyer files a product page or a policy into a procurement pack.
    Paper gets the content and not the room it sits in. This block hides only
    decoration and system chrome, and fixes what paper cannot do; it hides no
@@ -2850,6 +2942,11 @@ p, .u-lead, .u-body { text-wrap: pretty; }
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+
+  /* The invoice sheet takes the whole A4 page. */
+  .invoice-sheet { page: invoice; max-width: none; }
+  .invoice-sheet .inv-lines { overflow: visible; }
+  .invoice-sheet :is(.inv-party, .inv-foot, .inv-text) { break-inside: avoid; }
 
   /* A heading stays with what it heads; a spec row or a photograph stays whole. */
   h1, h2, h3 { break-after: avoid; }

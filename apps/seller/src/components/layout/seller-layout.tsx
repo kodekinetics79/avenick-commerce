@@ -16,6 +16,7 @@ import {
   Send,
   Clock,
   DollarSign,
+  FileCheck,
   FileText,
   CreditCard,
   FolderOpen,
@@ -189,6 +190,7 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
     items: [
       { href: "/payouts", icon: DollarSign, labelKey: "payouts", permissions: ["finance.view"] },
       { href: "/invoices", icon: FileText, labelKey: "invoices", permissions: ["finance.view"] },
+      { href: "/invoicing", icon: FileCheck, labelKey: "invoicing", permissions: ["settings.manage"] },
       {
         href: "/commission",
         icon: CreditCard,

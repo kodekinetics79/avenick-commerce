@@ -112,7 +112,7 @@ function takeFromLargest(nets: Halalas[], amount: Halalas): Halalas[] {
 
 const sum = (amounts: Halalas[]): Halalas => amounts.reduce((total, amount) => total + amount, 0);
 
-export function computeTotals(model: ZatcaDocumentModel): ZatcaTotals {
+export function computeTotals(model: Pick<ZatcaDocumentModel, "lines" | "chargedTotal">): ZatcaTotals {
   const listedByLine = listedNets(model.lines);
   const listed = sum(listedByLine);
   let nets = listedByLine;

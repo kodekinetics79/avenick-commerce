@@ -123,7 +123,7 @@ export async function saveTaxProfile(
   supplierKey: string,
   input: TaxProfileInput,
   actorId: string,
-): Promise<{ profile: ZatcaTaxProfile; issues: Issue[] }> {
+): Promise<{ profile: ZatcaTaxProfile; issues: Issue[]; noteIds: string[] }> {
   const data = columns(input);
   const sellerId = supplierKey === PLATFORM_SUPPLIER_KEY ? null : supplierKey;
   const { profile, before } = await db.$transaction(async (tx) => {
@@ -165,10 +165,11 @@ export async function saveTaxProfile(
     await redraftSellerOrders(sellerId);
   }
   // Credit notes that waited for this consent can be signed now.
-  if (sellerId && !before?.thirdPartyAcceptedAt && profile.thirdPartyAcceptedAt) {
-    await reconcileSellerCreditNotes(sellerId);
-  }
-  return { profile, issues: profileIssues(profile) };
+  const noteIds =
+    sellerId && !before?.thirdPartyAcceptedAt && profile.thirdPartyAcceptedAt
+      ? await reconcileSellerCreditNotes(sellerId)
+      : [];
+  return { profile, issues: profileIssues(profile), noteIds };
 }
 
 const ARABIC_LETTER = /(?=\p{Script=Arabic})\p{L}/u;

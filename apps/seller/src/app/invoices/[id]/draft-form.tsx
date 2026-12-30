@@ -1,0 +1,80 @@
+import type { InvoiceDetail } from "@avenick/database";
+import type { InvoiceViewParty } from "@avenick/utils/invoice-view";
+import { ActionForm } from "@/components/invoicing/action-form";
+import { AreaField, SelectField, TextField } from "@/components/invoicing/fields";
+import type { ZatcaTranslator } from "@/lib/zatca-text";
+import { updateDraftAction } from "../actions";
+
+const ID_SCHEMES = ["CRN", "MOM", "MLS", "SAG", "OTH", "700", "NAT", "TIN", "IQA", "PAS", "GCC"];
+
+/** What a draft lets the seller change. Money and quantities come from the order. */
+export function DraftForm({
+  taxInvoiceId,
+  draft,
+  buyer,
+  t,
+}: {
+  taxInvoiceId: string;
+  draft: InvoiceDetail["draft"];
+  buyer: InvoiceViewParty | null;
+  t: ZatcaTranslator;
+}) {
+  // Saved corrections first, then what the account says and the preview shows.
+  const saved = draft.buyerDetails;
+  const address = saved ? saved.address : buyer?.address;
+  const id = saved ? saved.id : buyer?.id;
+  const shown: Record<string, string> = {
+    name: saved?.name ?? buyer?.nameAr ?? buyer?.nameEn ?? "",
+    vatNumber: (saved ? saved.vatNumber : buyer?.vatNumber) ?? "",
+    idScheme: id?.scheme ?? "CRN",
+    idValue: id?.value ?? "",
+    street: address?.street ?? "",
+    additionalStreet: address?.additionalStreet ?? "",
+    buildingNumber: address?.buildingNumber ?? "",
+    plotIdentification: address?.plotIdentification ?? "",
+    district: address?.district ?? "",
+    city: address?.city ?? "",
+    postalZone: address?.postalZone ?? "",
+    region: address?.region ?? "",
+    countryCode: address?.countryCode ?? "SA",
+  };
+  const input = (name: string, label: string) => (
+    <TextField name={`buyer.${name}`} label={t(`invoice.${label}`)} value={shown[name]} maxLength={127} dir="auto" />
+  );
+
+  return (
+    <ActionForm
+      action={updateDraftAction}
+      hidden={{ taxInvoiceId, buyerBefore: JSON.stringify(Object.fromEntries(Object.entries(shown).map(([name, value]) => [`buyer.${name}`, value]))) }}
+      submitLabel={t("invoice.saveDraft")}
+      variant="secondary"
+      className="space-y-4"
+    >
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <TextField type="date" name="supplyDate" label={t("invoice.supplyDate")} hint={t("invoice.supplyDateHint")} value={draft.supplyDate} />
+        <TextField name="purchaseOrderRef" label={t("invoice.purchaseOrderRef")} value={draft.purchaseOrderRef} maxLength={127} />
+        <AreaField name="paymentTerms" label={t("invoice.paymentTerms")} value={draft.paymentTerms} maxLength={1000} />
+        <AreaField name="notes" label={t("invoice.notes")} value={draft.notes} maxLength={1000} />
+      </div>
+      <fieldset className="space-y-3">
+        <legend className="u-ui font-semibold text-ink-1">{t("invoice.buyerTitle")}</legend>
+        <p className="u-meta text-ink-3">{t("invoice.buyerHint")}</p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {input("name", "buyerName")}
+          {input("vatNumber", "buyerVatNumber")}
+          <SelectField name="buyer.idScheme" label={t("invoice.buyerIdScheme")} value={shown.idScheme!} options={ID_SCHEMES.map((scheme) => [scheme, scheme])} />
+          {input("idValue", "buyerIdValue")}
+          {input("street", "street")}
+          {input("additionalStreet", "additionalStreet")}
+          {input("buildingNumber", "buildingNumber")}
+          {input("plotIdentification", "plotIdentification")}
+          {input("district", "district")}
+          {input("city", "city")}
+          {input("postalZone", "postalZone")}
+          {input("region", "region")}
+          {input("countryCode", "countryCode")}
+        </div>
+      </fieldset>
+    </ActionForm>
+  );
+}

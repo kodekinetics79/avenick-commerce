@@ -217,8 +217,20 @@
           "limitation": "Payout ledger only; no external payout rail is activated."
         },
         "/invoices": {
-          "availability": "read_only",
-          "limitation": "Invoice ledger only; PDF download is unavailable."
+          "availability": "limited",
+          "limitation": "Invoice register and detail links; e-invoicing has not been proven against the real ZATCA service, and PDFs come from the browser's print dialog."
+        },
+        "/invoices/[id]": {
+          "availability": "limited",
+          "limitation": "Draft editing, issue, credit notes and sending are connected; not proven against the real ZATCA service, and no scheduled retry sends queued documents yet."
+        },
+        "/invoices/[id]/print": {
+          "availability": "limited",
+          "limitation": "Browser print of the bilingual invoice sheet; the QR code is printed as text, not as a picture."
+        },
+        "/invoicing": {
+          "availability": "limited",
+          "limitation": "Tax profile and signing-unit connection are connected; not proven against the real ZATCA service, and no logo upload is offered."
         },
         "/commission": {
           "availability": "read_only",

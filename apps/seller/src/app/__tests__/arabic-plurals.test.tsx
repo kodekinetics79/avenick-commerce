@@ -27,10 +27,11 @@ vi.mock("@avenick/database", () => ({
   db: {
     orderItem: { findMany: async () => [] },
     inventoryStock: { findMany: async () => [], count: async () => 0 },
+    zatcaUnit: { count: async () => 0 },
     taxInvoice: {
       findMany: async () => Array.from({ length: state.records }, (_, i) => ({
         id: `i${i}`, invoiceNo: null, currency: "SAR", totalAmount: 115, vatAmount: 15, issuedAt: null, signedXml: null,
-        submissionStatus: "DRAFT", order: { orderNumber: `ORD-${i}`, user: { firstName: "A", lastName: "B" }, company: null },
+        submissionStatus: "DRAFT", zatcaDocuments: [], order: { orderNumber: `ORD-${i}`, user: { firstName: "A", lastName: "B" }, company: null },
       })),
     },
   },
