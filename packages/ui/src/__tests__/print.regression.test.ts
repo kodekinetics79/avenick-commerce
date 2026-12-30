@@ -84,6 +84,11 @@ describe("printing an invoice", () => {
     expect(body).toMatch(/overflow:\s*visible\s*!important/);
   });
 
+  // With background graphics on, the app's page colour filled the rest of the sheet's last page.
+  it.each(["html:has(.invoice-sheet)", "body:has(.invoice-sheet)"])("prints %s on white paper", (selector) => {
+    expect(declarationsFor(block, selector)).toMatch(/(^|[;\s])background:\s*#fff\s*!important/);
+  });
+
   // With the margin on the sheet alone, the second page started at the paper's edge.
   it("gives every page of the sheet its top and bottom margin", () => {
     expect(CSS).toMatch(/@page invoice\s*\{\s*size:\s*A4;\s*margin:\s*14mm 0 12mm;\s*\}/);

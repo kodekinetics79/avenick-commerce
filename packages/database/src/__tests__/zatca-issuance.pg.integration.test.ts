@@ -1598,6 +1598,53 @@ run("the printed view of an invoice", () => {
     return { who, placed, invoice, request, scope: { supplierKey: who.id } };
   }
 
+  it("keeps a company buyer's English name when only its other details are corrected", async () => {
+    allowTestUnits();
+    const { invoice, request, scope } = await printable({ company: true });
+    const corrected = {
+      name: "شركة المشتري",
+      address: {
+        street: "شارع الأمير",
+        buildingNumber: "3456",
+        plotIdentification: "7890",
+        district: "الروضة",
+        city: "جدة",
+        postalZone: "23435",
+        region: "مكة المكرمة",
+        countryCode: "SA",
+      },
+      vatNumber: "399999999800003",
+    };
+    await updateInvoiceDraft({ ...request, patch: { supplyDate: new Date(), buyerDetails: corrected } });
+    expect((await getInvoiceView(invoice.id, scope)).buyer).toMatchObject({ nameEn: "Example Buyer", nameAr: "شركة المشتري" });
+
+    await issueInvoice(request);
+    expect((await getInvoiceView(invoice.id, scope)).buyer).toMatchObject({ nameEn: "Example Buyer", nameAr: "شركة المشتري" });
+  });
+
+  it("does not put the account's English name on a buyer name the supplier typed", async () => {
+    const { invoice, request, scope } = await printable({ company: true });
+    await updateInvoiceDraft({ ...request, patch: { buyerDetails: { name: "مؤسسة أخرى" } } });
+    expect((await getInvoiceView(invoice.id, scope)).buyer).toMatchObject({ nameEn: null, nameAr: "مؤسسة أخرى" });
+  });
+
+  it("says which documents have XML to download: a cleared one only with the cleared copy", async () => {
+    allowTestUnits();
+    // A document's outcome is written once, so each outcome needs its own.
+    const hasXml = async (data?: { status: "REPORTED" | "CLEARED"; clearedXml?: string }) => {
+      const { invoice, request, scope } = await printable();
+      const { documentId } = await issueInvoice(request);
+      if (data) await db.zatcaDocument.update({ where: { id: documentId }, data });
+      return (await getInvoiceDetail(invoice.id, scope)).documents[0]!.hasXml;
+    };
+
+    expect(await hasXml()).toBe(false);
+    expect(await hasXml({ status: "REPORTED" })).toBe(true);
+    // The sandbox's compliance check clears a standard document and returns no copy.
+    expect(await hasXml({ status: "CLEARED" })).toBe(false);
+    expect(await hasXml({ status: "CLEARED", clearedXml: "<Invoice/>" })).toBe(true);
+  });
+
   it("shows a draft from the profile and the order, without a number or a QR", async () => {
     const { placed, invoice, scope } = await printable({ shipping: 20 });
 

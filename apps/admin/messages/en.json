@@ -3021,7 +3021,7 @@
       "openInvoice": "Open invoice",
       "empty": "Nothing is waiting or refused.",
       "emptyAll": "No document has been signed yet.",
-      "footer": "{count} documents"
+      "footer": "{count, plural, one {# document} other {# documents}}"
     },
     "sellers": {
       "metaTitle": "Seller tax profiles",
@@ -3041,7 +3041,7 @@
       "confirm": "I have checked these details",
       "verifiedDone": "Marked as checked. The seller's drafts were drafted again.",
       "empty": "No seller has saved a tax profile.",
-      "footer": "{count} profiles"
+      "footer": "{count, plural, one {# profile} other {# profiles}}"
     },
     "invoices": {
       "metaTitle": "Platform invoices",
@@ -3060,7 +3060,7 @@
       "held": "Held",
       "open": "Open",
       "empty": "The platform has no invoice yet.",
-      "footer": "{count} invoices"
+      "footer": "{count, plural, one {# invoice} other {# invoices}}"
     }
   }
 }

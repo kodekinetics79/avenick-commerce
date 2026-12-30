@@ -129,7 +129,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 
 const document = (over: Record<string, unknown> = {}) => ({
   id: "doc-1", number: "INV-000001", kind: "INVOICE", status: "REPORTED", total: "115.00",
-  issuedAt: new Date("2026-12-30T11:00:00Z"), isTest: false, voided: false, errors: [], ...over,
+  issuedAt: new Date("2026-12-30T11:00:00Z"), isTest: false, voided: false, hasXml: true, errors: [], ...over,
 });
 
 const issued = () => {
@@ -230,6 +230,13 @@ describe("an issued invoice", () => {
     expect(html).toContain("INV-000001");
     expect(html).toContain('href="/invoices/inv-1/print?document=doc-1"');
     expect(html).toContain('href="/api/invoices/inv-1/xml?document=doc-1"');
+  });
+
+  it("offers no XML where there is no copy to give, as with a sandbox standard invoice", async () => {
+    mocks.detail.mockResolvedValue(detail({ locked: true, documents: [document({ status: "CLEARED", isTest: true, hasXml: false })] }));
+    const html = await page();
+    expect(html).toContain('href="/invoices/inv-1/print?document=doc-1"');
+    expect(html).not.toContain("/api/invoices/inv-1/xml");
   });
 
   it("offers a hand credit note only when the services allow one, numbered by what was on screen", async () => {

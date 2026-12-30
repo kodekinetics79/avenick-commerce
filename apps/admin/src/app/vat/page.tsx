@@ -196,7 +196,7 @@ export default async function VATPage(props: PageProps) {
               key: "invoiceNo",
               label: t("invoices.columns.invoiceNo"),
               render: (inv) => (
-                <span className="u-mono text-meta font-medium text-ink-1">
+                <span className={`${inv.invoiceNo ? "u-mono " : ""}text-meta font-medium text-ink-1`}>
                   {inv.invoiceNo ?? t("invoices.draft")}
                 </span>
               ),

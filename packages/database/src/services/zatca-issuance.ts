@@ -243,9 +243,14 @@ const englishAddress = (profile: ZatcaTaxProfile): InvoiceViewAddress => ({
   countryCode: profile.countryCode,
 });
 
-/** The English name of a company buyer taken from its account, not of one the supplier typed. */
-const buyerEnglishName = (invoice: { buyerDetails: Prisma.JsonValue; order: { company: { nameEn: string } | null } }) =>
-  invoice.buyerDetails ? null : (invoice.order.company?.nameEn ?? null);
+/** The English name of a company buyer taken from its account, unless the supplier typed another name. */
+function buyerEnglishName(invoice: { buyerDetails: Prisma.JsonValue; order: { company: { nameEn: string; nameAr: string | null } | null } }) {
+  const { company } = invoice.order;
+  if (!company) return null;
+  // Saved corrections keep the account's name when only other details were changed.
+  const saved = invoice.buyerDetails as ZatcaParty | null;
+  return !saved || saved.name === (company.nameAr?.trim() || company.nameEn) ? company.nameEn : null;
+}
 
 function printExtras(profile: ZatcaTaxProfile, invoice: LockedInvoice): PrintExtras {
   return {
@@ -1396,6 +1401,8 @@ export type InvoiceDetail = {
     total: string;
     issuedAt: Date;
     isTest: boolean;
+    /** There is XML to download: a cleared document only with ZATCA's cleared copy, which the sandbox never returns. */
+    hasXml: boolean;
     /** Set aside with a rejected invoice, never refused by ZATCA itself. */
     voided: boolean;
     errors: { code: string; message: string }[];
@@ -1465,6 +1472,7 @@ export async function getInvoiceDetail(taxInvoiceId: string, scope: InvoiceViewS
           total: document.totalAmount.toFixed(2),
           issuedAt: document.issuedAt,
           isTest: document.isTest,
+          hasXml: document.status === "REPORTED" || (document.status === "CLEARED" && !!document.clearedXml),
           voided: !!response?.voided,
           errors: response?.errors ?? [],
         };

@@ -48,7 +48,7 @@ export default async function PlatformInvoicesPage(props: { searchParams: Promis
             {
               key: "number",
               label: t("invoices.number"),
-              render: (row) => <span className="u-mono text-meta font-medium text-ink-1">{row.invoiceNo ?? t("invoices.draft")}</span>,
+              render: (row) => <span className={`${row.invoiceNo ? "u-mono " : ""}text-meta font-medium text-ink-1`}>{row.invoiceNo ?? t("invoices.draft")}</span>,
             },
             {
               key: "order",

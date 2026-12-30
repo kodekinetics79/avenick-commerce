@@ -55,7 +55,7 @@ export default async function InvoicesPage() {
       // Whether the invoice itself was signed by a test unit.
       zatcaDocuments: {
         where: { documentKey: { startsWith: "INVOICE:" } },
-        select: { documentKey: true, isTest: true },
+        select: { id: true, documentKey: true, isTest: true },
       },
       order: {
         select: {
@@ -72,6 +72,14 @@ export default async function InvoicesPage() {
   const producing =
     (await db.zatcaUnit.count({ where: { supplierKey: seller.id, environment: "PRODUCTION", status: "ACTIVE" } })) > 0;
   const canManage = membership.permissions.includes("*") || membership.permissions.includes("settings.manage");
+  // A cleared record downloads ZATCA's cleared copy, and the sandbox returns none.
+  const withoutCopy = new Set(
+    invoices.some((inv) => inv.submissionStatus === "CLEARED")
+      ? (await db.zatcaDocument.findMany({ where: { supplierKey: seller.id, status: "CLEARED", clearedXml: null }, select: { id: true } })).map(
+          (document) => document.id,
+        )
+      : [],
+  );
 
   // Only what the ledger records: the invoice's own currency, this seller's
   // share of the lines, and whether the order is paid. There is no due date on
@@ -79,7 +87,7 @@ export default async function InvoicesPage() {
   // this page used to derive from it are gone — they were invented terms.
   const rows = invoices.map((inv) => ({
     id: inv.id,
-    invoiceNo: inv.invoiceNo ?? t("notIssued"),
+    invoiceNo: inv.invoiceNo,
     orderNumber: inv.order.orderNumber,
     buyer:
       inv.order.company?.nameEn ?? `${inv.order.user.firstName} ${inv.order.user.lastName}`.trim(),
@@ -87,7 +95,9 @@ export default async function InvoicesPage() {
     total: Number(inv.totalAmount),
     vat: Number(inv.vatAmount),
     issuedAt: inv.issuedAt,
-    downloadable: Boolean(inv.signedXml && ["REPORTED", "CLEARED"].includes(inv.submissionStatus)),
+    downloadable:
+      Boolean(inv.signedXml && ["REPORTED", "CLEARED"].includes(inv.submissionStatus)) &&
+      !withoutCopy.has(invoiceDocuments(inv).at(-1)?.id ?? ""),
     status: inv.submissionStatus,
     // The platform's invoice for this seller's goods is read, not managed, here.
     own: (inv.supplierKey ?? inv.sellerId) === seller.id,
@@ -175,8 +185,11 @@ export default async function InvoicesPage() {
             {
               key: "invoiceNo",
               label: t("invoice"),
+              // Monospace is for numbers: it pulls Arabic words apart.
               render: (row) => (
-                <span className="u-mono text-meta font-medium text-ink-1">{row.invoiceNo}</span>
+                <span className={`${row.invoiceNo ? "u-mono " : ""}text-meta font-medium text-ink-1`}>
+                  {row.invoiceNo ?? t("notIssued")}
+                </span>
               ),
             },
             {
@@ -247,7 +260,7 @@ export default async function InvoicesPage() {
                     <Button variant="link" size="sm" asChild>
                       <Link href={`/invoices/${row.id}`}>
                         {tz("open")}
-                        <span className="sr-only">{t("fileFor", { invoice: row.invoiceNo })}</span>
+                        <span className="sr-only">{t("fileFor", { invoice: row.invoiceNo ?? t("notIssued") })}</span>
                       </Link>
                     </Button>
                     {/* A download only where a file was actually stored. A button
@@ -256,7 +269,7 @@ export default async function InvoicesPage() {
                       <Button variant="link" size="sm" asChild>
                         <a href={`/api/invoices/${row.id}/xml`}>
                           <Download className="h-3 w-3" aria-hidden="true" /> XML
-                          <span className="sr-only">{t("fileFor", { invoice: row.invoiceNo })}</span>
+                          <span className="sr-only">{t("fileFor", { invoice: row.invoiceNo ?? t("notIssued") })}</span>
                         </a>
                       </Button>
                     ) : (

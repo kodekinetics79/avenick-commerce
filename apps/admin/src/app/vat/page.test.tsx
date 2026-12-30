@@ -95,3 +95,12 @@ it("dates an issued record in Arabic for an Arabic admin", async () => {
     new Intl.DateTimeFormat("ar", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date("2026-12-20T00:00:00Z")),
   );
 });
+
+it.each(["en", "ar"] as const)("sets an unnumbered draft in %s in the text face", async (locale) => {
+  mocks.locale = locale;
+  mocks.invoices.mockResolvedValue({ invoices: [draft, { ...draft, id: "i2", invoiceNo: "INV-000001" }], total: 2 });
+  const html = await render();
+  const words = messages[locale].adminCommerce.vat.invoices.draft;
+  expect(html).not.toMatch(new RegExp(`u-mono[^>]*>${words}<`));
+  expect(html).toMatch(/u-mono[^>]*>INV-000001</);
+});

@@ -257,6 +257,9 @@ describe("platform invoices", () => {
     expect(html).toContain('href="/vat/zatca/invoices/inv-2"');
     expect(html).toContain(locale === "ar" ? "بائع مفترض" : "Deemed Seller");
     expect(html).toContain(messages[locale as "en" | "ar"].adminZatca.invoices.held);
+    // A monospaced face pulls Arabic words apart, so it is kept for invoice numbers.
+    expect(html).not.toMatch(new RegExp(`u-mono[^>]*>${messages[locale as "en" | "ar"].adminZatca.invoices.draft}<`));
+    expect(html).toMatch(/u-mono[^>]*>INV-000002</);
     expect(errors).toEqual([]);
   });
 

@@ -27,6 +27,7 @@ vi.mock("@avenick/database", async () => ({
   SELLER_SALES_LINE_WHERE: () => ({}),
   db: {
     taxInvoice: { findMany: mocks.invoices },
+    zatcaDocument: { findMany: mocks.empty },
     zatcaUnit: { count: mocks.units },
     orderItem: { findMany: mocks.empty }, inventoryStock: { findMany: mocks.empty, count: async () => 0 },
     returnRequest: { findMany: mocks.empty }, sellerPayout: { findMany: mocks.empty },
@@ -110,6 +111,14 @@ it("opens the seller's own invoices and leaves the platform's to the platform", 
   expect(html).toContain(list.platform);
 });
 
+it("offers no XML for a cleared record with no cleared copy, as in the sandbox", async () => {
+  mocks.invoices.mockResolvedValue([{ ...accepted, zatcaDocuments: [{ id: "d1", documentKey: "INVOICE:1", isTest: true }] }]);
+  mocks.empty.mockResolvedValueOnce([{ id: "d1" }] as never[]);
+  const html = await page();
+  expect(html).toContain('href="/invoices/i2"');
+  expect(html).not.toContain('href="/api/invoices/i2/xml"');
+});
+
 it("says a production unit is signing once one is active, asking only about this supplier", async () => {
   mocks.units.mockResolvedValue(1);
   const html = await page();
@@ -143,4 +152,14 @@ it("links to the setup page only for someone who manages settings", async () => 
   expect(await page()).toContain('href="/invoicing"');
   mocks.permissions = ["finance.view"];
   expect(await page()).not.toContain('href="/invoicing"');
+});
+
+// A monospaced face pulls Arabic words apart, so it is kept for invoice numbers.
+it.each(["en", "ar"] as const)("sets an unnumbered draft in %s in the text face", async (locale) => {
+  mocks.locale = locale;
+  mocks.invoices.mockResolvedValue([draft, { ...draft, id: "i2", invoiceNo: "INV-000001" }]);
+  const html = await render(await InvoicesPage());
+  const words = messages[locale].sellerRelations.invoices.notIssued;
+  expect(html).not.toMatch(new RegExp(`u-mono[^>]*>${words}<`));
+  expect(html).toMatch(/u-mono[^>]*>INV-000001</);
 });

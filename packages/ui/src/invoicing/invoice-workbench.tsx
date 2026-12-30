@@ -26,6 +26,7 @@ export type InvoiceWorkbenchDetail = {
     status: "PENDING" | "SUBMITTING" | "REPORTED" | "CLEARED" | "REJECTED";
     total: string;
     isTest: boolean;
+    hasXml: boolean;
     voided: boolean;
     errors: { code: string; message: string }[];
   }[];
@@ -139,7 +140,7 @@ export function InvoiceWorkbench({
               )}
               {document.isTest ? <StatusPill tone="neutral">{t("list.test")}</StatusPill> : null}
               <Link href={`${basePath}/${id}/print?document=${document.id}`} className={link}>{t("invoice.print")}</Link>
-              {xmlHref && (document.status === "REPORTED" || document.status === "CLEARED") ? (
+              {xmlHref && document.hasXml ? (
                 <a href={xmlHref(document.id)} className={link}>{t("invoice.xml")}</a>
               ) : null}
             </div>
