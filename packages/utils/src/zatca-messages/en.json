@@ -390,7 +390,8 @@
     "credentialsRefused": "The tax authority refused this unit's credentials (HTTP {status})",
     "couldNotSign": "{step}: the document could not be signed ({why})",
     "profileNotFound": "Tax profile not found",
-    "taxProfileIncomplete": "The tax profile is incomplete"
+    "taxProfileIncomplete": "The tax profile is incomplete",
+    "profileChanged": "The tax profile changed after it was shown; check it again"
   },
   "list": {
     "test": "Test"

@@ -94,9 +94,10 @@ export async function retryCreditAction(_: ActionState, formData: FormData): Pro
   return run(formData, "retryCredit", async (t, person, taxInvoiceId) => {
     const scope = { supplierKey: person.supplierKey };
     const { orderId } = await getInvoiceDetail(taxInvoiceId, scope);
-    const made = await reconcileCreditNotes(orderId, person);
+    // The order also carries the sellers' invoices: leave those to the sellers.
+    const made = await reconcileCreditNotes(orderId, person, { ownOnly: true });
     const after = await getInvoiceDetail(taxInvoiceId, scope);
-    // Only this invoice's notes: the order also carries the sellers'.
+    // Send only this invoice's notes, not another platform invoice's on the same order.
     const mine = made.filter((id) => after.documents.some((document) => document.id === id));
     if (mine.length) return send(t, mine);
     if (!after.refundOwed && !after.cancellationOwed) return { ok: t("invoice.retried") };

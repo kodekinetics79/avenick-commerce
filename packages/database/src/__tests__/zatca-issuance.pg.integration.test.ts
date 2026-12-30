@@ -2191,8 +2191,14 @@ run("the administrator's lists", () => {
         netAmount: 1, currency: "SAR", invoiceType: "STANDARD", buyerSnapshot: {}, sellerSnapshot: {},
       },
     });
-    const keys = (await platformRows(placed.id)).map((row) => row.supplierKey).sort();
-    expect(keys).toEqual([PLATFORM_SUPPLIER_KEY, `${PLATFORM_SUPPLIER_KEY}:${who.id}`]);
+    const rows = (await platformRows(placed.id)).sort((a, b) => (a.supplierKey! < b.supplierKey! ? -1 : 1));
+    expect(rows.map((row) => row.supplierKey)).toEqual([PLATFORM_SUPPLIER_KEY, `${PLATFORM_SUPPLIER_KEY}:${who.id}`]);
+    // Whose goods each row bills: from the lines of the platform's own row, from the key of a late one.
+    const nameOf = async (id: string) => (await db.sellerProfile.findUniqueOrThrow({ where: { id } })).businessNameEn;
+    expect(rows.map((row) => row.onBehalfOf.map((seller) => seller.businessNameEn))).toEqual([
+      [await nameOf(deemed.id)],
+      [await nameOf(who.id)],
+    ]);
     const [first] = (await listPlatformInvoices({ page: 1, limit: 1 })).rows;
     expect(first).toBeDefined();
   });
@@ -2291,6 +2297,89 @@ run("the administrator's lists", () => {
     expect((await countUnsentSimplified(later(24))).over2).toBe(before[4]!.over2);
   });
 
+  it("names the sellers a platform document bills for", async () => {
+    allowTestUnits();
+    await unit(PLATFORM_SUPPLIER_KEY);
+    const deemed = await unregistered();
+    const placed = await order([{ seller: deemed, net: 50 }], { shipping: 20 });
+    await pay(placed.id);
+    const platform = await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY);
+    if (!platform.issuedAt) {
+      await issueInvoice({ taxInvoiceId: platform.id, supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId });
+    }
+    const [row] = (await listZatcaDocuments({ view: "all", ...everything })).rows.filter(
+      (found) => found.orderNumber === placed.orderNumber,
+    );
+    const name = (await db.sellerProfile.findUniqueOrThrow({ where: { id: deemed.id } })).businessNameEn;
+    expect(row!.onBehalfOf.map((seller) => seller.businessNameEn)).toEqual([name]);
+  });
+
+  it("puts what is waiting first, simplified ahead of the rest, however much was refused before it", async () => {
+    allowTestUnits();
+    const { seller: who, invoice } = await draft();
+    const { documentId } = await issueInvoice({ taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId });
+    const { id: _, ...signed } = await db.zatcaDocument.findUniqueOrThrow({ where: { id: documentId } });
+    /** A row of the queue: the signed invoice again, under its own number, as old as asked. */
+    const made = async (status: "PENDING" | "SUBMITTING" | "REJECTED", profile: "SIMPLIFIED" | "STANDARD", year: number) => {
+      const tag = next();
+      const copy = await db.zatcaDocument.create({
+        data: {
+          ...signed,
+          model: signed.model as object,
+          response: undefined,
+          documentKey: `TEST:${tag}`,
+          number: tag,
+          uuid: tag,
+          icv: signed.icv + year,
+          status,
+          profile,
+          issuedAt: new Date(Date.UTC(year, 0, 1)),
+        },
+      });
+      return copy.id;
+    };
+    const mine = [
+      await made("REJECTED", "SIMPLIFIED", 1980),
+      await made("REJECTED", "STANDARD", 1981),
+      await made("PENDING", "STANDARD", 1982),
+      await made("PENDING", "SIMPLIFIED", 1983),
+      await made("SUBMITTING", "SIMPLIFIED", 1984),
+    ];
+    const open = (page: number, limit: number) => listZatcaDocuments({ view: "open", page, limit });
+
+    const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+    try {
+      // Other suites add documents to this database as they run, so the whole
+      // queue is compared only across reads between which it did not move.
+      await vi.waitFor(async () => {
+        const { rows, total } = await open(1, 100_000);
+        expect(rows.filter((row) => mine.includes(row.id)).map((row) => mine.indexOf(row.id))).toEqual([3, 4, 2, 0, 1]);
+        // Page by page, over the point where the waiting ones end, the list is the same.
+        const limit = Math.max(1, rows.filter((row) => row.status !== "REJECTED").length - 1);
+        const paged = [...(await open(1, limit)).rows, ...(await open(2, limit)).rows];
+        expect(ids(paged)).toEqual(ids(rows.slice(0, limit * 2)));
+        expect(total).toBe(rows.length);
+      }, { timeout: 30_000, interval: 250 });
+      // The oldest of all, so these two lead the first page whatever else arrives.
+      expect(ids((await open(1, 2)).rows)).toEqual([mine[3], mine[4]]);
+    } finally {
+      // Nothing is left waiting for another suite, or for the next run, to find.
+      await db.zatcaDocument.updateMany({ where: { id: { in: mine.slice(2) } }, data: { status: "REPORTED" } });
+    }
+  });
+
+  it("does not mark a profile as checked once it has changed since it was read", async () => {
+    const who = await seller({ profile: { vatStatus: "NOT_REGISTERED", vatNumber: null } });
+    const seen = (await profileOf(who.id)).updatedAt;
+    await saveTaxProfile(who.id, completeProfile, who.ownerId);
+
+    await expect(verifyTaxProfile(who.id, adminId, seen)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await profileOf(who.id)).verifiedAt).toBeNull();
+
+    await verifyTaxProfile(who.id, adminId, (await profileOf(who.id)).updatedAt);
+    expect((await profileOf(who.id)).verifiedAt).toBeInstanceOf(Date);
+  });
+
   it("lists sellers' tax profiles, the unchecked ones first, and not the platform's", async () => {
     const checked = await unregistered();
     const waiting = await seller({ profile: { vatStatus: "NOT_REGISTERED", vatNumber: null } });
@@ -2300,5 +2389,87 @@ run("the administrator's lists", () => {
     const at = (id: string) => rows.findIndex((row) => row.profile.supplierKey === id);
     expect(at(waiting.id)).toBeLessThan(at(checked.id));
     expect(rows[at(waiting.id)]).toMatchObject({ issues: [], seller: { businessNameEn: expect.any(String) } });
+  });
+});
+
+run("an administrator's calls and sellers' documents", () => {
+  const platform = () => ({ supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId });
+
+  /** A paid order with a seller's goods and a delivery fee: one invoice from each supplier. */
+  async function twoSuppliers(profile: Partial<TaxProfileInput> = {}, options: { issuePlatform?: boolean } = {}) {
+    allowTestUnits();
+    await unit(PLATFORM_SUPPLIER_KEY);
+    const who = await seller({ profile });
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: 100 }], { shipping: 20 });
+    const { autoIssueSimplified } = await profileOf(PLATFORM_SUPPLIER_KEY);
+    await setProfile(PLATFORM_SUPPLIER_KEY, { autoIssueSimplified: false });
+    await pay(placed.id);
+    await setProfile(PLATFORM_SUPPLIER_KEY, { autoIssueSimplified });
+    const theirs = await invoiceOf(placed.id, who.id);
+    await issueInvoice({ taxInvoiceId: theirs.id, supplierKey: who.id, actorId: who.ownerId });
+    const ours = await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY);
+    if (options.issuePlatform !== false) await issueInvoice({ taxInvoiceId: ours.id, ...platform() });
+    /** What a seller has: the documents and the reason shown on its invoice. */
+    const sellers = async () => ({
+      documents: (await db.zatcaDocument.findMany({ where: { taxInvoiceId: theirs.id }, orderBy: { icv: "asc" } })).map(
+        (document) => [document.id, document.status],
+      ),
+      holdReason: (await invoiceOf(placed.id, who.id)).holdReason,
+    });
+    return { who, placed, theirs, ours, sellers };
+  }
+
+  const refuseNotes = (orderId: string) =>
+    db.zatcaDocument.updateMany({ where: { typeCode: "381", taxInvoice: { orderId } }, data: { status: "REJECTED" } });
+  const cancel = (orderId: string) => db.order.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
+
+  it("credits only the platform's own invoices, leaving a seller's refused note and its reason", async () => {
+    const { placed, ours, sellers } = await twoSuppliers();
+    await cancel(placed.id);
+    await reconcileCreditNotes(placed.id);
+    await refuseNotes(placed.id);
+    await db.taxInvoice.updateMany({ where: { orderId: placed.id }, data: { holdReason: "A credit note could not be issued: refused" } });
+    const before = await sellers();
+
+    const made = await reconcileCreditNotes(placed.id, platform(), { ownOnly: true });
+
+    expect(made).toHaveLength(1);
+    expect((await db.zatcaDocument.findUniqueOrThrow({ where: { id: made[0]! } })).taxInvoiceId).toBe(ours.id);
+    expect(await sellers()).toEqual(before);
+  });
+
+  it("writes no consent reason on the invoice of a seller who has not accepted", async () => {
+    const { placed, sellers } = await twoSuppliers({ thirdPartyAccepted: false });
+    await cancel(placed.id);
+    const before = await sellers();
+
+    expect(await reconcileCreditNotes(placed.id, platform(), { ownOnly: true })).toHaveLength(1);
+    expect(await sellers()).toEqual(before);
+  });
+
+  it("holds only the platform's invoice for a refund no invoice can be picked for", async () => {
+    const { placed, ours, sellers } = await twoSuppliers();
+    const made = await db.refund.create({
+      data: { orderId: placed.id, amount: 11.5, netAmount: 10, vatAmount: 1.5, status: "COMPLETED" },
+    });
+    const before = await sellers();
+
+    await quietly(() => reconcileCreditNotes(placed.id, platform(), { ownOnly: true }));
+
+    expect(await sellers()).toEqual(before);
+    expect((await db.taxInvoice.findUniqueOrThrow({ where: { id: ours.id } })).holdReason).toContain(made.id);
+  });
+
+  it("issues the platform's invoice without touching the order's other credit notes", async () => {
+    const { who, placed, ours, sellers } = await twoSuppliers({}, { issuePlatform: false });
+    await refund(placed.id, who, placed.items[0]!.id);
+    await refuseNotes(placed.id);
+    const before = await sellers();
+    expect(before.documents).toHaveLength(2);
+
+    await issueInvoice({ taxInvoiceId: ours.id, ...platform() });
+
+    expect(await sellers()).toEqual(before);
   });
 });

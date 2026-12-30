@@ -12,7 +12,7 @@
 import { Prisma, type ZatcaDocument, type ZatcaDocumentStatus, type ZatcaUnit } from "@prisma/client";
 import { decrypt } from "@avenick/utils/crypto";
 import { db } from "../client";
-import { ZatcaClient, type ZatcaCredential, type ZatcaVerdict } from "../zatca/api";
+import { ZATCA_TIMEOUT_MS, ZatcaClient, type ZatcaCredential, type ZatcaVerdict } from "../zatca/api";
 import type { ZatcaDocumentModel } from "../zatca/model";
 import {
   CREDIT_HOLD,
@@ -26,7 +26,8 @@ import {
 } from "./zatca-issuance";
 import { PLATFORM_SUPPLIER_KEY, ZatcaError, issuerKey } from "./zatca-profile";
 
-type Deps = { fetcher?: typeof fetch; timeoutMs?: number };
+/** `deadline` is when the caller has to be finished, in epoch milliseconds. */
+type Deps = { fetcher?: typeof fetch; timeoutMs?: number; deadline?: number };
 type Tx = Prisma.TransactionClient;
 type Attempt = { status: ZatcaDocumentStatus; tried: boolean };
 type Sent = { accepted: "REPORTED" | "CLEARED"; verdict: ZatcaVerdict };
@@ -37,6 +38,10 @@ const LEASE_MS = 2 * 60_000;
 const BACKOFF_MINUTES = [1, 5, 15, 60];
 /** Per call, for a send made while a payment or refund request is still waiting. */
 const SEND_NOW_TIMEOUT_MS = 10_000;
+/** No send is started with less than this left: it would only be cut off and made to wait longer. */
+const MIN_SEND_MS = 3_000;
+/** A document that could not even be sent is left alone this long, longer than a scheduled run. */
+const FAULT_DELAY_MS = 60_000;
 /** A simplified invoice is due at the authority within a day of its issue. */
 const REPORTING_WINDOW_MS = 24 * 3_600_000;
 const OPEN: ZatcaDocumentStatus[] = ["PENDING", "SUBMITTING"];
@@ -47,6 +52,12 @@ const isAccepted = (status: ZatcaDocumentStatus) => status === "REPORTED" || sta
 const claimable = (now: Date): Prisma.ZatcaDocumentWhereInput => ({
   OR: [{ status: "PENDING" }, { status: "SUBMITTING", OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] }],
 });
+
+const timeLeft = (deadline: number | undefined) => (deadline === undefined ? Infinity : deadline - Date.now());
+
+/** What one call may take: its own limit, cut to what is left before the deadline. */
+const callTimeout = ({ timeoutMs, deadline }: Deps) =>
+  deadline === undefined ? timeoutMs : Math.max(1, Math.min(timeoutMs ?? ZATCA_TIMEOUT_MS, timeLeft(deadline)));
 
 /** The columns of a unit's replacement, emptied. */
 export const NO_PENDING = {
@@ -175,8 +186,12 @@ export async function promoteRenewal(unitId: string, actorId: string | null): Pr
 
 /**
  * The scheduled run: issues what automatic issuing missed, makes the credit notes
- * still owed, then sends what is due: what was never tried first, then the most
+ * still owed, and sends what is due: what was never tried first, then the most
  * overdue. `supplierKeys` narrows it.
+ *
+ * With a `deadline`, what is already signed is sent before the sweeps, nothing
+ * new is started once the time is up, and no call outlasts it, so that the run
+ * ends by itself with nothing left claimed.
  */
 export async function submitDueDocuments(
   limit: number,
@@ -185,59 +200,71 @@ export async function submitDueDocuments(
   const scope = deps.supplierKeys && [...new Set(deps.supplierKeys.map(issuerKey))];
   const result = { submitted: 0, failed: 0 };
   if (scope && !scope.length) return result;
-  await sweep("missed invoices", () => issueMissed(limit, scope));
-  await sweep("missed credit notes", () => noteMissed(limit, scope));
 
   const seen: string[] = [];
-  // Twice, so that a note goes out in the same run as the invoice it waited for.
-  for (let pass = 0; pass < 2; pass++) {
-    const room = limit - result.submitted - result.failed;
-    if (room <= 0) break;
-    const now = new Date();
-    const due = await db.zatcaDocument.findMany({
-      where: {
-        id: { notIn: seen },
-        unit: { status: "ACTIVE" },
-        ...(scope ? { supplierKey: { in: scope } } : {}),
-        AND: [
-          claimable(now),
-          { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }, { status: "SUBMITTING" }] },
-          { OR: [{ originalDocumentId: null }, { originalDocument: { status: { in: SETTLED } } }] },
-        ],
-      },
-      // Ones that only ever retry are rescheduled each time, so they cannot keep others out.
-      orderBy: [{ nextAttemptAt: { sort: "asc", nulls: "first" } }, { issuedAt: "asc" }, { icv: "asc" }],
-      take: room,
-      select: { id: true },
-    });
-    for (const { id } of due) {
-      seen.push(id);
-      try {
-        const { status, tried } = await attempt(id, deps);
-        if (tried) result[isAccepted(status) ? "submitted" : "failed"] += 1;
-        else await endTurn(id);
-      } catch (error) {
-        console.error(`[zatca] document ${id} was not sent:`, error);
-        result.failed += 1;
-        await endTurn(id);
+  const sendDue = async () => {
+    // Twice, so that a note goes out in the same run as the invoice it waited for.
+    for (let pass = 0; pass < 2; pass++) {
+      const room = limit - result.submitted - result.failed;
+      if (room <= 0 || timeLeft(deps.deadline) < MIN_SEND_MS) return;
+      const now = new Date();
+      const due = await db.zatcaDocument.findMany({
+        where: {
+          id: { notIn: seen },
+          unit: { status: "ACTIVE" },
+          ...(scope ? { supplierKey: { in: scope } } : {}),
+          AND: [
+            claimable(now),
+            { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+            { OR: [{ originalDocumentId: null }, { originalDocument: { status: { in: SETTLED } } }] },
+          ],
+        },
+        // Ones that only ever retry are rescheduled each time, so they cannot keep others out.
+        orderBy: [{ nextAttemptAt: { sort: "asc", nulls: "first" } }, { issuedAt: "asc" }, { icv: "asc" }],
+        take: room,
+        select: { id: true },
+      });
+      for (const { id } of due) {
+        if (timeLeft(deps.deadline) < MIN_SEND_MS) return;
+        seen.push(id);
+        try {
+          const { status, tried } = await attempt(id, deps);
+          if (tried) result[isAccepted(status) ? "submitted" : "failed"] += 1;
+          else await endTurn(id);
+        } catch (error) {
+          console.error(`[zatca] document ${id} was not sent:`, error);
+          result.failed += 1;
+          await endTurn(id, FAULT_DELAY_MS);
+        }
       }
     }
-  }
-  await sweep("waiting certificates", () => promoteWaiting(scope));
+  };
+
+  if (deps.deadline !== undefined) await sendDue();
+  await sweep("missed invoices", () => issueMissed(limit, scope, deps.deadline));
+  await sweep("missed credit notes", () => noteMissed(limit, scope, deps.deadline));
+  await sendDue();
+  await sweep("waiting certificates", () => promoteWaiting(scope, deps.deadline));
   return result;
 }
 
-/** A document the run could not even send goes behind those still waiting for their turn. */
-const endTurn = (id: string) =>
-  db.zatcaDocument.updateMany({ where: { id, status: { in: OPEN } }, data: { nextAttemptAt: new Date() } });
+/** A document the run could not send goes behind those still waiting for their turn. */
+const endTurn = (id: string, delayMs = 0) =>
+  db.zatcaDocument.updateMany({
+    where: { id, status: { in: OPEN } },
+    data: { nextAttemptAt: new Date(Date.now() + delayMs) },
+  });
 
 /** Replacements that were only waiting for the queue to empty. */
-async function promoteWaiting(scope?: string[]) {
+async function promoteWaiting(scope?: string[], deadline?: number) {
   const waiting = await db.zatcaUnit.findMany({
     where: { status: "ACTIVE", pendingCertificate: { not: null }, ...(scope ? { supplierKey: { in: scope } } : {}) },
     select: { id: true },
   });
-  for (const { id } of waiting) await promoteRenewal(id, null);
+  for (const { id } of waiting) {
+    if (timeLeft(deadline) <= 0) return;
+    await promoteRenewal(id, null);
+  }
 }
 
 async function sweep(what: string, run: () => Promise<void>) {
@@ -254,7 +281,7 @@ async function sweep(what: string, run: () => Promise<void>) {
  * held, newest first, so that one just missed does not queue behind those that stay held;
  * the rest goes by turns, longest untouched first, so that every draft is reached.
  */
-async function issueMissed(limit: number, scope?: string[]) {
+async function issueMissed(limit: number, scope?: string[], deadline?: number) {
   if (limit <= 0) return;
   const keys = await autoIssueSuppliers(scope);
   if (!keys.length) return;
@@ -290,6 +317,7 @@ async function issueMissed(limit: number, scope?: string[]) {
     Math.max(limit - fresh.length, 1),
   );
   for (const { orderId } of [...fresh, ...inTurn]) {
+    if (timeLeft(deadline) <= 0) return;
     // Not every attempt writes to the draft, so its turn is recorded here.
     await db.taxInvoice.updateMany({ where: { orderId, issuedAt: null }, data: { updatedAt: new Date() } });
     await autoIssueForOrder(orderId);
@@ -300,7 +328,7 @@ async function issueMissed(limit: number, scope?: string[]) {
  * Orders whose issued invoice lacks a note its cancellation or a refund calls
  * for, including one that waited for the seller's consent.
  */
-async function noteMissed(limit: number, scope?: string[]) {
+async function noteMissed(limit: number, scope?: string[], deadline?: number) {
   const scoped = scope ? Prisma.sql`AND s."supplierKey" IN (${Prisma.join(scope)})` : Prisma.empty;
   const orders = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT id FROM (
@@ -328,7 +356,10 @@ async function noteMissed(limit: number, scope?: string[]) {
     ORDER BY random()
     LIMIT ${limit}
   `);
-  for (const { id } of orders) await reconcileCreditNotes(id, undefined, { unattended: true });
+  for (const { id } of orders) {
+    if (timeLeft(deadline) <= 0) return;
+    await reconcileCreditNotes(id, undefined, { unattended: true });
+  }
 }
 
 async function attempt(documentId: string, deps: Deps): Promise<Attempt> {
@@ -375,18 +406,19 @@ const statusOf = async (id: string) =>
   (await db.zatcaDocument.findUniqueOrThrow({ where: { id }, select: { status: true } })).status;
 
 async function send(unit: ZatcaUnit, document: ZatcaDocument, credential: ZatcaCredential, deps: Deps): Promise<Sent> {
-  const client = new ZatcaClient(unit.environment, deps.fetcher, deps.timeoutMs);
+  // Asked again for each call, as a second call has less time than the first.
+  const client = () => new ZatcaClient(unit.environment, deps.fetcher, callTimeout(deps));
   const standard = document.profile === "STANDARD";
   const accepted = standard ? "CLEARED" : "REPORTED";
   const body = { invoiceHash: document.hash, uuid: document.uuid, xml: document.signedXml };
   // The developer portal's unit has only a compliance CSID.
-  if (unit.environment === "SANDBOX") return { accepted, verdict: await client.checkCompliance(credential, body) };
+  if (unit.environment === "SANDBOX") return { accepted, verdict: await client().checkCompliance(credential, body) };
   if (standard) {
-    const verdict = await client.clearance(credential, body);
+    const verdict = await client().clearance(credential, body);
     // 303: clearance is switched off, so the invoice is reported instead.
     if (verdict.outcome !== "use_reporting") return { accepted, verdict };
   }
-  return { accepted: "REPORTED", verdict: await client.reporting(credential, body) };
+  return { accepted: "REPORTED", verdict: await client().reporting(credential, body) };
 }
 
 /** Saves what the authority answered, and what follows from it. */

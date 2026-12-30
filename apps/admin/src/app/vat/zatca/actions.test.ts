@@ -159,12 +159,27 @@ describe("the queue and seller profiles", () => {
   });
 
   it("checks a seller's profile as the administrator", async () => {
-    await expect(verifyProfileAction({}, form({ supplierKey: "seller-1" }))).resolves.toEqual({ ok: expect.any(String) });
-    expect(mocks.verifyTaxProfile).toHaveBeenCalledWith("seller-1", "admin-1");
+    const updatedAt = "2026-12-01T10:00:00.000Z";
+    await expect(verifyProfileAction({}, form({ supplierKey: "seller-1", updatedAt }))).resolves.toEqual({ ok: expect.any(String) });
+    // The check is of what was on the screen, so the version read goes with it.
+    expect(mocks.verifyTaxProfile).toHaveBeenCalledWith("seller-1", "admin-1", new Date(updatedAt));
+  });
+
+  it.each(["", "yesterday"])("refuses a check that does not say which version was read (%j)", async (updatedAt) => {
+    await expect(verifyProfileAction({}, form({ supplierKey: "seller-1", updatedAt }))).resolves.toHaveProperty("error");
+    expect(mocks.verifyTaxProfile).not.toHaveBeenCalled();
+  });
+
+  it("says when the profile changed after it was shown", async () => {
+    mocks.verifyTaxProfile.mockRejectedValue(new ZatcaError("CONFLICT", "The tax profile changed after it was shown; check it again"));
+    await expect(verifyProfileAction({}, form({ supplierKey: "seller-1", updatedAt: "2026-12-01T10:00:00.000Z" }))).resolves.toEqual({
+      error: "The tax profile changed after it was shown; check it again",
+    });
   });
 
   it.each(["PLATFORM", "PLATFORM:seller-1", "", "a b"])("refuses to check %j as a seller", async (supplierKey) => {
-    await expect(verifyProfileAction({}, form({ supplierKey }))).resolves.toHaveProperty("error");
+    const updatedAt = "2026-12-01T10:00:00.000Z";
+    await expect(verifyProfileAction({}, form({ supplierKey, updatedAt }))).resolves.toHaveProperty("error");
     expect(mocks.verifyTaxProfile).not.toHaveBeenCalled();
   });
 });
@@ -199,7 +214,8 @@ describe("invoices", () => {
 
   it("reconciles as the platform and sends only a document of the opened invoice", async () => {
     await retryCreditAction({}, form(everything));
-    expect(mocks.reconcileCreditNotes).toHaveBeenCalledWith("order-1", { ...PLATFORM, actorId: "admin-1" });
+    // Own invoices only: an administrator's retry must not sign or hold a seller's note.
+    expect(mocks.reconcileCreditNotes).toHaveBeenCalledWith("order-1", { ...PLATFORM, actorId: "admin-1" }, { ownOnly: true });
     await expect(sendAction({}, form({ ...everything, documentId: "doc-other" }))).resolves.toEqual({ error: "Document not found." });
     expect(mocks.submitDocument).not.toHaveBeenCalled();
     await sendAction({}, form(everything));

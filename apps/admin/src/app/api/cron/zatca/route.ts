@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const BATCH = 100;
-/** Leaves room for the run that is in hand when the time is up. */
+/** Nothing is sent past this; what is left of the function's limit is for saving the last answer. */
 const BUDGET_MS = 45_000;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
   const total = { submitted: 0, failed: 0, runs: 0 };
   try {
     for (let worked = 1; worked > 0 && Date.now() < deadline; ) {
-      const { submitted, failed } = await submitDueDocuments(BATCH);
+      const { submitted, failed } = await submitDueDocuments(BATCH, { deadline });
       worked = submitted + failed;
       total.submitted += submitted;
       total.failed += failed;

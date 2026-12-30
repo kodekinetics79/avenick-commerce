@@ -86,11 +86,11 @@ const doc = (over: Record<string, unknown>) => ({
   id: "doc-1", supplierKey: "seller-1", number: "SIM-000001", typeCode: "388", profile: "SIMPLIFIED", status: "PENDING",
   isTest: false, issuedAt: hoursAgo(1), attempts: 1, nextAttemptAt: null, httpStatus: null, totalAmount: "115.00",
   taxInvoiceId: "inv-1", voided: false, errors: [], orderNumber: "ORD-1",
-  supplier: { nameEn: "Example Supplier", nameAr: "مورد تجريبي" }, onBehalfOf: null, ...over,
+  supplier: { nameEn: "Example Supplier", nameAr: "مورد تجريبي" }, onBehalfOf: [], ...over,
 });
 const profile = {
   supplierKey: "seller-1", vatStatus: "REGISTERED", residency: "KSA", vatNumber: "399999999900003",
-  thirdPartyAcceptedAt: null, verifiedAt: null,
+  thirdPartyAcceptedAt: null, verifiedAt: null, updatedAt: new Date("2026-12-01T10:00:00.000Z"),
 };
 const party = { nameEn: "Example Buyer", nameAr: null, vatNumber: null, id: null, address: null, addressEn: null };
 const view = {
@@ -152,6 +152,8 @@ describe("the platform's profile and unit", () => {
     expect(html.match(/name="otp"/g)).toHaveLength(3);
     expect(html).not.toContain('name="thirdPartyAccepted"');
     expect(html).toContain(messages[locale as "en" | "ar"].adminZatca.platform.title);
+    // Nobody checks the platform's own profile, so the page says nothing about a check.
+    expect(html).not.toContain(locale === "en" ? "Not yet checked" : "لم يتم التحقق");
     expect(errors).toEqual([]);
   });
 });
@@ -205,14 +207,14 @@ describe("the submission queue", () => {
     mocks.listZatcaDocuments.mockResolvedValue({
       rows: [
         doc({ id: "a", taxInvoiceId: "seller-invoice" }),
-        doc({ id: "b", supplierKey: "PLATFORM", taxInvoiceId: "platform-invoice", supplier: { nameEn: "Example Platform", nameAr: null }, onBehalfOf: { nameEn: "Other Seller", nameAr: null } }),
+        doc({ id: "b", supplierKey: "PLATFORM", taxInvoiceId: "platform-invoice", supplier: { nameEn: "Example Platform", nameAr: null }, onBehalfOf: [{ businessNameEn: "Other Seller", businessNameAr: null }, { businessNameEn: "Second Seller", businessNameAr: null }] }),
       ],
       total: 2,
     });
     const html = await render(DocumentsPage(search()));
     expect(html).toContain('href="/vat/zatca/invoices/platform-invoice"');
     expect(html).not.toContain("/vat/zatca/invoices/seller-invoice");
-    expect(html).toContain("Sale of Other Seller");
+    expect(html).toContain("Sale of Other Seller and Second Seller");
   });
 });
 
@@ -229,6 +231,7 @@ describe("seller tax profiles", () => {
     const html = await render(SellersPage(search()));
     expect(html).toContain("Unchecked Seller");
     expect(html.match(/name="supplierKey" value="[^"]+"/g)).toEqual(['name="supplierKey" value="seller-1"']);
+    expect(html).toContain('name="updatedAt" value="2026-12-01T10:00:00.000Z"');
     expect(errors).toEqual([]);
   });
 });
@@ -236,7 +239,7 @@ describe("seller tax profiles", () => {
 describe("platform invoices", () => {
   const row = (over: Record<string, unknown>) => ({
     id: "inv-1", invoiceNo: null, issuedAt: null, holdReason: null, invoiceType: "SIMPLIFIED", submissionStatus: "DRAFT",
-    totalAmount: 28.75, currency: "SAR", supplierKey: "PLATFORM", seller: null,
+    totalAmount: 28.75, currency: "SAR", supplierKey: "PLATFORM", onBehalfOf: [],
     order: { id: "o1", orderNumber: "ORD-1", user: { firstName: "A", lastName: "Buyer" }, company: null }, ...over,
   });
 
@@ -245,14 +248,14 @@ describe("platform invoices", () => {
     mocks.listPlatformInvoices.mockResolvedValue({
       rows: [
         row({ holdReason: "The platform tax profile is incomplete" }),
-        row({ id: "inv-2", supplierKey: "PLATFORM:seller-9", invoiceNo: "INV-000002", submissionStatus: "REPORTED", seller: { businessNameEn: "Deemed Seller", businessNameAr: null } }),
+        row({ id: "inv-2", supplierKey: "PLATFORM:seller-9", invoiceNo: "INV-000002", submissionStatus: "REPORTED", onBehalfOf: [{ businessNameEn: "Deemed Seller", businessNameAr: "بائع مفترض" }] }),
       ],
       total: 2,
     });
     const html = await render(InvoicesPage(search()));
     expect(html).toContain('href="/vat/zatca/invoices/inv-1"');
     expect(html).toContain('href="/vat/zatca/invoices/inv-2"');
-    expect(html).toContain("Deemed Seller");
+    expect(html).toContain(locale === "ar" ? "بائع مفترض" : "Deemed Seller");
     expect(html).toContain(messages[locale as "en" | "ar"].adminZatca.invoices.held);
     expect(errors).toEqual([]);
   });

@@ -46,6 +46,7 @@ export default async function ZatcaDocumentsPage(props: { searchParams: Promise<
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" });
   const name = (names: { nameEn: string | null; nameAr: string | null } | null) =>
     names ? (locale === "ar" ? (names.nameAr ?? names.nameEn) : (names.nameEn ?? names.nameAr)) : null;
+  const list = new Intl.ListFormat(locale);
   const href = (next: { view: string; page?: number }) =>
     `/vat/zatca/documents?view=${next.view}${next.page ? `&page=${next.page}` : ""}`;
 
@@ -93,8 +94,12 @@ export default async function ZatcaDocumentsPage(props: { searchParams: Promise<
                   <span className="text-ink-1">
                     {name(row.supplier) ?? t(row.supplierKey.startsWith("PLATFORM") ? "documents.platform" : "documents.unknownSupplier")}
                   </span>
-                  {row.onBehalfOf ? (
-                    <span className="u-meta block text-ink-3">{t("documents.onBehalfOf", { name: name(row.onBehalfOf) ?? "" })}</span>
+                  {row.onBehalfOf.length ? (
+                    <span className="u-meta block text-ink-3">
+                      {t("documents.onBehalfOf", {
+                        name: list.format(row.onBehalfOf.map((seller) => (locale === "ar" ? seller.businessNameAr : null) ?? seller.businessNameEn)),
+                      })}
+                    </span>
                   ) : null}
                 </div>
               ),

@@ -108,7 +108,7 @@ export default async function SellerTaxProfilesPage(props: { searchParams: Promi
                     ) : (
                       <ActionForm
                         action={verifyProfileAction}
-                        hidden={{ supplierKey: profile.supplierKey }}
+                        hidden={{ supplierKey: profile.supplierKey, updatedAt: profile.updatedAt.toISOString() }}
                         submitLabel={t("sellers.verify")}
                         variant="secondary"
                       >

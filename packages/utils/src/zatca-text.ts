@@ -9,6 +9,7 @@ const SERVICE: Record<string, string> = {
   "Invoice not found": "invoiceNotFound",
   "Tax profile not found": "profileNotFound",
   "The tax profile is incomplete": "taxProfileIncomplete",
+  "The tax profile changed after it was shown; check it again": "profileChanged",
   "Document not found": "documentNotFound",
   "The invoice has already been issued": "alreadyIssued",
   "A cancelled order is not invoiced": "cancelled",

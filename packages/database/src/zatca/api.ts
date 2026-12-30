@@ -42,7 +42,8 @@ export type ZatcaCsidResult = { ok: true; csid: ZatcaCsid } | { ok: false; verdi
 type Call = "csid" | "compliance" | "clearance" | "reporting";
 type Json = Record<string, unknown>;
 
-const TIMEOUT_MS = 30_000;
+/** Per call, unless the caller allows less. */
+export const ZATCA_TIMEOUT_MS = 30_000;
 const MAX_MESSAGES = 50;
 const MAX_RETRY_AFTER_SECONDS = 86_400;
 
@@ -52,7 +53,7 @@ export class ZatcaClient {
   constructor(
     environment: ZatcaEnvironmentName,
     private readonly fetcher: typeof fetch = (...args) => fetch(...args),
-    private readonly timeoutMs = TIMEOUT_MS,
+    private readonly timeoutMs = ZATCA_TIMEOUT_MS,
   ) {
     const baseUrl = ZATCA_BASE_URLS[environment];
     if (!baseUrl) throw new Error("Unknown ZATCA environment");

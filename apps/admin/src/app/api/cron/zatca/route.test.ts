@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const submitDueDocuments = vi.hoisted(() => vi.fn());
 vi.mock("@avenick/database", () => ({ submitDueDocuments }));
 
-import { GET } from "./route";
+import { GET, maxDuration } from "./route";
 
 const call = (authorization?: string) =>
   GET(new Request("http://localhost/api/cron/zatca", authorization === undefined ? {} : { headers: { authorization } }));
@@ -61,6 +61,19 @@ describe("the scheduled submission route", () => {
     });
     const response = await call("Bearer example-cron-secret");
     expect(await response.json()).toEqual({ submitted: 3, failed: 0, runs: 3 });
+  });
+
+  it("gives every run the same deadline, well inside the function's limit", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    const started = Date.now();
+    submitDueDocuments.mockResolvedValueOnce({ submitted: 1, failed: 0 });
+    await call("Bearer example-cron-secret");
+    expect(submitDueDocuments.mock.calls.map(([, deps]) => deps)).toEqual([
+      { deadline: started + 45_000 },
+      { deadline: started + 45_000 },
+    ]);
+    expect(maxDuration * 1000).toBeGreaterThan(45_000);
   });
 
   it("says nothing about a failure but that it happened", async () => {

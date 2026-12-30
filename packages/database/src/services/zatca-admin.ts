@@ -10,6 +10,35 @@ type PageRequest = { page: number; limit: number };
 const window = ({ page, limit }: PageRequest) => ({ skip: (Math.max(1, page) - 1) * limit, take: limit });
 
 /**
+ * The sellers whose goods a platform row bills: named by the key of a late row,
+ * and otherwise read from its lines. A platform row has no seller of its own.
+ */
+function billedSellers(row: {
+  supplierKey: string | null;
+  sellerSnapshot: Prisma.JsonValue;
+  order: { items: { id: string; sellerId: string }[] };
+}): string[] {
+  const late = `${PLATFORM_SUPPLIER_KEY}:`;
+  if (row.supplierKey?.startsWith(late)) return [row.supplierKey.slice(late.length)];
+  const snapshot = row.sellerSnapshot as { lines?: { orderItemId?: string }[] } | null;
+  const lines = new Set(snapshot?.lines?.map((line) => line.orderItemId));
+  const sellers = row.order.items.filter((item) => lines.has(item.id) && item.sellerId !== PLATFORM_SUPPLIER_KEY);
+  return [...new Set(sellers.map((item) => item.sellerId))];
+}
+
+/** Looks the sellers up once for a page of rows, and gives each row its own. */
+async function sellerNames(ids: string[]) {
+  const rows = await db.sellerProfile.findMany({
+    where: { id: { in: [...new Set(ids)] } },
+    select: { id: true, businessNameEn: true, businessNameAr: true },
+  });
+  const byId = new Map(rows.map(({ id, ...names }) => [id, names]));
+  return (wanted: string[]) => wanted.flatMap((id) => byId.get(id) ?? []);
+}
+
+const ORDER_ITEMS = { select: { id: true, sellerId: true } } satisfies Prisma.Order$itemsArgs;
+
+/**
  * Rows the platform signs for. A late deemed-supplier row is keyed
  * "PLATFORM:<sellerId>", so the key alone would miss it.
  */
@@ -34,10 +63,11 @@ export async function listPlatformInvoices(request: PageRequest) {
         totalAmount: true,
         currency: true,
         supplierKey: true,
-        seller: { select: { businessNameEn: true, businessNameAr: true } },
+        sellerSnapshot: true,
         order: {
           select: {
             id: true,
+            items: ORDER_ITEMS,
             orderNumber: true,
             user: { select: { firstName: true, lastName: true } },
             company: { select: { nameEn: true, nameAr: true } },
@@ -47,72 +77,109 @@ export async function listPlatformInvoices(request: PageRequest) {
     }),
     db.taxInvoice.count({ where: PLATFORM_ROWS }),
   ]);
-  return { rows, total };
+  const billed = rows.map(billedSellers);
+  const named = await sellerNames(billed.flat());
+  return {
+    rows: rows.map(({ sellerSnapshot: _, order: { items: __, ...order }, ...row }, index) => ({
+      ...row,
+      order,
+      /** The sellers whose goods the platform invoiced under its own name. */
+      onBehalfOf: named(billed[index]!),
+    })),
+    total,
+  };
 }
 
 /** Accepted documents need nobody; the rest are waiting or were refused. */
-const OPEN_VIEW: ZatcaDocumentStatus[] = ["PENDING", "SUBMITTING", "REJECTED"];
+const WAITING: ZatcaDocumentStatus[] = ["PENDING", "SUBMITTING"];
+
+const DOCUMENT = {
+  id: true,
+  supplierKey: true,
+  number: true,
+  typeCode: true,
+  profile: true,
+  status: true,
+  isTest: true,
+  issuedAt: true,
+  attempts: true,
+  nextAttemptAt: true,
+  httpStatus: true,
+  response: true,
+  totalAmount: true,
+  taxInvoiceId: true,
+  taxInvoice: {
+    select: { supplierKey: true, sellerSnapshot: true, order: { select: { orderNumber: true, items: ORDER_ITEMS } } },
+  },
+} satisfies Prisma.ZatcaDocumentSelect;
+
+const documents = (
+  where: Prisma.ZatcaDocumentWhereInput,
+  orderBy: Prisma.ZatcaDocumentOrderByWithRelationInput[],
+  page: { skip: number; take: number },
+) => db.zatcaDocument.findMany({ where, orderBy, ...page, select: DOCUMENT });
+
+/**
+ * One page of what needs somebody: the waiting ones first, however many were
+ * refused before them, then the refused. The simplified lead the waiting, oldest
+ * first, as they have a day to be reported.
+ */
+async function openDocuments(request: PageRequest) {
+  const waiting: Prisma.ZatcaDocumentWhereInput = { status: { in: WAITING } };
+  const refused: Prisma.ZatcaDocumentWhereInput = { status: "REJECTED" };
+  const [waitingTotal, refusedTotal] = await Promise.all([
+    db.zatcaDocument.count({ where: waiting }),
+    db.zatcaDocument.count({ where: refused }),
+  ]);
+  const { skip, take } = window(request);
+  const oldest: Prisma.ZatcaDocumentOrderByWithRelationInput[] = [{ issuedAt: "asc" }, { icv: "asc" }, { id: "asc" }];
+  // The database orders the profiles as STANDARD, SIMPLIFIED.
+  const first = skip < waitingTotal ? await documents(waiting, [{ profile: "desc" }, ...oldest], { skip, take }) : [];
+  const rest =
+    first.length < take
+      ? await documents(refused, oldest, { skip: Math.max(0, skip - waitingTotal), take: take - first.length })
+      : [];
+  return { found: [...first, ...rest], total: waitingTotal + refusedTotal };
+}
+
+/** The full list is read newest first. */
+async function allDocuments(request: PageRequest) {
+  const [found, total] = await Promise.all([
+    documents({}, [{ issuedAt: "desc" }, { icv: "desc" }, { id: "asc" }], window(request)),
+    db.zatcaDocument.count(),
+  ]);
+  return { found, total };
+}
 
 type Response = { voided?: boolean; errors?: { code: string; message: string }[] } | null;
 type Names = { nameEn: string | null; nameAr: string | null };
 
 export async function listZatcaDocuments({ view, ...request }: PageRequest & { view: "open" | "all" }) {
-  const where: Prisma.ZatcaDocumentWhereInput = view === "open" ? { status: { in: OPEN_VIEW } } : {};
-  const [documents, total] = await Promise.all([
-    db.zatcaDocument.findMany({
-      where,
-      // Waiting ones are worked oldest first; the full list is read newest first.
-      orderBy: [{ issuedAt: view === "open" ? "asc" : "desc" }, { icv: view === "open" ? "asc" : "desc" }, { id: "asc" }],
-      ...window(request),
-      select: {
-        id: true,
-        supplierKey: true,
-        number: true,
-        typeCode: true,
-        profile: true,
-        status: true,
-        isTest: true,
-        issuedAt: true,
-        attempts: true,
-        nextAttemptAt: true,
-        httpStatus: true,
-        response: true,
-        totalAmount: true,
-        taxInvoiceId: true,
-        taxInvoice: {
-          select: {
-            order: { select: { orderNumber: true } },
-            seller: { select: { businessNameEn: true, businessNameAr: true } },
-          },
-        },
-      },
-    }),
-    db.zatcaDocument.count({ where }),
-  ]);
+  const { found, total } = view === "open" ? await openDocuments(request) : await allDocuments(request);
 
   // Numbers repeat across suppliers, so each row says whose it is.
-  const keys = [...new Set(documents.map((document) => document.supplierKey))];
-  const [sellers, profiles] = await Promise.all([
+  const keys = [...new Set(found.map((document) => document.supplierKey))];
+  const billed = found.map((document) =>
+    document.supplierKey === PLATFORM_SUPPLIER_KEY ? billedSellers(document.taxInvoice) : [],
+  );
+  const [sellers, profiles, named] = await Promise.all([
     db.sellerProfile.findMany({ where: { id: { in: keys } }, select: { id: true, businessNameEn: true, businessNameAr: true } }),
     db.zatcaTaxProfile.findMany({ where: { supplierKey: { in: keys } }, select: { supplierKey: true, legalNameEn: true, legalNameAr: true } }),
+    sellerNames(billed.flat()),
   ]);
   const names = new Map<string, Names>(profiles.map((row) => [row.supplierKey, { nameEn: row.legalNameEn, nameAr: row.legalNameAr }]));
   for (const row of sellers) names.set(row.id, { nameEn: row.businessNameEn, nameAr: row.businessNameAr });
 
-  const rows = documents.map(({ response, taxInvoice, ...document }) => {
+  const rows = found.map(({ response, taxInvoice, ...document }, index) => {
     const answer = response as Response;
-    const seller = taxInvoice.seller;
     return {
       ...document,
       voided: !!answer?.voided,
       errors: answer?.errors ?? [],
       orderNumber: taxInvoice.order.orderNumber,
       supplier: names.get(document.supplierKey) ?? null,
-      /** The seller whose goods the platform invoiced under its own name. */
-      onBehalfOf:
-        document.supplierKey === PLATFORM_SUPPLIER_KEY && seller
-          ? { nameEn: seller.businessNameEn, nameAr: seller.businessNameAr }
-          : null,
+      /** The sellers whose goods the platform invoiced under its own name. */
+      onBehalfOf: named(billed[index]!),
     };
   });
   return { rows, total };

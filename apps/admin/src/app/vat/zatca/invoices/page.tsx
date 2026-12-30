@@ -27,6 +27,7 @@ export default async function PlatformInvoicesPage(props: { searchParams: Promis
   const locale = await getLocale();
   const { rows, total } = await listPlatformInvoices({ page, limit });
   const arabic = locale === "ar";
+  const list = new Intl.ListFormat(locale);
 
   return (
     <AdminLayout>
@@ -64,8 +65,11 @@ export default async function PlatformInvoicesPage(props: { searchParams: Promis
               key: "supplier",
               label: t("invoices.supplier"),
               hideOnMobile: true,
-              // A delivery invoice is the platform's own; otherwise the row names the seller whose goods it invoices.
-              render: ({ seller }) => (seller ? ((arabic ? seller.businessNameAr : null) ?? seller.businessNameEn) : t("invoices.platformSale")),
+              // A delivery invoice is the platform's own; otherwise the row names the sellers whose goods it invoices.
+              render: ({ onBehalfOf }) =>
+                onBehalfOf.length
+                  ? list.format(onBehalfOf.map((seller) => (arabic ? seller.businessNameAr : null) ?? seller.businessNameEn))
+                  : t("invoices.platformSale"),
             },
             {
               key: "total",

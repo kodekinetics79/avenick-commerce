@@ -498,8 +498,11 @@ export async function issueInvoice(input: {
   }, TX_OPTIONS);
 
   if (made.legacy) return refuseLegacyDraft(input.taxInvoiceId, made.orderId);
-  // A refund made before the invoice existed is credited as soon as it does.
-  await reconcileCreditNotes(made.orderId, actorId === null ? undefined : { supplierKey, actorId });
+  // A refund made before the invoice existed is credited as soon as it does. An
+  // administrator issuing for the platform leaves every seller's invoice as it is.
+  await reconcileCreditNotes(made.orderId, actorId === null ? undefined : { supplierKey, actorId }, {
+    ownOnly: actorId !== null && issuerKey(supplierKey) === PLATFORM_SUPPLIER_KEY,
+  });
   return { documentId: made.documentId };
 }
 
@@ -864,13 +867,18 @@ function wasRefused(invoice: LockedInvoice, sourceId: string): boolean {
  *
  * `unattended` (the scheduled sweep) does not sign again a note the authority
  * refused: it would be refused again, every day.
+ *
+ * `ownOnly` leaves every invoice that is not `person`'s as it is: no note and no
+ * reason to hold. An administrator acts with it, for the platform.
  */
 export async function reconcileCreditNotes(
   orderId: string,
   person?: { supplierKey: string; actorId: string },
-  options: { unattended?: boolean } = {},
+  options: { unattended?: boolean; ownOnly?: boolean } = {},
 ): Promise<string[]> {
   const notes: string[] = [];
+  const isOwn = (invoice: { supplierKey: string | null; sellerId: string | null }) =>
+    !!person && issuerKey(person.supplierKey) === issuerOf(invoice);
   try {
     const order = await db.order.findUnique({
       where: { id: orderId },
@@ -904,9 +912,9 @@ export async function reconcileCreditNotes(
     }
 
     for (const { invoice, sourceId, reason, amount } of credits) {
-      if (!invoice.issuedAt) continue;
-      const own = person && issuerKey(person.supplierKey) === issuerOf(invoice);
-      const actorId = own ? person.actorId : null;
+      const own = isOwn(invoice);
+      if (!invoice.issuedAt || (options.ownOnly && !own)) continue;
+      const actorId = own ? person!.actorId : null;
       try {
         const noteId = await db.$transaction(async (tx) => {
           const locked = await lockInvoice(tx, invoice.id, supplierKeyOf(invoice));
@@ -934,7 +942,8 @@ export async function reconcileCreditNotes(
       }
     }
     // Last, so that a note issued above does not clear it.
-    for (const refundId of unmatched) await holdUnmatchedRefund(orderId, refundId);
+    const only = options.ownOnly ? order.taxInvoices.filter(isOwn).map((invoice) => invoice.id) : undefined;
+    for (const refundId of unmatched) await holdUnmatchedRefund(orderId, refundId, only);
   } catch (error) {
     console.error(`[zatca] credit notes could not be reconciled for order ${orderId}:`, error);
   }
@@ -962,10 +971,13 @@ export async function reconcileSellerCreditNotes(sellerId: string): Promise<stri
 }
 
 /** A refund no invoice can be picked for is shown on all of the order's invoices. */
-async function holdUnmatchedRefund(orderId: string, refundId: string) {
+async function holdUnmatchedRefund(orderId: string, refundId: string, only?: string[]) {
   console.error(`[zatca] no invoice matches refund ${refundId}; no credit note`);
   const text = `${CREDIT_HOLD}: refund ${refundId} could not be matched to an invoice; credit it by hand`;
-  const rows = await db.taxInvoice.findMany({ where: { orderId }, select: { id: true, holdReason: true } });
+  const rows = await db.taxInvoice.findMany({
+    where: { orderId, ...(only ? { id: { in: only } } : {}) },
+    select: { id: true, holdReason: true },
+  });
   for (const row of rows) {
     if (row.holdReason?.includes(text)) continue;
     await db.taxInvoice.update({

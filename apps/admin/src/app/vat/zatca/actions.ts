@@ -108,8 +108,11 @@ export async function retryDocumentAction(_: ActionState, formData: FormData): P
 export async function verifyProfileAction(_: ActionState, formData: FormData): Promise<ActionState> {
   return run("verifyProfile", async (t, adminId) => {
     const supplierKey = field(formData, "supplierKey");
-    if (!RECORD_ID.test(supplierKey) || supplierKey === PLATFORM_SUPPLIER_KEY) return { error: t("errors.invalid") };
-    await verifyTaxProfile(supplierKey, adminId);
+    const seen = new Date(field(formData, "updatedAt"));
+    if (!RECORD_ID.test(supplierKey) || supplierKey === PLATFORM_SUPPLIER_KEY || Number.isNaN(seen.getTime())) {
+      return { error: t("errors.invalid") };
+    }
+    await verifyTaxProfile(supplierKey, adminId, seen);
     return { ok: t("sellers.verifiedDone") };
   });
 }

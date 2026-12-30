@@ -70,9 +70,6 @@ export default async function PlatformZatcaPage() {
 
         <section className="space-y-3">
           <SectionHeader className={wholeTitle} title={t("profile.title")} description={t("profile.description")} />
-          <p className="u-ui text-ink-2">
-            {profile?.verifiedAt ? t("profile.verified", { date: date(profile.verifiedAt)! }) : t("profile.notVerified")}
-          </p>
           <Surface className="p-5">
             <TaxProfileForm
               profile={profile}

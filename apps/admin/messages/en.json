@@ -2968,8 +2968,6 @@
     },
     "profile": {
       "description": "These details are signed into every invoice the platform issues. Enter them exactly as on the VAT certificate and national address.",
-      "verified": "Checked on {date}.",
-      "notVerified": "Not yet checked.",
       "notRegisteredNote": "The platform cannot issue tax invoices unless it is registered for VAT.",
       "nonResidentNote": "A supplier outside Saudi Arabia cannot be invoiced automatically yet.",
       "agreementTitle": "Automatic issuing",

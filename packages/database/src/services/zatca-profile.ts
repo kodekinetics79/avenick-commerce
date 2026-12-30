@@ -230,12 +230,16 @@ export function profileIssues(profile: ZatcaTaxProfile | null): Issue[] {
   return issues;
 }
 
-export async function verifyTaxProfile(supplierKey: string, adminId: string): Promise<void> {
+/** `seen` is the `updatedAt` of the answers the administrator read: later ones need another look. */
+export async function verifyTaxProfile(supplierKey: string, adminId: string, seen?: Date): Promise<void> {
   await db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, adminId);
     await lockProfile(tx, supplierKey);
     const profile = await tx.zatcaTaxProfile.findUnique({ where: { supplierKey } });
     if (!profile) throw new ZatcaError("NOT_FOUND", "Tax profile not found");
+    if (seen && profile.updatedAt.getTime() !== seen.getTime()) {
+      throw new ZatcaError("CONFLICT", "The tax profile changed after it was shown; check it again");
+    }
     const issues = profileIssues(profile);
     if (issues.length) throw new ZatcaError("INVALID", "The tax profile is incomplete", issues);
     await tx.zatcaTaxProfile.update({ where: { supplierKey }, data: { verifiedAt: new Date(), verifiedById: adminId } });

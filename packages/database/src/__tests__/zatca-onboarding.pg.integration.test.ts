@@ -1206,3 +1206,84 @@ run("the queue of documents due", () => {
     expect((await documentOf(sold.documentId)).status).toBe("REPORTED");
   });
 });
+
+run("a run with a deadline", () => {
+  /** An authority that never answers: the call ends only when the client gives up. */
+  const silent = () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: unknown, init: RequestInit) => {
+      calls.push(String(url));
+      return new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("timed out"))));
+    }) as unknown as typeof fetch;
+    return { fetcher, calls };
+  };
+
+  /** An automatic seller's invoice, issued at payment, offline, and due again now. */
+  async function due(who: Seller) {
+    const [document] = await documentsOf((await paidOrder(who)).id);
+    await db.zatcaDocument.update({ where: { id: document!.id }, data: { nextAttemptAt: null } });
+    return document!.id;
+  }
+
+  it("gives up on a send that outlasts it and leaves nothing claimed or unsent behind it", async () => {
+    const who = await connected();
+    const first = await issued(who);
+    const second = await issued(who);
+    const zatca = silent();
+    const started = Date.now();
+
+    const result = await submitDueDocuments(100, { fetcher: zatca.fetcher, supplierKeys: [who.id], deadline: started + 3_500 });
+
+    expect(Date.now() - started).toBeLessThan(8_000);
+    expect(result).toEqual({ submitted: 0, failed: 1 });
+    expect(zatca.calls).toHaveLength(1);
+    expect(await documentOf(first.documentId)).toMatchObject({ status: "PENDING", leaseUntil: null, attempts: 1 });
+    expect(await documentOf(second.documentId)).toMatchObject({ status: "PENDING", leaseUntil: null, attempts: 0 });
+  }, 40_000);
+
+  it("starts no send and no sweep item once it has passed", async () => {
+    const who = await automatic();
+    const missed = await who.missed();
+    const waiting = await due(who);
+    const zatca = silent();
+
+    const result = await submitDueDocuments(100, { fetcher: zatca.fetcher, supplierKeys: [who.id], deadline: Date.now() - 1 });
+
+    expect(result).toEqual({ submitted: 0, failed: 0 });
+    expect(zatca.calls).toEqual([]);
+    expect(await documentsOf(missed.id)).toEqual([]);
+    expect(await documentOf(waiting)).toMatchObject({ status: "PENDING", attempts: 1 });
+  }, 40_000);
+
+  it("sends what is already due before it sweeps, and then what the sweep made", async () => {
+    const who = await automatic();
+    const missed = await who.missed();
+    const waiting = await due(who);
+    const answered = fakeZatca();
+    const sweptAtSend: number[] = [];
+    const fetcher = (async (url: unknown, init: RequestInit) => {
+      sweptAtSend.push((await documentsOf(missed.id)).length);
+      return answered.fetcher(url as string, init);
+    }) as typeof fetch;
+
+    const result = await submitDueDocuments(100, { fetcher, supplierKeys: [who.id], deadline: Date.now() + 40_000 });
+
+    expect(result).toEqual({ submitted: 2, failed: 0 });
+    expect(sweptAtSend).toEqual([0, 1]);
+    expect((await documentOf(waiting)).status).toBe("REPORTED");
+  }, 60_000);
+
+  it.each([
+    ["waiting", { status: "PENDING" as const }],
+    ["abandoned by a sender that stopped", { status: "SUBMITTING" as const, leaseUntil: new Date(Date.now() - 60_000) }],
+  ])("does not come straight back to a document it could not even open, %s", async (_, state) => {
+    const who = await connected();
+    const sold = await issued(who);
+    await db.zatcaDocument.update({ where: { id: sold.documentId }, data: state });
+    await db.zatcaUnit.updateMany({ where: { supplierKey: who.id }, data: { token: "enc:v1:broken" } });
+
+    expect(await quietly(() => sweep(who))).toEqual({ submitted: 0, failed: 1 });
+    // The scheduled run calls again while a batch did something.
+    expect(await quietly(() => sweep(who))).toEqual({ submitted: 0, failed: 0 });
+  });
+});

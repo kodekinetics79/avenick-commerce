@@ -390,7 +390,8 @@
     "credentialsRefused": "رفضت الهيئة بيانات اعتماد هذه الوحدة (HTTP {status})",
     "couldNotSign": "{step}: تعذر توقيع المستند ({why})",
     "profileNotFound": "الملف الضريبي غير موجود",
-    "taxProfileIncomplete": "الملف الضريبي غير مكتمل"
+    "taxProfileIncomplete": "الملف الضريبي غير مكتمل",
+    "profileChanged": "تغيّر الملف الضريبي بعد عرضه؛ راجعه مرة أخرى"
   },
   "list": {
     "test": "اختبار"
