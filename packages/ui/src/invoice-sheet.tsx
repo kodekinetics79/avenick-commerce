@@ -5,10 +5,11 @@
  */
 import type { ReactNode } from "react";
 import type { InvoiceView, InvoiceViewAddress, InvoiceViewParty } from "@avenick/utils/invoice-view";
+import { encodeQr } from "@avenick/utils/qr-matrix";
 
 export interface InvoiceSheetProps {
   invoice: InvoiceView;
-  /** The QR picture. Without one, the QR text is printed in its place. */
+  /** A QR picture to use instead of the one drawn from the invoice's text. */
   qr?: ReactNode;
   /** The platform, named when it sold or issued the sale. */
   platformName?: string;
@@ -164,6 +165,40 @@ const COLUMNS: Words[] = [
   ["Total", "الإجمالي"],
 ];
 
+/**
+ * The text as a QR symbol: black on white whatever the theme, inside the four
+ * light modules a scanner needs round it. Null when it is too long for one.
+ */
+function qrPicture(text: string): ReactNode {
+  let matrix: boolean[][];
+  try {
+    matrix = encodeQr(text);
+  } catch {
+    return null;
+  }
+  // One stroke of the path for each run of dark modules in a row.
+  const d = matrix
+    .map((row, y) =>
+      row
+        .map((dark) => (dark ? "1" : "0"))
+        .join("")
+        .replace(/1+|0+/g, (run, x: number) => (run[0] === "1" ? `M${x + 4} ${y + 4}h${run.length}v1h-${run.length}z` : "")),
+    )
+    .join("");
+  const side = matrix.length + 8;
+  return (
+    <svg
+      viewBox={`0 0 ${side} ${side}`}
+      role="img"
+      aria-label="QR code of this document · رمز الاستجابة السريعة لهذا المستند"
+      shapeRendering="crispEdges"
+    >
+      <rect width={side} height={side} fill="#fff" />
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}
+
 export function InvoiceSheet({ invoice, qr, platformName }: InvoiceSheetProps) {
   const [titleEn, titleAr] = title(invoice);
   const supplier = invoice.seller.nameEn ?? invoice.seller.nameAr ?? "";
@@ -200,6 +235,8 @@ export function InvoiceSheet({ invoice, qr, platformName }: InvoiceSheetProps) {
     [["Bank and payment details", "بيانات البنك والدفع"], invoice.bankDetails],
     [["Notes", "ملاحظات"], invoice.notes],
   ];
+
+  const picture = qr ?? (invoice.qr ? qrPicture(invoice.qr) : null);
 
   return (
     <article className="invoice-sheet" dir="ltr">
@@ -289,11 +326,11 @@ export function InvoiceSheet({ invoice, qr, platformName }: InvoiceSheetProps) {
       </div>
 
       <div className="inv-foot">
-        {invoice.qr || qr ? (
+        {picture || invoice.qr ? (
           <figure className="inv-qr">
-            <div className="inv-qr-code">{qr ?? <code>{invoice.qr}</code>}</div>
+            <div className="inv-qr-code">{picture ?? <code>{invoice.qr}</code>}</div>
             <figcaption>
-              {qr ? "Scan to check" : "QR code text"} · <Ar>{qr ? "امسح للتحقق" : "نص رمز الاستجابة السريعة"}</Ar>
+              {picture ? "Scan to check" : "QR code text"} · <Ar>{picture ? "امسح للتحقق" : "نص رمز الاستجابة السريعة"}</Ar>
             </figcaption>
           </figure>
         ) : (

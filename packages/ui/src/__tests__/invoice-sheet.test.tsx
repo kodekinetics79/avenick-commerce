@@ -2,6 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { InvoiceView } from "@avenick/utils/invoice-view";
+import { encodeQr } from "@avenick/utils/qr-matrix";
 import { InvoiceSheet } from "../invoice-sheet";
 
 const address = {
@@ -85,10 +86,42 @@ describe("InvoiceSheet", () => {
     expect(html).not.toMatch(/<img|src=|href=/);
   });
 
-  it("shows the QR text in the picture's place, or the picture it is given", () => {
-    expect(render()).toContain("QRTEXT+base64/abc=");
+  it("draws the QR text as one black path on white, with a four module quiet zone", () => {
+    const html = render();
+    const matrix = encodeQr(invoice.qr!);
+    const side = matrix.length + 8;
+    expect(html).toContain(`viewBox="0 0 ${side} ${side}"`);
+    expect(html).toContain('role="img"');
+    expect(html).toContain('aria-label="QR code of this document · رمز الاستجابة السريعة لهذا المستند"');
+    expect(html).toContain(`<rect width="${side}" height="${side}" fill="#fff"></rect>`);
+    expect(html.match(/<path /g)).toHaveLength(1);
+    expect(html).toContain("Scan to check");
+    expect(html).not.toContain("QRTEXT");
+
+    // The path, read back run by run, is the matrix and nothing else.
+    const d = /<path d="([^"]+)" fill="#000"/.exec(html)![1]!;
+    const drawn = Array.from({ length: side }, () => Array<boolean>(side).fill(false));
+    const run = /M(\d+) (\d+)h(\d+)v1h-\3z/g;
+    for (const [, x, y, length] of d.matchAll(run)) {
+      drawn[Number(y)]!.fill(true, Number(x), Number(x) + Number(length));
+    }
+    expect(d.replace(run, "")).toBe("");
+    const expected = drawn.map((_, y) => drawn.map((__, x) => matrix[y - 4]?.[x - 4] ?? false));
+    expect(drawn).toEqual(expected);
+  });
+
+  it("prints the QR text when it is too long to draw", () => {
+    const long = "Q".repeat(2332);
+    const html = render({ qr: long });
+    expect(html).toContain(long);
+    expect(html).toContain("QR code text");
+    expect(html).not.toContain("<svg");
+  });
+
+  it("shows the picture it is given instead of drawing one", () => {
     const html = render({}, { qr: <svg data-testid="qr" /> });
     expect(html).toContain('data-testid="qr"');
+    expect(html).not.toContain("<path");
     expect(html).not.toContain("QRTEXT");
   });
 
@@ -96,7 +129,7 @@ describe("InvoiceSheet", () => {
     const html = render({ status: "DRAFT", locked: false, documentId: null, number: null, uuid: null, qr: null, issueDate: null, issueTime: null });
     expect(html).toContain("Draft: not a tax invoice");
     expect(html).toContain("مسودة وليست فاتورة ضريبية");
-    expect(html).not.toContain("QRTEXT");
+    expect(html).not.toContain("<svg");
     expect(html).not.toContain("UUID");
   });
 
