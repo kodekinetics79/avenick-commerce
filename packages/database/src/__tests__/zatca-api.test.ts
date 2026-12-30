@@ -300,4 +300,20 @@ describe("verdicts", () => {
     expect(JSON.stringify(verdict)).not.toContain(credential.secret);
     expect(JSON.stringify(verdict)).not.toContain(credential.token);
   });
+
+  it("removes the encoded credential from a message that echoes the header", async () => {
+    const echoed = { validationResults: results("ERROR", [], [{ code: "BR-01", message: `Header was ${basic}` }]) };
+    const verdict = await new ZatcaClient("SIMULATION", fake(400, echoed).fetcher).reporting(credential, submission);
+    expect(verdict.errors).toEqual([{ code: "BR-01", message: "Header was Basic [removed]" }]);
+    const csid = await new ZatcaClient("SIMULATION", fake(400, { errors: [`Header was ${basic}`] }).fetcher)
+      .requestProductionCsid(credential, "1");
+    expect(JSON.stringify(csid)).not.toContain(basic.slice(6));
+  });
 });
+
+it("gives up after the timeout it was given", async () => {
+  const hanging = ((_url: unknown, init: RequestInit) =>
+    new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))) as typeof fetch;
+  const verdict = await new ZatcaClient("SIMULATION", hanging, 20).reporting(credential, submission);
+  expect(verdict).toMatchObject({ outcome: "retry", httpStatus: null });
+}, 2_000);

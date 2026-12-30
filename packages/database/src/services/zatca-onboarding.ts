@@ -22,6 +22,7 @@ import { createSealedKey, openSigner } from "../zatca/keys";
 import { FIRST_PREVIOUS_HASH, riyadhDateTime, type ZatcaDocumentModel, type ZatcaParty } from "../zatca/model";
 import { signInvoice } from "../zatca/sign";
 import { sellerParty } from "./zatca-issuance";
+import { NO_PENDING, promoteRenewal, sendUnsent, unsentOf } from "./zatca-submission";
 import { PLATFORM_SUPPLIER_KEY, ZatcaError, getTaxProfile, issuerKey, profileIssues, type Issue } from "./zatca-profile";
 
 export type OnboardingState = {
@@ -36,6 +37,11 @@ export type OnboardingState = {
   } | null;
   /** The errors of the compliance document that stopped the last run. */
   checks: ZatcaMessage[];
+  /**
+   * A replacement of an active unit that is not in force yet: the unit goes on signing and
+   * sending as before. `unsent` documents must go before the new certificate can take over.
+   */
+  renewal: { status: ZatcaUnitStatus | "CERTIFICATE_ISSUED"; unsent: number } | null;
 };
 
 type Deps = { fetcher?: typeof fetch };
@@ -77,7 +83,8 @@ export async function getOnboardingState(
   const [profile, unit] = await Promise.all([getTaxProfile(key), findUnit(key, environment)]);
   const issues = onboardingIssues(profile);
   if (!unit) {
-    return { status: issues.length ? "NOT_STARTED" : "PROFILE_COMPLETE", profileIssues: issues, unit: null, checks: [] };
+    const status = issues.length ? "NOT_STARTED" : "PROFILE_COMPLETE";
+    return { status, profileIssues: issues, unit: null, checks: [], renewal: null };
   }
   const expiring =
     unit.status === "ACTIVE" &&
@@ -99,6 +106,12 @@ export async function getOnboardingState(
       activatedAt: unit.activatedAt,
     },
     checks: (last?.after as { checks?: ZatcaMessage[] } | null)?.checks ?? [],
+    renewal: unit.pendingSealedKey
+      ? {
+          status: unit.pendingCertificate ? "CERTIFICATE_ISSUED" : unit.pendingStatus!,
+          unsent: await unsentOf(unit.id),
+        }
+      : null,
   };
 }
 
@@ -175,7 +188,7 @@ async function transition(
 async function recordFailure(unit: ZatcaUnit, actorId: string, lastError: string, checks: ZatcaMessage[] = []) {
   await db.$transaction(async (tx) => {
     const { count } = await tx.zatcaUnit.updateMany({
-      where: { id: unit.id, sealedKey: unit.sealedKey },
+      where: { id: unit.id, sealedKey: unit.sealedKey, pendingSealedKey: unit.pendingSealedKey },
       data: { lastError },
     });
     if (count) await auditUnit(tx, unit, actorId, "UPDATE", { status: unit.status, lastError, checks });
@@ -196,7 +209,7 @@ function failureText(what: string, verdict: ZatcaVerdict) {
 }
 
 const nothingUnsent = async (tx: Tx, unitId: string) => {
-  const unsent = await tx.zatcaDocument.count({ where: { unitId, status: { in: ["PENDING", "SUBMITTING"] } } });
+  const unsent = await unsentOf(unitId, tx);
   if (unsent) throw new ZatcaError("CONFLICT", `Send the ${unsent} waiting document(s) of this unit first`);
 };
 
@@ -221,6 +234,9 @@ export async function startOnboarding(
     throw new ZatcaError("CONFLICT", "This unit is active; confirm that it should be replaced");
   }
   const vatChanged = !!existing && existing.vatNumber !== profile.vatNumber;
+  // An active unit stays in force while its replacement is collected beside it. Not so after a
+  // change of VAT number: the old key must not sign for the new registration.
+  const renewing = existing?.status === "ACTIVE" && !vatChanged;
   // Checked before the OTP is spent, and again when the new CSID is saved.
   if (vatChanged) await nothingUnsent(db, existing.id);
 
@@ -244,7 +260,30 @@ export async function startOnboarding(
     return getOnboardingState(supplierKey, environment);
   }
 
+  if (renewing) {
+    const unit = await savePending(
+      existing,
+      {
+        ...NO_PENDING,
+        pendingStatus: "COMPLIANCE_ISSUED",
+        pendingSealedKey: key.sealed,
+        pendingCsr: csr,
+        pendingSerial: serial,
+        pendingCommonName: commonName,
+        pendingComplianceToken: encrypt(result.csid.token),
+        pendingComplianceSecret: encrypt(result.csid.secret),
+        pendingComplianceRequestId: result.csid.requestId,
+        lastError: null,
+      },
+      actorId,
+      "COMPLIANCE_ISSUED",
+    );
+    await finishRenewal(client, unit, profile, actorId, deps);
+    return getOnboardingState(supplierKey, environment);
+  }
+
   const data = {
+    ...NO_PENDING,
     ...identity,
     status: "COMPLIANCE_ISSUED" as const,
     complianceToken: encrypt(result.csid.token),
@@ -280,11 +319,11 @@ export async function startOnboarding(
   return getOnboardingState(supplierKey, environment);
 }
 
-/** Continues a stopped run from the step it reached, with no new OTP. */
+/** Continues a stopped run, or a waiting replacement, from the step it reached, with no new OTP. */
 export async function resumeOnboarding(input: UnitRef, deps: Deps = {}): Promise<OnboardingState> {
   const supplierKey = issuerKey(input.supplierKey);
   const { environment, actorId } = input;
-  const unit = await findUnit(supplierKey, environment);
+  let unit = await findUnit(supplierKey, environment);
   if (!unit) throw new ZatcaError("NOT_FOUND", "There is no signing unit to resume");
   if (unit.status === "KEY_CREATED" || unit.status === "REVOKED") throw new ZatcaError("NOT_READY", NEW_OTP);
 
@@ -294,16 +333,18 @@ export async function resumeOnboarding(input: UnitRef, deps: Deps = {}): Promise
     if (!unit.certificate || !credential || !(unit.certificateExpiresAt && unit.certificateExpiresAt > new Date())) {
       throw new ZatcaError("NOT_READY", NEW_OTP);
     }
-    await transition(unit, { status: "ACTIVE", lastError: null }, actorId, "ACTIVATE");
-  } else if (unit.status !== "ACTIVE") {
+    unit = await transition(unit, { status: "ACTIVE", lastError: null }, actorId, "ACTIVATE");
+  }
+  if (unit.status !== "ACTIVE" || unit.pendingSealedKey) {
     const profile = await readyProfile(supplierKey);
     if (unit.vatNumber !== profile.vatNumber) throw new ZatcaError("NOT_READY", `The VAT number changed. ${NEW_OTP}`);
-    await finish(new ZatcaClient(environment, deps.fetcher), unit, profile, actorId);
+    const run = unit.status === "ACTIVE" ? finishRenewal : finish;
+    await run(new ZatcaClient(environment, deps.fetcher), unit, profile, actorId, deps);
   }
   return getOnboardingState(supplierKey, environment);
 }
 
-/** Stops the unit signing and sending, and forgets its credentials. */
+/** Stops the unit signing and sending, and destroys its key and credentials. */
 export async function disconnectUnit(input: UnitRef): Promise<void> {
   const supplierKey = issuerKey(input.supplierKey);
   const { environment, actorId } = input;
@@ -318,7 +359,12 @@ export async function disconnectUnit(input: UnitRef): Promise<void> {
     await tx.zatcaUnit.update({
       where: { id: unit.id },
       data: {
+        ...NO_PENDING,
         status: "REVOKED",
+        // The column is required: an empty value opens nothing.
+        sealedKey: "",
+        certificate: null,
+        certificateExpiresAt: null,
         complianceToken: null,
         complianceSecret: null,
         complianceRequestId: null,
@@ -337,55 +383,143 @@ const complianceCredential = (unit: ZatcaUnit): ZatcaCredential => ({
   secret: decrypt(unit.complianceSecret!),
 });
 
+/** A CSID's certificate is its token, decoded. */
+const certificateOf = ({ token }: ZatcaCredential) => Buffer.from(token, "base64").toString("utf8").replace(/\s/g, "");
+
 /** From COMPLIANCE_ISSUED or COMPLIANCE_PASSED to ACTIVE, stopping at the first failure. */
 async function finish(client: ZatcaClient, start: ZatcaUnit, profile: ZatcaTaxProfile, actorId: string) {
   let unit = start;
-  const compliance = complianceCredential(unit);
-  // A CSID's certificate is its token, decoded.
-  const complianceCertificate = Buffer.from(compliance.token, "base64").toString("utf8").replace(/\s/g, "");
-
   if (unit.status === "COMPLIANCE_ISSUED") {
-    const failure = await runChecks(client, unit, profile, compliance, complianceCertificate);
+    const failure = await runChecks(client, unit, profile);
     if (failure) return recordFailure(unit, actorId, failure.message, failure.checks);
     unit = await transition(unit, { status: "COMPLIANCE_PASSED", lastError: null }, actorId);
   }
-
-  let certificate = complianceCertificate;
-  let production: ZatcaCredential | null = null;
-  // The developer portal's production CSID is not this supplier's, so its unit keeps the compliance one.
-  if (unit.environment !== "SANDBOX") {
-    const result = await client.requestProductionCsid(compliance, unit.complianceRequestId!);
-    if (!result.ok) {
-      return recordFailure(unit, actorId, failureText("The production certificate was not issued", result.verdict));
-    }
-    certificate = result.csid.certificate;
-    production = result.csid;
-  }
-
-  let certificateExpiresAt: Date;
-  try {
-    const parsed = parseCertificate(certificate);
-    const signer = openSigner(unit.sealedKey, { supplierKey: unit.supplierKey, environment: unit.environment });
-    if (!parsed.publicKeySpki.equals(signer.publicKeySpki)) throw new Error("It is for another key");
-    certificateExpiresAt = parsed.notAfter;
-  } catch {
-    return recordFailure(unit, actorId, "The certificate issued cannot be used with this unit's key");
-  }
+  const issued = await productionCertificate(client, unit);
+  if ("failure" in issued) return recordFailure(unit, actorId, issued.failure);
   await transition(
     unit,
     {
       status: "ACTIVE",
-      certificate,
-      token: production ? encrypt(production.token) : null,
-      secret: production ? encrypt(production.secret) : null,
-      certificateExpiresAt,
-      // The first activation is kept through a renewal: orders paid since are still ours to invoice.
+      ...issued,
+      // Kept unless a disconnect or a new VAT number cleared it: orders paid since are still ours to invoice.
       activatedAt: unit.activatedAt ?? new Date(),
       lastError: null,
     },
     actorId,
     "ACTIVATE",
   );
+}
+
+/** The replacement's own columns, under the names the steps read. */
+const replacement = (unit: ZatcaUnit): ZatcaUnit => ({
+  ...unit,
+  sealedKey: unit.pendingSealedKey!,
+  complianceToken: unit.pendingComplianceToken,
+  complianceSecret: unit.pendingComplianceSecret,
+  complianceRequestId: unit.pendingComplianceRequestId,
+});
+
+/**
+ * The same steps for the replacement of an active unit, which keeps signing and sending
+ * meanwhile. What the current certificate signed is sent before the new production CSID is
+ * asked for, since that may put an end to the current one, and again before the swap.
+ */
+async function finishRenewal(
+  client: ZatcaClient,
+  start: ZatcaUnit,
+  profile: ZatcaTaxProfile,
+  actorId: string,
+  deps: Deps,
+) {
+  let unit = start;
+  if (unit.pendingStatus === "COMPLIANCE_ISSUED") {
+    const failure = await runChecks(client, replacement(unit), profile);
+    if (failure) return recordFailure(unit, actorId, failure.message, failure.checks);
+    unit = await savePending(unit, { pendingStatus: "COMPLIANCE_PASSED", lastError: null }, actorId, "COMPLIANCE_PASSED");
+  }
+  await sendUnsent(unit.id, deps);
+  if (!unit.pendingCertificate) {
+    unit = await db.zatcaUnit.findUniqueOrThrow({ where: { id: unit.id } });
+    if (unit.status !== "ACTIVE" || (await unsentOf(unit.id))) return waiting(unit, actorId);
+    const issued = await productionCertificate(client, replacement(unit));
+    if ("failure" in issued) return recordFailure(unit, actorId, issued.failure);
+    unit = await savePending(
+      unit,
+      {
+        pendingCertificate: issued.certificate,
+        pendingToken: issued.token,
+        pendingSecret: issued.secret,
+        pendingCertificateExpiresAt: issued.certificateExpiresAt,
+        lastError: null,
+      },
+      actorId,
+      "CERTIFICATE_ISSUED",
+    );
+    // Something may have been signed while the certificate was on its way.
+    await sendUnsent(unit.id, deps);
+  }
+  if (!(await promoteRenewal(unit.id, actorId))) {
+    await waiting(await db.zatcaUnit.findUniqueOrThrow({ where: { id: unit.id } }), actorId);
+  }
+}
+
+/** Says why the replacement is not in force yet. A suspended unit keeps the reason it was suspended. */
+async function waiting(unit: ZatcaUnit, actorId: string) {
+  const unsent = await unsentOf(unit.id);
+  if (unit.status !== "ACTIVE" || !unsent) return;
+  const why = `${unsent} document(s) signed with the current one have not been sent`;
+  await recordFailure(unit, actorId, `The new certificate is waiting: ${why}. Send them, then resume`);
+}
+
+/** Saves a step of the replacement, only while the unit and it are still where this run left them. */
+async function savePending(
+  unit: ZatcaUnit,
+  data: Prisma.ZatcaUnitUpdateManyMutationInput,
+  actorId: string,
+  renewal: string,
+): Promise<ZatcaUnit> {
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.zatcaUnit.updateMany({
+      where: { id: unit.id, status: "ACTIVE", sealedKey: unit.sealedKey, pendingSealedKey: unit.pendingSealedKey },
+      data,
+    });
+    if (!count) throw new ZatcaError("CONFLICT", CHANGED);
+    await auditUnit(tx, unit, actorId, "UPDATE", { status: "ACTIVE", renewal });
+    return tx.zatcaUnit.findUniqueOrThrow({ where: { id: unit.id } });
+  });
+}
+
+/** The certificate the unit will sign with and the credentials it sends with, checked against its key. */
+async function productionCertificate(
+  client: ZatcaClient,
+  unit: ZatcaUnit,
+): Promise<
+  | { failure: string }
+  | { certificate: string; token: string | null; secret: string | null; certificateExpiresAt: Date }
+> {
+  const compliance = complianceCredential(unit);
+  let certificate = certificateOf(compliance);
+  let production: ZatcaCredential | null = null;
+  // The developer portal's production CSID is not this supplier's, so its unit keeps the compliance one.
+  if (unit.environment !== "SANDBOX") {
+    const result = await client.requestProductionCsid(compliance, unit.complianceRequestId!);
+    if (!result.ok) return { failure: failureText("The production certificate was not issued", result.verdict) };
+    certificate = result.csid.certificate;
+    production = result.csid;
+  }
+  try {
+    const parsed = parseCertificate(certificate);
+    const signer = openSigner(unit.sealedKey, { supplierKey: unit.supplierKey, environment: unit.environment });
+    if (!parsed.publicKeySpki.equals(signer.publicKeySpki)) throw new Error("It is for another key");
+    return {
+      certificate,
+      token: production ? encrypt(production.token) : null,
+      secret: production ? encrypt(production.secret) : null,
+      certificateExpiresAt: parsed.notAfter,
+    };
+  } catch {
+    return { failure: "The certificate issued cannot be used with this unit's key" };
+  }
 }
 
 const SAMPLE_BUYER: ZatcaParty = {
@@ -416,9 +550,9 @@ async function runChecks(
   client: ZatcaClient,
   unit: ZatcaUnit,
   profile: ZatcaTaxProfile,
-  compliance: ZatcaCredential,
-  certificate: string,
 ): Promise<{ message: string; checks: ZatcaMessage[] } | null> {
+  const compliance = complianceCredential(unit);
+  const certificate = certificateOf(compliance);
   const signer = openSigner(unit.sealedKey, { supplierKey: unit.supplierKey, environment: unit.environment });
   const seller = sellerParty(profile);
   let previousHash = FIRST_PREVIOUS_HASH;

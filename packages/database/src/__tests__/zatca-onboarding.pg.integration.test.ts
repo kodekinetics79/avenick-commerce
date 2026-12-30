@@ -10,11 +10,17 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { db } from "../index";
 import { finalizeInternalOrderPayment } from "../services/payments";
 import { setReturnStatus } from "../services/workflow";
-import { correctInvoice, issueInvoice, reconcileCreditNotes, updateInvoiceDraft } from "../services/zatca-issuance";
+import {
+  correctInvoice,
+  issueCreditNote,
+  issueInvoice,
+  reconcileCreditNotes,
+  updateInvoiceDraft,
+} from "../services/zatca-issuance";
 import { disconnectUnit, getOnboardingState, resumeOnboarding, startOnboarding } from "../services/zatca-onboarding";
 import { saveTaxProfile, type TaxProfileInput } from "../services/zatca-profile";
 import { submitDocument, submitDueDocuments } from "../services/zatca-submission";
@@ -57,7 +63,12 @@ beforeAll(async () => {
   categoryId = (await db.category.create({ data: { nameEn: base, nameAr: base, slug: base } })).id;
 });
 
+/** Payments and refunds send with the global fetch: nothing here may reach a network. */
+const offline = (() => Promise.reject(new Error("offline"))) as unknown as typeof fetch;
+beforeEach(() => vi.stubGlobal("fetch", offline));
+
 afterAll(async () => {
+  vi.unstubAllGlobals();
   delete process.env.ZATCA_ALLOW_TEST_ISSUING;
   if (directory) rmSync(directory, { recursive: true, force: true });
   await db.$disconnect();
@@ -193,7 +204,7 @@ const unitOf = (supplierKey: string, environment: Environment = "SIMULATION") =>
   db.zatcaUnit.findUniqueOrThrow({ where: { supplierKey_environment: { supplierKey, environment } } });
 
 /** A paid order with one line of 100 SAR before VAT. */
-async function paidOrder(who: Seller, options: { company?: boolean; unpaid?: boolean } = {}) {
+async function paidOrder(who: Seller, options: { company?: boolean; unpaid?: boolean; country?: string } = {}) {
   const placed = await db.order.create({
     data: {
       orderNumber: next(),
@@ -209,7 +220,7 @@ async function paidOrder(who: Seller, options: { company?: boolean; unpaid?: boo
       shippingAmount: 0,
       total: 115,
       paymentMethod: "MOCK",
-      shippingAddress: { line1: "Example Street", city: "Riyadh", country: "SA" },
+      shippingAddress: { line1: "Example Street", city: "Riyadh", country: options.country ?? "SA" },
       items: {
         create: [
           {
@@ -462,6 +473,8 @@ run("onboarding", () => {
 
     const gone = await unitOf(who.id);
     expect(gone).toMatchObject({ status: "REVOKED", token: null, secret: null, complianceSecret: null, activatedAt: null });
+    // The signing key and the certificate go too.
+    expect(gone).toMatchObject({ sealedKey: "", certificate: null, complianceToken: null, certificateExpiresAt: null });
     expect(gone.lastIcv).toBe(1);
     const waiting = await paidOrder(who);
     await expect(issueInvoice(request(who, (await invoiceOf(waiting.id)).id))).rejects.toMatchObject({ code: "NOT_READY" });
@@ -782,6 +795,7 @@ run("rejection", () => {
     const zatca = fakeZatca(() => rejection("BR-01"));
     expect(await send(sold.documentId, zatca)).toBe("REJECTED");
     expect(await documentOf(correction.id)).toMatchObject({ status: "REJECTED", attempts: 0 });
+    expect(await voidAudits(sold.invoice.id, correction.id)).toHaveLength(1);
     expect(await send(correction.id, zatca)).toBe("REJECTED");
     expect(zatca.calls).toHaveLength(1);
 
@@ -831,5 +845,248 @@ run("retry sweep", () => {
     await db.order.update({ where: { id: cancelled.order.id }, data: { status: "CANCELLED" } });
     expect(await sweep(who)).toEqual({ submitted: 2, failed: 0 });
     expect((await documentsOf(cancelled.order.id)).map((document) => document.typeCode)).toEqual(["388", "381"]);
+  });
+});
+
+/** The audit rows saying a note was voided. */
+async function voidAudits(taxInvoiceId: string, documentId: string) {
+  const rows = await db.auditLog.findMany({ where: { entityType: "TaxInvoice", entityId: taxInvoiceId, action: "UPDATE" } });
+  return rows
+    .map((row) => row.after as { documentId?: string; status?: string; voided?: boolean })
+    .filter((after) => after.documentId === documentId && after.status === "REJECTED" && after.voided);
+}
+
+const renew = (who: Seller, zatca = fakeZatca()) => connect(who, zatca, "SIMULATION", true);
+const resume = (who: Seller, zatca = fakeZatca()) =>
+  resumeOnboarding({ supplierKey: who.id, environment: "SIMULATION", actorId: who.ownerId }, { fetcher: zatca.fetcher });
+/** The CSID token a call was authorised with. */
+const tokenOf = (call: Sent) => Buffer.from(call.headers.Authorization!.slice(6), "base64").toString("utf8").split(":")[0];
+const REPORTING = "/invoices/reporting/single";
+const CHECKS = Array.from({ length: 6 }, () => "/compliance/invoices");
+const NO_REPLACEMENT = {
+  pendingStatus: null,
+  pendingSealedKey: null,
+  pendingCsr: null,
+  pendingComplianceToken: null,
+  pendingComplianceSecret: null,
+  pendingCertificate: null,
+  pendingToken: null,
+  pendingSecret: null,
+};
+const current = ({ sealedKey, token, secret, certificate }: Awaited<ReturnType<typeof unitOf>>) => ({
+  sealedKey,
+  token,
+  secret,
+  certificate,
+});
+
+run("replacing an active unit", () => {
+  it("keeps the current certificate in force while a check fails, then resumes and swaps", async () => {
+    const who = await connected();
+    const queued = await issued(who);
+    const before = await unitOf(who.id);
+    const oldToken = who.credentials.secrets[3];
+    const zatca = fakeZatca((call, count) =>
+      call.path === "/compliance/invoices" && count === 3 ? rejection("BR-KSA-37") : undefined,
+    );
+
+    const state = await renew(who, zatca);
+    expect(state.status).toBe("ACTIVE");
+    expect(state.renewal).toEqual({ status: "COMPLIANCE_ISSUED", unsent: 1 });
+    expect(state.checks[0]).toMatchObject({ code: "BR-KSA-37" });
+    expect(state.unit!.lastError).toContain("BR-KSA-37");
+    expect(current(await unitOf(who.id))).toEqual(current(before));
+
+    // The seller goes on issuing and sending as before.
+    const more = await issued(who);
+    expect((await documentOf(more.documentId)).icv).toBe(2);
+
+    const stopped = zatca.calls.length;
+    expect(await resume(who, zatca)).toMatchObject({ status: "ACTIVE", renewal: null, checks: [] });
+    // What the current certificate signed goes out first, under it.
+    expect(zatca.paths().slice(stopped)).toEqual([...CHECKS, REPORTING, REPORTING, "/production/csids"]);
+    expect(zatca.calls.filter((call) => call.path === REPORTING).map(tokenOf)).toEqual([oldToken, oldToken]);
+    const after = await unitOf(who.id);
+    expect(after).toMatchObject({ ...NO_REPLACEMENT, activatedAt: before.activatedAt, lastIcv: 2, lastError: null });
+    expect(after.sealedKey).not.toBe(before.sealedKey);
+    expect(after.token).not.toBe(before.token);
+    expect((await documentOf(queued.documentId)).status).toBe("REPORTED");
+    const next = await issued(who);
+    expect(await documentOf(next.documentId)).toMatchObject({ icv: 3, previousHash: after.lastHash });
+  });
+
+  it("keeps the current certificate when the new one is not issued, until disconnected", async () => {
+    const who = await connected();
+    const before = await unitOf(who.id);
+    const state = await renew(
+      who,
+      fakeZatca((call) => (call.path === "/production/csids" ? { status: 500, body: "" } : undefined)),
+    );
+    expect(state).toMatchObject({ status: "ACTIVE", renewal: { status: "COMPLIANCE_PASSED", unsent: 0 } });
+    expect(state.unit!.lastError).toBeTruthy();
+    expect(current(await unitOf(who.id))).toEqual(current(before));
+    const sold = await issued(who);
+    expect(await send(sold.documentId)).toBe("REPORTED");
+
+    await disconnectUnit({ supplierKey: who.id, environment: "SIMULATION", actorId: who.ownerId });
+    expect(await unitOf(who.id)).toMatchObject({ ...NO_REPLACEMENT, sealedKey: "" });
+    expect((await getOnboardingState(who.id, "SIMULATION")).renewal).toBeNull();
+  });
+
+  it("does not ask for the new certificate while a document cannot be sent", async () => {
+    const who = await connected();
+    await issued(who);
+    const before = await unitOf(who.id);
+    let down = true;
+    const zatca = fakeZatca((call) => (down && call.path === REPORTING ? { status: 500, body: "" } : undefined));
+
+    const state = await renew(who, zatca);
+    expect(state).toMatchObject({ status: "ACTIVE", renewal: { status: "COMPLIANCE_PASSED", unsent: 1 } });
+    expect(state.unit!.lastError).toContain("not been sent");
+    expect(zatca.paths()).not.toContain("/production/csids");
+    expect(current(await unitOf(who.id))).toEqual(current(before));
+
+    down = false;
+    const stopped = zatca.calls.length;
+    expect(await resume(who, zatca)).toMatchObject({ status: "ACTIVE", renewal: null });
+    expect(zatca.paths().slice(stopped)).toEqual([REPORTING, "/production/csids"]);
+  });
+
+  it("waits for a document signed while the new certificate was on its way; the daily run completes the swap", async () => {
+    const who = await connected();
+    const before = await unitOf(who.id);
+    let late = "";
+    const zatca = fakeZatca(async (call) => {
+      if (call.path === "/production/csids") late = (await issued(who)).documentId;
+      return call.path === REPORTING ? { status: 500, body: "" } : undefined;
+    });
+
+    const state = await renew(who, zatca);
+    expect(state).toMatchObject({ status: "ACTIVE", renewal: { status: "CERTIFICATE_ISSUED", unsent: 1 } });
+    expect(current(await unitOf(who.id))).toEqual(current(before));
+
+    await db.zatcaDocument.update({ where: { id: late }, data: { nextAttemptAt: null } });
+    const daily = fakeZatca();
+    expect(await sweep(who, daily)).toEqual({ submitted: 1, failed: 0 });
+    expect(daily.calls.map(tokenOf)).toEqual([who.credentials.secrets[3]]);
+    const after = await unitOf(who.id);
+    expect(after).toMatchObject(NO_REPLACEMENT);
+    expect(after.sealedKey).not.toBe(before.sealedKey);
+  });
+
+  it("treats another VAT number as a new activation: nothing paid before it is signed under it", async () => {
+    const who = await seller({ autoIssueSimplified: true });
+    await connect(who);
+    const setStatus = (status: "ACTIVE" | "SUSPENDED") =>
+      db.zatcaUnit.update({ where: { supplierKey_environment: { supplierKey: who.id, environment: "SIMULATION" } }, data: { status } });
+    // Paid under the old registration and never issued.
+    await setStatus("SUSPENDED");
+    const old = await paidOrder(who);
+    await setStatus("ACTIVE");
+    await saveTaxProfile(
+      who.id,
+      { ...completeProfile, autoIssueSimplified: true, thirdPartyAccepted: true, vatNumber: "311111111100003" },
+      who.ownerId,
+    );
+    const before = await unitOf(who.id);
+
+    expect(await renew(who)).toMatchObject({ status: "ACTIVE", renewal: null });
+    const after = await unitOf(who.id);
+    expect(after.activatedAt!.getTime()).toBeGreaterThan(before.activatedAt!.getTime());
+    await sweep(who);
+    expect(await documentsOf(old.id)).toEqual([]);
+  });
+});
+
+run("documents made by a payment or a refund", () => {
+  it("sends the invoice as soon as the payment is saved, without waiting long", async () => {
+    const who = await seller({ autoIssueSimplified: true });
+    await connect(who);
+    const zatca = fakeZatca();
+    vi.stubGlobal("fetch", zatca.fetcher);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const order = await paidOrder(who);
+    expect(timeout.mock.calls).toEqual([[10_000]]);
+    timeout.mockRestore();
+    expect(zatca.paths()).toEqual([REPORTING]);
+    expect((await documentsOf(order.id))[0]).toMatchObject({ status: "REPORTED" });
+    expect(await invoiceOf(order.id)).toMatchObject({ submissionStatus: "REPORTED" });
+  });
+
+  it("keeps the payment when the send fails, and leaves the invoice for the daily run", async () => {
+    const who = await seller({ autoIssueSimplified: true });
+    await connect(who);
+    const unreachable = await paidOrder(who);
+    expect((await documentsOf(unreachable.id))[0]).toMatchObject({ status: "PENDING", attempts: 1 });
+
+    // A failure that is not the authority's: the stored credential cannot be read.
+    await db.zatcaUnit.updateMany({ where: { supplierKey: who.id }, data: { token: "enc:v1:malformed" } });
+    const broken = await quietly(() => paidOrder(who));
+    expect(await db.order.findUniqueOrThrow({ where: { id: broken.id } })).toMatchObject({ paymentStatus: "PAID" });
+    expect((await documentsOf(broken.id))[0]).toMatchObject({ status: "PENDING", attempts: 0 });
+  });
+
+  it("sends the credit note of a refund as soon as the refund is saved", async () => {
+    const who = await connected();
+    const sold = await issued(who);
+    await send(sold.documentId);
+    const zatca = fakeZatca();
+    vi.stubGlobal("fetch", zatca.fetcher);
+    await refund(sold.order.id, who, sold.order.items[0]!.id);
+    expect(zatca.paths()).toEqual([REPORTING]);
+    expect((await documentsOf(sold.order.id))[1]).toMatchObject({ typeCode: "381", status: "REPORTED" });
+  });
+});
+
+run("notes voided with a rejected invoice", () => {
+  it("audits a note found voided only when it is about to be sent", async () => {
+    const who = await connected();
+    const sold = await issued(who);
+    await refund(sold.order.id, who, sold.order.items[0]!.id);
+    const note = (await documentsOf(sold.order.id))[1]!;
+    await db.zatcaDocument.update({ where: { id: sold.documentId }, data: { status: "REJECTED" } });
+    expect(await send(note.id)).toBe("REJECTED");
+    expect(await voidAudits(sold.invoice.id, note.id)).toHaveLength(1);
+  });
+
+  it("says so while a hand-made credit note that was voided has no replacement", async () => {
+    const who = await connected();
+    const sold = await issued(who);
+    const credit = { ...request(who, sold.invoice.id), reason: "Goodwill", amount: "23.00" };
+    const { documentId } = await issueCreditNote({ ...credit, sourceId: "goodwill" });
+    const note = await documentOf(documentId);
+    expect(await send(sold.documentId, fakeZatca(() => rejection("BR-01")))).toBe("REJECTED");
+    expect((await invoiceOf(sold.order.id)).holdReason).toContain(note.number);
+
+    // Issuing again does not bring the note back, so it is still said.
+    await issueInvoice(request(who, sold.invoice.id));
+    expect((await invoiceOf(sold.order.id)).holdReason).toContain(note.number);
+    await issueCreditNote({ ...credit, sourceId: "goodwill-again" });
+    expect((await invoiceOf(sold.order.id)).holdReason).toBeNull();
+  });
+});
+
+run("the sweep's queue", () => {
+  it("reaches a missed draft however many drafts stay held, older or newer", async () => {
+    const who = await seller({ autoIssueSimplified: true });
+    const abroad = () => paidOrder(who, { country: "AE" });
+    // Held for the address and paid before any unit: nothing will ever rewrite these.
+    await abroad();
+    await abroad();
+    await connect(who);
+    const setStatus = (status: "ACTIVE" | "SUSPENDED") =>
+      db.zatcaUnit.update({ where: { supplierKey_environment: { supplierKey: who.id, environment: "SIMULATION" } }, data: { status } });
+    const missed = await paidOrder(who, { unpaid: true });
+    await setStatus("SUSPENDED");
+    await pay(missed.id);
+    await setStatus("ACTIVE");
+    // Newer than the missed one, and held too.
+    await abroad();
+    await abroad();
+
+    for (let day = 0; day < 3; day++) {
+      await submitDueDocuments(2, { fetcher: fakeZatca().fetcher, supplierKeys: [who.id] });
+    }
+    expect(await documentsOf(missed.id)).toHaveLength(1);
   });
 });

@@ -17,7 +17,7 @@ export * from "./services/zatca-invoices";
 export * from "./services/zatca-profile";
 export * from "./services/zatca-issuance";
 export * from "./services/zatca-onboarding";
-export * from "./services/zatca-submission";
+export { submitDocument, submitDueDocuments } from "./services/zatca-submission";
 export type { ZatcaMessage } from "./zatca/api";
 export * from "./services/seller-fulfillment";
 export { ShipmentFulfillmentRequiredError } from "./services/shipment-fulfillment-guard";

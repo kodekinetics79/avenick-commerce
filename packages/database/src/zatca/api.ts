@@ -52,6 +52,7 @@ export class ZatcaClient {
   constructor(
     environment: ZatcaEnvironmentName,
     private readonly fetcher: typeof fetch = (...args) => fetch(...args),
+    private readonly timeoutMs = TIMEOUT_MS,
   ) {
     const baseUrl = ZATCA_BASE_URLS[environment];
     if (!baseUrl) throw new Error("Unknown ZATCA environment");
@@ -68,7 +69,7 @@ export class ZatcaClient {
       "/production/csids",
       { Authorization: basic(compliance) },
       { compliance_request_id: complianceRequestId },
-      [compliance.secret, compliance.token],
+      secretsOf(compliance),
     );
   }
 
@@ -96,7 +97,7 @@ export class ZatcaClient {
       { ...headers, Authorization: basic(credential) },
       { invoiceHash: document.invoiceHash, uuid: document.uuid, invoice: base64(document.xml) },
     );
-    return verdict(call, answer, document.invoiceHash, [credential.secret, credential.token]);
+    return verdict(call, answer, document.invoiceHash, secretsOf(credential));
   }
 
   private async csid(
@@ -134,7 +135,7 @@ export class ZatcaClient {
         body: JSON.stringify(body),
         // A 303 means something here, and a credential never follows a redirect.
         redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
       const text = await response.text();
       return { status: response.status, text, json: asObject(text), retryAfter: response.headers.get("retry-after") };
@@ -146,7 +147,10 @@ export class ZatcaClient {
 }
 
 const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
-const basic = ({ token, secret }: ZatcaCredential) => `Basic ${base64(`${token}:${secret}`)}`;
+const encoded = ({ token, secret }: ZatcaCredential) => base64(`${token}:${secret}`);
+const basic = (credential: ZatcaCredential) => `Basic ${encoded(credential)}`;
+/** Everything a request carried that an answer must not repeat, as it was sent and as it reads. */
+const secretsOf = (credential: ZatcaCredential) => [encoded(credential), credential.secret, credential.token];
 const string = (value: unknown) => (typeof value === "string" && value ? value : undefined);
 const object = (value: unknown): Json =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};

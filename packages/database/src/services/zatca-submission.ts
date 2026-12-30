@@ -14,10 +14,17 @@ import { decrypt } from "@avenick/utils/crypto";
 import { db } from "../client";
 import { ZatcaClient, type ZatcaCredential, type ZatcaVerdict } from "../zatca/api";
 import type { ZatcaDocumentModel } from "../zatca/model";
-import { CREDIT_HOLD, PAID_BEFORE_UNIT, REFUSED_NOTE, autoIssueForOrder, reconcileCreditNotes } from "./zatca-issuance";
+import {
+  CREDIT_HOLD,
+  PAID_BEFORE_UNIT,
+  REFUSED_NOTE,
+  autoIssueForOrder,
+  reconcileCreditNotes,
+  voidedNoteHold,
+} from "./zatca-issuance";
 import { PLATFORM_SUPPLIER_KEY, ZatcaError, issuerKey } from "./zatca-profile";
 
-type Deps = { fetcher?: typeof fetch };
+type Deps = { fetcher?: typeof fetch; timeoutMs?: number };
 type Tx = Prisma.TransactionClient;
 type Attempt = { status: ZatcaDocumentStatus; tried: boolean };
 type Sent = { accepted: "REPORTED" | "CLEARED"; verdict: ZatcaVerdict };
@@ -26,6 +33,8 @@ const TX_OPTIONS = { timeout: 20_000, maxWait: 20_000 } as const;
 /** Longer than the two calls a send can take. */
 const LEASE_MS = 2 * 60_000;
 const BACKOFF_MINUTES = [1, 5, 15, 60];
+/** Per call, for a send made while a payment or refund request is still waiting. */
+const SEND_NOW_TIMEOUT_MS = 10_000;
 /** A simplified invoice is due at the authority within a day of its issue. */
 const REPORTING_WINDOW_MS = 24 * 3_600_000;
 const OPEN: ZatcaDocumentStatus[] = ["PENDING", "SUBMITTING"];
@@ -37,9 +46,129 @@ const claimable = (now: Date): Prisma.ZatcaDocumentWhereInput => ({
   OR: [{ status: "PENDING" }, { status: "SUBMITTING", OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] }],
 });
 
+/** The columns of a unit's replacement, emptied. */
+export const NO_PENDING = {
+  pendingStatus: null,
+  pendingSealedKey: null,
+  pendingCsr: null,
+  pendingSerial: null,
+  pendingCommonName: null,
+  pendingComplianceToken: null,
+  pendingComplianceSecret: null,
+  pendingComplianceRequestId: null,
+  pendingCertificate: null,
+  pendingToken: null,
+  pendingSecret: null,
+  pendingCertificateExpiresAt: null,
+} satisfies Prisma.ZatcaUnitUncheckedUpdateInput;
+
+/** Documents of a unit that are signed and not yet settled. */
+export const unsentOf = (unitId: string, client: Pick<Tx, "zatcaDocument"> = db) =>
+  client.zatcaDocument.count({ where: { unitId, status: { in: OPEN } } });
+
+/** A note of a refused invoice would credit a sale the authority never took: it is never sent. */
+async function voidNote(
+  tx: Tx,
+  note: { id: string; number: string; taxInvoiceId: string },
+  stillUnsent: Prisma.ZatcaDocumentWhereInput,
+) {
+  const { count } = await tx.zatcaDocument.updateMany({
+    where: { id: note.id, ...stillUnsent },
+    data: { status: "REJECTED", leaseUntil: null, nextAttemptAt: null, response: { voided: true } },
+  });
+  if (!count) return;
+  const { sellerId } = await tx.taxInvoice.findUniqueOrThrow({
+    where: { id: note.taxInvoiceId },
+    select: { sellerId: true },
+  });
+  await tx.auditLog.create({
+    data: {
+      actorId: null,
+      sellerId,
+      entityType: "TaxInvoice",
+      entityId: note.taxInvoiceId,
+      action: "UPDATE",
+      after: { documentId: note.id, number: note.number, status: "REJECTED", voided: true },
+    },
+  });
+}
+
 /** Sends one document now, whatever its retry time, and says where it ended. */
 export async function submitDocument(documentId: string, deps: Deps = {}): Promise<ZatcaDocumentStatus> {
   return (await attempt(documentId, deps)).status;
+}
+
+/**
+ * Sends what a payment or refund has just issued, so that it does not wait for the
+ * scheduled run. It never throws and never waits long; what does not go stays queued.
+ */
+export async function sendIssued(documentIds: string[]): Promise<void> {
+  const sent = await Promise.allSettled(
+    documentIds.map((id) => attempt(id, { timeoutMs: SEND_NOW_TIMEOUT_MS })),
+  );
+  sent.forEach((result, index) => {
+    if (result.status === "rejected") console.error(`[zatca] document ${documentIds[index]} was not sent:`, result.reason);
+  });
+}
+
+/** Sends what a unit still has queued, in the order it was signed, until the authority stops taking it. */
+export async function sendUnsent(unitId: string, deps: Deps = {}): Promise<void> {
+  const documents = await db.zatcaDocument.findMany({
+    where: { unitId, status: { in: OPEN } },
+    orderBy: { icv: "asc" },
+    select: { id: true },
+  });
+  for (const { id } of documents) {
+    try {
+      const { status, tried } = await attempt(id, deps);
+      if (tried && status === "PENDING") break;
+    } catch (error) {
+      console.error(`[zatca] document ${id} was not sent:`, error);
+    }
+  }
+}
+
+/**
+ * Puts a unit's replacement in force, once it has its certificate and nothing
+ * signed with the current one is unsent. Says whether it did.
+ */
+export async function promoteRenewal(unitId: string, actorId: string | null): Promise<boolean> {
+  return db.$transaction(async (tx) => {
+    // Holds off issuing, so that nothing is signed with the current key after this has looked.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "ZatcaUnit" WHERE id = ${unitId} FOR UPDATE`);
+    const unit = await tx.zatcaUnit.findUniqueOrThrow({ where: { id: unitId } });
+    if (unit.status !== "ACTIVE" || !unit.pendingCertificate) return false;
+    if (await unsentOf(unitId, tx)) return false;
+    await tx.zatcaUnit.update({
+      where: { id: unitId },
+      data: {
+        ...NO_PENDING,
+        serial: unit.pendingSerial!,
+        commonName: unit.pendingCommonName!,
+        sealedKey: unit.pendingSealedKey!,
+        csr: unit.pendingCsr!,
+        complianceToken: unit.pendingComplianceToken,
+        complianceSecret: unit.pendingComplianceSecret,
+        complianceRequestId: unit.pendingComplianceRequestId,
+        certificate: unit.pendingCertificate,
+        token: unit.pendingToken,
+        secret: unit.pendingSecret,
+        certificateExpiresAt: unit.pendingCertificateExpiresAt,
+        lastError: null,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId,
+        sellerId: unit.sellerId,
+        entityType: "ZatcaUnit",
+        entityId: unit.id,
+        action: "ACTIVATE",
+        after: { environment: unit.environment, from: "ACTIVE", status: "ACTIVE", renewed: true },
+      },
+    });
+    return true;
+  }, TX_OPTIONS);
 }
 
 /**
@@ -88,7 +217,17 @@ export async function submitDueDocuments(
       }
     }
   }
+  await sweep("waiting certificates", () => promoteWaiting(scope));
   return result;
+}
+
+/** Replacements that were only waiting for the queue to empty. */
+async function promoteWaiting(scope?: string[]) {
+  const waiting = await db.zatcaUnit.findMany({
+    where: { status: "ACTIVE", pendingCertificate: { not: null }, ...(scope ? { supplierKey: { in: scope } } : {}) },
+    select: { id: true },
+  });
+  for (const { id } of waiting) await promoteRenewal(id, null);
 }
 
 async function sweep(what: string, run: () => Promise<void>) {
@@ -126,13 +265,17 @@ async function issueMissed(limit: number, scope?: string[]) {
       AND: [{ OR: suppliers }, { OR: [{ holdReason: null }, { holdReason: { not: PAID_BEFORE_UNIT } }] }],
       order: { status: { notIn: ["CANCELLED", "REFUNDED"] }, payments: { some: { paidAt: { not: null } } } },
     },
-    // Newest first: what was just missed is still within its day, and drafts that keep failing sink.
-    orderBy: { createdAt: "desc" },
+    // Longest untouched first, and each one tried goes to the back: drafts that stay held keep no other one out.
+    orderBy: { updatedAt: "asc" },
     distinct: ["orderId"],
     take: limit,
     select: { orderId: true },
   });
-  for (const { orderId } of drafts) await autoIssueForOrder(orderId);
+  for (const { orderId } of drafts) {
+    // Not every attempt writes to the draft, so its turn is recorded here.
+    await db.taxInvoice.updateMany({ where: { orderId, issuedAt: null }, data: { updatedAt: new Date() } });
+    await autoIssueForOrder(orderId);
+  }
 }
 
 /**
@@ -181,11 +324,7 @@ async function attempt(documentId: string, deps: Deps): Promise<Attempt> {
   if (SETTLED.includes(document.status)) return untouched;
 
   if (originalDocument?.status === "REJECTED") {
-    // A note against an invoice that was refused would credit a sale the authority never took.
-    await db.zatcaDocument.updateMany({
-      where: { id: document.id, ...claimable(new Date()) },
-      data: { status: "REJECTED", leaseUntil: null, nextAttemptAt: null, response: { voided: true } },
-    });
+    await db.$transaction((tx) => voidNote(tx, document, claimable(new Date())), TX_OPTIONS);
     return { status: await statusOf(document.id), tried: false };
   }
   // A note follows its invoice.
@@ -218,7 +357,7 @@ const statusOf = async (id: string) =>
   (await db.zatcaDocument.findUniqueOrThrow({ where: { id }, select: { status: true } })).status;
 
 async function send(unit: ZatcaUnit, document: ZatcaDocument, credential: ZatcaCredential, deps: Deps): Promise<Sent> {
-  const client = new ZatcaClient(unit.environment, deps.fetcher);
+  const client = new ZatcaClient(unit.environment, deps.fetcher, deps.timeoutMs);
   const standard = document.profile === "STANDARD";
   const accepted = standard ? "CLEARED" : "REPORTED";
   const body = { invoiceHash: document.hash, uuid: document.uuid, xml: document.signedXml };
@@ -348,17 +487,19 @@ async function rejected(
 ) {
   const why = verdict.errors.map((error) => `${error.code} ${error.message}`.trim()).join("; ") || "no reason given";
   const short = (text: string) => text.slice(0, 1000);
-  // Its notes that were never sent would credit a sale the authority did not take.
-  await tx.zatcaDocument.updateMany({
+  const notes = await tx.zatcaDocument.findMany({
     where: { originalDocumentId: document.id, status: "PENDING" },
-    data: { status: "REJECTED", nextAttemptAt: null, response: { voided: true } },
+    select: { id: true, number: true, taxInvoiceId: true },
   });
+  for (const note of notes) await voidNote(tx, note, { status: "PENDING" });
   const hold = async (holdReason: string, data: Prisma.TaxInvoiceUpdateInput = {}) => {
     await tx.taxInvoice.update({ where: { id: invoice.id }, data: { ...data, holdReason: short(holdReason) } });
   };
 
   if (document.documentKey.startsWith("INVOICE:")) {
-    const reason = `Rejected by the tax authority: ${why}`;
+    const lost = voidedNoteHold(await tx.zatcaDocument.findMany({ where: { taxInvoiceId: invoice.id } }));
+    // The authority's words are cut first, so that a voided note is still named.
+    const reason = [`Rejected by the tax authority: ${why}`.slice(0, 600), lost].filter(Boolean).join("; ");
     // A corrected draft no longer shows the refused invoice.
     if (invoice.invoiceNo !== document.number) return hold(reason);
     return hold(reason, {

@@ -10,6 +10,7 @@ import { requireCurrentAdminActor } from "./checkout-invariants";
 import { accrueCommissions } from "./orders";
 import { ensureSellerInvoiceDrafts } from "./zatca-invoices";
 import { autoIssueForOrder } from "./zatca-issuance";
+import { sendIssued } from "./zatca-submission";
 
 const CLOSED_ORDER_STATUSES = new Set(["CANCELLED", "REFUNDED", "RETURNED"]);
 const CHECKOUT_METHODS = new Set<PaymentMethod>(["MADA", "APPLE_PAY", "CREDIT_CARD", "STC_PAY"]);
@@ -205,7 +206,7 @@ export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
     return { payment: updatedPayment, replay: false, orderChanged };
   });
   // Only after the commit, so that issuing can never undo a payment. It does not throw.
-  if (result.payment.status === "PAID") await autoIssueForOrder(event.orderId);
+  if (result.payment.status === "PAID") await sendIssued(await autoIssueForOrder(event.orderId));
   return result;
 }
 
@@ -315,7 +316,7 @@ export async function finalizeInternalOrderPayment(input: {
     await ensureSellerInvoiceDrafts(tx, order.id);
     return { order: updatedOrder, payment, replay };
   });
-  if (result.payment.status === "PAID") await autoIssueForOrder(input.orderId);
+  if (result.payment.status === "PAID") await sendIssued(await autoIssueForOrder(input.orderId));
   return result;
 }
 
@@ -770,6 +771,6 @@ export async function confirmBankTransferPayment(input: {
       sharedReferenceOrders,
     };
   });
-  if (result.orderPaymentStatus === "PAID") await autoIssueForOrder(result.orderId);
+  if (result.orderPaymentStatus === "PAID") await sendIssued(await autoIssueForOrder(result.orderId));
   return result;
 }

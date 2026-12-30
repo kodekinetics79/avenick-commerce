@@ -108,6 +108,24 @@ const invoiceDocuments = (invoice: LockedInvoice) =>
     .filter((document) => document.documentKey.startsWith("INVOICE:"))
     .sort((a, b) => Number(a.documentKey.slice(8)) - Number(b.documentKey.slice(8)));
 
+const VOIDED_NOTE = "A credit note made by hand was voided with the rejected invoice";
+
+/** Names hand-made notes voided with a refused invoice and not made again since: nothing else makes them. */
+export function voidedNoteHold(
+  documents: Pick<Document, "documentKey" | "status" | "response" | "number" | "totalAmount" | "issuedAt">[],
+): string | null {
+  const byHand = documents.filter((document) => document.documentKey.startsWith("CREDIT:manual-"));
+  const lost = byHand.filter(
+    (voided) =>
+      voided.status === "REJECTED" &&
+      (voided.response as { voided?: boolean } | null)?.voided &&
+      !byHand.some((other) => other.status !== "REJECTED" && other.issuedAt > voided.issuedAt),
+  );
+  if (!lost.length) return null;
+  const names = lost.map((note) => `${note.number} (${note.totalAmount.toFixed(2)})`).join(", ");
+  return `${VOIDED_NOTE}: ${names}; make it again if it is still owed`;
+}
+
 /** The signed invoice that stands now: the latest one, unless ZATCA rejected it. */
 function standingDocument(invoice: LockedInvoice): Document | null {
   const latest = invoiceDocuments(invoice).at(-1);
@@ -391,7 +409,7 @@ export async function issueInvoice(input: {
         previousInvoiceHash: document.previousHash,
         issuedAt: document.issuedAt,
         submissionStatus: "READY",
-        holdReason: null,
+        holdReason: voidedNoteHold(invoice.zatcaDocuments),
       },
     });
     return { legacy: false as const, documentId: document.id, orderId: invoice.orderId };
@@ -724,7 +742,11 @@ export async function issueCreditNote(input: {
   return db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
     const note = { sourceId, reason, amount, actorId: input.actorId, byHand: true };
-    return { documentId: await creditNote(tx, invoice, note) };
+    const documentId = await creditNote(tx, invoice, note);
+    if (invoice.holdReason?.startsWith(VOIDED_NOTE)) {
+      await tx.taxInvoice.update({ where: { id: invoice.id }, data: { holdReason: null } });
+    }
+    return { documentId };
   }, TX_OPTIONS);
 }
 
@@ -891,7 +913,7 @@ export async function correctInvoice(input: {
         previousInvoiceHash: null,
         icv: null,
         submissionStatus: "DRAFT",
-        holdReason: null,
+        holdReason: voidedNoteHold(invoice.zatcaDocuments),
         zatcaRequestId: null,
         zatcaStatusCode: null,
         zatcaResponse: Prisma.DbNull,

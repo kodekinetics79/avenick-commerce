@@ -1600,6 +1600,20 @@ model ZatcaUnit {
   lastHash             String?
   lastError            String?
   activatedAt          DateTime?
+  /// The replacement of an ACTIVE unit while it is being collected. The columns above stay in
+  /// force until the swap, which is made only when nothing signed with them is left unsent.
+  pendingStatus               ZatcaUnitStatus?
+  pendingSealedKey            String?          @db.Text
+  pendingCsr                  String?          @db.Text
+  pendingSerial               String?
+  pendingCommonName           String?
+  pendingComplianceToken      String?          @db.Text
+  pendingComplianceSecret     String?          @db.Text
+  pendingComplianceRequestId  String?
+  pendingCertificate          String?          @db.Text
+  pendingToken                String?          @db.Text
+  pendingSecret               String?          @db.Text
+  pendingCertificateExpiresAt DateTime?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 

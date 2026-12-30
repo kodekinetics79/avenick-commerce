@@ -13,6 +13,7 @@ import {
 } from "./checkout-invariants";
 import { sellerCommittedOrderWhere } from "./seller-receivables";
 import { reconcileCreditNotes } from "./zatca-issuance";
+import { sendIssued } from "./zatca-submission";
 
 // ─── RFQs (admin oversight) ───────────────────────────────────────────────────
 
@@ -518,7 +519,7 @@ export async function setReturnStatus(opts: {
     return ret;
   });
   // After the commit: a refund of an invoiced order needs a credit note. It does not throw.
-  if (opts.status === "REFUNDED") await reconcileCreditNotes(updated.orderId);
+  if (opts.status === "REFUNDED") await sendIssued(await reconcileCreditNotes(updated.orderId));
   return updated;
 }
 
