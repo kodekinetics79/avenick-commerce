@@ -50,13 +50,19 @@ export type ZatcaDocumentModel = {
   chargedTotal?: Halalas;
 };
 export type ZatcaTotals = {
+  /** The lines before any discount: quantity times unit price, summed. */
   lineExtension: Halalas;
+  /** Every discount together, stated once on the document. */
+  allowance: Halalas;
   taxExclusive: Halalas;
   tax: Halalas;
   taxInclusive: Halalas;
   rounding: Halalas;
   payable: Halalas;
-  /** discount is the line's own plus any share of a charge below the listed total. */
+  /**
+   * Each line after its discount, as a printed invoice shows it; discount is the
+   * line's own plus any share of a charge below the listed total.
+   */
   lines: { net: Halalas; discount: Halalas; tax: Halalas; gross: Halalas }[];
 };
 
@@ -69,8 +75,6 @@ export const VAT_RATE = 15;
 const QUANTITY_SCALE = 1_000_000n;
 /** ZATCA limits an amount field to 14 characters: 99999999999.99. */
 const MAX_AMOUNT = 9_999_999_999_999;
-/** The charged total may differ from the computed one by rounding only: 1.00 SAR, or a halala a line. */
-const MIN_ROUNDING_ALLOWANCE = 100;
 
 const scaledQuantity = (quantity: number): bigint => parseScaled(quantity, 6);
 
@@ -122,15 +126,17 @@ export function computeTotals(model: ZatcaDocumentModel): ZatcaTotals {
     const discount = line.discount + listedByLine[index]! - net;
     return { net, discount, tax, gross: net + tax };
   });
-  const lineExtension = sum(nets);
-  // No document-level allowances or charges: fees are ordinary lines.
-  const taxExclusive = lineExtension;
+  // Discounts are one document allowance; there are no charges, fees are lines.
+  const allowance = sum(lines.map((line) => line.discount));
+  const taxExclusive = sum(nets);
+  const lineExtension = taxExclusive + allowance;
   // VAT on the category total, not the sum of the line VAT.
   const tax = percentOf(taxExclusive, VAT_RATE);
   const taxInclusive = taxExclusive + tax;
   // Never negative (BR-KSA-F-04): a lower charge was taken off the lines above.
   const payable = charged ?? taxInclusive;
-  return { lineExtension, taxExclusive, tax, taxInclusive, rounding: payable - taxInclusive, payable, lines };
+  const rounding = payable - taxInclusive;
+  return { lineExtension, allowance, taxExclusive, tax, taxInclusive, rounding, payable, lines };
 }
 
 /** Saudi local time: UTC+3, no daylight saving. */
@@ -141,7 +147,8 @@ export function riyadhDateTime(at: Date): { date: string; time: string } {
 
 const VAT_NUMBER = /^3\d{13}3$/;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** A SHA-256 in base64, 44 characters. */
+const HASH = /^[A-Za-z0-9+/]{43}=$/;
 /** Anything XML 1.0 cannot carry, lone surrogates included. */
 const NOT_XML = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
 const SELLER_SCHEMES: ZatcaIdScheme[] = ["CRN", "MOM", "MLS", "SAG", "OTH", "700"];
@@ -287,7 +294,9 @@ export function validateModel(model: ZatcaDocumentModel): Issue[] {
   else if (model.issueDate > riyadhDateTime(new Date()).date) report("issueDate", "Cannot be in the future");
   if (!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(model.issueTime ?? "")) report("issueTime", "Must be HH:mm:ss");
   if (!Number.isSafeInteger(model.icv) || model.icv < 1) report("icv", "Must be a whole number from 1");
-  if (!BASE64.test(model.previousHash ?? "")) report("previousHash", "Must be a base64 hash");
+  if (model.previousHash !== FIRST_PREVIOUS_HASH && !HASH.test(model.previousHash ?? "")) {
+    report("previousHash", "Must be the first previous hash or a 44-character base64 hash");
+  }
 
   if (model.seller) checkSeller(report, model.seller);
   else report("seller", "Required");
@@ -303,6 +312,9 @@ export function validateModel(model: ZatcaDocumentModel): Issue[] {
     // 127 covers the whole billing reference: number plus the 10-character date.
     checkText(report, "reference.number", model.reference.number, 117);
     if (!isDate(model.reference.issueDate)) report("reference.issueDate", "Must be a date, yyyy-MM-dd");
+    else if (model.reference.issueDate > model.issueDate) {
+      report("reference.issueDate", "Cannot be after the issue date of the note");
+    }
     checkText(report, "reference.reason", model.reference.reason, 127);
   }
 
@@ -311,8 +323,8 @@ export function validateModel(model: ZatcaDocumentModel): Issue[] {
     if (!Number.isSafeInteger(model.chargedTotal) || model.chargedTotal < 0) {
       report("chargedTotal", "Must be a whole, non-negative number of halalas");
     } else if (usable) {
-      const allowance = Math.max(MIN_ROUNDING_ALLOWANCE, model.lines.length);
-      if (Math.abs(model.chargedTotal - withVat(sum(listedNets(model.lines)))) > allowance) {
+      // Only rounding may separate the two: a halala a line, plus one.
+      if (Math.abs(model.chargedTotal - withVat(sum(listedNets(model.lines)))) > model.lines.length + 1) {
         report("chargedTotal", "Differs from the invoice total by more than rounding");
       }
     }

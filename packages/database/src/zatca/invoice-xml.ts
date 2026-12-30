@@ -5,7 +5,7 @@
  *
  * Element order is fixed by the UBL schema.
  */
-import { formatAmount, type Halalas } from "./money";
+import { formatAmount, percentOf, type Halalas } from "./money";
 import {
   VAT_RATE,
   computeTotals,
@@ -65,19 +65,37 @@ function party(wrapper: string, value: ZatcaParty | undefined): XmlNode {
   return el(wrapper, [el("cac:Party", children)]);
 }
 
+/** The one VAT category, standard rate, as the breakdown and the allowance name it. */
+const standardCategory = el("cac:TaxCategory", [
+  el("cbc:ID", "S", { schemeID: "UN/ECE 5305", schemeAgencyID: "6" }),
+  percent,
+  vatScheme({ schemeID: "UN/ECE 5153", schemeAgencyID: "6" }),
+]);
+
+/**
+ * Every discount of the document. None is stated on a line: ZATCA's KSA rules
+ * crash on a second line allowance.
+ */
+function documentAllowance(totals: ZatcaTotals): XmlNode[] {
+  if (totals.allowance === 0) return [];
+  return [
+    el("cac:AllowanceCharge", [
+      el("cbc:ChargeIndicator", "false"),
+      el("cbc:AllowanceChargeReason", "discount"),
+      amount("cbc:Amount", totals.allowance),
+      standardCategory,
+    ]),
+  ];
+}
+
 function taxTotals(totals: ZatcaTotals): XmlNode[] {
   const tax = amount("cbc:TaxAmount", totals.tax);
-  const category = el("cac:TaxCategory", [
-    el("cbc:ID", "S", { schemeID: "UN/ECE 5305", schemeAgencyID: "6" }),
-    percent,
-    vatScheme({ schemeID: "UN/ECE 5153", schemeAgencyID: "6" }),
-  ]);
   return [
     // The first is the VAT total in SAR (the accounting currency), the second the breakdown.
     el("cac:TaxTotal", [tax]),
     el("cac:TaxTotal", [
       tax,
-      el("cac:TaxSubtotal", [amount("cbc:TaxableAmount", totals.taxExclusive), tax, category]),
+      el("cac:TaxSubtotal", [amount("cbc:TaxableAmount", totals.taxExclusive), tax, standardCategory]),
     ]),
   ];
 }
@@ -87,51 +105,27 @@ function monetaryTotal(totals: ZatcaTotals): XmlNode {
     amount("cbc:LineExtensionAmount", totals.lineExtension),
     amount("cbc:TaxExclusiveAmount", totals.taxExclusive),
     amount("cbc:TaxInclusiveAmount", totals.taxInclusive),
-    amount("cbc:AllowanceTotalAmount", 0),
+    amount("cbc:AllowanceTotalAmount", totals.allowance),
     amount("cbc:PrepaidAmount", 0),
     ...(totals.rounding === 0 ? [] : [amount("cbc:PayableRoundingAmount", totals.rounding)]),
     amount("cbc:PayableAmount", totals.payable),
   ]);
 }
 
-/**
- * A discount is normally an allowance on the line. ZATCA's KSA rules take the
- * length of all line allowance amounts at once and crash on the second, so when
- * two or more lines are discounted each states it on the price: the net price of
- * the whole quantity, and what was taken off. No BaseAmount, which those rules
- * accept only together with a percentage.
- */
-function invoiceLine(
-  line: ZatcaLine,
-  computed: ZatcaTotals["lines"][number],
-  index: number,
-  discountOnPrice: boolean,
-): XmlNode {
-  const quantity = (name: string): XmlNode => el(name, line.quantity.toFixed(6), { unitCode: "PCE" });
-  const allowance = (reason: XmlNode[]): XmlNode =>
-    el("cac:AllowanceCharge", [
-      el("cbc:ChargeIndicator", "false"),
-      ...reason,
-      amount("cbc:Amount", computed.discount),
-    ]);
-  const onLine = computed.discount > 0 && !discountOnPrice;
-  const onPrice = computed.discount > 0 && discountOnPrice;
+/** A line as listed, before any discount. */
+function invoiceLine(line: ZatcaLine, computed: ZatcaTotals["lines"][number], index: number): XmlNode {
+  const listed = computed.net + computed.discount;
+  const tax = percentOf(listed, line.vatRate);
   return el("cac:InvoiceLine", [
     el("cbc:ID", String(index + 1)),
-    quantity("cbc:InvoicedQuantity"),
-    amount("cbc:LineExtensionAmount", computed.net),
-    ...(onLine ? [allowance([el("cbc:AllowanceChargeReason", "discount")])] : []),
-    el("cac:TaxTotal", [amount("cbc:TaxAmount", computed.tax), amount("cbc:RoundingAmount", computed.gross)]),
+    el("cbc:InvoicedQuantity", line.quantity.toFixed(6), { unitCode: "PCE" }),
+    amount("cbc:LineExtensionAmount", listed),
+    el("cac:TaxTotal", [amount("cbc:TaxAmount", tax), amount("cbc:RoundingAmount", listed + tax)]),
     el("cac:Item", [
       text("cbc:Name", line.name),
       el("cac:ClassifiedTaxCategory", [el("cbc:ID", "S"), percent, vatScheme()]),
     ]),
-    el(
-      "cac:Price",
-      onPrice
-        ? [amount("cbc:PriceAmount", computed.net), quantity("cbc:BaseQuantity"), allowance([])]
-        : [amount("cbc:PriceAmount", line.unitPrice)],
-    ),
+    el("cac:Price", [amount("cbc:PriceAmount", line.unitPrice)]),
   ]);
 }
 
@@ -142,7 +136,6 @@ export function buildInvoiceXml(model: ZatcaDocumentModel): string {
     throw new Error(`Invalid tax document: ${issues.map((i) => `${i.field}: ${i.message}`).join("; ")}`);
   }
   const totals = computeTotals(model);
-  const discountOnPrice = totals.lines.filter((line) => line.discount > 0).length > 1;
   const note = model.kind !== "388";
   const typeName = `${model.profile === "STANDARD" ? "01" : "02"}${model.thirdParty ? "1" : "0"}0000`;
   const reference = note ? model.reference : undefined;
@@ -185,9 +178,10 @@ export function buildInvoiceXml(model: ZatcaDocumentModel): string {
           el("cbc:PaymentMeansCode", model.paymentMeansCode),
           ...optional("cbc:InstructionNote", reference?.reason),
         ]),
+        ...documentAllowance(totals),
         ...taxTotals(totals),
         monetaryTotal(totals),
-        ...model.lines.map((line, index) => invoiceLine(line, totals.lines[index]!, index, discountOnPrice)),
+        ...model.lines.map((line, index) => invoiceLine(line, totals.lines[index]!, index)),
       ],
       NAMESPACES,
     ),

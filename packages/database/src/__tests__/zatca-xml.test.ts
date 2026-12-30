@@ -140,6 +140,7 @@ describe("totals", () => {
     expect(totals.lines.map((l) => l.tax)).toEqual([2, 2, 2]);
     expect(totals).toMatchObject({
       lineExtension: 30,
+      allowance: 0,
       taxExclusive: 30,
       tax: 5,
       taxInclusive: 35,
@@ -153,6 +154,7 @@ describe("totals", () => {
       standard({ lines: [{ name: "Cable", quantity: 2.5, unitPrice: 333, discount: 33, vatRate: 15 }] }),
     );
     expect(totals.lines).toEqual([{ net: 800, discount: 33, tax: 120, gross: 920 }]);
+    expect(totals).toMatchObject({ lineExtension: 833, allowance: 33, taxExclusive: 800 });
     expect(totals.rounding).toBe(0);
     expect(totals.payable).toBe(920);
   });
@@ -171,7 +173,8 @@ describe("charged total below the computed total", () => {
   it("states what was charged, taking the difference as extra line discount", () => {
     const model = standard({ lines: [item(9), item(9), item(9)], chargedTotal: 30 });
     const totals = computeTotals(model);
-    expect(totals).toMatchObject({ lineExtension: 26, tax: 4, taxInclusive: 30, rounding: 0, payable: 30 });
+    expect(totals).toMatchObject({ lineExtension: 27, allowance: 1, taxExclusive: 26, tax: 4 });
+    expect(totals).toMatchObject({ taxInclusive: 30, rounding: 0, payable: 30 });
     expect(totals.lines.map((l) => [l.net, l.discount])).toEqual([
       [8, 1],
       [9, 0],
@@ -179,13 +182,15 @@ describe("charged total below the computed total", () => {
     ]);
   });
 
-  it("adjusts the largest line everywhere it appears in the document", () => {
+  it("shows the difference in the document allowance, leaving the lines as listed", () => {
     const model = standard({ lines: [item(333), item(10000, 2)], chargedTotal: 23381 });
-    expect(computeTotals(model)).toMatchObject({ lineExtension: 20331, tax: 3050, rounding: 0, payable: 23381 });
+    expect(computeTotals(model)).toMatchObject({ lineExtension: 20333, allowance: 2, taxExclusive: 20331 });
+    expect(computeTotals(model)).toMatchObject({ tax: 3050, rounding: 0, payable: 23381 });
     const xml = buildInvoiceXml(model);
     expect(xml).toContain(
-      '<cbc:LineExtensionAmount currencyID="SAR">199.98</cbc:LineExtensionAmount><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>discount</cbc:AllowanceChargeReason><cbc:Amount currencyID="SAR">0.02</cbc:Amount></cac:AllowanceCharge><cac:TaxTotal><cbc:TaxAmount currencyID="SAR">30.00</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">229.98</cbc:RoundingAmount></cac:TaxTotal>',
+      '<cbc:LineExtensionAmount currencyID="SAR">200.00</cbc:LineExtensionAmount><cac:TaxTotal><cbc:TaxAmount currencyID="SAR">30.00</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">230.00</cbc:RoundingAmount></cac:TaxTotal>',
     );
+    expect(xml).toContain('<cbc:Amount currencyID="SAR">0.02</cbc:Amount><cac:TaxCategory>');
     expect(xml).toContain('<cbc:TaxableAmount currencyID="SAR">203.31</cbc:TaxableAmount>');
     expect(xml).toContain('<cbc:PayableAmount currencyID="SAR">233.81</cbc:PayableAmount>');
     expect(xml).not.toContain("PayableRoundingAmount");
@@ -194,63 +199,73 @@ describe("charged total below the computed total", () => {
   it("rounds up the halala that no discount can reach", () => {
     // 3 halalas carry no VAT and 4 carry one, so a total of 4 does not exist.
     const totals = computeTotals(standard({ lines: [item(4)], chargedTotal: 4 }));
-    expect(totals).toMatchObject({ lineExtension: 3, tax: 0, taxInclusive: 3, rounding: 1, payable: 4 });
+    expect(totals).toMatchObject({ lineExtension: 4, allowance: 1, taxExclusive: 3 });
+    expect(totals).toMatchObject({ tax: 0, taxInclusive: 3, rounding: 1, payable: 4 });
   });
 
   it("spills to the next largest line rather than taking a line below zero", () => {
-    const totals = computeTotals(standard({ lines: [item(5), item(20), item(10)], chargedTotal: 6 }));
+    const model = standard({ lines: [item(2), item(2), item(2)], chargedTotal: 3 });
+    expect(validateModel(model)).toEqual([]);
+    const totals = computeTotals(model);
     expect(totals.lines.map((l) => [l.net, l.discount])).toEqual([
-      [5, 0],
-      [0, 20],
-      [0, 10],
+      [0, 2],
+      [1, 1],
+      [2, 0],
     ]);
-    expect(totals).toMatchObject({ lineExtension: 5, payable: 6, rounding: 0 });
+    expect(totals).toMatchObject({ lineExtension: 6, allowance: 3, taxExclusive: 3, payable: 3, rounding: 0 });
   });
 
   it("holds its sums for every small combination of lines and charges", () => {
-    const options = [item(0), item(1), item(9), item(13), item(10, 3, 1), item(333, 2.5), item(10000, 1, 7)];
+    const options = [item(0), item(1), item(2), item(9), item(13), item(10, 3, 1), item(7, 3), item(333, 2.5), item(10000, 1, 7)];
     const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
     const amounts = (xml: string, pattern: RegExp) => [...xml.matchAll(pattern)].map((m) => toHalalas(m[1]!));
+    const stated = (xml: string, name: string) =>
+      amounts(xml, new RegExp(`<cac:LegalMonetaryTotal>.*?<cbc:${name} currencyID="SAR">([\\d.]+)<`, "g"));
     let checked = 0;
 
     for (const a of options) {
       for (const b of options) {
         for (const lines of [[a], [a, b], [a, b, a]]) {
           const listed = computeTotals(standard({ lines }));
-          for (let below = -2; below <= 12; below += 1) {
+          // The whole range validateModel accepts: a halala a line, plus one.
+          for (let below = -(lines.length + 1); below <= lines.length + 1; below += 1) {
             const chargedTotal = listed.taxInclusive - below;
             if (chargedTotal < 0) continue;
             const model = standard({ lines, chargedTotal });
             expect(validateModel(model)).toEqual([]);
             const totals = computeTotals(model);
             const nets = totals.lines.map((l) => l.net);
+            const discounts = totals.lines.map((l) => l.discount);
+            const beforeDiscount = totals.lines.map((l) => l.net + l.discount);
 
             expect(totals.payable).toBe(chargedTotal);
             expect(totals.rounding).toBeGreaterThanOrEqual(0);
             expect(Math.min(...nets)).toBeGreaterThanOrEqual(0);
-            expect(totals.lineExtension).toBe(sum(nets));
-            expect(totals.taxExclusive).toBe(totals.lineExtension);
+            expect(totals.lineExtension).toBe(sum(beforeDiscount));
+            expect(totals.allowance).toBe(sum(discounts));
+            expect(totals.taxExclusive).toBe(totals.lineExtension - totals.allowance);
             expect(totals.tax).toBe(percentOf(totals.taxExclusive, 15));
             expect(totals.taxInclusive).toBe(totals.taxExclusive + totals.tax);
             expect(totals.payable).toBe(totals.taxInclusive + totals.rounding);
             totals.lines.forEach((l, i) => {
-              expect(l.net + l.discount).toBe(listed.lines[i]!.net + listed.lines[i]!.discount);
               expect(l.discount).toBeGreaterThanOrEqual(lines[i]!.discount);
               expect([l.tax, l.gross]).toEqual([percentOf(l.net, 15), l.net + percentOf(l.net, 15)]);
             });
             // The smallest possible discount: one halala less would overshoot the charge.
-            if (below > 0) expect(withVat(totals.lineExtension + 1)).toBeGreaterThan(chargedTotal);
+            if (below > 0) expect(withVat(totals.taxExclusive + 1)).toBeGreaterThan(chargedTotal);
             else expect(nets).toEqual(listed.lines.map((l) => l.net));
 
-            // The document says the same as the totals.
+            // The document: lines before discount, then one allowance for all of it.
             const xml = buildInvoiceXml(model);
             const inLines = /<cac:InvoiceLine>.*?<cbc:LineExtensionAmount currencyID="SAR">([\d.]+)</g;
-            const discounts = /<\/cbc:ChargeIndicator>(?:<cbc:AllowanceChargeReason>discount<\/cbc:AllowanceChargeReason>)?<cbc:Amount currencyID="SAR">([\d.]+)</g;
-            // ZATCA's KSA rules crash on two line-level allowances.
-            expect(xml.split("</cbc:LineExtensionAmount><cac:AllowanceCharge>").length).toBeLessThanOrEqual(2);
-            expect(amounts(xml, inLines)).toEqual(nets);
-            expect(sum(amounts(xml, discounts))).toBe(sum(totals.lines.map((l) => l.discount)));
-            expect(amounts(xml, /<cbc:PayableAmount currencyID="SAR">([\d.]+)</g)).toEqual([chargedTotal]);
+            const allowances = /<cac:AllowanceCharge>.*?<cbc:Amount currencyID="SAR">([\d.]+)</g;
+            expect(amounts(xml, inLines)).toEqual(beforeDiscount);
+            expect(amounts(xml, allowances)).toEqual(totals.allowance > 0 ? [totals.allowance] : []);
+            expect(xml).not.toContain("</cbc:LineExtensionAmount><cac:AllowanceCharge>");
+            expect(stated(xml, "LineExtensionAmount")).toEqual([totals.lineExtension]);
+            expect(stated(xml, "AllowanceTotalAmount")).toEqual([totals.allowance]);
+            expect(stated(xml, "TaxExclusiveAmount")).toEqual([totals.taxExclusive]);
+            expect(stated(xml, "PayableAmount")).toEqual([chargedTotal]);
             checked += 1;
           }
         }
@@ -313,10 +328,36 @@ describe("validateModel", () => {
     ["counter", standard({ icv: 0 }), "icv"],
     ["previous hash", standard({ previousHash: "" }), "previousHash"],
     ["control character", withLine({ name: "Bad\u0001name" }), "lines.0.name"],
-    ["charged total far above the lines", standard({ chargedTotal: 90000 }), "chargedTotal"],
-    ["charged total far below the lines", standard({ chargedTotal: 100 }), "chargedTotal"],
+    // One line computes to 23000; rounding can account for 2 halalas.
+    ["charged total above the rounding bound", standard({ chargedTotal: 23003 }), "chargedTotal"],
+    ["charged total below the rounding bound", standard({ chargedTotal: 22997 }), "chargedTotal"],
+    ["charged total past a halala a line", standard({ lines: [line, line, line], chargedTotal: 69005 }), "chargedTotal"],
+    ["original invoice dated after the note", creditNote({ reference: { number: "INV-000001", issueDate: "2026-12-02", reason: "Goods returned" } }), "reference.issueDate"],
+    ["debit note without the original", creditNote({ kind: "383", reference: undefined }), "reference"],
+    ["previous hash that is not a hash", standard({ previousHash: "x" }), "previousHash"],
+    ["previous hash of the wrong size", standard({ previousHash: Buffer.alloc(31, 7).toString("base64") }), "previousHash"],
+    ["long previous hash other than the first", standard({ previousHash: Buffer.from("ab".repeat(32)).toString("base64") }), "previousHash"],
+    ["buyer additional number", withBuyer({ address: { ...buyer.address, plotIdentification: undefined } }), "buyer.address.plotIdentification"],
+    ["lone surrogate", withLine({ name: "Bad\uD800name" }), "lines.0.name"],
+    ["non-character", withLine({ name: "Bad\uFFFEname" }), "lines.0.name"],
+    ["UUID of another version", standard({ uuid: "8e6000cf-1a98-1174-b3e7-b5d5954bc10d" }), "uuid"],
+    ["700 number", withSeller({ id: { scheme: "700", value: "1010000000" } }), "seller.id.value"],
+    ["national ID", withBuyer({ id: { scheme: "NAT", value: "2000000000" } }), "buyer.id.value"],
+    ["Iqama number", withBuyer({ id: { scheme: "IQA", value: "1000000000" } }), "buyer.id.value"],
+    ["TIN", withBuyer({ id: { scheme: "TIN", value: "1000000000" } }), "buyer.id.value"],
+    ["total too large for the amount field", withLine({ quantity: 1, unitPrice: 9_999_999_999_999 }), "lines"],
+    ["kind", standard({ kind: "389" as ZatcaDocumentModel["kind"] }), "kind"],
+    ["profile", standard({ profile: "OTHER" as ZatcaDocumentModel["profile"] }), "profile"],
+    ["payment means", standard({ paymentMeansCode: "99" as ZatcaDocumentModel["paymentMeansCode"] }), "paymentMeansCode"],
   ])("rejects a bad %s", (_label, model, field) => {
     expect(fields(model)).toContain(field);
+  });
+
+  it("accepts a charged total at the rounding bound and a later hash in the chain", () => {
+    expect(validateModel(standard({ chargedTotal: 23002 }))).toEqual([]);
+    expect(validateModel(standard({ chargedTotal: 22998 }))).toEqual([]);
+    expect(validateModel(standard({ lines: [line, line, line], chargedTotal: 69004 }))).toEqual([]);
+    expect(validateModel(standard({ previousHash: Buffer.alloc(32, 7).toString("base64") }))).toEqual([]);
   });
 
   it("accepts a standard buyer identified by another id instead of a VAT number", () => {
@@ -397,6 +438,11 @@ describe("buildInvoiceXml", () => {
         ...tail,
       ],
     ],
+    [
+      "discounted 388",
+      standard({ lines: [{ ...line, discount: 500 }] }),
+      [...head, ...currencies, ...chain, ...parties, "cac:Delivery", "cac:PaymentMeans", "cac:AllowanceCharge", ...tail],
+    ],
   ])("orders the elements of a %s as the XSD requires", (_label, model, expected) => {
     const xml = buildInvoiceXml(model);
     expect(rootChildren(xml)).toEqual(expected);
@@ -420,30 +466,52 @@ describe("buildInvoiceXml", () => {
     expect(xml).toContain("<cbc:InstructionNote>Goods returned</cbc:InstructionNote>");
   });
 
-  it("writes a discount as a line allowance and a rounding difference before the payable amount", () => {
-    const xml = buildInvoiceXml(
-      standard({ lines: [{ ...line, discount: 500 }], chargedTotal: 22426 }),
-    );
-    expect(xml).toContain(
-      '<cbc:LineExtensionAmount currencyID="SAR">195.00</cbc:LineExtensionAmount><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>discount</cbc:AllowanceChargeReason><cbc:Amount currencyID="SAR">5.00</cbc:Amount></cac:AllowanceCharge>',
-    );
+  it("writes a rounding difference before the payable amount", () => {
+    const xml = buildInvoiceXml(standard({ lines: [{ ...line, discount: 500 }], chargedTotal: 22426 }));
     expect(xml).toContain(
       '<cbc:PayableRoundingAmount currencyID="SAR">0.01</cbc:PayableRoundingAmount><cbc:PayableAmount currencyID="SAR">224.26</cbc:PayableAmount>',
     );
   });
 
-  // ZATCA's KSA rules take string-length() of every line allowance at once and
-  // crash on the second one, so two discounted lines state it on the price.
-  it("states the discounts on the price when more than one line has one", () => {
+  it("states every discount once, as a document allowance, and none on the lines", () => {
     const lines = [{ ...line, quantity: 3, unitPrice: 1000, discount: 500 }, { ...line, discount: 500 }, line];
     const xml = buildInvoiceXml(standard({ lines }));
-    expect(xml).not.toContain("</cbc:LineExtensionAmount><cac:AllowanceCharge>");
-    expect(xml).toContain('<cbc:LineExtensionAmount currencyID="SAR">25.00</cbc:LineExtensionAmount><cac:TaxTotal>');
     expect(xml).toContain(
-      '<cac:Price><cbc:PriceAmount currencyID="SAR">25.00</cbc:PriceAmount><cbc:BaseQuantity unitCode="PCE">3.000000</cbc:BaseQuantity><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:Amount currencyID="SAR">5.00</cbc:Amount></cac:AllowanceCharge></cac:Price>',
+      '</cac:PaymentMeans><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>discount</cbc:AllowanceChargeReason><cbc:Amount currencyID="SAR">10.00</cbc:Amount><cac:TaxCategory><cbc:ID schemeAgencyID="6" schemeID="UN/ECE 5305">S</cbc:ID><cbc:Percent>15.00</cbc:Percent><cac:TaxScheme><cbc:ID schemeAgencyID="6" schemeID="UN/ECE 5153">VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:AllowanceCharge><cac:TaxTotal>',
     );
-    // A line without a discount keeps its unit price.
-    expect(xml).toContain('<cac:Price><cbc:PriceAmount currencyID="SAR">100.00</cbc:PriceAmount></cac:Price>');
+    expect(xml.split("<cac:AllowanceCharge>")).toHaveLength(2);
+    expect(xml).toContain('<cbc:TaxableAmount currencyID="SAR">420.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="SAR">63.00</cbc:TaxAmount>');
+    expect(xml).toContain(
+      '<cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="SAR">430.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="SAR">420.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="SAR">483.00</cbc:TaxInclusiveAmount><cbc:AllowanceTotalAmount currencyID="SAR">10.00</cbc:AllowanceTotalAmount>',
+    );
+    expect(xml).toContain(
+      '<cbc:LineExtensionAmount currencyID="SAR">30.00</cbc:LineExtensionAmount><cac:TaxTotal><cbc:TaxAmount currencyID="SAR">4.50</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">34.50</cbc:RoundingAmount></cac:TaxTotal>',
+    );
+    expect(xml).toContain('<cac:Price><cbc:PriceAmount currencyID="SAR">10.00</cbc:PriceAmount></cac:Price>');
+    expect(xml).not.toContain("BaseQuantity");
+  });
+
+  it("builds a debit note with the original invoice and the reason", () => {
+    const xml = buildInvoiceXml(creditNote({ kind: "383", number: "DBN-000003" }));
+    expect(xml).toContain('<cbc:InvoiceTypeCode name="0100000">383</cbc:InvoiceTypeCode>');
+    expect(xml).toContain("<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>INV-000001</cbc:ID>");
+    expect(xml).toContain("<cbc:InstructionNote>Goods returned</cbc:InstructionNote>");
+  });
+
+  it("identifies a buyer with no VAT number by the other id", () => {
+    const xml = buildInvoiceXml(
+      standard({ buyer: { ...buyer, vatNumber: undefined, id: { scheme: "CRN", value: "4030000000" } } }),
+    );
+    expect(xml).toContain(
+      '<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="CRN">4030000000</cbc:ID></cac:PartyIdentification><cac:PostalAddress>',
+    );
+  });
+
+  it("puts the second street line right after the first", () => {
+    const xml = buildInvoiceXml(standard({ seller: { ...seller, address: { ...seller.address, additionalStreet: "Unit 2" } } }));
+    expect(xml).toContain(
+      "<cbc:StreetName>King Fahd Road</cbc:StreetName><cbc:AdditionalStreetName>Unit 2</cbc:AdditionalStreetName><cbc:BuildingNumber>1234</cbc:BuildingNumber>",
+    );
   });
 
   it("escapes text as canonical XML does, and keeps one-line fields on one line", () => {
