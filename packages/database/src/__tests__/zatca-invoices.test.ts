@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Prisma, type ZatcaTaxProfile } from "@prisma/client";
 import { computeTotals, type ZatcaDocumentModel } from "../zatca/model";
-import { ensureSellerInvoiceDrafts } from "../services/zatca-invoices";
+import { ensureSellerInvoiceDrafts, itemHoldReasons, orderHoldReasons, supplierHoldReason } from "../services/zatca-invoices";
 import { invoiceLineMoney } from "../services/zatca-issuance";
 import { PLATFORM_SUPPLIER_KEY, profileIssues, resolveSupplier } from "../services/zatca-profile";
 
@@ -270,5 +270,65 @@ describe("seller invoice drafts", () => {
     expect(tx.taxInvoice.upsert).not.toHaveBeenCalled();
     expect(tx.statements.join(";")).toContain("ROLLBACK TO SAVEPOINT");
     quiet.mockRestore();
+  });
+});
+
+describe("per supplier item holds", () => {
+  it("holds only the draft whose product has no usable Arabic name", async () => {
+    const order = paidOrder();
+    order.items[0]!.nameAr = "Cable";
+    const tx = transaction(order, [profile(), profile({ supplierKey: "seller-b", sellerId: "seller-b" }), platformProfile]);
+    const drafts = (await ensureSellerInvoiceDrafts(tx as never, "order-1")) as Row[];
+    const holds = Object.fromEntries(drafts.map((draft) => [draft.supplierKey, draft.holdReason]));
+    expect(holds).toEqual({
+      "seller-a": "A product has no Arabic name",
+      "seller-b": null,
+      [PLATFORM_SUPPLIER_KEY]: null,
+    });
+  });
+});
+
+describe("hold reasons", () => {
+  const whole = () => ({ ...paidOrder(), items: paidOrder().items.map((line) => ({ ...line })) });
+
+  it("has none for a complete order", () => {
+    expect(orderHoldReasons(whole())).toEqual([]);
+    expect(itemHoldReasons(whole().items)).toEqual([]);
+  });
+
+  it.each([
+    ["a currency other than SAR", { currency: "AED" }, "Only SAR orders can be invoiced"],
+    ["a delivery abroad", { shippingAddress: { country: "AE" } }, "The delivery address is not in Saudi Arabia"],
+    ["no saved VAT split", { shippingVatAmount: null }, "The order predates the saved VAT split, so its delivery VAT is unknown"],
+    ["delivery VAT that is not 15%", { shippingVatAmount: new Prisma.Decimal(2), total: new Prisma.Decimal(194.5) }, "The delivery VAT is not 15% of the delivery fee"],
+    ["a total that does not add up", { total: new Prisma.Decimal(200) }, "The order total does not match its lines and delivery"],
+  ])("holds an order for %s", (_name, change, reason) => {
+    expect(orderHoldReasons({ ...whole(), ...change } as never)).toEqual([reason]);
+  });
+
+  it.each([
+    ["another VAT rate", { vatRate: new Prisma.Decimal(5) }, "Only the standard 15% VAT rate is supported"],
+    ["no Arabic name", { nameAr: "Cable" }, "A product has no Arabic name"],
+    ["a two letter Arabic name", { nameAr: " كب " }, "A product's Arabic name must be 3 to 1000 characters"],
+    ["a name longer than the document allows", { nameAr: "ك".repeat(1001) }, "A product's Arabic name must be 3 to 1000 characters"],
+  ])("holds a line with %s", (_name, change, reason) => {
+    expect(itemHoldReasons([{ ...paidOrder().items[0]!, ...change }])).toEqual([reason]);
+  });
+
+  it.each([
+    ["an incomplete platform profile", PLATFORM_SUPPLIER_KEY, null, "The platform tax profile is incomplete"],
+    ["no seller profile", "seller-a", null, "The seller has no tax profile"],
+    ["unconfirmed residency", "seller-a", profile({ residency: "UNKNOWN" }), "The seller's residency is not confirmed"],
+    ["a non-resident", "seller-a", profile({ residency: "NON_RESIDENT" }), "A non-resident seller cannot be invoiced automatically"],
+    ["unconfirmed VAT registration", "seller-a", profile({ vatStatus: "UNKNOWN" }), "The seller's VAT registration is not confirmed"],
+    ["an unverified VAT answer", "seller-a", profile({ vatStatus: "NOT_REGISTERED" }), "The seller's VAT status is awaiting admin verification"],
+    ["a seller now supplied by the platform", "seller-a", unregistered("seller-a"), "The seller is now supplied by the platform, not under its own name"],
+    ["an incomplete seller profile", "seller-a", profile({ businessCategory: "" }), "The seller's tax profile is incomplete"],
+  ])("holds a supplier with %s", (_name, key, stored, reason) => {
+    expect(supplierHoldReason(key, stored)).toBe(reason);
+  });
+
+  it("has no supplier hold for a complete seller", () => {
+    expect(supplierHoldReason("seller-a", profile())).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { Prisma, type TaxInvoice, type ZatcaSubmissionStatus, type ZatcaTaxProfile } from "@prisma/client";
+import { db } from "../client";
 import { formatAmount, percentOf, toHalalas, type Halalas } from "../zatca/money";
 import { PLATFORM_SUPPLIER_KEY, hasArabic, profileIssues, resolveSupplier } from "./zatca-profile";
 
@@ -32,7 +33,7 @@ type HoldOrder = {
   shippingAmount: Prisma.Decimal;
   shippingVatAmount: Prisma.Decimal | null;
   total: Prisma.Decimal;
-  items: { nameAr: string; vatRate: Prisma.Decimal; total: Prisma.Decimal }[];
+  items: { total: Prisma.Decimal }[];
 };
 
 const itemsTotal = (order: HoldOrder): Halalas => order.items.reduce((sum, item) => sum + toHalalas(item.total), 0);
@@ -55,8 +56,6 @@ export function orderHoldReasons(order: HoldOrder): string[] {
   if (typeof country !== "string" || country.trim().toUpperCase() !== "SA") {
     reasons.push("The delivery address is not in Saudi Arabia");
   }
-  if (order.items.some((item) => Number(item.vatRate) !== 15)) reasons.push("Only the standard 15% VAT rate is supported");
-  if (order.items.some((item) => !hasArabic(item.nameAr))) reasons.push("A product has no Arabic name");
   if (order.shippingVatAmount == null) {
     reasons.push("The order predates the saved VAT split, so its delivery VAT is unknown");
     return reasons;
@@ -70,6 +69,25 @@ export function orderHoldReasons(order: HoldOrder): string[] {
   return reasons;
 }
 
+/** Why these lines cannot be named on a document. They hold only their own supplier's draft. */
+export function itemHoldReasons(items: { nameAr: string; vatRate: Prisma.Decimal | string }[]): string[] {
+  const reasons = new Set<string>();
+  for (const { nameAr, vatRate } of items) {
+    if (Number(vatRate) !== 15) reasons.add("Only the standard 15% VAT rate is supported");
+    if (!hasArabic(nameAr)) reasons.add("A product has no Arabic name");
+    // The document model's limits on a line name.
+    else if (nameAr.trim().length < 3 || nameAr.length > 1000) {
+      reasons.add("A product's Arabic name must be 3 to 1000 characters");
+    }
+  }
+  return [...reasons];
+}
+
+export const SUPPLIED_BY_PLATFORM = "The seller is now supplied by the platform, not under its own name";
+/** The platform's invoice for the order is signed, so no more goods can join it. */
+export const PLATFORM_CLOSED =
+  "The platform has already issued its invoice for this order, so these goods cannot be added to it";
+
 /** Why this supplier cannot be named on a document now. Null means it can. */
 export function supplierHoldReason(supplierKey: string, profile: ZatcaTaxProfile | null): string | null {
   if (supplierKey === PLATFORM_SUPPLIER_KEY) {
@@ -78,7 +96,7 @@ export function supplierHoldReason(supplierKey: string, profile: ZatcaTaxProfile
   }
   const route = resolveSupplier(supplierKey, profile);
   if (route.holdReason) return route.holdReason;
-  if (route.supplierKey !== supplierKey) return "The seller is now supplied by the platform, not under its own name";
+  if (route.supplierKey !== supplierKey) return SUPPLIED_BY_PLATFORM;
   return profileIssues(profile).length ? "The seller's tax profile is incomplete" : null;
 }
 
@@ -101,11 +119,60 @@ export async function ensureSellerInvoiceDrafts(tx: InvoiceTx, orderId: string):
 }
 
 async function createDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[]> {
-  // A replay, or rows written before supplier keys existed: leave them as they are.
+  // A replay: leave the rows as they are. redraftOrder is what changes them.
   const existing = await tx.taxInvoice.findMany({ where: { orderId }, orderBy: { createdAt: "asc" } });
   if (existing.length) return existing;
 
-  const order = await tx.order.findUnique({
+  const order = await loadOrder(tx, orderId);
+  if (!order) throw new Error("Order not found while preparing invoice drafts");
+  if (order.paymentStatus !== "PAID") throw new Error("Invoice drafts require a paid order");
+  if (!order.items.length) throw new Error("A paid order without seller lines cannot be invoiced");
+  return regroup(tx, order, []);
+}
+
+const REDRAFT_OPTIONS = { timeout: 20_000, maxWait: 20_000 } as const;
+
+/**
+ * Groups a paid order by supplier again, for the rows that have no document:
+ * after a seller's VAT answer is saved or verified, or for a draft written
+ * before supplier keys existed. A row with a document is never touched.
+ */
+export async function redraftOrder(orderId: string): Promise<TaxInvoice[]> {
+  return db.$transaction(async (tx) => {
+    // The lock payments take, so this never runs beside a payment of the order.
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`order-payment:${orderId}`}))`);
+    // And the rows, so that none is issued while it is being regrouped.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "TaxInvoice" WHERE "orderId" = ${orderId} ORDER BY id FOR UPDATE`);
+    const rows = await tx.taxInvoice.findMany({
+      where: { orderId },
+      orderBy: { createdAt: "asc" },
+      include: { zatcaDocuments: { select: { id: true } } },
+    });
+    const order = await loadOrder(tx, orderId);
+    const paid = order?.paymentStatus === "PAID" || order?.paymentStatus === "REFUNDED";
+    if (!order || !paid || order.status === "CANCELLED" || !order.items.length) return rows;
+    return regroup(tx, order, rows);
+  }, REDRAFT_OPTIONS);
+}
+
+/** Redrafts the orders where this seller still has a draft of its own. Never throws. */
+export async function redraftSellerOrders(sellerId: string): Promise<void> {
+  try {
+    const rows = await db.taxInvoice.findMany({
+      where: { sellerId, issuedAt: null, zatcaDocuments: { none: {} } },
+      distinct: ["orderId"],
+      select: { orderId: true },
+    });
+    for (const { orderId } of rows) {
+      await redraftOrder(orderId).catch((error) => console.error(`[zatca] order ${orderId} was not redrafted:`, error));
+    }
+  } catch (error) {
+    console.error(`[zatca] orders of seller ${sellerId} were not redrafted:`, error);
+  }
+}
+
+function loadOrder(tx: InvoiceTx, orderId: string) {
+  return tx.order.findUnique({
     where: { id: orderId },
     include: {
       items: {
@@ -129,11 +196,38 @@ async function createDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[
       },
     },
   });
-  if (!order) throw new Error("Order not found while preparing invoice drafts");
-  if (order.paymentStatus !== "PAID") throw new Error("Invoice drafts require a paid order");
-  if (!order.items.length) throw new Error("A paid order without seller lines cannot be invoiced");
+}
 
-  const sellerIds = [...new Set(order.items.map((item) => item.sellerId))].filter((id) => id !== PLATFORM_SUPPLIER_KEY);
+type DraftOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
+type DraftRow = TaxInvoice & { zatcaDocuments?: { id: string }[] };
+type Snapshot = { lines?: Partial<InvoiceSnapshotLine>[]; delivery?: InvoiceSnapshotDelivery };
+
+const snapshotOf = (row: TaxInvoice) => (row.sellerSnapshot ?? {}) as Snapshot;
+const rowKey = (row: TaxInvoice) => row.supplierKey ?? row.sellerId ?? PLATFORM_SUPPLIER_KEY;
+
+/** Writes one draft per supplier for everything no issued row already covers. */
+async function regroup(tx: InvoiceTx, order: DraftOrder, rows: DraftRow[]): Promise<TaxInvoice[]> {
+  const frozen = rows.filter((row) => row.issuedAt || row.zatcaDocuments?.length);
+  const open = rows.filter((row) => !frozen.includes(row));
+
+  const covered = new Set<string>();
+  for (const row of frozen) {
+    const lines = snapshotOf(row).lines ?? [];
+    const ids = lines.flatMap((line) => line.orderItemId ?? []);
+    // A row from before line ids were saved covers all of its seller's lines.
+    const items = ids.length && ids.length === lines.length ? ids : order.items.filter((item) => item.sellerId === row.sellerId).map((item) => item.id);
+    for (const id of items) covered.add(id);
+  }
+  const platformClosed = frozen.some((row) => rowKey(row) === PLATFORM_SUPPLIER_KEY);
+  // Who supplies a sale is settled when it is made: lines the platform drafted stay with it.
+  const platformLines = new Set(
+    open
+      .filter((row) => rowKey(row) === PLATFORM_SUPPLIER_KEY)
+      .flatMap((row) => snapshotOf(row).lines?.map((line) => line.orderItemId) ?? []),
+  );
+  const items = order.items.filter((item) => !covered.has(item.id));
+
+  const sellerIds = [...new Set(items.map((item) => item.sellerId))].filter((id) => id !== PLATFORM_SUPPLIER_KEY);
   const sellers = await tx.sellerProfile.findMany({
     where: { id: { in: sellerIds } },
     select: {
@@ -161,9 +255,13 @@ async function createDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[
     return found;
   };
 
-  for (const item of order.items) {
-    const route = resolveSupplier(item.sellerId, profiles.get(item.sellerId) ?? null);
-    const target = group(route.supplierKey);
+  for (const item of items) {
+    const route = platformLines.has(item.id)
+      ? resolveSupplier(PLATFORM_SUPPLIER_KEY, null)
+      : resolveSupplier(item.sellerId, profiles.get(item.sellerId) ?? null);
+    const tooLate = platformClosed && route.supplierKey === PLATFORM_SUPPLIER_KEY && item.sellerId !== PLATFORM_SUPPLIER_KEY;
+    const target = group(tooLate ? item.sellerId : route.supplierKey);
+    if (tooLate) target.holds.add(PLATFORM_CLOSED);
     if (route.holdReason) target.holds.add(route.holdReason);
     target.lines.push({
       orderItemId: item.id,
@@ -178,7 +276,7 @@ async function createDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[
     });
   }
   const delivery = deliveryCharge(order);
-  if (delivery.net > 0) {
+  if (delivery.net > 0 && !platformClosed && !frozen.some((row) => snapshotOf(row).delivery)) {
     group(PLATFORM_SUPPLIER_KEY).delivery = {
       amount: formatAmount(delivery.net),
       vatAmount: formatAmount(delivery.vat),
@@ -203,19 +301,26 @@ async function createDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[
         shippingAddress: order.shippingAddress,
       };
 
+  // Rows no longer needed go first, so their seller's place is free. What a
+  // person entered about the buyer moves with the lines.
+  const stale = open.filter((row) => !groups.has(rowKey(row)));
+  if (stale.length) await tx.taxInvoice.deleteMany({ where: { id: { in: stale.map((row) => row.id) } } });
+
   const orderHolds = orderHoldReasons(order);
-  const created: TaxInvoice[] = [];
+  const drafts: TaxInvoice[] = [];
   for (const [supplierKey, { lines, holds, delivery: fee }] of groups) {
+    if (frozen.some((row) => rowKey(row) === supplierKey)) continue;
     const platform = supplierKey === PLATFORM_SUPPLIER_KEY;
     const profile = profiles.get(supplierKey) ?? null;
-    if (!holds.size) {
+    if (!holds.has(PLATFORM_CLOSED)) {
       const reason = supplierHoldReason(supplierKey, profile);
       if (reason) holds.add(reason);
     }
+    for (const reason of itemHoldReasons(lines)) holds.add(reason);
     const seller = sellers.find((row) => row.id === supplierKey);
-    const rows = [...lines, ...(fee ? [fee] : [])];
-    const total = rows.reduce((sum, row) => sum + toHalalas(row.total), 0);
-    const vat = rows.reduce((sum, row) => sum + toHalalas(row.vatAmount), 0);
+    const amounts = [...lines, ...(fee ? [fee] : [])];
+    const total = amounts.reduce((sum, row) => sum + toHalalas(row.total), 0);
+    const vat = amounts.reduce((sum, row) => sum + toHalalas(row.vatAmount), 0);
     const sellerSnapshot = {
       ...(platform
         ? {
@@ -237,25 +342,36 @@ async function createDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[
       lines,
       ...(fee ? { delivery: fee } : {}),
     };
-    const invoice = await tx.taxInvoice.upsert({
-      // (orderId, sellerId) cannot make the platform's row, with no seller, idempotent.
-      where: { orderId_supplierKey: { orderId: order.id, supplierKey } },
-      update: {},
-      create: {
-        orderId: order.id,
-        sellerId: platform ? null : supplierKey,
-        supplierKey,
-        totalAmount: new Prisma.Decimal(formatAmount(total)),
-        vatAmount: new Prisma.Decimal(formatAmount(vat)),
-        netAmount: new Prisma.Decimal(formatAmount(total - vat)),
-        currency: order.currency,
-        invoiceType: order.companyId ? "STANDARD" : "SIMPLIFIED",
-        holdReason: [...orderHolds, ...holds].join("; ") || null,
-        buyerSnapshot: buyerSnapshot as Prisma.InputJsonValue,
-        sellerSnapshot: sellerSnapshot as Prisma.InputJsonValue,
-      },
-    });
-    created.push(invoice);
+
+    const row = open.find((candidate) => rowKey(candidate) === supplierKey);
+    const carried = <K extends "buyerDetails" | "supplyDate" | "purchaseOrderRef">(field: K) =>
+      row?.[field] ?? stale.find((old) => old[field] != null)?.[field] ?? undefined;
+    const buyerDetails = carried("buyerDetails") as { vatNumber?: string } | undefined;
+    const data = {
+      sellerId: platform ? null : supplierKey,
+      supplierKey,
+      totalAmount: new Prisma.Decimal(formatAmount(total)),
+      vatAmount: new Prisma.Decimal(formatAmount(vat)),
+      netAmount: new Prisma.Decimal(formatAmount(total - vat)),
+      currency: order.currency,
+      invoiceType: order.companyId || buyerDetails?.vatNumber ? ("STANDARD" as const) : ("SIMPLIFIED" as const),
+      holdReason: [...orderHolds, ...holds].join("; ") || null,
+      sellerSnapshot: sellerSnapshot as Prisma.InputJsonValue,
+      buyerDetails: buyerDetails as Prisma.InputJsonValue | undefined,
+      supplyDate: carried("supplyDate") as Date | undefined,
+      purchaseOrderRef: carried("purchaseOrderRef") as string | undefined,
+    };
+    const create = { ...data, orderId: order.id, buyerSnapshot: buyerSnapshot as Prisma.InputJsonValue };
+    drafts.push(
+      row
+        ? await tx.taxInvoice.update({ where: { id: row.id }, data })
+        : // (orderId, sellerId) cannot make the platform's row, with no seller, idempotent.
+          await tx.taxInvoice.upsert({
+            where: { orderId_supplierKey: { orderId: order.id, supplierKey } },
+            update: {},
+            create,
+          }),
+    );
   }
-  return created;
+  return [...frozen, ...drafts];
 }

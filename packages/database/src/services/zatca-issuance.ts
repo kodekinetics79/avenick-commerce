@@ -23,7 +23,11 @@ import {
 import { divideHalfUp, formatAmount, toHalalas, type Halalas } from "../zatca/money";
 import { signInvoice } from "../zatca/sign";
 import {
+  PLATFORM_CLOSED,
+  SUPPLIED_BY_PLATFORM,
+  itemHoldReasons,
   orderHoldReasons,
+  redraftOrder,
   supplierHoldReason,
   type InvoiceSnapshotDelivery,
   type InvoiceSnapshotLine,
@@ -41,6 +45,13 @@ const REFUND_LINE_NAME = "Refund / استرداد مبلغ";
 /** A unit outside production signs test documents, numbered apart from real ones. */
 const NUMBER_PREFIX = { PRODUCTION: "", SIMULATION: "SIM-", SANDBOX: "SBX-" } as const;
 const CREDIT_HOLD = "A credit note could not be issued";
+/** Reasons saved on a draft are these or a ZatcaError's own words, never a system error. */
+const AUTO_FAILED = "The invoice could not be issued automatically; issue it by hand to see why";
+const CREDIT_FAILED = "an unexpected error occurred; create it by hand";
+const LEGACY_DRAFT = "This draft was written before the current invoicing rules";
+const PAID_BEFORE_UNIT = "Paid before the signing unit was activated; issue it by hand";
+const ACCEPT_INVOICE = "Accept platform invoicing in the tax settings, or issue this invoice yourself";
+const ACCEPT_CREDIT = "Accept platform invoicing in the tax settings so this credit note can be issued";
 
 /**
  * A saved order line as document money, in halalas: what was paid is the net,
@@ -119,10 +130,15 @@ function noUnit() {
   return new ZatcaError("NOT_READY", message, [{ field: "unit", message }]);
 }
 
-async function issuingUnit(tx: Tx, supplierKey: string) {
-  const units = await tx.zatcaUnit.findMany({ where: { supplierKey, status: "ACTIVE" } });
+/** The unit that would sign for this supplier now. */
+async function signingUnit(client: Pick<Tx, "zatcaUnit">, supplierKey: string) {
+  const units = await client.zatcaUnit.findMany({ where: { supplierKey, status: "ACTIVE" } });
   const environments = testIssuingAllowed() ? ["PRODUCTION", "SIMULATION", "SANDBOX"] : ["PRODUCTION"];
-  const unit = environments.map((name) => units.find((row) => row.environment === name)).find(Boolean);
+  return environments.map((name) => units.find((row) => row.environment === name)).find(Boolean);
+}
+
+async function issuingUnit(tx: Tx, supplierKey: string) {
+  const unit = await signingUnit(tx, supplierKey);
   if (!unit) throw noUnit();
   return lockUnit(tx, unit.id);
 }
@@ -179,7 +195,7 @@ async function signAndStore(
     // The signing modules never put key material in an error.
     const cause = error instanceof Error ? error.message : "Unknown error";
     console.error(`[zatca] signing failed for unit ${unit.id}: ${cause}`);
-    throw new ZatcaError("NOT_READY", `The document could not be signed: ${cause}`);
+    throw new ZatcaError("NOT_READY", "The document could not be signed; check the signing unit");
   }
 
   const amount = (value: Halalas) => new Prisma.Decimal(formatAmount(value));
@@ -292,15 +308,34 @@ export async function issueInvoice(input: {
   actorId: string | null;
 }): Promise<{ documentId: string }> {
   const { supplierKey, actorId } = input;
-  const { documentId, orderId } = await db.$transaction(async (tx) => {
+  const made = await db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, supplierKey);
     if (isLocked(invoice)) throw new ZatcaError("CONFLICT", "The invoice has already been issued");
     if (invoice.order.status === "CANCELLED") throw new ZatcaError("NOT_READY", "A cancelled order is not invoiced");
 
+    // Such a draft has no delivery row and no line ids, so it is never signed.
+    if (!invoice.supplierKey && !invoice.zatcaDocuments.length) return { legacy: true as const, orderId: invoice.orderId };
+
     // Checked again now: the profile may have changed since payment.
     const profile = await tx.zatcaTaxProfile.findUnique({ where: { supplierKey } });
-    const supplierHold = supplierHoldReason(supplierKey, profile);
-    const holds = [...orderHoldReasons(invoice.order), ...(supplierHold ? [supplierHold] : [])];
+    let supplierHold = supplierHoldReason(supplierKey, profile);
+    if (supplierHold === SUPPLIED_BY_PLATFORM) {
+      const closed = await tx.taxInvoice.findFirst({
+        where: { orderId: invoice.orderId, supplierKey: PLATFORM_SUPPLIER_KEY, zatcaDocuments: { some: {} } },
+        select: { id: true },
+      });
+      if (closed) supplierHold = PLATFORM_CLOSED;
+    }
+    const holds = [
+      ...orderHoldReasons(invoice.order),
+      // The lines being signed are the ones saved on the draft.
+      ...itemHoldReasons((invoice.sellerSnapshot as { lines?: InvoiceSnapshotLine[] }).lines ?? []),
+      ...(supplierHold ? [supplierHold] : []),
+    ];
+    // Without a person, the platform signs in a seller's name only if the seller agreed to that.
+    if (actorId === null && supplierKey !== PLATFORM_SUPPLIER_KEY && !profile?.thirdPartyAcceptedAt) {
+      holds.push(ACCEPT_INVOICE);
+    }
     if (holds.length) {
       throw new ZatcaError("NOT_READY", holds.join("; "), [
         ...holds.map((message) => ({ field: "invoice", message })),
@@ -349,20 +384,52 @@ export async function issueInvoice(input: {
         holdReason: null,
       },
     });
-    return { documentId: document.id, orderId: invoice.orderId };
+    return { legacy: false as const, documentId: document.id, orderId: invoice.orderId };
   }, TX_OPTIONS);
 
+  if (made.legacy) return refuseLegacyDraft(input.taxInvoiceId, made.orderId);
   // A refund made before the invoice existed is credited as soon as it does.
-  await reconcileCreditNotes(orderId);
-  return { documentId };
+  await reconcileCreditNotes(made.orderId);
+  return { documentId: made.documentId };
 }
 
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
+/** Holds an old draft, groups its order again, and says so. */
+async function refuseLegacyDraft(taxInvoiceId: string, orderId: string): Promise<never> {
+  await db.taxInvoice.updateMany({ where: { id: taxInvoiceId, supplierKey: null }, data: { holdReason: LEGACY_DRAFT } });
+  let outcome = "it has been drafted again, so check it and issue it";
+  try {
+    await redraftOrder(orderId);
+  } catch (error) {
+    console.error(`[zatca] order ${orderId} was not redrafted:`, error);
+    outcome = "it could not be drafted again";
+  }
+  throw new ZatcaError("NOT_READY", `${LEGACY_DRAFT}; ${outcome}`);
+}
 
-/** After payment: issues the simplified invoices that need nothing from anyone. */
+/** When the order was first paid for, if a payment says. */
+async function firstPaidAt(orderId: string): Promise<Date | null> {
+  const payment = await db.payment.findFirst({
+    where: { orderId, paidAt: { not: null } },
+    orderBy: { paidAt: "asc" },
+    select: { paidAt: true },
+  });
+  return payment?.paidAt ?? null;
+}
+
+/**
+ * After payment: issues the simplified invoices that need nothing from anyone.
+ * A sale paid before its unit was activated is left for a person, so turning a
+ * unit on, or retrying later, never signs old orders by itself.
+ */
 export async function autoIssueForOrder(orderId: string): Promise<string[]> {
   const issued: string[] = [];
   try {
+    const legacy = await db.taxInvoice.findFirst({
+      where: { orderId, supplierKey: null, issuedAt: null, zatcaDocuments: { none: {} } },
+      select: { id: true },
+    });
+    if (legacy) await redraftOrder(orderId);
+    const paidAt = await firstPaidAt(orderId);
     const drafts = await db.taxInvoice.findMany({
       // An invoice with a document has been issued before; a person decides what happens next.
       where: { orderId, issuedAt: null, invoiceType: "SIMPLIFIED", zatcaDocuments: { none: {} } },
@@ -373,13 +440,22 @@ export async function autoIssueForOrder(orderId: string): Promise<string[]> {
       try {
         const profile = await db.zatcaTaxProfile.findUnique({ where: { supplierKey } });
         if (profile && !profile.autoIssueSimplified) continue;
+        const unit = await signingUnit(db, supplierKey);
+        if (unit && !(paidAt && unit.activatedAt && paidAt >= unit.activatedAt)) {
+          // Say so, without hiding another reason already on the draft.
+          await db.taxInvoice.updateMany({
+            where: { id: draft.id, issuedAt: null, OR: [{ holdReason: null }, { holdReason: noUnit().message }] },
+            data: { holdReason: PAID_BEFORE_UNIT },
+          });
+          continue;
+        }
         issued.push((await issueInvoice({ taxInvoiceId: draft.id, supplierKey, actorId: null })).documentId);
       } catch (error) {
         if (error instanceof ZatcaError && error.code === "CONFLICT") continue;
         if (!(error instanceof ZatcaError)) console.error(`[zatca] invoice ${draft.id} was not issued:`, error);
         await db.taxInvoice.updateMany({
           where: { id: draft.id, issuedAt: null },
-          data: { holdReason: errorMessage(error) },
+          data: { holdReason: error instanceof ZatcaError ? error.message : AUTO_FAILED },
         });
       }
     }
@@ -514,6 +590,12 @@ async function creditNote(
     amount = remaining;
   }
 
+  const supplierKey = supplierKeyOf(invoice);
+  if (input.actorId === null && supplierKey !== PLATFORM_SUPPLIER_KEY) {
+    const profile = await tx.zatcaTaxProfile.findUnique({ where: { supplierKey } });
+    if (!profile?.thirdPartyAcceptedAt) throw new ZatcaError("NOT_READY", ACCEPT_CREDIT);
+  }
+
   // The note stays with whoever issued the original, on the same unit and chain.
   const unit = await lockUnit(tx, original.unitId);
   const source = original.model as unknown as ZatcaDocumentModel;
@@ -570,11 +652,16 @@ export async function issueCreditNote(input: {
   if (!/^[A-Za-z0-9_.-]{1,100}$/.test(input.sourceId)) {
     throw new ZatcaError("INVALID", "The credit note needs a source id of letters, digits, dots and dashes");
   }
+  // The automatic notes use these; a manual one that took their shape would pre-empt them.
+  if (/^(correction|order)-/i.test(input.sourceId)) {
+    throw new ZatcaError("INVALID", "A source id may not start with \"correction-\" or \"order-\"");
+  }
+  const sourceId = `manual-${input.sourceId}`;
   const reason = requireReason(input.reason);
   const amount = creditAmount(input.amount);
   return db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
-    return { documentId: await creditNote(tx, invoice, { sourceId: input.sourceId, reason, amount, actorId: input.actorId }) };
+    return { documentId: await creditNote(tx, invoice, { sourceId, reason, amount, actorId: input.actorId }) };
   }, TX_OPTIONS);
 }
 
@@ -609,6 +696,7 @@ export async function reconcileCreditNotes(orderId: string): Promise<string[]> {
     type Invoice = (typeof order.taxInvoices)[number];
     type Credit = { invoice: Invoice; sourceId: string; reason: string; amount?: Halalas };
     const credits: Credit[] = [];
+    const unmatched: string[] = [];
     if (isCancelled(order.status)) {
       for (const invoice of order.taxInvoices) {
         credits.push({ invoice, sourceId: `order-${orderId}`, reason: "Order cancelled" });
@@ -625,7 +713,7 @@ export async function reconcileCreditNotes(orderId: string): Promise<string[]> {
             ? order.taxInvoices[0]
             : undefined;
         if (!invoice) {
-          if (order.taxInvoices.length) console.error(`[zatca] no invoice matches refund ${refund.id}; no credit note`);
+          unmatched.push(refund.id);
           continue;
         }
         credits.push({ invoice, sourceId: refund.id, reason: "Goods returned and refunded", amount: toHalalas(refund.amount) });
@@ -649,14 +737,30 @@ export async function reconcileCreditNotes(orderId: string): Promise<string[]> {
         console.error(`[zatca] credit note for invoice ${invoice.id} was not issued:`, error);
         await db.taxInvoice.updateMany({
           where: { id: invoice.id },
-          data: { holdReason: `${CREDIT_HOLD}: ${errorMessage(error)}` },
+          data: { holdReason: `${CREDIT_HOLD}: ${error instanceof ZatcaError ? error.message : CREDIT_FAILED}` },
         });
       }
     }
+    // Last, so that a note issued above does not clear it.
+    for (const refundId of unmatched) await holdUnmatchedRefund(orderId, refundId);
   } catch (error) {
     console.error(`[zatca] credit notes could not be reconciled for order ${orderId}:`, error);
   }
   return notes;
+}
+
+/** A refund no invoice can be picked for is shown on all of the order's invoices. */
+async function holdUnmatchedRefund(orderId: string, refundId: string) {
+  console.error(`[zatca] no invoice matches refund ${refundId}; no credit note`);
+  const text = `${CREDIT_HOLD}: refund ${refundId} could not be matched to an invoice; credit it by hand`;
+  const rows = await db.taxInvoice.findMany({ where: { orderId }, select: { id: true, holdReason: true } });
+  for (const row of rows) {
+    if (row.holdReason?.includes(text)) continue;
+    await db.taxInvoice.update({
+      where: { id: row.id },
+      data: { holdReason: [row.holdReason, text].filter(Boolean).join("; ") },
+    });
+  }
 }
 
 /**

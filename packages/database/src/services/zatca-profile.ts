@@ -8,6 +8,7 @@
 import { Prisma, type ZatcaTaxProfile } from "@prisma/client";
 import { db } from "../client";
 import { requireCurrentAdminActor } from "./checkout-invariants";
+import { redraftSellerOrders, supplierHoldReason } from "./zatca-invoices";
 
 /** The platform's own supplier key; every other key is a seller id. */
 export const PLATFORM_SUPPLIER_KEY = "PLATFORM";
@@ -49,11 +50,14 @@ type NullableText =
   | "bankDetails"
   | "footerNote"
   | "logoUrl";
-type Defaulted = "vatStatus" | "residency" | "countryCode" | "autoIssueSimplified" | "thirdPartyAcceptedAt";
+type Defaulted = "vatStatus" | "residency" | "countryCode" | "autoIssueSimplified";
 
 /** The editable columns. An omitted optional field is left as it is. */
 export type TaxProfileInput = Pick<ZatcaTaxProfile, RequiredText> &
-  Partial<Pick<ZatcaTaxProfile, NullableText | Defaulted>>;
+  Partial<Pick<ZatcaTaxProfile, NullableText | Defaulted>> & {
+    /** The seller lets the platform issue its invoices. The time is recorded here, not taken from the caller. */
+    thirdPartyAccepted?: boolean;
+  };
 
 const REQUIRED_TEXT: RequiredText[] = [
   "legalNameEn",
@@ -94,7 +98,7 @@ function columns(input: TaxProfileInput) {
   if (input.residency !== undefined) data.residency = input.residency;
   if (input.countryCode !== undefined) data.countryCode = input.countryCode.trim().toUpperCase();
   if (input.autoIssueSimplified !== undefined) data.autoIssueSimplified = input.autoIssueSimplified;
-  return data as Omit<TaxProfileInput, "thirdPartyAcceptedAt">;
+  return data as Omit<TaxProfileInput, "thirdPartyAccepted">;
 }
 
 const lockProfile = (tx: Pick<Prisma.TransactionClient, "$executeRaw">, supplierKey: string) =>
@@ -111,7 +115,7 @@ export async function saveTaxProfile(
 ): Promise<{ profile: ZatcaTaxProfile; issues: Issue[] }> {
   const data = columns(input);
   const sellerId = supplierKey === PLATFORM_SUPPLIER_KEY ? null : supplierKey;
-  const profile = await db.$transaction(async (tx) => {
+  const { profile, before } = await db.$transaction(async (tx) => {
     await lockProfile(tx, supplierKey);
     const existing = await tx.zatcaTaxProfile.findUnique({ where: { supplierKey } });
     // An admin checked these three; a change to any of them needs a new check.
@@ -121,11 +125,12 @@ export async function saveTaxProfile(
         (name) => data[name] !== undefined && data[name] !== existing[name],
       );
 
-    const accepted = input.thirdPartyAcceptedAt;
+    // The first acceptance and who gave it are kept until it is withdrawn.
+    const accepted = input.thirdPartyAccepted;
     const acceptance =
-      accepted === undefined || accepted?.getTime() === existing?.thirdPartyAcceptedAt?.getTime()
+      accepted === undefined || accepted === !!existing?.thirdPartyAcceptedAt
         ? {}
-        : { thirdPartyAcceptedAt: accepted, thirdPartyAcceptedById: accepted ? actorId : null };
+        : { thirdPartyAcceptedAt: accepted ? new Date() : null, thirdPartyAcceptedById: accepted ? actorId : null };
 
     const saved = await tx.zatcaTaxProfile.upsert({
       where: { supplierKey },
@@ -142,8 +147,12 @@ export async function saveTaxProfile(
         after: { supplierKey, vatStatus: saved.vatStatus, residency: saved.residency, verified: !!saved.verifiedAt },
       },
     });
-    return saved;
+    return { profile: saved, before: existing };
   });
+  // A different answer can move a held draft to another supplier.
+  if (sellerId && supplierHoldReason(supplierKey, before) !== supplierHoldReason(supplierKey, profile)) {
+    await redraftSellerOrders(sellerId);
+  }
   return { profile, issues: profileIssues(profile) };
 }
 
@@ -225,6 +234,7 @@ export async function verifyTaxProfile(supplierKey: string, adminId: string): Pr
       },
     });
   });
+  if (supplierKey !== PLATFORM_SUPPLIER_KEY) await redraftSellerOrders(supplierKey);
 }
 
 /**

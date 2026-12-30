@@ -38,7 +38,13 @@ designing who signs.
 - Issuing with the per-unit counter and hash chain, draft editing, credit notes
   for cancelled and refunded orders and correction of an issued invoice
   (services/zatca-issuance.ts). Simplified invoices are issued after payment,
-  and credit notes after a refund, without blocking either.
+  and credit notes after a refund, without blocking either. Nothing is signed
+  without a person in a seller's name until the seller accepts platform
+  invoicing, and an order paid before its unit was activated is left for a
+  person to issue.
+- `redraftOrder` groups an order again, only for drafts with no document. It runs
+  after a seller's VAT answer changes or is verified, and for drafts written
+  before supplier keys existed. Lines already on a platform draft stay there.
 - XML download routes, which serve only signed invoices that ZATCA accepted.
 
 Issuing needs a PRODUCTION unit. `ZATCA_ALLOW_TEST_ISSUING=1` also allows a
