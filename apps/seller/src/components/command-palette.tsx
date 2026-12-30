@@ -162,10 +162,11 @@ const ITEMS: Item[] = [
   },
   {
     group: "goTo",
-    labelKey: "nav.items.team",
+    labelKey: "shell.team",
     href: "/team",
     icon: Users,
-    permissions: ["team.manage"],
+    // Owner only: no staff permission is "*".
+    permissions: ["*"],
   },
   {
     group: "goTo",

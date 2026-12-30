@@ -31,6 +31,7 @@ import { hasDurableCustomerSession } from "@/lib/durable-session";
 import { bankTransferDeadline, db } from "@avenick/database";
 import { cn, formatCurrency, isRecordId } from "@avenick/utils";
 import { copyFrom, MoneyRow, Receipt } from "../../cart/_money-path";
+import { TaxInvoiceReferences } from "./tax-invoice-references";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { readableOrderScope } from "@/lib/order-access";
 
@@ -227,6 +228,10 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
     include: {
       items: true,
       statusHistory: { orderBy: { createdAt: "asc" } },
+      shipments: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, status: true, carrier: true, trackingNumber: true },
+      },
       company: { select: { paymentTerms: true } },
       taxInvoices: {
         where: { issuedAt: { not: null }, submissionStatus: { not: "REJECTED" } },
@@ -265,6 +270,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const shipping = Number(order.shippingAmount);
   const statusTone = STATUS_TONE[order.status] ?? "neutral";
   const isDelivered = order.status === "DELIVERED";
+  const canReturn = !["CANCELLED", "REFUNDED", "RETURNED"].includes(order.status) &&
+    order.items.some((item) => item.status === "DELIVERED");
   const currency = order.currency as never;
   const money = (value: number) => formatCurrency(value, currency, locale);
   const payment = paymentLabel(order);
@@ -437,6 +444,36 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               </ol>
             </Surface>
 
+            {/* One shipment per seller, as recorded by that seller. */}
+            {order.shipments?.length ? (
+              <Surface rung={2} className="p-5">
+                <h2 className="u-h3 text-ink-1">{c("orders.shipment.title", "Shipments")}</h2>
+                <ul className="mt-3 space-y-3">
+                  {order.shipments.map((shipment) => (
+                    <li key={shipment.id} className="flex flex-wrap items-start justify-between gap-3">
+                      <dl className="u-ui grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                        <dt className="text-ink-3">{c("orders.shipment.carrier", "Carrier")}</dt>
+                        <dd className="text-ink-1">
+                          {shipment.carrier ?? c("orders.shipment.notProvided", "Not provided")}
+                        </dd>
+                        <dt className="text-ink-3">{c("orders.shipment.tracking", "Tracking number")}</dt>
+                        <dd className="text-ink-1">
+                          {shipment.trackingNumber ? (
+                            <span className="u-mono break-all" dir="ltr">{shipment.trackingNumber}</span>
+                          ) : (
+                            c("orders.shipment.notProvided", "Not provided")
+                          )}
+                        </dd>
+                      </dl>
+                      <StatusPill tone="neutral">
+                        {c(`orders.shipment.status.${shipment.status}`, shipment.status.replace(/_/g, " "))}
+                      </StatusPill>
+                    </li>
+                  ))}
+                </ul>
+              </Surface>
+            ) : null}
+
             {/* Real activity timeline (status history) */}
             {order.statusHistory.length > 0 && (
               <Surface rung={2} className="p-5">
@@ -608,45 +645,9 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </Surface>
 
             {/* Actions */}
-            {order.taxInvoices.some((invoice) => invoice.invoiceNo) && (
-              <Surface rung={2} className="p-5">
-                <h2 className="u-h3 text-ink-1">
-                  {locale === "ar" ? "الفواتير الضريبية" : "Tax invoices"}
-                </h2>
-                <ul className="mt-3 space-y-2">
-                  {order.taxInvoices.filter((invoice) => invoice.invoiceNo).map((invoice) => (
-                    <li key={invoice.id} className="u-ui text-ink-1">
-                      <a
-                        href={`/api/invoices/${invoice.id}/xml`}
-                        className="u-focus u-mono break-all rounded-nested font-medium text-primary-ink hover:underline"
-                        aria-label={`${locale === "ar" ? "تنزيل ملف XML للفاتورة" : "Download XML for invoice"} ${invoice.invoiceNo}`}
-                        dir="ltr"
-                      >
-                        {invoice.invoiceNo}
-                      </a>
-                      {invoice.creditNotes.length > 0 && (
-                        <ul className="mt-1 space-y-1 ps-4">
-                          {invoice.creditNotes.map((note) => (
-                            <li key={note.id} className="u-meta text-ink-2">
-                              {locale === "ar" ? "إشعار دائن" : "Credit note"}{" "}
-                              <a
-                                href={`/api/credit-notes/${note.id}/xml`}
-                                className="u-focus u-mono break-all rounded-nested text-primary-ink hover:underline"
-                                dir="ltr"
-                              >
-                                {note.creditNoteNo}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </Surface>
-            )}
+            <TaxInvoiceReferences locale={locale} invoices={order.taxInvoices} />
             <div className="flex flex-col gap-3">
-              {isDelivered && (
+              {canReturn && (
                 <Button asChild variant="secondary">
                   <Link href={returnHref}>
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />{" "}

@@ -18,7 +18,7 @@ run("customer return line quantity accounting", () => {
     const item = order.items[0]!;
     const [first] = await request(order.id, item.id, 1);
     await setReturnStatus({ returnId: first!.id, actorId: f.owner.id, status: "APPROVED" });
-    await setReturnStatus({ returnId: first!.id, actorId: f.owner.id, status: "REFUNDED", refundReference: `local-${first!.id}` });
+    await setReturnStatus({ returnId: first!.id, actorId: f.admin.id, status: "REFUNDED", refundReference: `local-${first!.id}` });
     expect((await db.refund.findUniqueOrThrow({ where: { returnRequestId: first!.id } })).amount.toNumber()).toBe(105);
     const second = await request(order.id, item.id, 4);
     expect(second).toHaveLength(1);
@@ -113,7 +113,7 @@ run("customer return line quantity accounting", () => {
       for (let unit = 0; unit < 3; unit += 1) {
         const [ret] = await request(order.id, item.id, 1);
         await setReturnStatus({ returnId: ret!.id, actorId: f.owner.id, status: "APPROVED" });
-        await setReturnStatus({ returnId: ret!.id, actorId: f.owner.id, status: "REFUNDED", refundReference: `local-${ret!.id}` });
+        await setReturnStatus({ returnId: ret!.id, actorId: admin.id, status: "REFUNDED", refundReference: `local-${ret!.id}` });
       }
 
       const refunded = await db.refund.aggregate({ where: { orderId: order.id }, _sum: { amount: true, vatAmount: true, netAmount: true } });

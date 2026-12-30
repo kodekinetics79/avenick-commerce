@@ -1,3 +1,4 @@
+import { TRADING_SELLER_SELECT, isSellerTrading } from "./seller-visibility";
 import { AuditAction, Prisma, type Currency, type UserRole } from "@prisma/client";
 import { db } from "../index";
 import { secureCreateOrder } from "./secure-checkout";
@@ -87,7 +88,7 @@ async function pricePOLines(
     where: { id: { in: [...new Set(inputs.map((item) => item.productId))] }, deletedAt: null },
     include: {
       prices: true,
-      seller: { select: { id: true, status: true, deletedAt: true } },
+      seller: { select: { id: true, ...TRADING_SELLER_SELECT } },
       variants: {
         select: {
           id: true,
@@ -109,7 +110,7 @@ async function pricePOLines(
       throw new Error(`Product ${input.productId} is not available for B2B purchasing`);
     }
     assertMinimumOrderQuantity(product.nameEn, input.quantity, product.moq);
-    if (product.seller.status !== "ACTIVE" || product.seller.deletedAt) {
+    if (!isSellerTrading(product.seller)) {
       throw new Error(`Seller for "${product.nameEn}" is unavailable`);
     }
     assertRequiredVariantSelection(product.nameEn, product.variants, input.variantId);

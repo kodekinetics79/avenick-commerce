@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@avenick/database";
+import { db, releaseUnacceptedInvite } from "@avenick/database";
 import bcrypt from "bcryptjs";
 import { RegisterBusinessSchema, TERMS_VERSION } from "@avenick/types";
 // Subpath, not the barrel: the table is 550 lines and this route is the only
@@ -213,22 +213,13 @@ export async function POST(req: NextRequest) {
       where: { email: normalisedEmail },
       select: { id: true },
     });
-    if (existingUser) {
-      log.info("register.business: address already registered", {
-        path: "/api/auth/register/business",
-      });
-      await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
-      return NextResponse.json({
-        success: true,
-        message: "Business account created",
-        data: { companyStatus: "PENDING_VERIFICATION" },
-      });
-    }
-
     // User + company + membership must be created atomically — otherwise a
     // failure on company creation (e.g. duplicate VAT number) would leave an
     // orphaned user and make retries fail with "Email already registered".
     const company = await db.$transaction(async (tx) => {
+      // An invitation nobody accepted does not hold the address.
+      if (existingUser && !(await releaseUnacceptedInvite(tx, normalisedEmail))) return null;
+
       const user = await tx.user.create({
         data: {
           email: normalisedEmail,
@@ -272,6 +263,18 @@ export async function POST(req: NextRequest) {
         select: { status: true },
       });
     });
+
+    if (!company) {
+      log.info("register.business: address already registered", {
+        path: "/api/auth/register/business",
+      });
+      await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
+      return NextResponse.json({
+        success: true,
+        message: "Business account created",
+        data: { companyStatus: "PENDING_VERIFICATION" },
+      });
+    }
 
     // Report the status the row actually has rather than restating the literal
     // above: the caller uses it to tell the applicant what happens next, and a

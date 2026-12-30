@@ -2,100 +2,80 @@
 
 import { revalidatePath } from "next/cache";
 import { getLocale, getTranslations } from "next-intl/server";
-import { z } from "zod";
-import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
-import {
-  inviteSellerStaff,
-  removeSellerStaff,
-  restoreSellerStaff,
-  revokeSellerStaffInvitation,
-  SellerStaffError,
-  updateSellerStaffPermissions,
-} from "@avenick/database";
+import { RATE_LIMITS, checkRateLimit } from "@avenick/auth/rate-limit";
+import { SellerStaffError, inviteSellerStaff, removeSellerStaff } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { requireSellerSession } from "@/lib/auth";
-import { sendStaffInvitationEmail } from "@/lib/staff-invitation-email";
+import { resolveStaffInvitationConfiguration, sendStaffInvitation } from "@/lib/staff-invitation";
 
-export type TeamActionResult = { ok: true } | { ok: false; error: string };
-export type InviteActionResult =
-  | { ok: true; token: string; email: string; emailed: boolean }
-  | { ok: false; error: string };
+export type StaffActionState = { ok?: boolean; message?: string; error?: string };
 
-const Id = z.string().min(1).max(64);
-const Permissions = z.array(z.string().max(40)).min(1).max(40);
-const Invite = z.object({
-  email: z.string().trim().max(254).email(),
-  title: z.string().trim().max(80),
-  permissions: Permissions,
-});
-
-/**
- * Team management belongs to the owner. The page hides it from staff; this is
- * the check for a request posted without the page, and the service repeats it
- * inside its own transaction.
- */
-async function withOwner<T>(
-  run: (scope: { sellerId: string; actorId: string }) => Promise<T>,
-): Promise<T | { ok: false; error: string }> {
-  const { seller, userId } = await requireSellerSession();
-  const t = await getTranslations("sellerTeam");
-  if (userId !== seller.userId) return { ok: false, error: t("errors.NOT_OWNER") };
-  try {
-    return await run({ sellerId: seller.id, actorId: userId });
-  } catch (error) {
-    if (error instanceof SellerStaffError) return { ok: false, error: t(`errors.${error.code}`) };
-    if (error instanceof z.ZodError) return { ok: false, error: t("errors.INVALID_INPUT") };
-    log.error("seller team change failed", error, { scope: "team.actions", sellerId: seller.id });
-    return { ok: false, error: t("errors.failed") };
-  }
+/** The seller always comes from the session, never from the form. */
+async function ownerContext() {
+  const context = await requireSellerSession();
+  return context.userRole === "SELLER_OWNER" ? context : null;
 }
 
-export async function inviteStaffAction(formData: FormData): Promise<InviteActionResult> {
-  return withOwner(async (scope) => {
-    const input = Invite.parse({
-      email: String(formData.get("email") ?? ""),
-      title: String(formData.get("title") ?? ""),
+const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
+
+export async function inviteStaffAction(_previous: StaffActionState, formData: FormData): Promise<StaffActionState> {
+  const context = await ownerContext();
+  const t = await getTranslations("sellerRelations");
+  if (!context) return { error: t("team.errors.NOT_AUTHORIZED") };
+  // Checked first, so an unconfigured deployment does not leave behind an
+  // account nobody can ever open.
+  const configuration = resolveStaffInvitationConfiguration();
+  if (!configuration) return { error: t("team.errors.emailUnavailable") };
+  const limit = await checkRateLimit(RATE_LIMITS.sellerStaffInvite, context.seller.id);
+  if (!limit.ok) return { error: t("team.errors.rateLimited") };
+
+  let invitation;
+  try {
+    invitation = await inviteSellerStaff({
+      sellerId: context.seller.id,
+      actorId: context.userId,
+      email: field(formData, "email"),
+      firstName: field(formData, "firstName"),
+      lastName: field(formData, "lastName"),
+      title: field(formData, "title"),
       permissions: formData.getAll("permissions").map(String),
     });
-    if (!(await checkRateLimit(RATE_LIMITS.sellerStaffInvite, scope.actorId)).ok) {
-      const t = await getTranslations("sellerTeam");
-      return { ok: false as const, error: t("errors.rateLimited") };
-    }
-    const issued = await inviteSellerStaff({ ...scope, ...input });
-    const locale = (await getLocale()) === "ar" ? "ar" : "en";
-    const emailed = await sendStaffInvitationEmail({
-      to: issued.email,
-      token: issued.token,
-      storeName: (locale === "ar" && issued.sellerNameAr) || issued.sellerNameEn,
+  } catch (error) {
+    if (error instanceof SellerStaffError) return { error: t(`team.errors.${error.code}`) };
+    log.error("seller staff invite failed", error, { path: "/team" });
+    return { error: t("team.errors.failed") };
+  }
+  revalidatePath("/team");
+  if (!invitation.needsInvitation) return { ok: true, message: t("team.restored") };
+
+  const locale = (await getLocale()) === "ar" ? "ar" : "en";
+  try {
+    await sendStaffInvitation({
+      configuration,
+      userId: invitation.userId,
+      to: invitation.email,
+      firstName: invitation.firstName,
+      businessName: (locale === "ar" ? invitation.sellerNameAr : null) || invitation.sellerNameEn,
       locale,
     });
-    revalidatePath("/team");
-    return { ok: true as const, token: issued.token, email: issued.email, emailed };
-  });
+  } catch (error) {
+    log.error("seller staff invitation not sent", error, { path: "/team", userId: invitation.userId });
+    return { error: t("team.errors.notSent") };
+  }
+  return { ok: true, message: t("team.invited", { email: invitation.email }) };
 }
 
-async function change(run: (scope: { sellerId: string; actorId: string }) => Promise<unknown>): Promise<TeamActionResult> {
-  return withOwner(async (scope) => {
-    await run(scope);
-    revalidatePath("/team");
-    return { ok: true as const };
-  });
-}
-
-export async function revokeInvitationAction(invitationId: string): Promise<TeamActionResult> {
-  return change((scope) => revokeSellerStaffInvitation({ ...scope, invitationId: Id.parse(invitationId) }));
-}
-
-export async function updateStaffPermissionsAction(membershipId: string, permissions: string[]): Promise<TeamActionResult> {
-  return change((scope) =>
-    updateSellerStaffPermissions({ ...scope, membershipId: Id.parse(membershipId), permissions: Permissions.parse(permissions) }),
-  );
-}
-
-export async function removeStaffAction(membershipId: string): Promise<TeamActionResult> {
-  return change((scope) => removeSellerStaff({ ...scope, membershipId: Id.parse(membershipId) }));
-}
-
-export async function restoreStaffAction(membershipId: string): Promise<TeamActionResult> {
-  return change((scope) => restoreSellerStaff({ ...scope, membershipId: Id.parse(membershipId) }));
+export async function removeStaffAction(_previous: StaffActionState, formData: FormData): Promise<StaffActionState> {
+  const context = await ownerContext();
+  const t = await getTranslations("sellerRelations");
+  if (!context) return { error: t("team.errors.NOT_AUTHORIZED") };
+  try {
+    await removeSellerStaff({ sellerId: context.seller.id, actorId: context.userId, membershipId: field(formData, "membershipId") });
+  } catch (error) {
+    if (error instanceof SellerStaffError) return { error: t(`team.errors.${error.code}`) };
+    log.error("seller staff removal failed", error, { path: "/team" });
+    return { error: t("team.errors.failed") };
+  }
+  revalidatePath("/team");
+  return { ok: true, message: t("team.removed") };
 }

@@ -11,8 +11,8 @@ vi.mock("@avenick/auth/rate-limit", async (original) => ({
 }));
 import { POST } from "../route";
 const buyers: string[] = [];
-const tag = `rfq-post-supplier-${crypto.randomUUID()}`;
-let supplier: { userId: string; sellerId: string; categoryId: string; productId: string };
+let supplierId = "";
+// A line with a product, so the request has a supplier; one with none is refused.
 // No inviteSellerIds: the server invites the product's seller, and a retry must still replay.
 const body = { currency: "AED", items: [{ productId: "", quantity: 2 }] };
 const post = (data: unknown = body) => POST(new NextRequest("https://customer.test/api/v1/rfqs", {
@@ -23,29 +23,20 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     for (let i = 0; i < 2; i++) buyers.push((await db.user.create({ data: {
       email: `rfq-post-${crypto.randomUUID()}@example.test`, firstName: "Retry", lastName: "Buyer", role: "CONSUMER", status: "ACTIVE",
     } })).id);
+    const stamp = crypto.randomUUID();
+    const owner = await db.user.create({ data: { email: `rfq-post-owner-${stamp}@example.test`, firstName: "Retry", lastName: "Seller", role: "SELLER_OWNER", status: "ACTIVE" } });
+    const seller = await db.sellerProfile.create({ data: { userId: owner.id, businessNameEn: stamp, crNumber: stamp, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
+    supplierId = seller.id;
+    const category = await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: stamp, isActive: true } });
+    body.items[0]!.productId = (await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: stamp, slug: stamp, nameEn: "Cement", nameAr: "أسمنت", status: "ACTIVE", isPubliclyDiscoverable: true, isB2BEnabled: true } })).id;
     session.auth.mockResolvedValue({ user: { id: buyers[0] }, authAt: Math.floor(Date.now() / 1000) });
-    const userId = (await db.user.create({ data: { email: `${tag}@example.test`, firstName: "Retry", lastName: "Seller", role: "SELLER_OWNER", status: "ACTIVE" } })).id;
-    const sellerId = (await db.sellerProfile.create({ data: { userId, businessNameEn: tag, crNumber: tag, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } })).id;
-    const categoryId = (await db.category.create({ data: { nameEn: tag, nameAr: tag, slug: tag } })).id;
-    const productId = (await db.product.create({ data: { sellerId, categoryId, sku: tag, slug: tag, nameEn: "Cement", nameAr: tag, status: "ACTIVE", isB2BEnabled: true, isPubliclyDiscoverable: true } })).id;
-    supplier = { userId, sellerId, categoryId, productId };
-    body.items[0]!.productId = productId;
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await db.$transaction(async (tx) => {
-      // Personal invitations are immutable records; this suite only runs on a disposable database.
-      await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
-      await tx.notification.deleteMany({ where: { userId: supplier.userId } });
-      await tx.auditLog.deleteMany({ where: { actorId: { in: buyers } } });
-      await tx.rFQSupplierInvitation.deleteMany({ where: { sellerId: supplier.sellerId } });
-      await tx.rFQItem.deleteMany({ where: { rfq: { buyerId: { in: buyers } } } });
-      await tx.rFQRequest.deleteMany({ where: { buyerId: { in: buyers } } });
-      await tx.product.delete({ where: { id: supplier.productId } });
-      await tx.category.delete({ where: { id: supplier.categoryId } });
-      await tx.sellerProfile.delete({ where: { id: supplier.sellerId } });
-      await tx.user.deleteMany({ where: { id: { in: [...buyers, supplier.userId] } } });
-    });
+    await db.auditLog.deleteMany({ where: { actorId: { in: buyers } } });
+    await db.rFQSupplierInvitation.deleteMany({ where: { rfq: { buyerId: { in: buyers } } } });
+    await db.rFQRequest.deleteMany({ where: { buyerId: { in: buyers } } });
+    await db.user.deleteMany({ where: { id: { in: buyers } } });
   });
   it("concurrent identical POSTs return one personal RFQ and changed intent is 409", async () => {
     const responses = await Promise.all([post(), post()]);
@@ -56,7 +47,7 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     const stored = await db.rFQRequest.findUniqueOrThrow({ where: { id: results[0].data.id } });
     expect(stored).toMatchObject({ companyId: null, isPersonal: true, creationKey: null, buyerCreationKey: "shared-retry" });
     expect(await db.rFQSupplierInvitation.findMany({ where: { rfqId: stored.id }, select: { sellerId: true } }))
-      .toEqual([{ sellerId: supplier.sellerId }]);
+      .toEqual([{ sellerId: supplierId }]);
     for (const change of [{ notes: "different" }, { inviteSellerIds: ["unavailable-seller"] }, { items: [{ productId: "unavailable-product", quantity: 2 }] }]) {
       const response = await post({ ...body, ...change });
       expect(response.status).toBe(409);
@@ -76,5 +67,15 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     expect((await POST(request())).status).toBe(200);
     expect((await POST(request("x".repeat(129)))).status).toBe(400);
   });
-
+  it("refuses a free-text request no supplier would receive, and writes no row", async () => {
+    session.auth.mockResolvedValue({ user: { id: buyers[0] }, authAt: Math.floor(Date.now() / 1000) });
+    const before = await db.rFQRequest.count({ where: { buyerId: buyers[0] } });
+    const response = await POST(new NextRequest("https://customer.test/api/v1/rfqs", { method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "free-text-only" },
+      body: JSON.stringify({ currency: "AED", items: [{ nameEn: "Custom steel bracket", quantity: 5 }] }),
+    }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.message).toMatch(/^No supplier can receive this request/);
+    expect(await db.rFQRequest.count({ where: { buyerId: buyers[0] } })).toBe(before);
+  });
 });

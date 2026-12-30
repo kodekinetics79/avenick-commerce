@@ -228,6 +228,17 @@ export function PayoutAccountForm({ configured }: PayoutAccountFormProps) {
           hint={t("settings.payout.accountHolderHint")}
         />
       </div>
+      <div className="max-w-sm">
+        <Input
+          name="currentPassword"
+          type="password"
+          label={t("settings.payout.currentPassword")}
+          hint={t("settings.payout.currentPasswordHint")}
+          required
+          maxLength={200}
+          autoComplete="current-password"
+        />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <StatusLine
           state={state}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { AlertCircle, Building2, ShieldCheck } from "lucide-react";
+import { portalUrl } from "@avenick/utils/portal-config";
 import { log } from "@avenick/observability";
 import { Surface } from "@avenick/ui";
 import { AuthNotice, AuthShell } from "../auth-shell";
@@ -61,6 +62,7 @@ export default async function AcceptInvitePage(props: {
   const raw = searchParams?.[INVITE_TOKEN_PARAM];
   const token = typeof raw === "string" && raw.length > 0 ? raw : null;
   const preview = await previewInvite(token, locale);
+  const supplierSeat = preview.ok && preview.role === "SELLER_STAFF";
 
   if (!preview.ok && preview.reason === "no-secret") {
     // An operator fault, not a statement about any account: without AUTH_SECRET
@@ -75,7 +77,11 @@ export default async function AcceptInvitePage(props: {
       locale={locale}
       eyebrow={t.eyebrow}
       title={t.title}
-      subtitle={preview.ok ? t.subtitle(preview.companyName) : t.subtitleUnusable}
+      subtitle={
+        preview.ok
+          ? (supplierSeat ? t.subtitleSeller : t.subtitle)(preview.companyName)
+          : t.subtitleUnusable
+      }
       note={preview.ok ? t.note(expiryLabel(locale, preview.expiresAt)) : undefined}
       footer={
         <p className="u-meta text-ink-3">
@@ -103,7 +109,15 @@ export default async function AcceptInvitePage(props: {
       {preview.ok && token && (
         <div className="space-y-6">
           <Joining locale={locale} companyName={preview.companyName} role={preview.role} />
-          <AcceptForm locale={locale} token={token} companyName={preview.companyName} />
+          <AcceptForm
+            locale={locale}
+            token={token}
+            companyName={preview.companyName}
+            // Signed in, a company member belongs in the buyer workspace and a
+            // supplier's staff in the seller portal. Null hides the button when
+            // this deployment does not know where the seller portal lives.
+            signInHref={supplierSeat ? portalUrl("seller", "/login") : "/login?callbackUrl=%2Fb2b"}
+          />
         </div>
       )}
     </AuthShell>
@@ -130,6 +144,7 @@ function Joining({
   role: string;
 }) {
   const t = identityCopy(locale).invite;
+  const supplierSeat = role === "SELLER_STAFF";
   const roleLabel = t.roleLabels[role] ?? t.roleUnknown;
   const roleDescription = t.roleDescriptions[role];
 
@@ -140,7 +155,7 @@ function Joining({
         <div className="flex items-start gap-2.5">
           <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
           <div className="min-w-0">
-            <dt className="u-micro text-ink-3">{t.companyLabel}</dt>
+            <dt className="u-micro text-ink-3">{supplierSeat ? t.supplierLabel : t.companyLabel}</dt>
             {/* break-words: a filed company name is not a design constraint and
                 must not push the card sideways at 390px. */}
             <dd className="u-ui mt-0.5 break-words font-medium text-ink-1">{companyName}</dd>
@@ -155,7 +170,7 @@ function Joining({
           </div>
         </div>
       </dl>
-      <p className="u-meta mt-3 border-t border-hairline pt-3 text-ink-3">{t.roleSetByAdmin}</p>
+      <p className="u-meta mt-3 border-t border-hairline pt-3 text-ink-3">{supplierSeat ? t.roleSetByOwner : t.roleSetByAdmin}</p>
     </Surface>
   );
 }

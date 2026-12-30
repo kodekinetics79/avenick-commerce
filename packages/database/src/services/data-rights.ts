@@ -74,7 +74,6 @@ export interface UserDataExport {
   companyJoinRequest: unknown;
   sellerProfile: unknown;
   sellerMemberships: unknown[];
-  sellerInvitations: unknown[];
   adminProfile: unknown;
   addresses: unknown[];
   cart: unknown;
@@ -248,16 +247,6 @@ export async function exportUserData(subjectId: string, actorId: string): Promis
     }),
   ]);
 
-  // A team invitation is keyed by the address it was sent to, not by a user id.
-  // Never the token hash, and not the id of the owner who sent it.
-  const sellerInvitations = await db.sellerInvitation.findMany({
-    where: { email: user.email.toLowerCase() },
-    select: {
-      sellerId: true, seller: { select: { businessNameEn: true } }, email: true, title: true, permissions: true,
-      createdAt: true, expiresAt: true, acceptedAt: true, revokedAt: true,
-    },
-  });
-
   const orderIds = orders.map((order) => order.id);
   // A buyer can message a seller about an order a colleague placed. Their own
   // words belong in the export while they can still see that company's records.
@@ -316,7 +305,6 @@ export async function exportUserData(subjectId: string, actorId: string): Promis
     companyJoinRequest,
     sellerProfile,
     sellerMemberships,
-    sellerInvitations,
     adminProfile,
     addresses,
     cart,
@@ -408,8 +396,6 @@ export async function eraseUserData(
     }
     deletedCounts.joinRequests = (await tx.companyJoinRequest.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.sellerMemberships = (await tx.sellerMembership.deleteMany({ where: { userId: subjectId } })).count;
-    // Keyed by address, so it must run before the email is replaced.
-    deletedCounts.sellerInvitations = (await tx.sellerInvitation.deleteMany({ where: { email: user.email.toLowerCase() } })).count;
     deletedCounts.customerActivities = (await tx.customerActivity.deleteMany({ where: { buyerId: subjectId } })).count;
     // Keyed by number, not user, so it must run before the phone is cleared.
     if (user.phone) deletedCounts.otpChallenges = (await tx.otpChallenge.deleteMany({ where: { phone: user.phone } })).count;
@@ -422,8 +408,6 @@ export async function eraseUserData(
     const store = await tx.sellerProfile.findUnique({ where: { userId: subjectId }, select: { id: true } });
     if (store) {
       await lockSellerCommercialRows(tx, [store.id]);
-      // Nobody is left to answer for a new team member.
-      deletedCounts.storeInvitations = (await tx.sellerInvitation.deleteMany({ where: { sellerId: store.id, acceptedAt: null } })).count;
       const closed = await tx.sellerProfile.updateMany({ where: { id: store.id, status: "ACTIVE" }, data: { status: "SUSPENDED" } });
       if (closed.count) {
         await tx.auditLog.create({

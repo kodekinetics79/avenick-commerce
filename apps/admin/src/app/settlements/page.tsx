@@ -2,7 +2,7 @@ import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getSettlementBoard, Prisma, PayoutStatus, type Currency } from "@avenick/database";
-import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
+import { formatCalendarDate, formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { generatePayoutsForPeriod, markPayoutPaid, startPayoutProcessing } from "./actions";
 import {
   Receipt,
@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader,
   CellGrid,
@@ -49,9 +49,15 @@ const STATUS_META: Record<PayoutStatus, { tone: PillTone; icon: typeof CheckCirc
 
 const ZERO = new Prisma.Decimal(0);
 
+/** Lines less the refund receivable netted out; never below zero once later refunds drain a payout. */
+const linesAgree = (p: { amount: Prisma.Decimal; receivableDeducted: Prisma.Decimal; lineTotals: { net: Prisma.Decimal } }) => {
+  const expected = p.lineTotals.net.minus(p.receivableDeducted);
+  return expected.lte(ZERO) ? p.amount.isZero() : expected.equals(p.amount);
+};
+
 /** Money crosses to a string here and nowhere earlier; currency is never blended. */
-const money = (amount: Prisma.Decimal, currency: Currency) =>
-  formatCurrency(Number(amount), currency as SupportedCurrency);
+const money = (amount: Prisma.Decimal, currency: Currency, locale: "en" | "ar" = "en") =>
+  formatCurrency(Number(amount), currency as SupportedCurrency, locale);
 
 /** UTC calendar day, matching how actions.ts interprets a submitted period. */
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -82,6 +88,7 @@ export default async function SettlementsPage(props: PageProps) {
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.settlements");
+  const locale = (await getLocale()) === "ar" ? "ar" : "en";
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const limit = 25;
@@ -156,7 +163,11 @@ export default async function SettlementsPage(props: PageProps) {
         />
 
         {searchParams.payoutError && (
-          <Surface role="alert" tone="danger" className="p-4">{searchParams.payoutError.slice(0, 500)}</Surface>
+          <Surface role="alert" tone="danger" className="p-4">
+            {searchParams.payoutError === "NOTHING_LEFT_TO_PAY" ? t("nothingLeftToPay")
+              : searchParams.payoutError === "DEBT_TAKES_PAYOUT" ? t("debtTakesPayout")
+              : searchParams.payoutError.slice(0, 500)}
+          </Surface>
         )}
         {ran && (
           // The outcome of one run. A refusal is the loudest thing on the page,
@@ -174,7 +185,7 @@ export default async function SettlementsPage(props: PageProps) {
               })}
               {" · "}
               {t("run.claimed", { value: String(counter(searchParams.claimed)) })}
-              {unpayable > 0 ? ` · ${t("run.unpayable", { value: String(unpayable) })}` : ""}
+              {unpayable > 0 ? ` · ${t("run.unpayable", { count: unpayable, value: String(unpayable) })}` : ""}
               {heldSellers > 0 ? ` · ${t("run.heldSellers", { value: String(heldSellers) })}` : ""}
               {heldAccruals > 0
                 ? ` · ${t("run.heldAccruals", { count: heldAccruals, value: String(heldAccruals) })}`
@@ -377,7 +388,7 @@ export default async function SettlementsPage(props: PageProps) {
             // variant of its own the wash is REPLACED the moment the pointer
             // lands on the row — i.e. exactly when the operator is reading it.
             // The hover state is a deeper wash of the same hue, never a neutral.
-            className: p.lineTotals.net.sub(p.deducted).equals(p.amount)
+            className: linesAgree(p)
               ? undefined
               : "bg-danger-soft hover:bg-danger/10",
           })}
@@ -473,16 +484,6 @@ export default async function SettlementsPage(props: PageProps) {
                             {money(lineNet, p.currency)}
                           </td>
                         </tr>
-                        {p.deductions.map((deduction) => (
-                          <tr key={deduction.id}>
-                            <td colSpan={3} className="py-1 text-meta text-ink-2">
-                              {t("lines.deduction", { order: deduction.orderNumber })}
-                            </td>
-                            <td className="fig py-1 text-end text-meta text-danger-ink">
-                              −{money(deduction.amount, p.currency)}
-                            </td>
-                          </tr>
-                        ))}
                       </tbody>
                     </table>
                     {p._count.items > p.items.length && (
@@ -507,15 +508,16 @@ export default async function SettlementsPage(props: PageProps) {
                 return (
                   <div className="flex flex-col items-end gap-1 py-1">
                     <Num value={money(p.amount, p.currency)} className="whitespace-nowrap" />
-                    {p.deducted.gt(0) && (
+                    {!p.receivableDeducted.isZero() && (
                       <span className="u-meta whitespace-nowrap text-ink-3">
-                        {t("deducted", { amount: money(p.deducted, p.currency) })}
+                        {t("receivableDeducted", { amount: money(p.receivableDeducted, p.currency, locale) })}
                       </span>
                     )}
                     {/* Refund netting decrements the payout and its lines
-                        together, so these agree unless something wrote one
-                        without the other. Say so rather than pick one. */}
-                    {!lineNet.sub(p.deducted).equals(p.amount) && (
+                        together, so beyond a deducted receivable these agree
+                        unless something wrote one without the other. Say so
+                        rather than pick one. */}
+                    {!linesAgree(p) && (
                       <span className="u-meta inline-flex items-center gap-1 whitespace-nowrap font-medium text-danger-ink">
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                         {t("lineMismatch", { amount: money(lineNet, p.currency) })}
@@ -571,27 +573,78 @@ export default async function SettlementsPage(props: PageProps) {
               render: (p) => {
                 if (p.status === "PAID")
                   return <span className="u-meta text-ink-3">{t("record.settled")}</span>;
+                // Refunds and refund debts can use a payout up; there is no transfer to start or record.
+                if (p.amount.lte(ZERO))
+                  return <span className="u-meta inline-block max-w-[24rem] text-ink-2">{t("record.nothingToSend")}</span>;
+                // The account is never on this board; the link leads to the audited reveal.
+                const payoutAccount = (
+                  <div className="flex max-w-[24rem] flex-col gap-1">
+                    {p.bankDetailsChangedAt && (
+                      <p className={`u-meta ${p.bankDetailsChangedRecently || p.bankDetailsChangedSinceTransferStarted ? "font-medium text-warning-ink" : "text-ink-3"}`}>
+                        {t(p.bankDetailsChangedSinceTransferStarted ? "record.bankChangedSinceTransfer" : "record.bankChanged", {
+                          date: formatCalendarDate(p.bankDetailsChangedAt, locale),
+                        })}
+                      </p>
+                    )}
+                    <Link href={`/sellers/${p.seller.id}#bank-details`} className="u-focus u-meta self-start text-ink-2 underline">
+                      {t("record.viewBankDetails")}
+                    </Link>
+                  </div>
+                );
+                // Starting a waiting transfer nets the seller's refund debt, so an admin
+                // who sends the amount first would send too much.
+                const takesAll = p.amount.lte(p.debtAtStart);
+                const debtNote = (p.status === "PENDING" || p.status === "FAILED") && !p.debtAtStart.isZero() && (
+                  <p className="u-meta max-w-[24rem] font-medium text-warning-ink">
+                    {t(
+                      p.debtShared
+                        ? takesAll ? "record.debtSharedTakesAll" : "record.debtSharedAtStart"
+                        : takesAll ? "record.debtTakesAll" : "record.debtAtStart",
+                      {
+                        debt: money(p.debtAtStart, p.currency, locale),
+                        amount: money(p.amount.minus(p.debtAtStart), p.currency, locale),
+                      },
+                    )}
+                  </p>
+                );
+                // Even with no debt yet, a refund can land before the click. The debt note already says so.
+                const startNote = debtNote || <p className="u-meta max-w-[24rem] text-ink-2">{t("record.startFirst")}</p>;
                 if (p.status === "FAILED") {
                   if (!p.beneficiaryReady) {
                     return (
-                      <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        {t("record.beneficiaryMissing")}
-                      </span>
+                      <div className="flex flex-col gap-2 py-1">
+                        {debtNote}
+                        <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          {t("record.beneficiaryMissing")}
+                        </span>
+                      </div>
                     );
                   }
                   return (
                     // The only transition out of FAILED is back to PROCESSING
                     // (finance.setPayoutStatus); a Paid control here would always error.
-                    <form action={startPayoutProcessing.bind(null, p.id)}>
-                      <Button type="submit" variant="secondary" size="xs">
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t("record.retry")}
-                      </Button>
-                    </form>
+                    <div className="flex flex-col gap-2 py-1">
+                      {payoutAccount}
+                      {startNote}
+                      <form action={startPayoutProcessing.bind(null, p.id)}>
+                        <Button type="submit" variant="secondary" size="xs">
+                          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t("record.retry")}
+                        </Button>
+                      </form>
+                    </div>
                   );
                 }
                 return (
                   <div className="flex flex-col gap-2 py-1">
+                    {payoutAccount}
+                    {p.status === "PENDING" && p.beneficiaryReady ? startNote : debtNote}
+                    {p.status === "PROCESSING" && (
+                      // Refund debt may have come off when the transfer started.
+                      <p className="u-meta font-medium text-ink-1">
+                        {t("record.amountToSend", { amount: money(p.amount, p.currency, locale) })}
+                      </p>
+                    )}
                     {p.status === "PENDING" && !p.beneficiaryReady && (
                       <span className="u-meta inline-flex max-w-[24rem] items-start gap-1.5 text-warning-ink">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />

@@ -401,6 +401,8 @@
       "title": "Supplier settlements",
       "description": "Payouts to sellers net of commission. Generating a run and every status change are audit-logged.",
       "dateline": "Amounts per seller and currency, as accrued · no conversion applied",
+      "nothingLeftToPay": "There is nothing left to pay on this payout, so no transfer can be started or recorded.",
+      "debtTakesPayout": "The seller's refund debt takes this whole payout, so no transfer was started. Send nothing for it; any debt left over comes off the seller's next settlement.",
       "status": {
         "PENDING": "Pending",
         "PROCESSING": "Processing",
@@ -418,10 +420,10 @@
         "createdNone": "Settlement run created no payouts.",
         "examined": "{count, plural, one {{value} seller examined} other {{value} sellers examined}}",
         "claimed": "{value} had no unclaimed accrual left in that window",
-        "unpayable": "{value} had nothing payable (claimable orders refunded in full)",
+        "unpayable": "{value} had nothing payable (orders refunded in full, or less than the refund debt owed)",
         "heldSellers": "{value} held (closed seller account)",
         "heldAccruals": "{count, plural, one {{value} accrual held because the order is cancelled or unpaid} other {{value} accruals held because the order is cancelled or unpaid}}",
-        "pendingNote": " New payouts are PENDING until you record the transfer below.",
+        "pendingNote": " New payouts are PENDING. Start the transfer before sending any money, then record it below.",
         "refused": "{count, plural, one {{value} seller refused: the ledger did not reconcile, so nothing was written for them.} other {{value} sellers refused: the ledger did not reconcile, so nothing was written for them.}}"
       },
       "tiles": {
@@ -483,7 +485,18 @@
       },
       "lineMismatch": "lines total {amount}",
       "deducted": "after {amount} refund recovery",
+      "receivableDeducted": "{amount} refund debt deducted",
       "record": {
+        "amountToSend": "Amount to send: {amount}",
+        "startFirst": "Start the transfer before sending any money, then send the amount it shows.",
+        "debtAtStart": "Refund debt of {debt} comes off when you start the transfer, leaving {amount} to send. Start the transfer before sending any money.",
+        "debtTakesAll": "Refund debt of {debt} takes this whole payout: send nothing. Starting the transfer records it.",
+        "debtSharedAtStart": "Refund debt shared with other waiting payouts for this seller comes off once. If you start this one first, {debt} comes off, leaving {amount} to send. Start the transfer before sending any money.",
+        "debtSharedTakesAll": "Refund debt shared with other waiting payouts for this seller comes off once. If you start this one first, it takes the whole payout and there is nothing to send. Start the transfer before sending any money.",
+        "nothingToSend": "Nothing to send: refunds and refund debt used up this payout.",
+        "viewBankDetails": "View bank details",
+        "bankChanged": "Bank details changed on {date}",
+        "bankChangedSinceTransfer": "Bank details changed on {date}, after this transfer was started. Confirm with the seller before paying.",
         "settled": "Settled",
         "retry": "Retry transfer",
         "markInTransfer": "Mark in transfer",
@@ -577,7 +590,7 @@
         "outputVatDateline": "One line per currency · no single-currency total exists",
         "taxableOrders": "Taxable orders (YTD)",
         "currencies": "Currencies",
-        "invoices": "Tax invoices issued"
+        "invoices": "Invoices issued"
       },
       "byCurrency": {
         "title": "VAT by currency",
@@ -604,18 +617,7 @@
       },
       "invoices": {
         "title": "Tax invoices",
-        "dateline": "Invoice records as issued · amounts in the currency of the order",
-        "columns": {
-          "invoiceNo": "Invoice #",
-          "order": "Order",
-          "buyer": "Buyer",
-          "vatNumber": "VAT reg.",
-          "amount": "Amount",
-          "vat": "VAT",
-          "issued": "Issued",
-          "supplier": "Legal supplier"
-        },
-        "platformSupplier": "Platform (delivery)",
+        "notConnected": "E-invoicing is not connected. Invoices issued here are not signed, cleared or reported to ZATCA.",
         "draft": "Draft",
         "notIssued": "Not issued",
         "notSubmitted": "Not submitted",
@@ -634,10 +636,32 @@
           "DELIVERY_VAT_UNPROVEN": "The delivery VAT of this older order cannot be proven from its totals",
           "DELIVERY_VAT_NOT_CHARGED": "No VAT was charged on this delivery fee"
         },
+        "status": {
+          "DRAFT": "Draft",
+          "READY": "Ready to submit",
+          "SUBMITTING": "Submitting",
+          "REPORTED": "Reported",
+          "CLEARED": "Cleared",
+          "REJECTED": "Rejected",
+          "FAILED": "Failed"
+        },
+        "dateline": "Records written when an order is paid · amounts in the currency of the order",
+        "columns": {
+          "invoiceNo": "Invoice #",
+          "order": "Order",
+          "supplier": "Legal supplier",
+          "einvoicing": "E-invoicing",
+          "buyer": "Buyer",
+          "vatNumber": "VAT reg.",
+          "amount": "Amount",
+          "vat": "VAT",
+          "issued": "Issued"
+        },
+        "platformSupplier": "Platform (delivery)",
         "emptyEyebrow": "Nothing recorded",
         "emptyHeadline": "No tax invoice has been created yet.",
         "emptyBody": "Invoices are created when an order is paid. Use the backfill above for orders paid earlier.",
-        "footer": "<n>{total}</n> {count, plural, one {tax invoice} other {tax invoices}} on record"
+        "footer": "<n>{total}</n> {count, plural, one {invoice record} other {invoice records}} on file"
       },
       "emptyEyebrow": "Nothing recorded",
       "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in. Issued invoices are stored as unsigned XML and are not submitted to ZATCA: clearance and reporting need CSID onboarding, which is not set up.",
@@ -1145,7 +1169,6 @@
         "actions": "Actions"
       },
       "notItemised": "Not itemised",
-      "moreLines": "{count, plural, one {+{value} more line} other {+{value} more lines}}",
       "amountNotSet": "Not set",
       "amountNotSetTitle": "No authorised refund amount is recorded on this request.",
       "empty": {
@@ -1160,6 +1183,41 @@
         "showing": "Showing <n>{shown}</n> of <n>{total}</n> {count, plural, one {return} other {returns}}{scope}",
         "scope": " with status {status}",
         "newest": "Newest first, latest {count} shown"
+      },
+      "actions": {
+        "notReceived": "The goods have not been received, so confirming this refund will not put them back into stock.",
+        "willRestock": "The goods are marked as fit to sell again. Confirming this refund puts the returned units back into stock.",
+        "willRestockUnitemised": "The goods are marked as fit to sell again, but no lines are recorded. Units go back into stock only if this refund completes everything the seller sold on this order.",
+        "willNotRestock": "The goods are not marked as fit to sell again, so confirming this refund will not put them back into stock.",
+        "approve": "Approve",
+        "reject": "Reject",
+        "recordRefund": "Record refund",
+        "forReturnShort": "return {number}",
+        "forReturnRefund": "for return {number}",
+        "awaitingGoods": "Awaiting the goods",
+        "settled": "Settled",
+        "approveLabel": "Approve return {number}",
+        "rejectLabel": "Reject return {number}",
+        "refundLabel": "Record a refund for return {number}",
+        "refundWarning": "Record a refund against <n>{number}</n> only after the gateway or bank refund has succeeded. This writes the platform's record of money already returned; it does not move any.",
+        "amountLabel": "Refund amount ({currency})",
+        "amountHint": "At most {amount}.",
+        "referenceLabel": "Gateway or bank reference",
+        "referencePlaceholder": "The reference the refund was issued under",
+        "approveQuestion": "Approve return <n>{number}</n>? The buyer is told to send the goods back.",
+        "rejectQuestion": "Reject return <n>{number}</n>? The reason below is shown to the buyer.",
+        "noteLabel": "Resolution note (optional)",
+        "reasonLabel": "Reason the buyer will see",
+        "cancel": "Cancel",
+        "confirmApproval": "Confirm approval",
+        "confirmRejection": "Confirm rejection",
+        "confirmRefund": "Record the refund",
+        "reasonRequired": "A reason is required — the buyer is shown it.",
+        "amountPositive": "Enter a refund amount greater than zero.",
+        "amountCeiling": "The refund cannot exceed {amount}.",
+        "referenceRequired": "Enter the gateway or bank reference the refund was issued under.",
+        "updateFailed": "Failed to update return",
+        "unreachable": "The platform could not be reached, so nothing was written. Retry when the connection is back."
       }
     },
     "segments": {
@@ -1791,8 +1849,6 @@
       }
     },
     "sellers": {
-      "nameChanges": "Name changes ({count})",
-      "nameChangeWaiting": "Name change requested",
       "eyebrow": "Supply base",
       "title": "Sellers",
       "description": "{count, plural, =0 {No supplier account matches this filter.} one {1 supplier account matches this filter.} other {{total} supplier accounts match this filter.}}",
@@ -1837,7 +1893,9 @@
         "body": "Supplier accounts appear here as soon as a business registers.",
         "showAll": "Show every supplier"
       },
-      "addSeller": "Add seller"
+      "addSeller": "Add seller",
+      "nameChanges": "Name changes ({count})",
+      "nameChangeWaiting": "Name change requested"
     },
     "pendingSellers": {
       "eyebrow": "Onboarding",
@@ -1880,15 +1938,43 @@
       "cancel": "Cancel",
       "confirmReject": "Confirm rejection"
     },
+    "licenceExpiry": {
+      "expires": "Expires {date}",
+      "missingApproved": "No expiry date on file. This licence no longer counts as approval evidence; ask the seller to upload it again with its expiry date.",
+      "missingPending": "No expiry date. It cannot be approved; reject it and ask the seller to upload it again with one.",
+      "approvalRefused": "This trade licence has no expiry date and cannot be approved. Reject it and ask the seller to upload it again with one.",
+      "queueEyebrow": "Needs review",
+      "queueTitle": "Approved trade licences without an expiry date",
+      "queueBody": "These sellers are still listed. Ask each one to upload the licence again with its expiry date."
+    },
+    "vat": {
+      "label": "VAT number",
+      "notRecorded": "Not recorded"
+    },
+    "reopen": {
+      "eyebrow": "Rejected application",
+      "title": "Reopen this application",
+      "body": "Returns the seller to the review queue. It does not approve them: approval still needs the required documents.",
+      "reasonLabel": "Reason for reopening",
+      "reasonHint": "Written to the audit log.",
+      "reasonRequired": "A reason is required.",
+      "submit": "Return to review",
+      "notRecorded": "The application was not reopened.",
+      "noLongerRejected": "This application is no longer rejected. Reload the page to see its current state."
+    },
     "sellerDetail": {
-      "nameChange": {
-        "title": "Business name change requested",
-        "current": "Shown to buyers now",
-        "requested": "Requested",
-        "reasonLabel": "Reason (required to reject)",
-        "reasonHint": "Sent to the store owner and recorded in the audit trail.",
-        "approve": "Approve new name",
-        "reject": "Reject"
+      "bankReveal": {
+        "eyebrow": "Payouts",
+        "title": "Payout account",
+        "audited": "Hidden until you ask. Each reveal is recorded with your name and the time.",
+        "reveal": "Reveal bank details",
+        "hide": "Hide",
+        "iban": "IBAN",
+        "bankName": "Bank",
+        "accountName": "Account holder",
+        "changedAt": "Last changed",
+        "none": "No readable bank details are on file for this seller.",
+        "failed": "The bank details could not be shown. Try again."
       },
       "eyebrow": "Supplier record",
       "breadcrumbSellers": "Sellers",
@@ -1959,6 +2045,15 @@
         "reasonRequired": "A reason is required.",
         "approvalNotRecorded": "Approval was not recorded.",
         "rejectionNotRecorded": "Rejection was not recorded."
+      },
+      "nameChange": {
+        "title": "Business name change requested",
+        "current": "Shown to buyers now",
+        "requested": "Requested",
+        "reasonLabel": "Reason (required to reject)",
+        "reasonHint": "Sent to the store owner and recorded in the audit trail.",
+        "approve": "Approve new name",
+        "reject": "Reject"
       }
     },
     "actions": {
@@ -2185,7 +2280,6 @@
         "performance": "Database-derived seller performance reporting.",
         "orders": "Sellers own fulfilment transitions.",
         "shipments": "Static example shipments; seller registers hold live records.",
-        "returns": "Static example returns; not the governed register.",
         "warehouse": "Warehouse summary.",
         "crm": "Account activity; no external CRM synchronisation.",
         "segments": "Database-derived customer segmentation.",
@@ -2946,6 +3040,8 @@
     "Customer": "Customer",
     "Reply_to_the_requester": "Reply to the requester",
     "Send_reply": "Send reply",
+    "Visible_to_supplier": "Visible to {supplier}. The supplier sees the subject, the messages and your replies, but never a buyer's email or phone.",
+    "Not_visible_to_any_supplier": "Not visible to any supplier. Only the platform team and the requester can read it.",
     "Every_transition_is_written_to_the_audit_stream_with_the_acting_administrator": "Every transition is written to the audit stream with the acting administrator.",
     "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited"
   },

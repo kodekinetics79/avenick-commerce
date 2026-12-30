@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { CompanyStatus, db } from "@avenick/database";
+import { CompanyStatus, db, releaseUnacceptedInvite } from "@avenick/database";
 import { RegisterJoinSchema, TERMS_VERSION } from "@avenick/types";
 import { checkRateLimit, clientIpFrom, RATE_LIMITS, readJsonBodyResult } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
@@ -258,7 +258,9 @@ export async function POST(req: NextRequest) {
       passwordHash = await bcrypt.hash(password, 12);
     }
 
-    if (existingUser) {
+    // A row with no password may be an invitation nobody accepted; the
+    // transaction below decides that. A row with one is a real account.
+    if (existingUser?.passwordHash) {
       // A lost or expired confirmation mail would otherwise strand the address.
       // Post the link again, but only to an application for THIS company that is
       // still waiting on it, and only for someone who knows its password. The
@@ -285,6 +287,10 @@ export async function POST(req: NextRequest) {
     // an administrator approves, this person can see nothing of the company
     // whose CR they typed.
     const created = await db.$transaction(async (tx) => {
+      // An invitation nobody accepted does not hold the address, unless it came
+      // from this company: that invitee already holds its link.
+      if (existingUser && !(await releaseUnacceptedInvite(tx, normalisedEmail, company.id))) return null;
+
       const user = await tx.user.create({
         data: {
           email: normalisedEmail,
@@ -317,6 +323,12 @@ export async function POST(req: NextRequest) {
 
       return user;
     });
+
+    if (!created) {
+      log.info("register.join: address already registered", { path: PATH });
+      await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
+      return NextResponse.json(NEUTRAL_OUTCOME);
+    }
 
     await postConfirmation(created.id, firstName);
     return NextResponse.json(NEUTRAL_OUTCOME);

@@ -15,6 +15,7 @@ import {
   PageHeader,
   Stat,
   StatusPill,
+  Surface,
 } from "@avenick/ui";
 import { CheckCircle, Clock, Download, FileText } from "lucide-react";
 import { ZatcaDeviceForm } from "./zatca-device-form";
@@ -128,6 +129,13 @@ export default async function InvoicesPage() {
           dateline={t("dateline")}
         />
 
+        {/* Nothing signs or submits to ZATCA (docs/zatca-einvoicing.md), so no
+            invoice here is cleared or reported. Said before any figure. */}
+        <Surface tone="warning" className="space-y-1 p-4" role="note">
+          <p className="u-ui max-w-prose font-medium text-ink-1">{t("notConnected")}</p>
+          <p className="u-ui max-w-prose text-ink-2">{t("issueYourself")}</p>
+        </Surface>
+
         {/* Two cells in one hairline-divided panel rather than two coloured
             tiles. The amber-500 wash the unpaid tile used to carry is a raw
             palette value with no dark counterpart and no token behind it; the
@@ -139,7 +147,7 @@ export default async function InvoicesPage() {
             rank="section"
             icon={CheckCircle}
             chip={issuedRows.length > 0 ? "success" : "neutral"}
-            note={t("issuedNote", { rows: String(issuedRows.length) })}
+            note={t("issuedNote", { count: issuedRows.length, n: String(issuedRows.length) })}
           />
           <Stat
             label={t("draftTotal")}
@@ -147,7 +155,7 @@ export default async function InvoicesPage() {
             rank="section"
             icon={Clock}
             chip={draftRows.length > 0 ? "warning" : "neutral"}
-            note={t("draftNote", { rows: String(draftRows.length) })}
+            note={t("draftNote", { count: draftRows.length, n: String(draftRows.length) })}
           />
         </CellGrid>
 
@@ -156,7 +164,7 @@ export default async function InvoicesPage() {
           getRowKey={(row) => row.id}
           density="compact"
           dateline={t("tableDateline")}
-          footer={t("footer", { rows: String(rows.length) })}
+          footer={t("footer", { count: rows.length, n: String(rows.length) })}
           columns={[
             {
               key: "invoiceNo",
@@ -215,7 +223,7 @@ export default async function InvoicesPage() {
             },
             {
               key: "status",
-              label: t("status"),
+              label: t("einvoicing"),
               render: (row) =>
                 row.issued ? (
                   <span className="block">
@@ -233,7 +241,7 @@ export default async function InvoicesPage() {
                 ) : (
                   <span className="block max-w-[18rem]">
                     <StatusPill tone="warning">
-                      <Clock className="h-3 w-3" aria-hidden="true" /> {t("statusDraft")}
+                      <Clock className="h-3 w-3" aria-hidden="true" /> {t(`status.${row.status}`)}
                     </StatusPill>
                     {(row.draftReasons.length > 0 ? row.draftReasons : ["PENDING"]).map((reason) => (
                       <span key={reason} className="u-meta mt-1 block text-ink-2">

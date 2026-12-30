@@ -23,6 +23,7 @@ import {
   LifeBuoy,
   MessageSquare,
   Settings,
+  Users,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -31,7 +32,6 @@ import {
   Search,
   BarChart3,
   Info,
-  Users,
 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { useTranslations } from "next-intl";
@@ -220,13 +220,6 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
         labelKey: "compliance",
         permissions: ["documents.view", "documents.manage"],
       },
-    ],
-  },
-  {
-    labelKey: "account",
-    items: [
-      // Staff can never hold team.manage; only the owner's "*" matches it.
-      { href: "/team", icon: Users, labelKey: "team", permissions: ["team.manage"] },
     ],
   },
   {
@@ -632,6 +625,7 @@ function SidebarBody({
   issueCount,
   unreadMessages,
   canManageSettings,
+  canManageTeam,
 }: {
   variant: "rail" | "drawer";
   collapsed: boolean;
@@ -644,6 +638,7 @@ function SidebarBody({
   issueCount: number;
   unreadMessages: number;
   canManageSettings: boolean;
+  canManageTeam: boolean;
 }) {
   const t = useTranslations("sellerShell");
   const isRail = variant === "rail";
@@ -691,6 +686,18 @@ function SidebarBody({
       </nav>
 
       <div className="seller-rail-footer shrink-0 space-y-0.5 border-t border-hairline p-2">
+        {canManageTeam && (
+          <span className="block" title={collapsed ? t("shell.team") : undefined}>
+            <NavItem
+              href="/team"
+              label={t("shell.team")}
+              icon={Users}
+              active={pathname === "/team"}
+              iconOnly={collapsed}
+              linkComponent={Link}
+            />
+          </span>
+        )}
         {canManageSettings && (
           <span className="block" title={collapsed ? t("shell.settings") : undefined}>
             <NavItem
@@ -862,6 +869,7 @@ export function SellerLayout({
     if (pathname === "/settings" || pathname.startsWith("/settings/")) {
       return { group: t("nav.groups.account"), label: t("shell.settings") };
     }
+    if (pathname === "/team") return { group: t("nav.groups.account"), label: t("shell.team") };
     return null;
   }, [groups, pathname, activeHref, t]);
 
@@ -899,6 +907,7 @@ export function SellerLayout({
             issueCount={issueCount}
             unreadMessages={unreadMessages}
             canManageSettings={can(["settings.manage"])}
+            canManageTeam={can(["*"])}
           />
         </aside>
 
@@ -959,6 +968,7 @@ export function SellerLayout({
               issueCount={issueCount}
               unreadMessages={unreadMessages}
               canManageSettings={can(["settings.manage"])}
+              canManageTeam={can(["*"])}
             />
           </div>
         </Layer>
@@ -1113,6 +1123,12 @@ export function SellerLayout({
                         className="u-ui u-focus block rounded-nested px-3 py-2 text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
                       >
                         {t("shell.settings")}
+                      </Link>}
+                      {can(["*"]) && <Link
+                        href="/team"
+                        className="u-ui u-focus block rounded-nested px-3 py-2 text-ink-2 transition-colors duration-press ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1"
+                      >
+                        {t("shell.team")}
                       </Link>}
                       <button
                         type="button"

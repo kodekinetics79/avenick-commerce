@@ -49,7 +49,6 @@ export const NON_OPERATIONAL: Record<string, { state: ScreenAvailability; noteKe
   "/performance": { state: "read_only", noteKey: "performance" },
   "/orders": { state: "read_only", noteKey: "orders" },
   "/shipments": { state: "simulated", noteKey: "shipments" },
-  "/returns": { state: "simulated", noteKey: "returns" },
   "/warehouse": { state: "read_only", noteKey: "warehouse" },
   "/crm": { state: "read_only", noteKey: "crm" },
   "/segments": { state: "read_only", noteKey: "segments" },

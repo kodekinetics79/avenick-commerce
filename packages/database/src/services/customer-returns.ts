@@ -77,10 +77,15 @@ export async function createCustomerReturnRequests(input: {
       },
     });
     if (!order) throw new Error("RETURN_ORDER_NOT_FOUND");
-    if (order.status !== "DELIVERED") throw new Error("RETURN_ORDER_NOT_DELIVERED");
+    // Delivery is per line: another seller's undelivered lines must not hold this
+    // one back. A closed order still refuses every line.
+    if (["CANCELLED", "REFUNDED", "RETURNED"].includes(order.status)) throw new Error("RETURN_ORDER_NOT_DELIVERED");
     if (order.items.length !== ids.length) throw new Error("RETURN_ITEM_NOT_FOUND");
     // The aggregate alone is insufficient for legacy/partially closed orders.
     // Cancelled, already refunded, or returned lines cannot authorize a refund.
+    if (order.items.some((item) => ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY"].includes(item.status))) {
+      throw new Error("RETURN_ORDER_NOT_DELIVERED");
+    }
     if (order.items.some((item) => item.status !== "DELIVERED")) throw new Error("RETURN_ITEM_NOT_FOUND");
 
     // Both in-flight and refunded units are consumed. Rejected requests release

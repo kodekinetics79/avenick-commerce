@@ -3,6 +3,7 @@ import {
   SELLER_DOCUMENT_TYPES,
   SELLER_DOCUMENT_TYPE_LABELS,
   SUPERSEDED_REJECTION_REASON,
+  documentMissingRequiredExpiry,
   db,
   type DocumentStatus,
   type DocumentType,
@@ -82,7 +83,7 @@ const CORE_REQUIRED_DOCUMENTS: ReadonlyArray<{ type: DocumentType }> = [
  * Document Center and /compliance label that pair "Replaced", so this page
  * must too, or the same row reads as a refusal here and a replacement there.
  */
-type EffectiveDocumentStatus = DocumentStatus | "MISSING" | "SUPERSEDED";
+type EffectiveDocumentStatus = DocumentStatus | "MISSING" | "SUPERSEDED" | "EXPIRY_MISSING";
 
 type StepState = "COMPLETE" | "IN_PROGRESS" | "BLOCKED" | "PENDING";
 
@@ -102,6 +103,7 @@ const DOC_STATUS_CONFIG: Record<
   EXPIRED: { tone: "danger", icon: AlertTriangle },
   MISSING: { tone: "neutral", icon: Circle },
   SUPERSEDED: { tone: "neutral", icon: RefreshCw },
+  EXPIRY_MISSING: { tone: "warning", icon: AlertTriangle },
 };
 
 // Labels live at sellerRelations.onboarding.stepState.<KEY>.
@@ -134,13 +136,14 @@ const SELLER_STATUS_TONE: Record<string, PillTone> = {
  */
 function effectiveDocumentStatus(
   doc:
-    | { status: DocumentStatus; expiryDate: Date | null; rejectionReason: string | null }
+    | { type: string; status: DocumentStatus; expiryDate: Date | null; rejectionReason: string | null }
     | undefined,
   now: Date,
 ): EffectiveDocumentStatus {
   if (!doc) return "MISSING";
   if (doc.status === "REJECTED" && doc.rejectionReason === SUPERSEDED_REJECTION_REASON)
     return "SUPERSEDED";
+  if (doc.status === "APPROVED" && documentMissingRequiredExpiry(doc)) return "EXPIRY_MISSING";
   if (doc.status === "APPROVED" && !documentIsInDate(doc, now)) return "EXPIRED";
   return doc.status;
 }

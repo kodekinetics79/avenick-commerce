@@ -1735,7 +1735,6 @@ export async function importProductsCsv(rows: ImportRow[], options: {
           if (currencyCell && existing.currency !== currencyCell) {
             throw new ProductConflictError(`Price import cannot change ${existing.currency} to ${currencyCell}; remove the old price in the product editor first`);
           }
-          const jurisdiction = statutoryVatFor(existing.currency);
           const nextB2C = data.isB2CEnabled ?? currentProduct.isB2CEnabled;
           const nextB2B = data.isB2BEnabled ?? currentProduct.isB2BEnabled;
           for (const [type, enabled] of [["B2B", nextB2B], ["B2C", nextB2C]] as const) {
@@ -1745,6 +1744,10 @@ export async function importProductsCsv(rows: ImportRow[], options: {
               throw new ProductConflictError("Price import is ambiguous across quantity tiers; use the product editor");
             }
             const current = matching[0];
+            // Re-importing the exported price is not a price change.
+            if (current && current.price.equals(price.data) && (data.moq === undefined || data.moq === currentProduct.moq)) continue;
+            const jurisdiction = statutoryVatFor(existing.currency);
+            priceApplied = true;
             if (current) {
               if (data.moq !== undefined && current.maxQty !== null && data.moq > current.maxQty) {
                 throw new ProductConflictError("MOQ exceeds the existing price tier maximum; use the product editor");
@@ -1771,39 +1774,6 @@ export async function importProductsCsv(rows: ImportRow[], options: {
                 },
               });
             }
-          }
-          priceApplied = true;
-        }
-
-        if (!price?.success && currentProduct.prices.length > 0 && (data.isB2CEnabled !== undefined || data.isB2BEnabled !== undefined)) {
-          const base = currentProduct.prices[0]!;
-          const nextB2C = data.isB2CEnabled ?? currentProduct.isB2CEnabled;
-          const nextB2B = data.isB2BEnabled ?? currentProduct.isB2BEnabled;
-          const currentTypes = new Set(currentProduct.prices.map((row) => row.type));
-          const missingTypes = [
-            ...(nextB2B && !currentTypes.has("B2B") ? ["B2B" as const] : []),
-            ...(nextB2C && !currentTypes.has("B2C") ? ["B2C" as const] : []),
-          ];
-          if (missingTypes.length > 0) {
-            // Channel changes can synthesize a commercial price even when the
-            // CSV price cell is blank. Require the independent permission under
-            // the same transaction fence before writing any price identity.
-            await requireCurrentSellerActor(tx, userId, seller.id, "pricing.manage");
-            if (currentProduct.prices.length !== 1) {
-              throw new ProductConflictError("New channel price is ambiguous across price identities; use the product editor");
-            }
-            await tx.productPrice.createMany({
-              data: missingTypes.map((type) => ({
-                productId: currentProduct.id,
-                type,
-                currency: base.currency,
-                minQty: data.moq ?? currentProduct.moq,
-                price: base.price,
-                vatRate: base.vatRate,
-                isActive: true,
-              })),
-            });
-            priceApplied = true;
           }
         }
 

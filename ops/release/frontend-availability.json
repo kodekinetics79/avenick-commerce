@@ -263,6 +263,10 @@
         "/reports": {
           "availability": "read_only",
           "limitation": "Seller-scoped reporting with inline CSV export; scheduled delivery is unavailable."
+        },
+        "/team": {
+          "availability": "limited",
+          "limitation": "Owner-only staff invitation and removal; invitations need email delivery and the buyer portal address to be configured."
         }
       }
     },
@@ -356,8 +360,8 @@
           "limitation": "Static example shipment oversight; seller shipment registers hold live records."
         },
         "/returns": {
-          "availability": "simulated",
-          "limitation": "Static example return records; not the governed return register."
+          "availability": "operational",
+          "evidence": "Database-backed return register; a platform admin records the refund."
         },
         "/warehouse/pickpack": {
           "availability": "operational",

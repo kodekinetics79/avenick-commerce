@@ -105,7 +105,8 @@ export default async function BillingPage() {
     // What is still owed on this document once its credit notes are taken off.
     const open = inv.creditNotes.reduce((sum, note) => sum.sub(note.totalAmount), inv.totalAmount);
     const credited = open.lte(ZERO);
-    const paid = inv.order.paymentStatus === "PAID";
+    // REFUNDED is an order returned in full: nothing is owed on it either.
+    const paid = inv.order.paymentStatus === "PAID" || inv.order.paymentStatus === "REFUNDED";
     const overdue = !paid && !credited && due < now;
     const daysOverdue = overdue ? Math.floor((now.getTime() - due.getTime()) / 86400000) : 0;
     return { inv, issuedAt: inv.issuedAt, due, open, credited, paid, overdue, daysOverdue, currency: inv.currency };
@@ -165,6 +166,12 @@ export default async function BillingPage() {
       title={t("billing.title")}
       description={t("billing.description", { company: ctx.company.nameEn })}
     >
+      {/* Nothing signs or submits to ZATCA (docs/zatca-einvoicing.md). Said before
+          the credit figures, which are computed from these unsigned invoices. */}
+      <Surface rung={2} tone="warning" className="mb-4 p-4" role="note">
+        <p className="u-ui max-w-prose text-ink-1">{t("billing.einvoicing.notConnected")}</p>
+      </Surface>
+
       {/* No statement export exists yet; a "Download statement" button that did nothing has been removed. */}
       {/* ══ THE CREDIT LINE ═══════════════════════════════════════════════════
           The one hero-rank figure on this page is AVAILABLE CREDIT, because it

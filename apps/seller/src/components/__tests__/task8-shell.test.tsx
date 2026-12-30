@@ -83,6 +83,15 @@ describe("Task 8 capability navigation", () => {
       expect(host.querySelector(`a[href="${route}"]`)).toBeNull();
     expect(host.querySelector('a[href="/products"]')).not.toBeNull();
   });
+  it("offers team management to the owner only, in the sidebar and the palette", async () => {
+    await render(<SellerLayout permissions={["settings.manage"]}>Staff</SellerLayout>);
+    await openPalette();
+    expect(host.querySelector('a[href="/team"]')).toBeNull();
+    expect([...host.querySelectorAll('[role="option"]')].some((x) => x.textContent === "Team")).toBe(false);
+    await render(<SellerLayout permissions={["*"]}>Owner</SellerLayout>);
+    expect(host.querySelector('a[href="/team"]')).not.toBeNull();
+    expect([...host.querySelectorAll('[role="option"]')].some((x) => x.textContent === "Team")).toBe(true);
+  });
   it("keeps owner shortcuts and marks only the most specific current route", async () => {
     navigation.path = "/quotes/submit";
     await render(<SellerLayout permissions={["*"]}>Quote</SellerLayout>);
@@ -120,6 +129,17 @@ describe("Task 8 capability navigation", () => {
     await openPalette();
     expect(host.textContent).not.toContain("Add a product");
   });
+});
+
+describe("buyer message threads", () => {
+  it.each([["en", "Messages, 3 unread"], ["ar", "الرسائل، 3 غير مقروءة"]])(
+    "shows the unread count on the top bar messages button (%s)",
+    async (locale, label) => {
+      await render(<SellerLayout permissions={["*"]} performance={null} unreadMessages={3}>Home</SellerLayout>, locale);
+      const button = host.querySelector('.seller-topbar-actions a[href="/messages"]');
+      expect(button?.getAttribute("aria-label")).toBe(label);
+    },
+  );
 });
 
 describe("Task 8 notification recovery", () => {

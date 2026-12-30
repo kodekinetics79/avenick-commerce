@@ -91,6 +91,8 @@ const RFQ_DECISION = new Set([
   "Expected quote version is required",
   "Expected quote fingerprint is required",
   "An explicit supplier quote award is required for an invited RFQ",
+  "This request has quotes from more than one supplier. Open it in the buyer portal to compare them and accept one.",
+  "This quote has details the app cannot show. Open it in the buyer portal to review and accept it.",
   "Only quoted RFQs can be accepted or rejected",
   "Quote changed since it was viewed; review the latest quote before deciding",
   "RFQ changed concurrently; reload and retry",

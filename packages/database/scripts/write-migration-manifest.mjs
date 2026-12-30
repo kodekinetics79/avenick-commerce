@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(root, "prisma", "migrations");
 const names = readdirSync(dir)
-  .filter((n) => statSync(join(dir, n)).isDirectory())
+  // Dot-directories are tooling litter, never migrations.
+  .filter((n) => !n.startsWith(".") && statSync(join(dir, n)).isDirectory())
   .sort();
 
 const header = `/**

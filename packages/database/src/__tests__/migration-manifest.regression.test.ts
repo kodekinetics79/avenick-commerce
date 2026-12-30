@@ -15,7 +15,7 @@ describe("migration manifest", () => {
   it("lists exactly the migrations on disk", () => {
     const dir = join(fileURLToPath(new URL("../../", import.meta.url)), "prisma/migrations");
     const onDisk = readdirSync(dir)
-      .filter((name) => statSync(join(dir, name)).isDirectory())
+      .filter((name) => !name.startsWith(".") && statSync(join(dir, name)).isDirectory())
       .sort();
 
     expect(

@@ -1,8 +1,11 @@
+import bcrypt from "bcryptjs";
 import { AuditAction, Prisma, type OrderStatus } from "@prisma/client";
 import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { db } from "../index";
 import { lockSellerCommercialRows, requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
 import { notifyUser } from "./notifications";
+import { documentMissingRequiredExpiry } from "./seller-documents";
+import { SOLD_ORDER_WHERE } from "./order-sales";
 
 // ─── SELLER-EDITABLE PROFILE ─────────────────────────────────────────────────
 //
@@ -142,6 +145,15 @@ export interface UpdateSellerSettingsInput {
   profile?: SellerProfileEdit;
   /** Omit to leave payout details untouched. Never partially applied. */
   bank?: SellerBankEdit;
+  /** Required with `bank`: a live session alone must not be able to move payouts. */
+  currentPassword?: string;
+}
+
+export class SellerPasswordMismatchError extends Error {
+  constructor() {
+    super("Your current password is incorrect");
+    this.name = "SellerPasswordMismatchError";
+  }
 }
 
 type SellerBankActor = {
@@ -163,6 +175,37 @@ const PROFILE_FIELDS: Array<keyof SellerProfileEdit> = [
 ];
 
 /**
+ * The one read that hands a seller's full payout account to a person, for the
+ * admin making the transfer. The audit entry is written in the same
+ * transaction, so if it cannot be written nothing is returned. It names who
+ * looked at whose account, never the account.
+ */
+export async function revealSellerBankDetails(input: {
+  sellerId: string;
+  actorId: string;
+}): Promise<SellerBankDetails | null> {
+  return db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, input.actorId);
+    const seller = await tx.sellerProfile.findUnique({
+      where: { id: input.sellerId },
+      select: { bankDetails: true },
+    });
+    const details = parseSellerBankDetails(seller?.bankDetails);
+    if (!details) return null;
+    await tx.auditLog.create({
+      data: {
+        actorId: input.actorId,
+        sellerId: input.sellerId,
+        entityType: "SellerBankDetails",
+        entityId: input.sellerId,
+        action: AuditAction.VIEW,
+      },
+    });
+    return details;
+  });
+}
+
+/**
  * Apply a seller's own settings change with the same governance as every other
  * seller mutation: actor re-resolved inside the transaction, seller row fenced,
  * and an audit entry carrying only the fields that actually changed.
@@ -182,6 +225,12 @@ export async function updateSellerSettings(
     const actor = await requireCurrentSellerActor(tx, input.actorId, input.sellerId, "settings.manage");
     if (input.bank && !sellerCanChangeBankDetails(actor, input.sellerId)) {
       throw new Error("Only the seller owner can change the payout account");
+    }
+    if (input.bank) {
+      const account = await tx.user.findUnique({ where: { id: input.actorId }, select: { passwordHash: true } });
+      if (!account?.passwordHash || !(await bcrypt.compare(input.currentPassword ?? "", account.passwordHash))) {
+        throw new SellerPasswordMismatchError();
+      }
     }
 
     const current = await tx.sellerProfile.findUnique({
@@ -520,7 +569,7 @@ export async function loadSellerPerformanceSignals(sellerId: string, now = new D
   const paidLine: Prisma.OrderItemWhereInput = {
     ...inWindow,
     status: { not: "CANCELLED" },
-    order: { paymentStatus: "PAID", status: { not: "CANCELLED" } },
+    order: { ...SOLD_ORDER_WHERE, status: { not: "CANCELLED" } },
   };
 
   const [paidLines, shippedLines, quotedRfqs, activeProducts, healthyProducts, currentDocuments] = await Promise.all([
@@ -549,7 +598,8 @@ export async function loadSellerPerformanceSignals(sellerId: string, now = new D
 
   const approvedTypes = new Set(currentDocuments.filter(
     document => document.status === "APPROVED" && document.reviewedBy !== null && document.reviewedAt !== null
-      && (document.expiryDate === null || document.expiryDate.getTime() > now.getTime()),
+      && (document.expiryDate === null || document.expiryDate.getTime() > now.getTime())
+      && !documentMissingRequiredExpiry(document),
   ).map(document => document.type));
 
   return {

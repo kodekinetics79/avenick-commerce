@@ -9,7 +9,11 @@ const NEXT: Record<string, "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DE
   PENDING: "PICKED_UP", PICKED_UP: "IN_TRANSIT", IN_TRANSIT: "OUT_FOR_DELIVERY", OUT_FOR_DELIVERY: "DELIVERED",
 };
 
-/** Update manually entered carrier details before pickup; reject stale edits. */
+/**
+ * Update manually entered carrier details; reject stale edits. Before pickup they
+ * can be changed. After it, a blank can be filled in until delivery, and what was
+ * recorded stays.
+ */
 export async function updateSellerShipmentDetails(input: {
   id: string; sellerId: string; actorId: string;
   carrier: string; trackingNumber: string;
@@ -28,18 +32,23 @@ export async function updateSellerShipmentDetails(input: {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-fulfillment:${identity.orderId}`}))`);
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`shipment-transition:${input.id}`}))`);
     const shipment = await tx.shipment.findFirst({ where: { id: input.id, sellerId: input.sellerId }, include: {
-      order: { select: { status: true, items: { where: { sellerId: input.sellerId }, select: { status: true } } } },
+      order: { select: { status: true, items: { where: { sellerId: input.sellerId, status: { not: "RETURNED" } }, select: { status: true } } } },
     } });
     if (!shipment) throw new Error("Shipment not found");
     const active = ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"];
-    if (shipment.status !== "PENDING" || !active.includes(shipment.order.status) ||
+    const closed = "Recorded shipment details can only be changed before pickup, and missing ones added before delivery, on an active order";
+    if (shipment.status === "DELIVERED" || !active.includes(shipment.order.status) ||
         shipment.order.items.length === 0 || shipment.order.items.some((item) => !active.includes(item.status))) {
-      throw new Error("Shipment details can only be updated before pickup on an active order");
+      throw new Error(closed);
     }
     if (shipment.updatedAt.toISOString() !== input.expectedUpdatedAt || shipment.carrier !== input.expectedCarrier || shipment.trackingNumber !== input.expectedTrackingNumber) {
       throw new Error("Shipment details have changed; refresh and try again");
     }
     if (carrier === shipment.carrier && trackingNumber === shipment.trackingNumber) return;
+    if (shipment.status !== "PENDING" && ((shipment.carrier && carrier !== shipment.carrier) ||
+        (shipment.trackingNumber && trackingNumber !== shipment.trackingNumber))) {
+      throw new Error(closed);
+    }
     // Prisma timestamps have millisecond precision. Force a strictly newer
     // version even when two serialized edits happen within the same millisecond.
     const updatedAt = new Date(Math.max(Date.now(), shipment.updatedAt.getTime() + 1));
@@ -102,10 +111,15 @@ export async function advanceSellerShipment(input: { id: string; sellerId: strin
   });
 }
 
+/** Lines can be marked shipped without a shipment; the late record starts at the stage they reached. */
+const LATE_STATUS = [["SHIPPED", "PICKED_UP"], ["OUT_FOR_DELIVERY", "OUT_FOR_DELIVERY"], ["DELIVERED", "DELIVERED"]] as const;
+
 /**
- * Creates one pending shipment for all of this seller's lines on an order.
+ * Creates one shipment for all of this seller's lines on an order: pending before
+ * the lines ship, or, when they are already marked shipped, at the stage reached
+ * (with a carrier or tracking number, and without inventing event times).
  * Shipment has no line allocations; partial shipments are deliberately unsupported.
- * Creation records intent only and does not consume inventory or advance the order.
+ * Creation records carrier facts only and does not consume inventory or advance the order.
  */
 export async function createSellerShipment(input: {
   orderId: string;
@@ -127,7 +141,8 @@ export async function createSellerShipment(input: {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-fulfillment:${input.orderId}`}))`);
     const order = await tx.order.findFirst({
       where: { id: input.orderId, items: { some: { sellerId: input.sellerId } } },
-      select: { status: true, items: { where: { sellerId: input.sellerId }, select: { status: true } } },
+      // Returned lines need no carrier facts and must not block the others'.
+      select: { status: true, items: { where: { sellerId: input.sellerId, status: { not: "RETURNED" } }, select: { status: true } } },
     });
     if (!order) throw new Error("Order not found");
 
@@ -140,10 +155,18 @@ export async function createSellerShipment(input: {
     }
     const erpRejected = await tx.orderIntegrationState.findFirst({ where: { orderId: input.orderId, state: "REJECTED" }, select: { orderId: true } });
     if (erpRejected) throw new Error("Order is not eligible for a new shipment: the ERP system rejected it");
+    const unshipped = order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
+    const late = order.items.every((item) => LATE_STATUS.some(([line]) => line === item.status))
+      ? LATE_STATUS.find(([line]) => order.items.some((item) => item.status === line))?.[1]
+      : undefined;
     if (!["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) ||
-        order.items.length === 0 || order.items.some((item) => !["CONFIRMED", "PROCESSING"].includes(item.status))) {
+        order.items.length === 0 || (!unshipped && !late)) {
       throw new Error("Order lines are not eligible for a new shipment");
     }
+    if (late && !carrier && !trackingNumber) {
+      throw new Error("Order lines are not eligible for a new shipment without a carrier or tracking number");
+    }
+    const status = late ?? "PENDING";
 
     const shipment = await tx.shipment.create({ data: {
       shipmentNumber: `SHP-${randomUUID()}`,
@@ -151,12 +174,13 @@ export async function createSellerShipment(input: {
       sellerId: input.sellerId,
       carrier,
       trackingNumber,
-      events: { create: { status: "PENDING" } },
+      status,
+      events: { create: { status } },
     } });
     await tx.auditLog.create({ data: {
       actorId: input.actorId, sellerId: input.sellerId, entityType: "Shipment", entityId: shipment.id,
       action: AuditAction.CREATE,
-      after: { orderId: input.orderId, status: "PENDING", carrier, trackingNumber },
+      after: { orderId: input.orderId, status, carrier, trackingNumber },
     } });
     return shipment;
   });

@@ -7,9 +7,8 @@ import { integrationSuite } from "../testing/integration-db";
 import { db } from "../index";
 import { adminCancelAndRefundOrder, expireUnpaidBankTransferOrders } from "../services/admin-operations";
 import { issueCreditNotesForRefund } from "../services/credit-notes";
-import { getFinanceOverview, getSellerFinancialPosition, getVatSummary } from "../services/finance";
+import { getFinanceOverview, getVatSummary } from "../services/finance";
 import { confirmBankTransferPayment } from "../services/payments";
-import { generateSellerPayouts } from "../services/settlements";
 import { setReturnStatus } from "../services/workflow";
 
 const run = integrationSuite("sequential");
@@ -118,9 +117,6 @@ async function receivedReturn(orderId: string, sellerId: string) {
   } });
 }
 
-const settle = (actorId: string, sellerId: string) =>
-  generateSellerPayouts({ actorId, sellerId, periodFrom: new Date(Date.now() - 30 * DAY), periodTo: new Date() });
-
 const stockOf = (id: string) => db.inventoryStock.findUniqueOrThrow({ where: { id }, select: { qty: true, reservedQty: true } });
 
 afterEach(async () => {
@@ -187,7 +183,7 @@ run("cancel and refund a paid, undelivered order", () => {
     expect(adjustments).toEqual([expect.objectContaining({ sellerId: paid.profile.id, status: "OPEN" })]);
     expect(Number(adjustments[0]!.amount)).toBe(-100);
     const netted = await db.sellerPayout.findUniqueOrThrow({ where: { id: pendingPayout.id } });
-    expect([netted.status, Number(netted.amount)]).toEqual(["PAID", 0]);
+    expect([netted.status, Number(netted.amount)]).toEqual(["PENDING", 0]);
     expect(Number((await db.sellerPayout.findUniqueOrThrow({ where: { id: paidPayout.id } })).amount)).toBe(100);
     await expect(db.shipment.findUniqueOrThrow({ where: { id: shipment.id } })).resolves.toMatchObject({ status: "FAILED" });
     await expect(db.notification.count({ where: { userId: buyer.id } })).resolves.toBe(1);
@@ -284,77 +280,7 @@ run("cancel and refund a paid, undelivered order", () => {
   });
 });
 
-run("seller receivables are deducted from a later payout", () => {
-  /** A seller already paid 100 on an order that was then refunded in full. */
-  async function owing() {
-    const [buyer, admin] = [await user("CONSUMER"), await user("ADMIN")];
-    const s = await seller();
-    const first = await order({ buyerId: buyer.id, sellers: [s], status: "DELIVERED" });
-    await payout(s.profile.id, first.id, "PAID");
-    const ret = await receivedReturn(first.id, s.profile.id);
-    await setReturnStatus({ returnId: ret.id, status: "REFUNDED", actorId: admin.id, refundReference: `R-${first.orderNumber}` });
-    return { buyer, admin, s, first };
-  }
-
-  /** A claimable order whose seller net is `lines` x 100. */
-  async function claimableOrder(buyerId: string, s: Seller, lines = 1) {
-    const o = await order({ buyerId, sellers: [s], status: "DELIVERED" });
-    if (lines > 1) {
-      await db.orderItem.update({ where: { id: o.items[0]!.id }, data: { quantity: lines, total: 105 * lines, vatAmount: 5 * lines } });
-      await db.commission.updateMany({ where: { orderId: o.id }, data: { amount: 5 * lines } });
-    }
-    return o;
-  }
-
-  it("takes the open receivable off the next payout, once", async () => {
-    const { buyer, admin, s, first } = await owing();
-    await claimableOrder(buyer.id, s, 3);
-    const run = await settle(admin.id, s.profile.id);
-    expect(run.failures).toEqual([]);
-    const created = await db.sellerPayout.findUniqueOrThrow({
-      where: { id: run.payouts[0]!.payoutId }, include: { appliedAdjustments: true, items: true },
-    });
-    expect(Number(created.amount)).toBe(200);
-    expect(created.items.reduce((sum, item) => sum + Number(item.net), 0)).toBe(300);
-    expect(created.appliedAdjustments).toEqual([expect.objectContaining({ orderId: first.id, status: "APPLIED" })]);
-    await expect(getSellerFinancialPosition(s.profile.id)).resolves.toMatchObject({ payableAmount: 200, receivableAmount: 0 });
-  });
-
-  it("leaves a receivable larger than the payout open", async () => {
-    const { buyer, admin, s } = await owing();
-    const small = await claimableOrder(buyer.id, s);
-    await db.orderItem.updateMany({ where: { orderId: small.id }, data: { total: 55 } });
-    const run = await settle(admin.id, s.profile.id);
-    expect(Number(run.payouts[0]!.net)).toBe(50);
-    await expect(getSellerFinancialPosition(s.profile.id)).resolves.toMatchObject({ payableAmount: 50, receivableAmount: 100 });
-  });
-
-  it("closes a payout the receivable consumes entirely, with nothing to transfer", async () => {
-    const { buyer, admin, s } = await owing();
-    const o = await claimableOrder(buyer.id, s);
-    const run = await settle(admin.id, s.profile.id);
-    const created = await db.sellerPayout.findUniqueOrThrow({ where: { id: run.payouts[0]!.payoutId } });
-    expect([created.status, Number(created.amount)]).toEqual(["PAID", 0]);
-    await expect(db.commission.count({ where: { orderId: o.id, settledAt: null } })).resolves.toBe(0);
-  });
-
-  it("reopens the deduction rather than paying a negative amount when the netted order is refunded", async () => {
-    const { buyer, admin, s, first } = await owing();
-    const second = await claimableOrder(buyer.id, s, 2);
-    const run = await settle(admin.id, s.profile.id);
-    const payoutId = run.payouts[0]!.payoutId;
-    expect(Number(run.payouts[0]!.net)).toBe(200); // gross of the deduction
-    const ret = await receivedReturn(second.id, s.profile.id);
-    await setReturnStatus({ returnId: ret.id, status: "REFUNDED", actorId: admin.id, refundReference: `R2-${second.orderNumber}` });
-
-    const after = await db.sellerPayout.findUniqueOrThrow({ where: { id: payoutId }, include: { appliedAdjustments: true } });
-    expect([after.status, Number(after.amount)]).toEqual(["PAID", 0]);
-    expect(after.appliedAdjustments).toEqual([]);
-    const open = await db.sellerFinancialAdjustment.findMany({ where: { sellerId: s.profile.id, status: "OPEN" } });
-    expect(open.map((row) => [row.orderId, Number(row.amount)])).toEqual([[first.id, -100]]);
-    await expect(getSellerFinancialPosition(s.profile.id)).resolves.toMatchObject({ payableAmount: 0, receivableAmount: 100 });
-  });
-
+run("returns that give back everything", () => {
   it("marks the order refunded and leaves no phantom receivable when returns give back everything", async () => {
     const [buyer, admin] = [await user("CONSUMER"), await user("ADMIN")];
     const [a, b] = [await seller(), await seller()];

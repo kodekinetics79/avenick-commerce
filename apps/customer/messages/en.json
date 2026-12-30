@@ -21,9 +21,6 @@
     "metaDescription": "A GCC marketplace for business buying: search a supplier catalogue, request quotes, and order through a reviewed company account."
   },
   "nav": {
-    "notifications": "Notifications",
-    "messages": "Messages",
-    "notificationsWithCount": "Notifications, {count, plural, one {# unread} other {# unread}}",
     "home": "Home",
     "products": "Products",
     "shop": "Shop",
@@ -76,7 +73,10 @@
     "allBrands": "All brands",
     "themeToDark": "Switch to dark mode",
     "themeToLight": "Switch to light mode",
-    "registerCompany": "Register a company"
+    "registerCompany": "Register a company",
+    "notifications": "Notifications",
+    "messages": "Messages",
+    "notificationsWithCount": "Notifications, {count, plural, one {# unread} other {# unread}}"
   },
   "auth": {
     "welcomeBack": "Welcome back",
@@ -373,7 +373,6 @@
     }
   },
   "orders": {
-    "askSeller": "Ask the seller",
     "title": "Your orders",
     "backToOrders": "Back to my orders",
     "backToCompanyOrders": "Back to company orders",
@@ -411,7 +410,23 @@
       "REFUNDED": "This order was refunded.",
       "RETURN_REQUESTED": "A return has been requested against this order and is being reviewed.",
       "RETURNED": "This order was returned."
-    }
+    },
+    "shipment": {
+      "title": "Shipments",
+      "carrier": "Carrier",
+      "tracking": "Tracking number",
+      "notProvided": "Not provided",
+      "status": {
+        "PENDING": "Awaiting pickup",
+        "PICKED_UP": "Picked up",
+        "IN_TRANSIT": "In transit",
+        "OUT_FOR_DELIVERY": "Out for delivery",
+        "DELIVERED": "Delivered",
+        "FAILED": "Delivery failed",
+        "RETURNED": "Returned"
+      }
+    },
+    "askSeller": "Ask the seller"
   },
   "deals": {
     "title": "Featured products",
@@ -672,7 +687,6 @@
     "sourcingGuides": "Sourcing guides"
   },
   "pdp": {
-    "askSeller": "Ask the seller",
     "breadcrumbLabel": "Breadcrumb",
     "home": "Home",
     "allProducts": "Products",
@@ -867,7 +881,8 @@
     "meta": {
       "description": "{name}, SKU {sku}",
       "descriptionBrand": "{name} by {brand}, SKU {sku}"
-    }
+    },
+    "askSeller": "Ask the seller"
   },
   "catalogue": {
     "eyebrow": "Catalogue",
@@ -1198,5 +1213,19 @@
       "rateLimited": "Too many messages. Try again later.",
       "failed": "That could not be sent. Try again."
     }
+  },
+  "supportVisibility": {
+    "formNote": "If you enter an order number, the supplier of that order can see the subject, your messages and the platform team's replies. Your email address and phone number are not shown to them, so leave contact details out of your message. If the order has items from more than one supplier, or you enter no order number, only the platform team sees the ticket.",
+    "supplier": "The supplier of this order can see this ticket and its replies. Your email address and phone number are not shown to them.",
+    "platformOnly": "Only the platform team can see this ticket. No supplier can.",
+    "submittedSupplier": "Ticket submitted. The supplier of this order can see it; your email address and phone number are not shown to them.",
+    "submittedMultiple": "Ticket submitted. This order has items from more than one supplier, so only the platform team can see the ticket.",
+    "submittedPlatform": "Ticket submitted. Only the platform team can see it."
+  },
+  "einvoicing": {
+    "referencesTitle": "Tax invoices",
+    "downloadInvoiceXml": "Download XML for invoice",
+    "creditNote": "Credit note",
+    "notConnected": "E-invoicing is not connected. Invoices issued here are not signed, cleared or reported to ZATCA. If you need a ZATCA-cleared tax invoice, ask the supplier of your order, or open a support ticket."
   }
 }

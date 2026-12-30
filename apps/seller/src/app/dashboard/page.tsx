@@ -13,6 +13,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { requireSellerPermission } from "@/lib/auth";
 import { sellerHasPermission } from "@/lib/seller-permissions";
+import { scopeSellerDashboard } from "@/lib/seller-dashboard-scope";
 import { orderStatusMeta } from "@/components/orders/status-meta";
 import { cn, formatCurrency } from "@avenick/utils";
 import {
@@ -74,7 +75,8 @@ export default async function DashboardPage() {
   const locale = await getLocale();
   const t = await getTranslations("sellerShell");
   const orderT = await getTranslations("sellerOps");
-  const [dash, expiringDocs, openRfqCount, performance] = await Promise.all([
+  const permissionContext = { user: { role: userRole }, membership };
+  const [fullDash, expiringDocs, openRfqCount, performance] = await Promise.all([
     getSellerDashboard(seller.id),
     db.sellerDocument.count({
       where: {
@@ -97,6 +99,8 @@ export default async function DashboardPage() {
     // little activity to state one honestly.
     computeSellerPerformanceScore(seller.id),
   ]);
+  // Money and orders the member may not see are dropped before anything renders.
+  const dash = scopeSellerDashboard(fullDash, permissionContext);
 
   const amount = (rows: Array<{ currency: string; amount: unknown }>) =>
     rows.map(row => formatCurrency(Number(row.amount), row.currency as never)).join(" · ") || "—";
@@ -159,7 +163,6 @@ export default async function DashboardPage() {
         : undefined
       : seller.businessNameAr || undefined;
 
-  const permissionContext = { user: { role: userRole }, membership };
   const canAddProduct = sellerHasPermission(permissionContext, "catalog.manage");
   const canSubmitQuote = sellerHasPermission(permissionContext, "quotes.submit");
   const canOpenDocuments =
@@ -181,7 +184,7 @@ export default async function DashboardPage() {
       key: "orders",
       label: t("dashboard.queue.orders.label"),
       value: dash.pendingOrders,
-      href: "/orders",
+      href: "/orders/to-fulfil",
       icon: Clock,
       note: t("dashboard.queue.orders.note"),
     },
@@ -393,16 +396,18 @@ export default async function DashboardPage() {
         <section aria-label={t("dashboard.trading.title")}>
           <SectionHeader
             title={t("dashboard.trading.title")}
-            dateline={t("dashboard.trading.dateline")}
+            dateline={dash.monthRevenueByCurrency && t("dashboard.trading.dateline")}
           />
-          <CellGrid cols={{ base: 2, lg: 4 }}>
-            <Stat
-              label={t("dashboard.trading.revenue.label")}
-              value={amount(dash.monthRevenueByCurrency)}
-              rank="section"
-              icon={Wallet}
-              note={t("dashboard.trading.revenue.note")}
-            />
+          <CellGrid cols={{ base: 2, lg: dash.monthRevenueByCurrency ? 4 : 2 }}>
+            {dash.monthRevenueByCurrency && (
+              <Stat
+                label={t("dashboard.trading.revenue.label")}
+                value={amount(dash.monthRevenueByCurrency)}
+                rank="section"
+                icon={Wallet}
+                note={t("dashboard.trading.revenue.note")}
+              />
+            )}
             {/* Relabelled from "Today's Orders" (now dashboard.trading.orderLinesToday):
                 the figure counts order LINES, paid or not, so calling it orders
                 overstated it by however many lines a single basket held. */}
@@ -412,15 +417,17 @@ export default async function DashboardPage() {
               icon={ShoppingCart}
               note={t("dashboard.trading.orderLinesToday.note")}
             />
-            <Stat
-              label={t("dashboard.trading.pendingPayout.label")}
-              value={amount(dash.pendingPayoutByCurrency)}
-              icon={CreditCard}
-              note={t("dashboard.trading.pendingPayout.note")}
-              href="/payouts"
-              linkComponent={Link}
-              className={CELL_FOCUS}
-            />
+            {dash.pendingPayoutByCurrency && (
+              <Stat
+                label={t("dashboard.trading.pendingPayout.label")}
+                value={amount(dash.pendingPayoutByCurrency)}
+                icon={CreditCard}
+                note={t("dashboard.trading.pendingPayout.note")}
+                href="/payouts"
+                linkComponent={Link}
+                className={CELL_FOCUS}
+              />
+            )}
             <Stat
               label={t("dashboard.trading.activeListings.label")}
               value={dash.activeListings}
@@ -435,11 +442,9 @@ export default async function DashboardPage() {
 
         {/* Work that is queued rather than wrong. */}
         <section aria-label={t("dashboard.queue.title")}>
-          {/* The unread-message and RFQ figures ARE counted by their
-              destination's own predicate, but the fulfilment figure counts order
-              LINES while /orders lists orders — so the panel states what each
-              cell counts underneath it rather than making one guarantee for all
-              four that only two of them keep. */}
+          {/* The fulfilment, unread-message and RFQ figures are counted by their
+              destination's own predicate. Each cell states underneath what it
+              counts rather than making one guarantee for all four. */}
           <SectionHeader
             title={t("dashboard.queue.title")}
             description={t("dashboard.queue.description")}
@@ -526,80 +531,82 @@ export default async function DashboardPage() {
             first; the real fix — every string on this page resolved from the
             message tree, so the Arabic build is a design rather than a setting —
             is what dashboard.recentOrders.* and the rest of sellerShell are. */}
-        <LedgerTable
-          title={t("dashboard.recentOrders.title")}
-          dateline={t("dashboard.recentOrders.dateline")}
-          toolbar={
-            <Button variant="link" size="sm" asChild>
-              <Link href="/orders">{t("dashboard.recentOrders.viewAll")}</Link>
-            </Button>
-          }
-          rows={dash.recentOrders}
-          getRowKey={(order) => order.id}
-          columns={[
-            {
-              key: "orderNumber",
-              label: t("dashboard.recentOrders.columns.order"),
-              render: (order) => (
-                <Link
-                  href={`/orders/${order.id}`}
-                  className="u-mono u-focus rounded-nested text-primary-ink hover:underline"
-                >
-                  {order.orderNumber}
-                </Link>
-              ),
-            },
-            {
-              key: "createdAt",
-              label: t("dashboard.recentOrders.columns.placed"),
-              hideOnMobile: true,
-              render: (order) => {
-                const placed = new Date(order.createdAt);
-                return t("dashboard.recentOrders.placedOn", {
-                  month: t(`months.${MONTH_KEYS[placed.getMonth()]!}`),
-                  day: String(placed.getDate()),
-                  year: String(placed.getFullYear()),
-                });
+        {dash.recentOrders && (
+          <LedgerTable
+            title={t("dashboard.recentOrders.title")}
+            dateline={t("dashboard.recentOrders.dateline")}
+            toolbar={
+              <Button variant="link" size="sm" asChild>
+                <Link href="/orders">{t("dashboard.recentOrders.viewAll")}</Link>
+              </Button>
+            }
+            rows={dash.recentOrders}
+            getRowKey={(order) => order.id}
+            columns={[
+              {
+                key: "orderNumber",
+                label: t("dashboard.recentOrders.columns.order"),
+                render: (order) => (
+                  <Link
+                    href={`/orders/${order.id}`}
+                    className="u-mono u-focus rounded-nested text-primary-ink hover:underline"
+                  >
+                    {order.orderNumber}
+                  </Link>
+                ),
               },
-            },
-            { key: "type", label: t("dashboard.recentOrders.columns.channel"), hideOnMobile: true },
-            {
-              key: "total",
-              label: t("dashboard.recentOrders.columns.yourShare"),
-              numeric: true,
-              render: (order) => formatCurrency(Number(order.total), order.currency),
-            },
-            {
-              key: "status",
-              label: t("dashboard.recentOrders.columns.status"),
-              align: "end",
-              // One order-status vocabulary for the whole fulfilment surface.
-              // This page used to collapse eleven states into four tones and
-              // print the raw SCREAMING_SNAKE enum as the label, while the orders
-              // table three clicks away carried a different map again.
-              render: (order) => {
-                const meta = orderStatusMeta(order.status);
-                return (
-                  <StatusPill tone={meta.tone}>
-                    {meta.labelKey ? orderT(meta.labelKey) : meta.fallbackLabel}
-                  </StatusPill>
-                );
+              {
+                key: "createdAt",
+                label: t("dashboard.recentOrders.columns.placed"),
+                hideOnMobile: true,
+                render: (order) => {
+                  const placed = new Date(order.createdAt);
+                  return t("dashboard.recentOrders.placedOn", {
+                    month: t(`months.${MONTH_KEYS[placed.getMonth()]!}`),
+                    day: String(placed.getDate()),
+                    year: String(placed.getFullYear()),
+                  });
+                },
               },
-            },
-          ]}
-          empty={
-            <EmptyState
-              eyebrow={t("dashboard.recentOrders.empty.eyebrow")}
-              headline={t("dashboard.recentOrders.empty.headline")}
-              body={t("dashboard.recentOrders.empty.body")}
-              action={
-                <Button variant="secondary" size="sm" asChild>
-                  <Link href="/products">{t("dashboard.recentOrders.empty.action")}</Link>
-                </Button>
-              }
-            />
-          }
-        />
+              { key: "type", label: t("dashboard.recentOrders.columns.channel"), hideOnMobile: true },
+              {
+                key: "total",
+                label: t("dashboard.recentOrders.columns.yourShare"),
+                numeric: true,
+                render: (order) => formatCurrency(Number(order.total), order.currency),
+              },
+              {
+                key: "status",
+                label: t("dashboard.recentOrders.columns.status"),
+                align: "end",
+                // One order-status vocabulary for the whole fulfilment surface.
+                // This page used to collapse eleven states into four tones and
+                // print the raw SCREAMING_SNAKE enum as the label, while the orders
+                // table three clicks away carried a different map again.
+                render: (order) => {
+                  const meta = orderStatusMeta(order.status);
+                  return (
+                    <StatusPill tone={meta.tone}>
+                      {meta.labelKey ? orderT(meta.labelKey) : meta.fallbackLabel}
+                    </StatusPill>
+                  );
+                },
+              },
+            ]}
+            empty={
+              <EmptyState
+                eyebrow={t("dashboard.recentOrders.empty.eyebrow")}
+                headline={t("dashboard.recentOrders.empty.headline")}
+                body={t("dashboard.recentOrders.empty.body")}
+                action={
+                  <Button variant="secondary" size="sm" asChild>
+                    <Link href="/products">{t("dashboard.recentOrders.empty.action")}</Link>
+                  </Button>
+                }
+              />
+            }
+          />
+        )}
       </div>
     </SellerLayout>
   );

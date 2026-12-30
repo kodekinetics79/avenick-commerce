@@ -123,6 +123,7 @@ export async function createRfqForBuyer(input: {
     creationKey: input.creationKey,
     // Personal provenance: membership never attaches company scope.
     inviteSellerIds: request.inviteSellerIds,
+    requireSupplier: true,
     ...(request.responseDueAt ? { responseDueAt: new Date(request.responseDueAt) } : {}),
     ...(request.awardByAt ? { awardByAt: new Date(request.awardByAt) } : {}),
     currency: request.currency,
@@ -145,6 +146,8 @@ export async function createRfqForBuyer(input: {
 function mapCreationError(error: unknown): never {
   const message = error instanceof Error ? error.message : "";
   if (message === "Idempotency-Key was already used for a different request") throw new V1Error("conflict", message);
+  // "conflict" because the mobile app shows the message; a validation_failed without field errors shows nothing.
+  if (/^No supplier can receive|more than 3 suppliers/.test(message)) throw new V1Error("conflict", message);
   if (/deadline|delivery date|distinct valid suppliers|active in the public marketplace/i.test(message)) {
     throw new V1Error("validation_failed", message);
   }

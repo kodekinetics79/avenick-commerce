@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { isValidIban, normaliseIban, updateSellerSettings } from "@avenick/database";
+import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
 import { log } from "@avenick/observability";
 import { z } from "zod";
 import { requireSellerActionPermission as requireSellerPermission } from "@/lib/auth";
+import { sendPayoutChangeNotice } from "@/lib/payout-change-notice";
 
 export type SettingsActionState = {
   ok?: boolean;
@@ -60,6 +62,8 @@ function bankSchema(t: (key: string, values?: Record<string, string | number>) =
       ),
     bankName: z.string().trim().min(2, t("settingsErrors.bankNameRequired")).max(120),
     accountName: z.string().trim().min(2, t("settingsErrors.accountNameRequired")).max(120),
+    // Not trimmed: spaces are part of a password.
+    currentPassword: z.string().min(1, t("settingsErrors.currentPasswordRequired")).max(200, t("settingsErrors.currentPasswordWrong")),
   });
 }
 
@@ -140,13 +144,20 @@ export async function updateSellerBankAction(
 
   let bank: z.infer<ReturnType<typeof bankSchema>>;
   try {
-    bank = bankSchema(t).parse(pick(formData, ["iban", "bankName", "accountName"]));
+    bank = bankSchema(t).parse(pick(formData, ["iban", "bankName", "accountName", "currentPassword"]));
   } catch (error) {
     return { error: firstIssue(error, t("settingsErrors.checkPayoutDetails")) };
   }
 
+  if (!(await checkRateLimit(RATE_LIMITS.sellerBankChange, userId)).ok) {
+    return { error: t("settingsErrors.payoutRateLimited") };
+  }
+
+  const { currentPassword, ...account } = bank;
   try {
-    const { changed } = await updateSellerSettings({ sellerId, actorId: userId, bank });
+    const { changed } = await updateSellerSettings({ sellerId, actorId: userId, bank: account, currentPassword });
+    // Never throws: a mail problem must not report a saved account as failed.
+    if (changed.includes("bankDetails")) await sendPayoutChangeNotice(sellerId);
     revalidatePath("/settings");
     return { ok: true, changed };
   } catch (error) {
@@ -156,6 +167,7 @@ export async function updateSellerBankAction(
     // and only a plain Error (thrown by our own service code, which never
     // echoes input) is shown to the seller verbatim.
     const name = error instanceof Error ? error.name : typeof error;
+    if (name === "SellerPasswordMismatchError") return { error: t("settingsErrors.currentPasswordWrong") };
     const code = (error as { code?: unknown } | null)?.code;
     log.error("seller payout account write failed", {
       scope: "settings.actions",

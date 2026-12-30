@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
-import { getBuyerSupportTicket } from "@avenick/database";
+import { getBuyerSupportTicket, listWithheldSupportTicketIds } from "@avenick/database";
 import { Button, PageHeader, StatusPill, Surface, Textarea } from "@avenick/ui";
 import { isRecordId } from "@avenick/utils";
 import { MainLayout } from "@/components/layout/main-layout";
@@ -29,6 +29,11 @@ export default async function SupportTicketPage(props: { params: Promise<{ id: s
   const locale = await getLocale();
   const t = await getTranslations("inbox");
   const f = b2bFormats(locale);
+  // Who else reads a reply. A store record stays inside the store, said below.
+  const supplierReads = !ticket.storeRecord && ticket.sellerId
+    ? (await listWithheldSupportTicketIds({ ticketIds: [ticket.id] })).length === 0
+    : false;
+  const visibility = ticket.storeRecord ? null : (await getTranslations("supportVisibility"))(supplierReads ? "supplier" : "platformOnly");
   const author = { CUSTOMER: t("messages.you"), SELLER: t("ticket.seller"), PLATFORM: t("ticket.platform") };
 
   return (
@@ -39,6 +44,7 @@ export default async function SupportTicketPage(props: { params: Promise<{ id: s
         </Link>
         <PageHeader eyebrow={ticket.ticketNumber} title={ticket.subject} linkComponent={Link} />
         <StatusPill tone="neutral">{t(`ticket.status.${ticket.status}`)}</StatusPill>
+        {visibility && <p className="u-meta mt-2 text-ink-2">{visibility}</p>}
 
         <Surface rung={2} className="mt-4 overflow-hidden">
           <ol>

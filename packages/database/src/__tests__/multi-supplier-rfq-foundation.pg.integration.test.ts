@@ -221,17 +221,17 @@ run("multi-supplier RFQ commercial foundation", () => {
     await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { buyerId: buyerBId } })).rejects.toThrow(/provenance/);
   });
 
-  it("invites at most three sellers, in the order their products were requested", async () => {
+  it("refuses a request that spans more than three suppliers, writing nothing", async () => {
     const tag = `RFQD-${stamp}`;
     const owner = await db.user.create({ data: { email: `${tag}@example.test`, firstName: "Seller", lastName: "D", role: "SELLER_OWNER", status: "ACTIVE" } });
     createdUserIds.push(owner.id);
     const seller = await db.sellerProfile.create({ data: { userId: owner.id, businessNameEn: tag, crNumber: tag, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
     const product = await db.product.create({ data: { sellerId: seller.id, categoryId, sku: tag, slug: tag.toLowerCase(), nameEn: "Supplier D pump", nameAr: "مضخة د", status: "ACTIVE", isB2BEnabled: true, isPubliclyDiscoverable: true } });
     try {
-      const rfq = await createRFQ({ buyerId: buyerAId, items: [product.id, productCId, productBId, productAId]
-        .map((productId) => ({ nameEn: "Pump", quantity: 1, productId })) });
-      const invitations = await db.rFQSupplierInvitation.findMany({ where: { rfqId: rfq.id } });
-      expect(invitations.map((row) => row.sellerId).sort()).toEqual([seller.id, sellerCId, sellerBId].sort());
+      const before = await db.rFQRequest.count({ where: { buyerId: buyerAId } });
+      await expect(createRFQ({ buyerId: buyerAId, items: [product.id, productCId, productBId, productAId]
+        .map((productId) => ({ nameEn: "Pump", quantity: 1, productId })) })).rejects.toThrow(/more than 3 suppliers/);
+      expect(await db.rFQRequest.count({ where: { buyerId: buyerAId } })).toBe(before);
     } finally {
       await db.$transaction(async (tx) => {
         await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
@@ -245,8 +245,8 @@ run("multi-supplier RFQ commercial foundation", () => {
 
   it("refuses an omitted supplier list that identifies no supplier, and replays one that did", async () => {
     const before = await db.rFQRequest.count({ where: { buyerId: buyerAId } });
-    await expect(createRFQ({ buyerId: buyerAId, items: [{ nameEn: "Private request", quantity: 1 }] }))
-      .rejects.toThrow(/distinct valid suppliers/);
+    await expect(createRFQ({ buyerId: buyerAId, requireSupplier: true, items: [{ nameEn: "Private request", quantity: 1 }] }))
+      .rejects.toThrow(/No supplier can receive/);
     expect(await db.rFQRequest.count({ where: { buyerId: buyerAId } })).toBe(before);
 
     const input = { buyerId: buyerAId, creationKey: `omitted-${stamp}`, items: [{ nameEn: "Supplier C pump", quantity: 1, productId: productCId }] };
@@ -299,7 +299,7 @@ run("multi-supplier RFQ commercial foundation", () => {
     expect(detail).toMatchObject({ status: "QUOTED", quoteVersion: 3 });
     expect(detail!.supplierQuotes.map((quote) => quote.id).sort()).toEqual([revised.id, other.id].sort());
     expect(Number(detail!.totalQuoted)).toBe(Number(other.total));
-    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, decision: "ACCEPTED", expectedQuoteVersion: 3 })).rejects.toThrow(/explicit supplier/);
+    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, decision: "ACCEPTED", expectedQuoteVersion: 3 })).rejects.toThrow(/more than one supplier/);
     const accept = (quote = revised, buyerId = buyerAId) => acceptPersonalSupplierQuote({
       rfqId: rfq.id, quoteId: quote.id, buyerId, expectedFingerprint: quote.commercialFingerprint,
     });

@@ -15,20 +15,23 @@ const mocks = vi.hoisted(() => ({
   company: vi.fn(),
   user: vi.fn(),
   write: vi.fn(),
+  release: vi.fn(async () => false),
   mint: vi.fn(() => "fresh-token"),
   confirmation: vi.fn(async () => ({ sent: true })),
   notice: vi.fn(async () => ({ sent: true })),
 }));
 
-vi.mock("@avenick/database", () => ({
-  CompanyStatus: { SUSPENDED: "SUSPENDED" },
-  db: {
+vi.mock("@avenick/database", () => {
+  const db = {
     company: { findUnique: mocks.company },
     user: { findUnique: mocks.user, create: mocks.write, update: mocks.write, updateMany: mocks.write },
     companyJoinRequest: { create: mocks.write, update: mocks.write, updateMany: mocks.write },
-    $transaction: mocks.write,
-  },
-}));
+    // A passwordless row is looked at inside a transaction, in case it is an
+    // invitation nobody accepted; this one is not releasable.
+    $transaction: async (run: (tx: unknown) => unknown) => run(db),
+  };
+  return { CompanyStatus: { SUSPENDED: "SUSPENDED" }, db, releaseUnacceptedInvite: mocks.release };
+});
 vi.mock("@avenick/auth/rate-limit", () => ({
   checkRateLimit: async () => ({ ok: true }),
   clientIpFrom: () => "127.0.0.1",

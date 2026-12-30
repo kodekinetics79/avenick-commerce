@@ -9,11 +9,13 @@ const run = integrationSuite();
 
 const stamp = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 const ids = { users: [] as string[], sellers: [] as string[], products: [] as string[] };
-let categoryId = "", orderId = "", buyerId = "", ownerAId = "", sellerAId = "", sellerBId = "";
+let categoryId = "", orderId = "", buyerId = "", ownerAId = "", adminId = "", sellerAId = "", sellerBId = "";
 let itemAId = "", itemBId = "";
 
 beforeAll(async () => {
   if (!integrationDbEnabled()) return;
+  const admin = await db.user.create({ data: { email: `closure-admin-${stamp}@example.test`, firstName: "Admin", lastName: "Closure", role: "ADMIN", status: "ACTIVE" } });
+  adminId = admin.id; ids.users.push(admin.id);
   const [buyer, ownerA, ownerB] = await Promise.all([
     db.user.create({ data: { email: `closure-buyer-${stamp}@example.test`, firstName: "Buyer", lastName: "Closure", role: "CONSUMER", status: "ACTIVE" } }),
     db.user.create({ data: { email: `closure-a-${stamp}@example.test`, firstName: "Owner", lastName: "A", role: "SELLER_OWNER", status: "ACTIVE" } }),
@@ -74,7 +76,7 @@ run("marketplace release isolation closure", () => {
     expect(Number(requests[0]?.refundAmount)).toBe(52.5);
     expect(await db.returnRequest.count({ where: { orderId, sellerId: sellerBId } })).toBe(0);
     await setReturnStatus({ returnId: requests[0]!.id, status: "APPROVED", actorId: ownerAId });
-    await expect(setReturnStatus({ returnId: requests[0]!.id, status: "REFUNDED", actorId: ownerAId, refundAmount: 53, refundReference: `REF-${stamp}` }))
+    await expect(setReturnStatus({ returnId: requests[0]!.id, status: "REFUNDED", actorId: adminId, refundAmount: 53, refundReference: `REF-${stamp}` }))
       .rejects.toThrow("selected return quantity");
     expect(itemBId).toBeTruthy();
   });

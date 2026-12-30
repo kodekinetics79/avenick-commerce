@@ -657,13 +657,15 @@ export async function adminAdvanceOrder(input: {
       throw new AdminOperationError(`Order is ${ORDER_LABEL[order.status]} and not in fulfilment; it cannot be marked ${ORDER_LABEL[input.to]}`);
     }
     if (targetRank <= fromRank) throw new AdminOperationError("Order changed, reload");
-    for (const item of order.items) {
+    // A returned line has finished its journey: it neither moves nor holds the order back.
+    const inFlight = order.items.filter((item) => item.status !== "RETURNED");
+    for (const item of inFlight) {
       if (chainRank(item.status) < 0) {
         throw new AdminOperationError(`Line ${item.sku} is ${ORDER_LABEL[item.status]} and cannot be advanced`);
       }
     }
 
-    const behind = order.items.filter((item) => chainRank(item.status) < targetRank);
+    const behind = inFlight.filter((item) => chainRank(item.status) < targetRank);
     const shipments = await tx.shipment.findMany({ where: { orderId: order.id }, select: { sellerId: true, status: true } });
     if (shipments.some((shipment) => behind.some((item) => item.sellerId === shipment.sellerId) && targetRank > shipmentFulfillmentRank(shipment.status))) {
       throw new ShipmentFulfillmentRequiredError();
@@ -679,7 +681,7 @@ export async function adminAdvanceOrder(input: {
       where: { orderId: order.id, status: { in: FULFILMENT_CHAIN.slice(0, targetRank) } },
       data: { status: input.to },
     });
-    const refreshed = await tx.orderItem.findMany({ where: { orderId: order.id }, select: { status: true } });
+    const refreshed = await tx.orderItem.findMany({ where: { orderId: order.id, status: { not: "RETURNED" } }, select: { status: true } });
     const aggregate = FULFILMENT_CHAIN[Math.min(...refreshed.map((item) => chainRank(item.status)))] ?? input.to;
 
     // Payment confirmation writes order.status under a different fence, so
@@ -957,8 +959,6 @@ export async function adminCancelAndRefundOrder(input: {
         commissionReversal: Number(lines.reduce((sum, line) => sum.add(line.commission), new Prisma.Decimal(0))),
         currency: order.currency,
         refundReference: reference,
-        actorId: input.actorId,
-        completedAt,
       });
     }
 

@@ -23,6 +23,8 @@ import {
 import { IDENTITY_LABEL_CLASS, IdentitySelect } from "../auth/identity-controls";
 import { LOCALE_COOKIE, toIdentityLocale } from "../auth/identity-copy";
 import { canonicalFor } from "@/lib/page-metadata";
+import en from "../../../messages/en.json";
+import ar from "../../../messages/ar.json";
 
 /**
  * The tab title is a user-visible string like any other, and it was the last
@@ -153,6 +155,7 @@ export default async function SupportPage() {
   // and the account pages can never disagree about which language they are in.
   const locale = toIdentityLocale(cookieStore.get(LOCALE_COOKIE)?.value);
   const isAr = locale === "ar";
+  const visibility = (isAr ? ar : en).supportVisibility;
   const session = await auth();
   const userId = session?.user?.id as string | undefined;
   // The support mailbox is deployment configuration. When none is configured
@@ -169,6 +172,7 @@ export default async function SupportPage() {
           status: string;
           description: string;
           createdAt: string;
+          visibility: "SUPPLIER" | "PLATFORM_ONLY" | "OWN_ORGANISATION";
           replies?: Array<{ id: string; authorRole: "CUSTOMER" | "SELLER" | "PLATFORM"; body: string; createdAt: string }>;
         }>
       >("/api/support", undefined, cookieHeaderFromStore(cookieStore))
@@ -324,6 +328,7 @@ export default async function SupportPage() {
                         placeholder={isAr ? "اشرح المشكلة بالتفصيل…" : "Describe your issue…"}
                       />
                     </div>
+                    <p className="u-meta text-ink-2">{visibility.formNote}</p>
                     <PrivacyNotice locale={locale} />
                     <Button type="submit" className="w-full">
                       {isAr ? "إرسال التذكرة" : "Submit ticket"}
@@ -388,6 +393,11 @@ export default async function SupportPage() {
                                     </li>
                                   ))}
                                 </ol>
+                              )}
+                              {t.visibility !== "OWN_ORGANISATION" && (
+                                <p className="u-meta mt-1.5 text-ink-2">
+                                  {t.visibility === "SUPPLIER" ? visibility.supplier : visibility.platformOnly}
+                                </p>
                               )}
                               <p className="u-meta mt-1.5 text-ink-3">
                                 {categoryLabel(t.category, locale)} ·{" "}

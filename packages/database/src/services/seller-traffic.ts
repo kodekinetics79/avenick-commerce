@@ -1,5 +1,6 @@
 import { db } from "../index";
-import type { OrderStatus, ProductStatus } from "@prisma/client";
+import type { OrderStatus, Prisma, ProductStatus } from "@prisma/client";
+import { SOLD_ORDER_WHERE } from "./order-sales";
 
 /**
  * What a seller's listings did with the attention they got.
@@ -58,6 +59,28 @@ export interface SellerListingTraffic {
   /** Order lines left out of the money column because they were placed in another currency. */
   excludedLineCount: number;
   excludedCurrencies: string[];
+}
+
+/**
+ * What has been refunded out of one sold line. An itemised return says which
+ * line; a refund without lines is shared across the seller's lines on the order.
+ */
+function refundedOnLine(line: {
+  id: string;
+  total: Prisma.Decimal;
+  order: {
+    items: Array<{ total: Prisma.Decimal }>;
+    refunds: Array<{ amount: Prisma.Decimal; returnRequest: { items: Array<{ orderItemId: string; grossAmount: Prisma.Decimal }> } | null }>;
+  };
+}): number {
+  const sellerTotal = line.order.items.reduce((sum, item) => sum + Number(item.total), 0);
+  return line.order.refunds.reduce((sum, refund) => {
+    const items = refund.returnRequest?.items ?? [];
+    if (items.length === 0) {
+      return sum + (sellerTotal > 0 ? Number(refund.amount) * Number(line.total) / sellerTotal : 0);
+    }
+    return sum + items.reduce((own, item) => own + (item.orderItemId === line.id ? Number(item.grossAmount) : 0), 0);
+  }, 0);
 }
 
 /** Orders that never became sales cannot count against a listing's conversion. */
@@ -128,9 +151,21 @@ export async function loadSellerListingTraffic(
         productId: { in: productIds },
         createdAt: { gte: since, lte: now },
         status: { not: "CANCELLED" },
-        order: { paymentStatus: "PAID", status: { notIn: UNCOUNTED_ORDER_STATUSES } },
+        order: { ...SOLD_ORDER_WHERE, status: { notIn: UNCOUNTED_ORDER_STATUSES } },
       },
-      select: { productId: true, quantity: true, total: true, order: { select: { currency: true } } },
+      select: {
+        id: true, productId: true, quantity: true, total: true,
+        order: {
+          select: {
+            currency: true,
+            items: { where: { sellerId, status: { not: "CANCELLED" } }, select: { total: true } },
+            refunds: {
+              where: { status: "COMPLETED", returnRequest: { sellerId } },
+              select: { amount: true, returnRequest: { select: { items: { select: { orderItemId: true, grossAmount: true } } } } },
+            },
+          },
+        },
+      },
     }),
   ]);
 
@@ -151,7 +186,7 @@ export async function loadSellerListingTraffic(
   for (const line of lines) {
     unitsByProduct.set(line.productId, (unitsByProduct.get(line.productId) ?? 0) + line.quantity);
     if (currency && line.order.currency === currency) {
-      salesByProduct.set(line.productId, (salesByProduct.get(line.productId) ?? 0) + Number(line.total));
+      salesByProduct.set(line.productId, (salesByProduct.get(line.productId) ?? 0) + Number(line.total) - refundedOnLine(line));
     } else {
       excludedLineCount += 1;
     }

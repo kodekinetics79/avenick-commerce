@@ -747,25 +747,38 @@
           "unitPrice": "Unit price",
           "vat": "VAT",
           "lineTotal": "Line total",
-          "lineStatus": "Line status"
+          "lineStatus": "Line status",
+          "discount": "Discount"
         },
         "empty": {
           "eyebrow": "Nothing recorded",
           "headline": "This order carries no lines from your account.",
           "body": "You are seeing the order because it did at the time it was opened. Reload to refresh what is recorded."
-        }
+        },
+        "beforeDiscount": "Before discount {amount}"
       },
       "summary": {
         "subtotal": "Subtotal",
         "vat": "VAT",
         "sellerTotal": "Seller total",
-        "dateline": "Summed from your lines above, in the order's own currency · no conversion applied"
+        "dateline": "Summed from your lines above, in the order's own currency · no conversion applied",
+        "subtotalBeforeDiscount": "Subtotal before discount",
+        "discount": "Discount (before VAT)",
+        "discountNotice": "Discounts applied to your items reduce what you are paid."
+      },
+      "delivery": {
+        "heading": "Delivery address",
+        "noAddress": "No delivery address was recorded for this order.",
+        "notReleased": "The delivery address and notes are shown only while the order is released to you to fulfil.",
+        "notes": "Order notes"
       }
     },
     "shipments": {
       "create": {
         "heading": "Create shipment record",
         "description": "This record covers all your items in this order. Partial shipments are not supported. Record pickup, out-for-delivery, and delivery here to update your order and inventory together.",
+        "lateHeading": "Add tracking details",
+        "lateDescription": "These items are already marked as shipped. Enter the carrier, the tracking number or both so the buyer can follow the delivery. Saved details cannot be changed; a missing one can be added from Shipments until delivery.",
         "carrier": "Carrier (optional)",
         "tracking": "Tracking number (optional)",
         "submit": "Create shipment",
@@ -773,6 +786,7 @@
         "fulfillPermission": "Recording this event also changes order fulfillment. Ask your account administrator for order fulfillment permission.",
         "viewOrderPermission": "Creating a shipment also requires access to view orders. Ask your account administrator for order-view permission.",
         "edit": "Edit carrier and tracking before pickup",
+        "addMissing": "Add missing carrier or tracking details",
         "save": "Save details",
         "saving": "Saving…",
         "eventTime": "Actual event date and time (UTC)",
@@ -784,7 +798,8 @@
           "ineligible": "This shipment or order is no longer eligible for this action. Refresh and check its status.",
           "permission": "Your permission to manage this shipment has changed. Contact your account administrator.",
           "invalid": "Check the shipment details and try again.",
-          "unknown": "We couldn't save this shipment. Try again or contact support if the problem continues."
+          "unknown": "We couldn't save this shipment. Try again or contact support if the problem continues.",
+          "missingDetails": "Enter the carrier or the tracking number."
         }
       },
       "metaTitle": "Shipments",
@@ -851,7 +866,9 @@
         "reason": "Reason",
         "requested": "Requested",
         "status": "Status",
-        "decision": "Decision"
+        "decision": "Decision",
+        "items": "Items",
+        "amount": "Refund amount"
       },
       "status": {
         "REQUESTED": "Requested",
@@ -865,7 +882,14 @@
       "reject": "Reject",
       "approveAria": "Approve return {number}",
       "rejectAria": "Reject return {number}",
-      "awaitingRefund": "Awaiting platform refund",
+      "awaitingRefund": "Finance confirms the refund",
+      "resaleable": "The goods can be sold again. They go back into stock automatically when the refund is confirmed.",
+      "willRestock": "Goes back into stock when the refund is confirmed.",
+      "restocked": "Put back into stock.",
+      "wontRestock": "Will not be restocked on refund.",
+      "notRestocked": "Not restocked.",
+      "stockUnknown": "No items recorded, so check the stock after the refund.",
+      "openInventory": "Adjust in Inventory if you have not already",
       "empty": {
         "eyebrow": "Nothing recorded",
         "headline": "No buyer has raised a return against your products.",
@@ -880,8 +904,8 @@
       },
       "inTransit": "Mark in transit",
       "received": "Mark received",
-      "refundReference": "Refund reference",
-      "refund": "Record refund"
+      "notItemised": "No item detail",
+      "amountNotSet": "Not set"
     },
     "payouts": {
       "metaTitle": "Payouts",
@@ -891,7 +915,7 @@
       "dateline": "Payout and adjustment totals, as recorded, each in its own currency · no conversion is applied",
       "pending": {
         "label": "Pending payout",
-        "dateline": "Payouts recorded as pending or processing"
+        "dateline": "Payouts not yet paid: pending, processing or failed and awaiting retry"
       },
       "paid": {
         "label": "Paid out",
@@ -915,14 +939,15 @@
       },
       "history": {
         "title": "Payout history",
-        "dateline": "Every payout raised on your account, as recorded · gross and commission are summed from that payout's own lines; net is the amount paid out",
+        "dateline": "Every payout raised on your account, as recorded · sales and commission are summed from that payout's own orders, the payout amount is what the payout pays",
+        "deducted": "After {amount} of refund debt was deducted",
         "footer": "{count, plural, one {{n} payout recorded} other {{n} payouts recorded}}",
         "deduction": "after {amount} recovered for a refund on order {order}",
         "col": {
           "period": "Period",
-          "gross": "Gross",
+          "gross": "Sales after discounts",
           "commission": "Commission",
-          "net": "Net",
+          "net": "Payout amount",
           "status": "Status",
           "reference": "Reference",
           "processed": "Processed"
@@ -933,6 +958,32 @@
           "body": "Payouts are raised by the platform as your delivered orders settle.",
           "action": "Review your orders"
         }
+      },
+      "discountNotice": "Discounts applied to your items reduce what you are paid.",
+      "orders": {
+        "title": "Orders covered by each payout",
+        "dateline": "Your lines only · sales include VAT and are after discounts and any refunds netted against the order itself; a refund recovered as a debt is shown under the table instead · the discount is shown before VAT, as given when the order was placed, and is already taken off the sales figure · net is sales less commission",
+        "tableTitle": "Orders in the payout for {period}",
+        "col": {
+          "order": "Order",
+          "discount": "Discount already applied",
+          "gross": "Sales incl. VAT",
+          "commission": "Commission",
+          "net": "Net"
+        },
+        "linesNet": "Net of these orders",
+        "deduction": "Refund debt deducted",
+        "uncoveredRefund": "Refund not covered by this payout, recorded as a debt",
+        "otherDifference": "Other adjustment, not recorded per order",
+        "amount": "Payout amount",
+        "pages": "Pages of orders in this payout",
+        "linesNetAll": "Net of all orders in this payout"
+      },
+      "pagination": {
+        "label": "Payout history pages",
+        "previous": "Previous",
+        "next": "Next",
+        "page": "Page {page} of {pages}"
       }
     },
     "support": {
@@ -969,7 +1020,7 @@
       "dateline": "Computed from this seller organization only · downloads are the rows available to this account",
       "kpi": {
         "sales": "Seller-line sales",
-        "salesNote": "{rows} non-cancelled order lines",
+        "salesNote": "{rows} paid order lines · net of completed refunds",
         "returns": "Recorded refunds",
         "returnsNote": "{rows} return records",
         "commission": "Commission recorded",
@@ -985,7 +1036,7 @@
         "returns": "Returns report",
         "returnsBody": "Returns with refund values and current lifecycle state.",
         "invoices": "Tax invoice report",
-        "invoicesBody": "Issued tax invoices and credit notes. Credit notes are negative, so the VAT column adds up to net VAT.",
+        "invoicesBody": "Issued tax invoices and credit notes. Credit notes are negative, so the VAT column adds up to net VAT. E-invoicing is not connected: none is cleared or reported to ZATCA.",
         "payouts": "Payout report",
         "payoutsBody": "Settlement periods, gross, commission and net payout."
       },
@@ -1005,6 +1056,7 @@
         "document": "Document",
         "number": "Number",
         "originalInvoice": "Original invoice",
+        "refunded": "Refunded",
         "net": "Net",
         "vat": "VAT",
         "invoice": "Invoice",
@@ -1015,7 +1067,19 @@
       "rows": "{count, plural, one {{n} row} other {{n} rows}}",
       "empty": "No report data is available yet.",
       "emptyBody": "Reports appear when this seller has order, stock or finance records.",
-      "exportNote": "Exports are bounded to the records available on this page. Amounts retain their recorded currency."
+      "exportNote": "Each download holds at most the newest {limit} rows; the totals above cover every record. Amounts retain their recorded currency.",
+      "rowsCapped": "Newest {shown} of {total} rows"
+    },
+    "toFulfil": {
+      "title": "Order lines to fulfil",
+      "dateline": "Your lines on released orders that are not shipped yet, oldest first · {shown} shown of {total}",
+      "allOrders": "All orders",
+      "columns": {
+        "product": "Product",
+        "quantity": "Quantity"
+      },
+      "emptyHeadline": "Nothing is waiting to ship.",
+      "emptyBody": "A line appears here once its order is released for fulfilment and leaves when you mark it shipped."
     }
   },
   "sellerRelations": {
@@ -1106,10 +1170,6 @@
         "body": "This inbox holds every open request no supplier has claimed, plus every request assigned to you. Nothing is being withheld and nothing is queued behind a filter — no buyer has submitted one that reaches this account yet.",
         "action": "Review your listings"
       },
-      "threadsEmpty": {
-        "headline": "No buyer has opened a conversation with you yet.",
-        "body": "Buyer messages and support threads appear here as they are raised."
-      },
       "row": {
         "requiredByPassed": "Required-by date passed",
         "requiredToday": "Required today",
@@ -1119,6 +1179,10 @@
         "viewQuote": "View quote",
         "quoteHistory": "Quote history",
         "quoteThisRfq": "Quote this RFQ"
+      },
+      "threadsEmpty": {
+        "headline": "No buyer has opened a conversation with you yet.",
+        "body": "Buyer messages and support threads appear here as they are raised."
       }
     },
     "thread": {
@@ -1326,7 +1390,8 @@
         "PENDING_REVIEW": "Under review",
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "underReviewBanner": {
         "title": "Your application is under review — upload the documents below to complete it.",
@@ -1377,7 +1442,9 @@
       "typeLabel": "Document type",
       "selectType": "Select a type…",
       "expiryLabel": "Expiry date (optional)",
+      "expiryRequiredLabel": "Expiry date",
       "expiryHint": "Used to warn you before this document lapses. Leave blank if the document does not state one.",
+      "expiryRequiredHint": "Required for a trade licence. Use the date printed on it.",
       "fileLabel": "File",
       "fileHint": "Accepted: {accepted} · up to {max}. The file is stored privately and is only visible to you and the review team.",
       "submit": "Upload for review",
@@ -1412,6 +1479,7 @@
       "tooLarge": "The reported file size exceeds the upload ceiling.",
       "expiryInvalid": "Expiry date is not a valid date.",
       "expiryNotFuture": "The expiry date must be in the future — an already-expired document cannot be filed.",
+      "expiryRequired": "Enter the expiry date printed on the trade licence.",
       "rateLimited": "Too many document uploads in the last hour. Please try again later.",
       "notRecorded": "The document could not be recorded. The file was uploaded, but no record was created — please try again."
     },
@@ -1435,7 +1503,8 @@
         "PENDING_REVIEW": "Pending review",
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "columns": {
         "documentType": "Document type",
@@ -1491,6 +1560,8 @@
         "contactSupport": "Contact support to change registration details."
       },
       "payout": {
+        "currentPassword": "Current password",
+        "currentPasswordHint": "Required to change where payouts are sent. We email you when the account changes.",
         "title": "Banking & payouts",
         "description": "Bank account details held on file for payouts",
         "iban": "IBAN",
@@ -1520,6 +1591,9 @@
       "action": "Go to an assigned workspace"
     },
     "settingsErrors": {
+      "currentPasswordRequired": "Enter your current password to change the payout account.",
+      "currentPasswordWrong": "Your current password is incorrect.",
+      "payoutRateLimited": "Too many attempts. Wait 15 minutes and try again.",
       "businessNameRequired": "Business name is required",
       "cityRequired": "City is required",
       "ibanTooLong": "IBAN is too long",
@@ -1561,7 +1635,8 @@
         "REJECTED": "Rejected",
         "EXPIRED": "Expired",
         "MISSING": "Not on file",
-        "SUPERSEDED": "Replaced"
+        "SUPERSEDED": "Replaced",
+        "EXPIRY_MISSING": "Expiry date needed"
       },
       "stepState": {
         "COMPLETE": "Complete",
@@ -1576,8 +1651,7 @@
       },
       "profileFields": {
         "businessNameAr": "Arabic business name",
-        "description": "Business description",
-        "logo": "Store logo"
+        "description": "Business description"
       },
       "required": {
         "COMMERCIAL_REGISTRATION": {
@@ -1594,7 +1668,7 @@
       "steps": {
         "profile": {
           "label": "Business profile",
-          "complete": "Arabic name, description, and logo are all on file.",
+          "complete": "Arabic name and description are on file.",
           "missing": "Still missing: {fields}."
         },
         "documents": {
@@ -1630,6 +1704,10 @@
       "sellerCentral": "Seller Central",
       "signedInAs": "Signed in as <strong>{email}</strong>",
       "signOut": "Sign out",
+      "removed": {
+        "title": "Your access was removed.",
+        "body": "You are no longer a member of this seller's team. If you think this is a mistake, ask the owner to invite you again."
+      },
       "noOrg": {
         "title": "Your account is not attached to a seller organisation.",
         "body": "This login has a seller role but no seller profile behind it, so there is nothing to show here.",
@@ -1731,7 +1809,7 @@
       "metaTitle": "Support tickets",
       "eyebrow": "Support",
       "title": "Support tickets",
-      "description": "Every support ticket recorded against your account, most recent first.",
+      "description": "Every support ticket on your account, including buyers' order tickets, most recent first.",
       "dateline": "Read from your own support records · a ticket appears here as soon as it exists",
       "capped": "The {shown} most recent of {total} tickets on this account · counts describe the rows listed here",
       "created": "Support ticket {ticket} created.",
@@ -1746,7 +1824,7 @@
       "listedNote": "Rows shown on this page.",
       "groups": {
         "open": "Waiting on the platform",
-        "openNote": "Open and in-progress tickets you have raised.",
+        "openNote": "Open and in-progress tickets, yours and your buyers'.",
         "settled": "Resolved and closed",
         "settledNote": "Tickets the platform has finished with."
       },
@@ -1766,6 +1844,7 @@
       "emptyHeadline": "No support ticket has been raised for this seller.",
       "emptyBody": "Open a ticket with the platform when an order, payment, listing or compliance issue needs investigation. A staff member with support write access can add replies; every ticket and reply is seller-scoped and audit logged.",
       "latest": "Latest {shown} of {total} messages.",
+      "buyerTicket": "Filed by a buyer about their order. The buyer can read your replies.",
       "conversation": "Support conversation",
       "platform": "Platform",
       "seller": "Seller",
@@ -1779,32 +1858,19 @@
       "eyebrow": "Finance",
       "title": "Invoices",
       "description": "Tax invoices and credit notes for your order lines. Issued here does not mean submitted to ZATCA.",
-      "dateline": "Your legal-supplier slice only · issued means numbered and dated · totals are never converted · the hundred newest records",
-      "tableDateline": "Issued newest first · VAT and total are your lines only",
-      "footer": "{rows} invoices · amounts are your lines on each order, in the invoice currency",
-      "invoice": "Invoice",
-      "order": "Order",
-      "buyer": "Buyer",
-      "vat": "VAT",
-      "share": "Your share",
-      "issued": "Issued",
-      "notIssued": "Not issued",
-      "reported": "Reported",
-      "cleared": "Cleared",
-      "noFile": "No file",
-      "fileFor": " for invoice {invoice}",
-      "emptyEyebrow": "Nothing recorded",
-      "emptyHeadline": "No tax invoice has been recorded against your orders.",
-      "emptyBody": "An invoice is created when an order with your lines is paid in full.",
-      "openOrders": "Open your orders",
-      "currencyNote": "A tax invoice carries the order currency. Where this account has invoiced in more than one, the figures above are listed per currency rather than added together — a cross-currency sum is a number that exists in no ledger.",
-      "issuedTotal": "Issued, net of credit notes",
-      "issuedNote": "{rows} issued invoices.",
-      "draftTotal": "Not yet issued",
-      "draftNote": "{rows} drafts awaiting the details needed to issue them.",
-      "status": "Status",
+      "notConnected": "E-invoicing is not connected. Invoices issued here are not signed, cleared or reported to ZATCA.",
+      "issueYourself": "If you must issue ZATCA-cleared e-invoices, confirm with your tax adviser whether to issue your own for these orders.",
+      "einvoicing": "E-invoicing",
+      "status": {
+        "DRAFT": "Draft",
+        "READY": "Ready to submit",
+        "SUBMITTING": "Submitting",
+        "REPORTED": "Reported",
+        "CLEARED": "Cleared",
+        "REJECTED": "Rejected",
+        "FAILED": "Failed"
+      },
       "statusIssued": "Issued",
-      "statusDraft": "Draft",
       "notSubmitted": "Not submitted to ZATCA",
       "creditNote": "Credit note {number}",
       "reason": {
@@ -1827,7 +1893,30 @@
       "deviceSaved": "Device settings saved.",
       "deviceInvalid": "Enter a device serial number of up to 128 characters.",
       "devicePermission": "Your permission to change these settings has been withdrawn.",
-      "deviceSaveFailed": "The device settings could not be saved."
+      "deviceSaveFailed": "The device settings could not be saved.",
+      "dateline": "Your legal-supplier slice only · issued means numbered and dated · totals are never converted · the hundred newest records",
+      "tableDateline": "Issued newest first · VAT and total are your lines only",
+      "footer": "{count, plural, one {{n} record} other {{n} records}} · amounts are your lines on each order, in the order currency",
+      "invoice": "Invoice",
+      "order": "Order",
+      "buyer": "Buyer",
+      "vat": "VAT",
+      "share": "Your share",
+      "issued": "Issued",
+      "notIssued": "Not issued",
+      "reported": "Reported",
+      "cleared": "Cleared",
+      "noFile": "No file",
+      "fileFor": " for invoice {invoice}",
+      "emptyEyebrow": "Nothing recorded",
+      "emptyHeadline": "No tax invoice has been recorded against your orders.",
+      "emptyBody": "An invoice is created when an order with your lines is paid in full.",
+      "openOrders": "Open your orders",
+      "currencyNote": "A tax invoice carries the order currency. Where this account has invoiced in more than one, the figures above are listed per currency rather than added together — a cross-currency sum is a number that exists in no ledger.",
+      "issuedTotal": "Issued, net of credit notes",
+      "issuedNote": "{count, plural, one {{n} issued invoice.} other {{n} issued invoices.}}",
+      "draftTotal": "Not yet issued",
+      "draftNote": "{count, plural, one {{n} draft awaiting the details needed to issue it.} other {{n} drafts awaiting the details needed to issue them.}}"
     },
     "commission": {
       "metaTitle": "Commission",
@@ -1905,6 +1994,98 @@
       "headline": "There is no page at this address in Seller Central.",
       "body": "It may have moved, or the link that brought you here may be out of date. Nothing on your account has changed.",
       "action": "Back to Seller Central"
+    },
+    "team": {
+      "metaTitle": "Team",
+      "eyebrow": "Account",
+      "title": "Team",
+      "description": "Invite the people who work on this supplier account and choose what each of them can do.",
+      "membersTitle": "Team members",
+      "empty": "No one has been invited yet.",
+      "inviteTitle": "Invite a team member",
+      "inviteHint": "We email them a link to choose a password. Only you, the account owner, can manage the team.",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "email": "Work email",
+      "jobTitle": "Job title (optional)",
+      "permissions": "Permissions",
+      "permissionsHint": "Choose at least one.",
+      "send": "Send invitation",
+      "remove": "Remove",
+      "removeNamed": "Remove {name}",
+      "confirmRemove": "Remove {name}? Their access ends immediately, and an invitation they have not accepted is cancelled.",
+      "cancel": "Cancel",
+      "confirmRemoval": "Yes, remove",
+      "invited": "Invitation sent to {email}.",
+      "restored": "Access restored. They can sign in with their existing password.",
+      "removed": "Access removed.",
+      "state": {
+        "INVITED": "Invited",
+        "ACTIVE": "Active",
+        "REMOVED": "Removed"
+      },
+      "errors": {
+        "NOT_AUTHORIZED": "Only the account owner can manage the team.",
+        "INVALID_INPUT": "Check the name and email, and choose at least one permission.",
+        "EMAIL_TAKEN": "This email already belongs to another account and cannot be added.",
+        "ALREADY_MEMBER": "This person is already on your team. Remove them first to change their permissions.",
+        "NOT_FOUND": "That person is not on your team.",
+        "emailUnavailable": "Invitations cannot be sent from this environment. Nothing was saved.",
+        "notSent": "The team member was saved, but the invitation email was not sent. Invite the same email again to resend it.",
+        "rateLimited": "Too many invitations. Try again later.",
+        "failed": "We could not complete that. Please try again."
+      },
+      "permission": {
+        "dashboard": {
+          "view": "View the dashboard"
+        },
+        "analytics": {
+          "view": "View analytics and reports"
+        },
+        "catalog": {
+          "view": "View products",
+          "manage": "Manage products"
+        },
+        "pricing": {
+          "manage": "Manage prices"
+        },
+        "inventory": {
+          "view": "View inventory",
+          "manage": "Manage inventory"
+        },
+        "orders": {
+          "view": "View orders",
+          "fulfill": "Fulfil orders"
+        },
+        "shipments": {
+          "view": "View shipments",
+          "manage": "Manage shipments"
+        },
+        "returns": {
+          "view": "View returns",
+          "manage": "Manage returns"
+        },
+        "rfqs": {
+          "view": "View RFQs and messages"
+        },
+        "quotes": {
+          "submit": "Submit quotes"
+        },
+        "finance": {
+          "view": "View payouts and invoices"
+        },
+        "documents": {
+          "view": "View documents",
+          "manage": "Manage documents"
+        },
+        "settings": {
+          "manage": "Edit the business profile"
+        },
+        "support": {
+          "view": "View support tickets",
+          "manage": "Open and reply to support tickets"
+        }
+      }
     }
   },
   "sellerShell": {
@@ -1983,13 +2164,14 @@
       "settings": "Settings",
       "performance": "Performance",
       "signOut": "Sign out",
-      "messages": "Messages",
       "messagesUnread": "Messages, {count} unread",
       "accountMenu": "Account menu",
       "accountMenuFor": "Account menu for {name}",
       "dismiss": "Dismiss notification",
       "themeToDark": "Switch to dark mode",
-      "themeToLight": "Switch to light mode"
+      "themeToLight": "Switch to light mode",
+      "team": "Team",
+      "messages": "Messages"
     },
     "command": {
       "groups": {
@@ -2126,7 +2308,7 @@
         },
         "pendingPayout": {
           "label": "Pending payout",
-          "note": "Payouts recorded and not yet settled."
+          "note": "Payouts not yet paid, less refunds you still owe back."
         },
         "activeListings": {
           "label": "Active listings",
@@ -2138,19 +2320,19 @@
         "description": "Each figure says underneath it exactly what it counts, and links to the page that holds those rows.",
         "orders": {
           "label": "Order lines to fulfil",
-          "note": "Your order lines still in PROCESSING."
+          "note": "Your lines on released orders that are not shipped yet."
         },
         "rfqs": {
           "label": "Open RFQs",
           "note": "Awaiting a quote — the first seller to quote is assigned."
         },
-        "messages": {
-          "label": "Unread messages",
-          "note": "Buyer threads you have not opened."
-        },
         "compliance": {
           "label": "Documents in review",
           "note": "Filed and waiting on platform review."
+        },
+        "messages": {
+          "label": "Unread messages",
+          "note": "Buyer threads you have not opened."
         }
       },
       "breakdown": {
@@ -2187,7 +2369,7 @@
         "profile": {
           "label": "Complete business profile",
           "cta": "Complete profile",
-          "done": "Arabic name, description and logo on file.",
+          "done": "Arabic name and description on file.",
           "missing": "Still missing: {fields}."
         },
         "product": {
@@ -2224,7 +2406,7 @@
       "kpi": {
         "totalRevenueIn": "Total revenue ({currency})",
         "totalRevenue": "Total revenue",
-        "totalRevenueNote": "Every order line outside cancelled and unpaid orders.",
+        "totalRevenueNote": "Every order line outside cancelled and unpaid orders, less completed refunds.",
         "thisMonth": "This month",
         "thisMonthNote": "Order lines placed since the 1st.",
         "orders": "Orders",
@@ -2281,7 +2463,7 @@
         "description": "What buyers looked at, and how much of that attention turned into an order. Worst-converting traffic first.",
         "dateline": "Views and units over the last {days} days · ranked by the attention that did not convert",
         "provenance": "Views are de-duplicated storefront views, at most one per visitor per listing per day. They are a measure of attention, not an audited counter, and nothing financial reads them. Conversion counts units in every currency, because a view has none.",
-        "excluded": "The sales column shows one currency only; {count, plural, one {# order line was} other {# order lines were}} placed in {currencies} and are not in it.",
+        "excluded": "The sales column shows {currency} only; {count, plural, one {# order line was} other {# order lines were}} placed in {currencies} and are not in it.",
         "noViewsTitle": "No views recorded in this window, so there is no conversion to state.",
         "kpi": {
           "views": "Views",
@@ -2349,7 +2531,7 @@
       },
       "monthly": {
         "title": "Monthly orders",
-        "dateline": "Orders containing a line of yours, by the month they were placed · last six calendar months",
+        "dateline": "Paid orders containing a line of yours, by the month they were placed · last six calendar months",
         "chartLabel": "Orders by month",
         "exact": "{count, plural, one {{n} order} other {{n} orders}}"
       }

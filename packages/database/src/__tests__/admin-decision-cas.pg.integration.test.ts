@@ -82,6 +82,7 @@ async function makeDocument(type: "TRADE_LICENSE" | "VAT_CERTIFICATE", status: "
       reviewedAt: status === "PENDING_REVIEW" ? null : new Date(Date.now() - 60_000),
       reviewedBy: status === "PENDING_REVIEW" ? null : extra.reviewedBy ?? null,
       rejectionReason: extra.rejectionReason ?? null,
+      expiryDate: type === "TRADE_LICENSE" ? new Date(Date.now() + 365 * 86_400_000) : null,
     },
   });
   created.documents.push(document.id);

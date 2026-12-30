@@ -2,11 +2,11 @@ import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { db, getVatSummary, getTaxInvoices, Prisma, type Currency } from "@avenick/database";
-import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
+import { formatCalendarDate, formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { Receipt } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader,
   CellGrid,
@@ -39,6 +39,7 @@ export default async function VATPage(props: PageProps) {
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.vat");
+  const locale = await getLocale();
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const limit = 25;
@@ -193,7 +194,12 @@ export default async function VATPage(props: PageProps) {
 
         <BackfillForm />
 
-        {/* Tax invoices */}
+        {/* Issued invoices are not signed or submitted to ZATCA
+            (docs/zatca-einvoicing.md), so this is said before the register. */}
+        <Surface tone="warning" className="p-4" role="note">
+          <p className="u-ui max-w-prose text-ink-1">{t("invoices.notConnected")}</p>
+        </Surface>
+
         <LedgerTable
           title={t("invoices.title")}
           dateline={t("invoices.dateline")}
@@ -286,7 +292,7 @@ export default async function VATPage(props: PageProps) {
                 if (inv.issuedAt)
                   return (
                     <span className="whitespace-nowrap text-ink-2">
-                      {format(inv.issuedAt, "MMM d, yyyy")}
+                      {formatCalendarDate(inv.issuedAt, locale)}
                     </span>
                   );
                 const snapshot = documents.get(inv.id)?.sellerSnapshot as { draftReasons?: string[] } | null;
@@ -305,16 +311,16 @@ export default async function VATPage(props: PageProps) {
             },
             {
               key: "zatcaStatus",
-              label: "ZATCA",
+              label: t("invoices.columns.einvoicing"),
               render: (inv) => (
                 <StatusPill
                   tone={
                     ["REPORTED", "CLEARED"].includes(inv.submissionStatus) ? "success" : "warning"
                   }
                 >
-                  {inv.submissionStatus === "DRAFT"
+                  {inv.submissionStatus === "DRAFT" && inv.issuedAt
                     ? t("invoices.notSubmitted")
-                    : inv.submissionStatus.toLowerCase()}
+                    : t(`invoices.status.${inv.submissionStatus}`)}
                 </StatusPill>
               ),
             },

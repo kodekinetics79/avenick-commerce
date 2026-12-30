@@ -10,7 +10,7 @@ import {
   type CompanyStatus,
 } from "../index";
 import { lockCompanyApprovalRows, lockProductCommercialRows, lockSellerCommercialRows, requireCurrentAdminActor } from "./checkout-invariants";
-import { SUPERSEDED_REJECTION_REASON } from "./seller-documents";
+import { SUPERSEDED_REJECTION_REASON, documentMissingRequiredExpiry } from "./seller-documents";
 
 // ─── REVIEW DECISIONS ─────────────────────────────────────────────────────────
 
@@ -148,16 +148,40 @@ export function evaluateSellerApprovalEvidence(
   ];
   for (const [type, label] of required) {
     const evidence = approvedCurrentDocument(
-      input.documents,
+      input.documents.filter((document) => !documentMissingRequiredExpiry(document)),
       type,
       (document) => document.expiryDate,
       (document) => document.reviewedBy,
       now,
     );
     if (evidence) evidenceIds.push(evidence.id);
-    else problems.push(`${label} must be approved, reviewed, and unexpired`);
+    else if (input.documents.some((document) =>
+      document.type === type && document.status === "APPROVED" && documentMissingRequiredExpiry(document))) {
+      problems.push(`${label} has no expiry date on file; a copy with its expiry date is required`);
+    } else problems.push(`${label} must be approved, reviewed, and unexpired`);
   }
   return { problems, evidenceIds };
+}
+
+/** Approved licences that carry no expiry date, for an administrator to chase. Nobody is delisted. */
+export function listApprovedLicencesMissingExpiry() {
+  return db.sellerDocument.findMany({
+    where: { type: "TRADE_LICENSE", status: "APPROVED", expiryDate: null, seller: { deletedAt: null } },
+    orderBy: { uploadedAt: "asc" },
+    select: {
+      id: true,
+      fileName: true,
+      reviewedAt: true,
+      seller: { select: { id: true, businessNameEn: true, businessNameAr: true, status: true } },
+    },
+  });
+}
+
+export class DocumentExpiryRequiredError extends Error {
+  constructor() {
+    super("This trade licence has no expiry date. Reject it and ask the seller to upload it again with one.");
+    this.name = "DocumentExpiryRequiredError";
+  }
 }
 
 export class SellerApprovalEvidenceError extends Error {
@@ -396,6 +420,10 @@ export async function setUserStatus(opts: {
   return db.$transaction(async (tx) => {
     await lockCompanyApprovalRows(tx, target.companyMember ? [target.companyMember.companyId] : []);
     const actor = await requireCurrentAdminActor(tx, opts.actorId, undefined, [opts.userId]);
+    // A seller owner's status decides whether its products sell: take the same
+    // fence checkout and quote award hold, so neither commits across the change.
+    const owned = await tx.sellerProfile.findUnique({ where: { userId: opts.userId }, select: { id: true } });
+    if (owned) await lockSellerCommercialRows(tx, [owned.id]);
     await opts.afterGovernanceLocks?.();
     const current = await tx.user.findUnique({ where: { id: opts.userId }, select: { status: true, role: true } });
     if (!current) throw new Error("User not found");
@@ -725,6 +753,32 @@ export async function rejectSeller(sellerId: string, actorId: string, reason: st
   });
 }
 
+export class SellerNotRejectedError extends Error {
+  constructor(sellerId: string, readonly currentStatus: SellerStatus) {
+    super(`Seller ${sellerId} is ${currentStatus}, not REJECTED`);
+    this.name = "SellerNotRejectedError";
+  }
+}
+
+/**
+ * Put a rejected application back in the queue. It grants nothing: approval
+ * still goes through approveSeller with its own evidence check.
+ */
+export async function reopenSellerApplication(sellerId: string, actorId: string, reason: string) {
+  const note = reason.trim();
+  if (!note) throw new Error("Reopening an application needs a reason");
+  return db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, actorId);
+    await lockSellerCommercialRows(tx, [sellerId]);
+    const current = await tx.sellerProfile.findUnique({ where: { id: sellerId }, select: { status: true, deletedAt: true } });
+    if (!current || current.deletedAt) throw new Error("Seller not found");
+    const reopened = await tx.sellerProfile.updateMany({ where: { id: sellerId, status: "REJECTED" }, data: { status: "PENDING_REVIEW" } });
+    if (reopened.count !== 1) throw new SellerNotRejectedError(sellerId, current.status);
+    await tx.auditLog.create({ data: { actorId, sellerId, entityType: "SellerProfile", entityId: sellerId, action: AuditAction.STATUS_CHANGE, before: { status: "REJECTED" }, after: { status: "PENDING_REVIEW", reason: note } } });
+    return tx.sellerProfile.findUniqueOrThrow({ where: { id: sellerId } });
+  });
+}
+
 /**
  * Record a reviewer's decision on a seller compliance document.
  *
@@ -752,6 +806,10 @@ export async function reviewDocument(docId: string, status: DocumentStatus, acto
     await requireCurrentAdminActor(tx, actorId);
     const current = await tx.sellerDocument.findUnique({ where: { id: docId } });
     if (!current) throw new Error("Seller document not found");
+    // The expiry date is fixed at upload, so reading it ahead of the lock is safe.
+    if (status === "APPROVED" && current.status === "PENDING_REVIEW" && documentMissingRequiredExpiry(current)) {
+      throw new DocumentExpiryRequiredError();
+    }
     await lockSellerCommercialRows(tx, [current.sellerId]);
 
     const decidedAt = new Date();

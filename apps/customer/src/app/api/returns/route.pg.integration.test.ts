@@ -27,7 +27,7 @@ run("return API remaining quantities from PostgreSQL", () => {
     const consumed = order.items.find((item) => item.sellerId === f.sellers[1]!.id && item.status === "DELIVERED")!;
     const [prior] = await createCustomerReturnRequests({ userId: f.buyer.id, orderId: order.id, reason: "Damaged", selections: [{ orderItemId: partial.id, quantity: 1 }] });
     await setReturnStatus({ returnId: prior!.id, actorId: f.owner.id, status: "APPROVED" });
-    await setReturnStatus({ returnId: prior!.id, actorId: f.owner.id, status: "REFUNDED", refundReference: `local-${prior!.id}` });
+    await setReturnStatus({ returnId: prior!.id, actorId: f.admin.id, status: "REFUNDED", refundReference: `local-${prior!.id}` });
     await createCustomerReturnRequests({ userId: f.buyer.id, orderId: order.id, reason: "Damaged", selections: [{ orderItemId: consumed.id, quantity: 1 }] });
     await f.order({ userId: f.colleague.id });
     await f.order({ companyId: f.companies[0]!.id });
@@ -66,5 +66,17 @@ run("return API remaining quantities from PostgreSQL", () => {
     const response = await GET(new NextRequest("http://localhost/api/returns"));
     const eligible = (await response.json()).data.eligibleOrders.find((entry: { id: string }) => entry.id === order.id);
     expect(eligible.items[0].remainingQuantity).toBe(5);
+  });
+
+  it("lists the delivered lines of an order another seller has not delivered", async () => {
+    const order = await f.order({ lines: [{}, { seller: 1, status: "SHIPPED" }] });
+    const cancelled = await f.order();
+    await db.order.update({ where: { id: order.id }, data: { status: "SHIPPED" } });
+    await db.order.update({ where: { id: cancelled.id }, data: { status: "CANCELLED" } });
+    const response = await GET(new NextRequest("http://localhost/api/returns"));
+    const { eligibleOrders } = (await response.json()).data as { eligibleOrders: Array<{ id: string; items: Array<{ id: string }> }> };
+    const delivered = order.items.find((item) => item.status === "DELIVERED")!;
+    expect(eligibleOrders.find((entry) => entry.id === order.id)?.items.map((item) => item.id)).toEqual([delivered.id]);
+    expect(eligibleOrders.map((entry) => entry.id)).not.toContain(cancelled.id);
   });
 });

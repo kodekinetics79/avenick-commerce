@@ -27,6 +27,11 @@ import {
   type PillTone,
 } from "@avenick/ui";
 import { DecisionNotice } from "@/app/approvals/decision-notice";
+import { SellerBankReveal } from "@/components/seller-bank-reveal";
+import { LicenceExpiryFlag } from "./licence-expiry-flag";
+import { documentRefusalMessage } from "./document-refusal";
+import { VatNumberFact } from "./vat-number-fact";
+import { ReopenApplication } from "./reopen-application";
 import { documentTypeLabel, sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
 import { NameChangePanel } from "./name-change-panel";
 
@@ -119,9 +124,8 @@ export default function SellerDetailPage() {
       if (!res.ok || !body?.success) {
         setDocNotice({
           docId,
-          // The route's own wording when it sent one — a 409 names the row's
-          // real state — and only otherwise the console's generic refusal.
-          message: typeof body?.error === "string" ? body.error : t("notice.notRecorded"),
+          // A 409 keeps the route's wording, which names the row's real state.
+          message: documentRefusalMessage(body, t),
           currentStatus: typeof body?.currentStatus === "string" ? body.currentStatus : undefined,
         });
         return false;
@@ -367,6 +371,7 @@ export default function SellerDetailPage() {
             {/* Mono is for identifiers. A commercial registration number is one. */}
             <p className="u-ui u-mono text-ink-1">{String(s.crNumber)}</p>
           </Fact>
+          <VatNumberFact vatNumber={s.vatNumber} />
           <Fact label={t("sellerDetail.facts.commission")}>
             <Num value={Number(s.commissionRate)} unit="%" />
           </Fact>
@@ -470,6 +475,7 @@ export default function SellerDetailPage() {
                         {String(d.fileName)}
                         <span className="sr-only">{t("sellerDetail.opensNewTab")}</span>
                       </a>
+                      <LicenceExpiryFlag doc={d} />
                       {Boolean(d.rejectionReason) && (
                         <p className="u-meta mt-1 text-danger-ink">
                           {t("sellerDetail.rejectedReason", { reason: String(d.rejectionReason) })}
@@ -568,9 +574,13 @@ export default function SellerDetailPage() {
           </div>
         </Surface>
 
+        <SellerBankReveal sellerId={String(id)} />
+
         {/* The application decision sits BELOW the evidence, not above it. A
             reviewer reaches it having passed the filed documents, which is both
             the right reading order and the reason it is hard to hit by accident. */}
+        {status === "REJECTED" && <ReopenApplication sellerId={id} />}
+
         {status === "PENDING_REVIEW" && (
           <Surface rung={1} className="space-y-3 p-4">
             <div className="flex flex-wrap items-start justify-between gap-4">

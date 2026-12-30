@@ -153,8 +153,6 @@ export const RATE_LIMITS = {
    * companyJoinRequest above, which limits how many applications exist at all.
    */
   emailVerification: { name: "email-verification", limit: 10, windowMs: 15 * 60_000 },
-  /** Team invitations per seller owner: each one can send an email to any address. */
-  sellerStaffInvite: { name: "seller-staff-invite", limit: 20, windowMs: 60 * 60_000 },
   /** Seller self-registrations per client IP. */
   sellerRegister: { name: "seller-register", limit: 5, windowMs: 60 * 60_000 },
   /** Product review submissions per user. */
@@ -169,8 +167,12 @@ export const RATE_LIMITS = {
   companySupplierSearch: { name: "company-supplier-search", limit: 60, windowMs: 60_000 },
   /** Seller-scoped support conversation writes per account. */
   sellerSupportWrite: { name: "seller-support-write", limit: 20, windowMs: 60_000 },
+  /** Staff invitations per seller; each one can send an email to any address. */
+  sellerStaffInvite: { name: "seller-staff-invite", limit: 20, windowMs: 60 * 60_000 },
   /** Seller compliance document registrations per seller. */
   sellerDocumentUpload: { name: "seller-document-upload", limit: 30, windowMs: 60 * 60_000 },
+  /** Payout account changes per seller owner: each one checks the password, so this bounds guessing from a stolen session. */
+  sellerBankChange: { name: "seller-bank-change", limit: 5, windowMs: 15 * 60_000 },
   /** Product-sheet imports per seller. Each call may write up to 1,000 listings. */
   productCsvImport: { name: "product-csv-import", limit: 10, windowMs: 60 * 60_000 },
   /** Support ticket submissions per user: each one is a row an agent has to read, so a stuck retry loop or a script must not flood the queue. */

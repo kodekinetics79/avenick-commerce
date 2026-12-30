@@ -95,7 +95,6 @@ describe("erasure", () => {
     }
     expect(find("customerActivity", "deleteMany")?.args.where).toEqual({ buyerId: SUBJECT });
     expect(find("otpChallenge", "deleteMany")?.args.where).toEqual({ phone: "+971500000001" });
-    expect(find("sellerInvitation", "deleteMany")?.args.where).toEqual({ email: "subject@example.test" });
     expect(find("user", "update")?.args.data.sessionsValidAfter).toBeInstanceOf(Date);
   });
 

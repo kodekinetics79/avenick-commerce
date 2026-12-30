@@ -1,8 +1,14 @@
 import { db } from "../index";
+import { PUBLIC_CATALOG_SELLER } from "./seller-visibility";
 import { read } from "../resilient-ops";
 import { countSellerUnreadMessages } from "./messaging";
 import { SELLER_RFQ_INBOX_WHERE } from "./rfq";
-import type { Prisma, ProductStatus, Currency, PricingType } from "@prisma/client";
+import { SELLER_LINES_TO_FULFIL_WHERE } from "./seller-fulfillment";
+import { verificationBasisWhere } from "./verification-basis";
+import { Prisma, type ProductStatus, type Currency, type PricingType } from "@prisma/client";
+import { sellerOrderStatus } from "./seller-order-projections";
+import { SOLD_ORDER_SQL } from "./order-sales";
+import { getSellerPendingPayouts } from "./seller-receivables";
 
 export interface ProductListParams {
   page?: number;
@@ -358,24 +364,9 @@ function freeTextWhere(term: string): Prisma.ProductWhereInput {
   };
 }
 
-/**
- * The seller states whose products the public catalog may advertise.
- *
- * secure-checkout re-checks exactly this pair before it will accept a line
- * (services/secure-checkout.ts: the seller must be ACTIVE and not soft-deleted),
- * so a product behind a withdrawn seller is visible, indexable and unbuyable —
- * the one combination worse than not listing it at all. Only four models carry
- * `deletedAt` and the client applies no guard of its own, so the predicate has
- * to be written out on every public path; it is defined once here so the rows,
- * the counts that paginate them, and the detail read cannot drift apart.
- *
- * Exported so the storefront home sections reuse this exact predicate rather
- * than restating it. A second copy is how a section starts advertising products
- * behind a withdrawn seller after this one is tightened.
- */
-export const PUBLIC_CATALOG_SELLER: Prisma.SellerProfileRelationFilter = {
-  is: { deletedAt: null, status: "ACTIVE" },
-};
+// The seller half of public visibility lives in ./seller-visibility; a product
+// the storefront will not list must not be reachable any other way either.
+export { PUBLIC_CATALOG_SELLER };
 
 /**
  * Every relation a catalog tile renders, in one place.
@@ -907,11 +898,7 @@ export async function getProductBySlug(
           // the most recently reviewed one that has not lapsed. Type and date
           // only: the file, its name and the reviewer never leave this function.
           documents: {
-            where: {
-              status: "APPROVED",
-              reviewedAt: { not: null },
-              OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
-            },
+            where: verificationBasisWhere(),
             orderBy: { reviewedAt: "desc" },
             take: 1,
             select: { type: true, reviewedAt: true },
@@ -1028,14 +1015,14 @@ export async function getSellerDashboard(sellerId: string) {
     lowStockItems,
     issueCount,
     pendingCompliance,
-    pendingPayout,
+    pendingPayoutByCurrency,
     activeListings,
     recentOrders,
     unreadMessages,
     rfqCount,
   ] = await Promise.all([
     db.orderItem.count({ where: { sellerId, order: { createdAt: { gte: today } } } }),
-    db.orderItem.count({ where: { sellerId, status: "PROCESSING" } }),
+    db.orderItem.count({ where: SELLER_LINES_TO_FULFIL_WHERE(sellerId) }),
     // Count low-stock items using raw SQL for cross-column comparison
     db.$queryRaw<
       [{ count: bigint }]
@@ -1044,7 +1031,7 @@ export async function getSellerDashboard(sellerId: string) {
     ),
     db.productIssue.count({ where: { product: { sellerId, deletedAt: null }, resolvedAt: null } }),
     db.sellerDocument.count({ where: { sellerId, status: "PENDING_REVIEW" } }),
-    db.sellerPayout.groupBy({ by: ["currency"], where: { sellerId, status: { in: ["PENDING", "PROCESSING"] } }, _sum: { amount: true }, orderBy: { currency: "asc" } }),
+    getSellerPendingPayouts(sellerId),
     db.product.count({ where: { sellerId, status: "ACTIVE", deletedAt: null } }),
     db.order.findMany({
       where: { items: { some: { sellerId } } },
@@ -1057,7 +1044,7 @@ export async function getSellerDashboard(sellerId: string) {
         currency: true,
         createdAt: true,
         type: true,
-        items: { where: { sellerId }, select: { total: true } },
+        items: { where: { sellerId }, select: { total: true, status: true } },
       },
     }),
     // Both badges are counted the way their destination counts and lists —
@@ -1071,15 +1058,22 @@ export async function getSellerDashboard(sellerId: string) {
     db.rFQRequest.count({ where: SELLER_RFQ_INBOX_WHERE(sellerId) }),
   ]);
 
-  // Currency belongs to the order; aggregate seller lines through that join.
-  const monthRevenueByCurrency = await db.$queryRaw<Array<{ currency: Currency; amount: Prisma.Decimal }>>`
-    SELECT o.currency::text AS currency, SUM(i.total) AS amount
-    FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
-    WHERE i."sellerId" = ${sellerId} AND i.status <> 'CANCELLED'
-      AND o.status <> 'CANCELLED' AND o."paymentStatus" = 'PAID'
-      AND o."createdAt" >= ${monthStart}
-    GROUP BY o.currency ORDER BY o.currency::text`;
-  const pendingPayoutByCurrency = pendingPayout.map(row => ({ currency: row.currency, amount: row._sum.amount ?? 0 }));
+  // Currency belongs to the order; aggregate seller lines through that join,
+  // less what has been refunded on the same orders.
+  const soldThisMonth = Prisma.sql`o.status <> 'CANCELLED' AND ${SOLD_ORDER_SQL} AND o."createdAt" >= ${monthStart}`;
+  const monthRevenueByCurrency = await db.$queryRaw<Array<{ currency: Currency; amount: Prisma.Decimal }>>(Prisma.sql`
+    SELECT currency, SUM(amount) AS amount FROM (
+      SELECT o.currency::text AS currency, i.total AS amount
+      FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
+      WHERE i."sellerId" = ${sellerId} AND i.status <> 'CANCELLED' AND ${soldThisMonth}
+      UNION ALL
+      SELECT o.currency::text AS currency, -r.amount AS amount
+      FROM "Refund" r
+      JOIN "ReturnRequest" rr ON rr.id = r."returnRequestId"
+      JOIN "Order" o ON o.id = r."orderId"
+      WHERE rr."sellerId" = ${sellerId} AND r.status = 'COMPLETED' AND ${soldThisMonth}
+    ) AS sales
+    GROUP BY currency ORDER BY currency`);
 
   return {
     todayOrderCount,
@@ -1095,6 +1089,7 @@ export async function getSellerDashboard(sellerId: string) {
     monthRevenueByCurrency,
     recentOrders: recentOrders.map(({ items, ...order }) => ({
       ...order,
+      status: sellerOrderStatus(order.status, items),
       total: items.reduce((sum, item) => sum + Number(item.total), 0),
     })),
     unreadMessages,

@@ -22,7 +22,7 @@ describe("onboarding readiness", () => {
     })).toBe(true);
   });
 
-  it("does not count a whitespace-only logo as a completed profile", () => {
-    expect(missingProfileFieldKeys({ businessNameAr: "مورد", description: "Supplier", logo: "   " })).toEqual(["logo"]);
+  it("does not count a whitespace-only description as a completed profile", () => {
+    expect(missingProfileFieldKeys({ businessNameAr: "مورد", description: "   " })).toEqual(["description"]);
   });
 });

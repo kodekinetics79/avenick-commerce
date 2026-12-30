@@ -306,6 +306,8 @@ enum AuditAction {
   LOGOUT
   PRICE_CHANGE
   STATUS_CHANGE
+  /// Someone was shown a protected value (a payout account); the value itself is never recorded.
+  VIEW
 }
 
 enum ZatcaInvoiceType {
@@ -465,7 +467,7 @@ model User {
   customerActivities      CustomerActivity[]
   reviews                 ProductReview[]
   supportTickets          SupportTicket[]
-  supportMessages         SupportMessage[]        @relation("SupportTicketRequester")
+  supportMessages         SupportMessage[] @relation("SupportTicketRequester")
   sellerMemberships       SellerMembership[]
   rfqInvitationsSent      RFQSupplierInvitation[] @relation("RFQInvitationInviter")
   rfqQuotesSubmitted      RFQQuote[]              @relation("RFQQuoteSubmitter")
@@ -766,7 +768,6 @@ model SellerProfile {
   pendingBusinessNameAr String?
   nameChangeRequestedAt DateTime?
   creditNotes           CreditNote[]
-  invitations           SellerInvitation[]
 
   @@index([status])
   @@index([country])
@@ -847,28 +848,28 @@ model SellerDocument {
 }
 
 model SellerPayout {
-  id                  String       @id @default(cuid())
-  sellerId            String
-  amount              Decimal      @db.Decimal(12, 2)
-  currency            Currency
-  status              PayoutStatus @default(PENDING)
-  reference           String?
+  id                    String       @id @default(cuid())
+  sellerId              String
+  amount                Decimal      @db.Decimal(12, 2)
+  /// Open refund receivables netted out of this payout: amount was reduced by it.
+  receivableDeducted    Decimal      @default(0) @db.Decimal(12, 2)
+  currency              Currency
+  status                PayoutStatus @default(PENDING)
+  reference             String?
   /// Upper-cased, whitespace-normalised transfer identity. Separate from the
   /// displayed reference so the database can reject case/spacing re-use.
-  referenceKey        String?      @unique
+  referenceKey          String?      @unique
   /// Non-secret evidence of the beneficiary selected when transfer began.
   /// Contains a masked suffix and one-way fingerprint, never plaintext IBAN.
-  beneficiarySnapshot Json?
-  periodFrom          DateTime
-  periodTo            DateTime
-  processedAt         DateTime?
-  notes               String?
-  createdAt           DateTime     @default(now())
+  beneficiarySnapshot   Json?
+  periodFrom            DateTime
+  periodTo              DateTime
+  processedAt           DateTime?
+  notes                 String?
+  createdAt             DateTime     @default(now())
 
   seller SellerProfile      @relation(fields: [sellerId], references: [id])
   items  SellerPayoutItem[]
-
-  appliedAdjustments SellerFinancialAdjustment[]
 
   @@index([sellerId, status])
 }
@@ -986,13 +987,13 @@ model Product {
 }
 
 model ProductImage {
-  id        String  @id @default(cuid())
-  productId String
-  url       String
-  altEn     String?
-  altAr     String?
-  isPrimary Boolean @default(false)
-  sortOrder Int     @default(0)
+  id                     String  @id @default(cuid())
+  productId              String
+  url                    String
+  altEn                  String?
+  altAr                  String?
+  isPrimary              Boolean @default(false)
+  sortOrder              Int     @default(0)
 
   // Reviewed manufacturer provenance. An image without these fields can still
   // belong to a seller upload, but it cannot claim an exact manufacturer match.
@@ -1409,12 +1410,7 @@ model SellerFinancialAdjustment {
   order  Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   refund Refund        @relation(fields: [refundId], references: [id], onDelete: Cascade)
 
-  // The payout this clawback was deducted from, when it came out of a later one.
-  appliedPayoutId String?
-  appliedPayout   SellerPayout? @relation(fields: [appliedPayoutId], references: [id], onDelete: SetNull)
-
   @@unique([refundId, sellerId])
-  @@index([appliedPayoutId])
   @@index([sellerId, status])
   @@index([orderId])
 }
@@ -1499,28 +1495,28 @@ model SellerZatcaConfiguration {
 // ─── RFQ ──────────────────────────────────────────────────────────────────────
 
 model RFQRequest {
-  id                 String    @id @default(cuid())
-  rfqNumber          String    @unique
-  buyerId            String
-  companyId          String?
-  sellerId           String?
-  creationKey        String?
-  buyerCreationKey   String?
+  id              String    @id @default(cuid())
+  rfqNumber       String    @unique
+  buyerId         String
+  companyId       String?
+  sellerId        String?
+  creationKey     String?
+  buyerCreationKey String?
   requestFingerprint String?
   /// Personal API provenance, including requests with no selected suppliers yet.
-  isPersonal         Boolean   @default(false)
-  status             RFQStatus @default(DRAFT)
-  currency           Currency  @default(AED)
-  notes              String?
-  totalQuoted        Decimal?  @db.Decimal(12, 2)
-  quoteVersion       Int       @default(0)
-  acceptedQuoteId    String?   @unique
-  requiredBy         DateTime?
-  responseDueAt      DateTime?
-  awardByAt          DateTime?
-  expiresAt          DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  isPersonal      Boolean   @default(false)
+  status          RFQStatus @default(DRAFT)
+  currency        Currency  @default(AED)
+  notes           String?
+  totalQuoted     Decimal?  @db.Decimal(12, 2)
+  quoteVersion    Int       @default(0)
+  acceptedQuoteId String?   @unique
+  requiredBy      DateTime?
+  responseDueAt   DateTime?
+  awardByAt       DateTime?
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   company       Company?                @relation(fields: [companyId], references: [id])
   seller        SellerProfile?          @relation(fields: [sellerId], references: [id])
@@ -1558,17 +1554,17 @@ model RFQItem {
 /// A supplier explicitly invited to compete on one RFQ. Seller RFQ access is
 /// invitation-scoped; quote rows are commercial responses, not access grants.
 model RFQSupplierInvitation {
-  id               String                      @id @default(cuid())
-  rfqId            String
-  sellerId         String
-  invitedById      String
+  id          String                      @id @default(cuid())
+  rfqId       String
+  sellerId    String
+  invitedById String
   /// Explicit personal buyer invitation; old/company invitations remain false.
-  isBuyerInitiated Boolean                     @default(false)
-  status           RFQSupplierInvitationStatus @default(INVITED)
-  invitedAt        DateTime                    @default(now())
-  viewedAt         DateTime?
-  respondedAt      DateTime?
-  closedAt         DateTime?
+  isBuyerInitiated Boolean @default(false)
+  status      RFQSupplierInvitationStatus @default(INVITED)
+  invitedAt   DateTime                    @default(now())
+  viewedAt    DateTime?
+  respondedAt DateTime?
+  closedAt    DateTime?
 
   rfq       RFQRequest    @relation(fields: [rfqId], references: [id], onDelete: Restrict)
   seller    SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Restrict)
@@ -1814,8 +1810,8 @@ model SupportTicket {
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
-  user    User             @relation(fields: [userId], references: [id])
-  seller  SellerProfile?   @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  user   User           @relation(fields: [userId], references: [id])
+  seller SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   replies SupportMessage[]
 
   @@index([userId])
@@ -1825,12 +1821,12 @@ model SupportTicket {
 
 /// Append-only seller/platform support conversation.
 model SupportMessage {
-  id         String             @id @default(cuid())
-  ticketId   String
-  authorId   String?
+  id        String          @id @default(cuid())
+  ticketId  String
+  authorId  String?
   authorRole SupportMessageRole
-  body       String             @db.Text
-  createdAt  DateTime           @default(now())
+  body      String          @db.Text
+  createdAt DateTime        @default(now())
 
   ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   author User?         @relation("SupportTicketRequester", fields: [authorId], references: [id], onDelete: SetNull)
@@ -1886,6 +1882,8 @@ model ReturnRequest {
   status       ReturnStatus @default(REQUESTED)
   refundAmount Decimal?     @db.Decimal(12, 2)
   resolution   String?
+  /// Set on the move to RECEIVED: the goods can be sold again, so restock them on refund.
+  resaleable   Boolean      @default(false)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -2690,24 +2688,6 @@ model DocumentSequence {
   key       String   @id
   lastValue Int      @default(0)
   updatedAt DateTime @updatedAt
-}
-
-model SellerInvitation {
-  id          String        @id @default(cuid())
-  sellerId    String
-  email       String
-  title       String?
-  permissions String[]      @default([])
-  tokenHash   String        @unique
-  expiresAt   DateTime
-  acceptedAt  DateTime?
-  revokedAt   DateTime?
-  invitedById String
-  createdAt   DateTime      @default(now())
-  seller      SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-
-  @@index([sellerId])
-  @@index([email])
 }
 
 /// A paid video spot on the storefront. Sold offline; the admin books the

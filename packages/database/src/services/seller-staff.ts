@@ -1,25 +1,15 @@
-import { Prisma } from "@prisma/client";
-import { db, AuditAction, type Language } from "../index";
+/**
+ * A seller organisation's staff: who holds a seat, with which capabilities.
+ *
+ * Only the organisation's owner or a platform admin may read or change it.
+ * Staff never can, whatever their own permissions say, so nobody can widen
+ * their own access or anyone else's.
+ */
+import { AuditAction, UserRole, UserStatus, type Prisma } from "@prisma/client";
+import { db } from "../client";
 import { lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
-import { hashSellerPassword } from "./seller-registration";
 
-/**
- * Seller staff: invitations, permissions and removal.
- *
- * Team management belongs to the seller's owner alone, and every write here
- * re-checks that inside its own transaction. Audit rows carry ids and
- * permissions, never an email address, because they outlive an erasure.
- *
- * No node:crypto: this module is re-exported from the barrel that edge
- * middleware imports, so the token uses Web Crypto.
- */
-
-/**
- * Every capability a staff member may be given: the permission strings the
- * seller portal and its services actually check. "*" is the owner's and is not
- * in this list, so it cannot be granted; neither can team management or payout
- * bank details, which check for the owner account itself.
- */
+/** Every capability the seller portal checks. The owner's "*" is never granted. */
 export const SELLER_STAFF_PERMISSIONS = [
   "dashboard.view",
   "analytics.view",
@@ -44,397 +34,186 @@ export const SELLER_STAFF_PERMISSIONS = [
   "support.manage",
 ] as const;
 
-export type SellerStaffPermission = (typeof SELLER_STAFF_PERMISSIONS)[number];
-
-/**
- * These only unlock buttons on a page another permission opens. Granted alone
- * they would give a login with nowhere to go.
- */
-export const SELLER_STAFF_PERMISSION_REQUIRES: Partial<Record<SellerStaffPermission, SellerStaffPermission>> = {
-  "pricing.manage": "catalog.manage",
-  "support.manage": "support.view",
-};
-
-export const SELLER_STAFF_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export type SellerStaffRefusal = "NOT_AUTHORIZED" | "INVALID_INPUT" | "EMAIL_TAKEN" | "ALREADY_MEMBER" | "NOT_FOUND";
 
 export class SellerStaffError extends Error {
-  constructor(
-    public readonly code:
-      | "NOT_OWNER"
-      | "INVALID_INPUT"
-      | "ALREADY_MEMBER"
-      | "REMOVED_MEMBER"
-      | "NOT_FOUND"
-      | "INVITE_UNUSABLE",
-    message: string,
-  ) {
+  constructor(readonly code: SellerStaffRefusal, message: string) {
     super(message);
     this.name = "SellerStaffError";
   }
 }
 
-/** One answer for every dead link, so the page says nothing about any account. */
-const unusable = () => new SellerStaffError("INVITE_UNUSABLE", "This invitation cannot be used");
+const notAuthorized = () => new SellerStaffError("NOT_AUTHORIZED", "Only the seller owner or a platform admin manages staff");
+const emailTaken = () => new SellerStaffError("EMAIL_TAKEN", "This email already belongs to another account");
 
-function grantablePermissions(requested: readonly string[]): string[] {
-  const unique = [...new Set(requested)];
-  if (!unique.length || unique.some((p) => !(SELLER_STAFF_PERMISSIONS as readonly string[]).includes(p))) {
-    throw new SellerStaffError("INVALID_INPUT", "Choose at least one permission from the list");
-  }
-  for (const [permission, needed] of Object.entries(SELLER_STAFF_PERMISSION_REQUIRES)) {
-    if (unique.includes(permission) && !unique.includes(needed)) {
-      throw new SellerStaffError("INVALID_INPUT", `${permission} also needs ${needed}`);
-    }
-  }
-  return unique;
-}
-
-const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
-async function hashToken(token: string): Promise<string> {
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))));
-}
-
-async function requireTeamOwner(
-  tx: Prisma.TransactionClient,
-  actorId: string,
-  sellerId: string,
-  otherUserIds: string[] = [],
-) {
-  await lockUserCommerceRows(tx, [actorId, ...otherUserIds]);
+/** Lock order (users, then seller) matches requireCurrentSellerActor. */
+async function requireStaffManager(tx: Prisma.TransactionClient, actorId: string, sellerId: string, targetUserIds: string[] = []) {
+  await lockUserCommerceRows(tx, [actorId, ...targetUserIds]);
   await lockSellerCommercialRows(tx, [sellerId]);
-  const actor = await tx.user.findUnique({
-    where: { id: actorId },
-    select: {
-      role: true,
-      status: true,
-      deletedAt: true,
-      sellerProfile: { select: { id: true, status: true, deletedAt: true, businessNameEn: true, businessNameAr: true } },
-    },
+  const actor = await tx.user.findUnique({ where: { id: actorId }, select: { role: true, status: true, deletedAt: true } });
+  const seller = await tx.sellerProfile.findUnique({
+    where: { id: sellerId },
+    select: { userId: true, status: true, deletedAt: true, businessNameEn: true, businessNameAr: true },
   });
-  const seller = actor?.sellerProfile;
-  if (
-    !actor ||
-    actor.status !== "ACTIVE" ||
-    actor.deletedAt ||
-    actor.role !== "SELLER_OWNER" ||
-    !seller ||
-    seller.id !== sellerId ||
-    seller.status !== "ACTIVE" ||
-    seller.deletedAt
-  ) {
-    throw new SellerStaffError("NOT_OWNER", "Only the store owner can manage the team");
-  }
+  if (!actor || actor.status !== "ACTIVE" || actor.deletedAt || !seller || seller.deletedAt) throw notAuthorized();
+  const platformAdmin = actor.role === UserRole.ADMIN || actor.role === UserRole.SUPER_ADMIN;
+  const owner = actor.role === UserRole.SELLER_OWNER && seller.userId === actorId && seller.status === "ACTIVE";
+  if (!platformAdmin && !owner) throw notAuthorized();
   return seller;
 }
 
-export async function inviteSellerStaff(input: {
+export interface InviteSellerStaffInput {
   sellerId: string;
   actorId: string;
   email: string;
+  firstName: string;
+  lastName: string;
   title?: string | null;
   permissions: readonly string[];
-}) {
+}
+
+export interface SellerStaffInvitation {
+  membershipId: string;
+  userId: string;
+  email: string;
+  /** True while the person has never set a password, so a link must be mailed. */
+  needsInvitation: boolean;
+  firstName: string;
+  sellerNameEn: string;
+  sellerNameAr: string | null;
+}
+
+function parseInvitation(input: InviteSellerStaffInput) {
   const email = input.email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-    throw new SellerStaffError("INVALID_INPUT", "Enter a valid email address");
+  const firstName = input.firstName.trim();
+  const lastName = input.lastName.trim();
+  const title = input.title?.trim() || null;
+  const permissions = [...new Set(input.permissions)];
+  const invalid = (message: string) => new SellerStaffError("INVALID_INPUT", message);
+  if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw invalid("Enter a valid email address");
+  if (!firstName || !lastName || firstName.length > 100 || lastName.length > 100) throw invalid("Enter the person's name");
+  if (title && title.length > 100) throw invalid("The job title is too long");
+  const allowed: ReadonlySet<string> = new Set(SELLER_STAFF_PERMISSIONS);
+  if (permissions.length === 0 || permissions.some((permission) => !allowed.has(permission))) {
+    throw invalid("Choose at least one permission");
   }
-  const permissions = grantablePermissions(input.permissions);
-  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
-  const tokenHash = await hashToken(token);
-
-  return db.$transaction(async (tx) => {
-    const seller = await requireTeamOwner(tx, input.actorId, input.sellerId);
-    // Only this store's own team is consulted. Whether an account exists
-    // elsewhere is deliberately not looked at until the link is used.
-    const team = await tx.sellerMembership.findMany({
-      where: { sellerId: input.sellerId },
-      select: { isActive: true, user: { select: { email: true } } },
-    });
-    const member = team.find((row) => row.user.email.toLowerCase() === email);
-    if (member?.isActive) throw new SellerStaffError("ALREADY_MEMBER", "This person is already on your team");
-    if (member) throw new SellerStaffError("REMOVED_MEMBER", "This person was removed; restore them instead");
-
-    // A new link replaces any earlier one for the same address.
-    await tx.sellerInvitation.updateMany({
-      where: { sellerId: input.sellerId, email, acceptedAt: null, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    const invitation = await tx.sellerInvitation.create({
-      data: {
-        sellerId: input.sellerId,
-        email,
-        title: input.title?.trim() || null,
-        permissions,
-        tokenHash,
-        expiresAt: new Date(Date.now() + SELLER_STAFF_INVITE_TTL_MS),
-        invitedById: input.actorId,
-      },
-    });
-    await tx.auditLog.create({
-      data: {
-        actorId: input.actorId,
-        sellerId: input.sellerId,
-        entityType: "SellerStaffInvitation",
-        entityId: invitation.id,
-        action: AuditAction.CREATE,
-        after: { permissions, expiresAt: invitation.expiresAt.toISOString() },
-      },
-    });
-    return {
-      invitationId: invitation.id,
-      token,
-      expiresAt: invitation.expiresAt,
-      email,
-      sellerNameEn: seller.businessNameEn,
-      sellerNameAr: seller.businessNameAr,
-    };
-  });
-}
-
-export async function revokeSellerStaffInvitation(input: {
-  sellerId: string;
-  actorId: string;
-  invitationId: string;
-}) {
-  await db.$transaction(async (tx) => {
-    await requireTeamOwner(tx, input.actorId, input.sellerId);
-    const revoked = await tx.sellerInvitation.updateMany({
-      where: { id: input.invitationId, sellerId: input.sellerId, acceptedAt: null, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    if (revoked.count !== 1) throw new SellerStaffError("NOT_FOUND", "That invitation is no longer pending");
-    await tx.auditLog.create({
-      data: {
-        actorId: input.actorId,
-        sellerId: input.sellerId,
-        entityType: "SellerStaffInvitation",
-        entityId: input.invitationId,
-        action: AuditAction.STATUS_CHANGE,
-        after: { revoked: true },
-      },
-    });
-  });
-}
-
-async function findUsableInvitation(client: Prisma.TransactionClient, tokenHash: string) {
-  const invitation = await client.sellerInvitation.findUnique({
-    where: { tokenHash },
-    include: { seller: { select: { status: true, deletedAt: true, businessNameEn: true, businessNameAr: true } } },
-  });
-  if (
-    !invitation ||
-    invitation.acceptedAt ||
-    invitation.revokedAt ||
-    invitation.expiresAt <= new Date() ||
-    invitation.seller.status !== "ACTIVE" ||
-    invitation.seller.deletedAt
-  ) {
-    return null;
-  }
-  return invitation;
-}
-
-/** What the accept page may show the holder of a live link. Null for every other link. */
-export async function previewSellerStaffInvitation(token: string) {
-  if (!/^[0-9a-f]{64}$/.test(token)) return null;
-  const invitation = await findUsableInvitation(db, await hashToken(token));
-  return invitation
-    ? {
-        email: invitation.email,
-        sellerNameEn: invitation.seller.businessNameEn,
-        sellerNameAr: invitation.seller.businessNameAr,
-        expiresAt: invitation.expiresAt,
-      }
-    : null;
+  return { email, firstName, lastName, title, permissions };
 }
 
 /**
- * Create the staff login named by an invitation. It only ever creates: an
- * address that already has an account, of any kind, is refused with the same
- * answer as a dead link, and that account is left exactly as it was.
+ * Invite a person by email, or update and re-invite a seat this seller already
+ * holds for them. An account that exists for any other reason is refused, never
+ * converted into a staff account.
  */
-export async function acceptSellerStaffInvitation(input: {
-  token: string;
-  firstName: string;
-  lastName: string;
-  password: string;
-  language: Language;
-  /** The terms version the invitee accepted on the form. */
-  termsVersion: string;
-}) {
-  const firstName = input.firstName.trim();
-  const lastName = input.lastName.trim();
-  if (!firstName || !lastName || input.password.length < 8 || input.password.length > 128 || !input.termsVersion) {
-    throw new SellerStaffError("INVALID_INPUT", "Name, password and terms acceptance are required");
-  }
-  if (!/^[0-9a-f]{64}$/.test(input.token)) throw unusable();
-  const tokenHash = await hashToken(input.token);
-  const passwordHash = await hashSellerPassword(input.password);
-  const found = await findUsableInvitation(db, tokenHash);
-  if (!found) throw unusable();
-
+export async function inviteSellerStaff(input: InviteSellerStaffInput): Promise<SellerStaffInvitation> {
+  const { sellerId, actorId } = input;
+  const { email, firstName, lastName, title, permissions } = parseInvitation(input);
+  const known = await db.user.findUnique({ where: { email }, select: { id: true } });
   try {
     return await db.$transaction(async (tx) => {
-      await lockSellerCommercialRows(tx, [found.sellerId]);
-      const invitation = await findUsableInvitation(tx, tokenHash);
-      if (!invitation) throw unusable();
-      const existing = await tx.$queryRaw<{ id: string }[]>(
-        Prisma.sql`SELECT id FROM "User" WHERE lower(email) = ${invitation.email} LIMIT 1`,
-      );
-      if (existing.length) throw unusable();
-      const claimed = await tx.sellerInvitation.updateMany({
-        where: { id: invitation.id, acceptedAt: null, revokedAt: null },
-        data: { acceptedAt: new Date() },
-      });
-      if (claimed.count !== 1) throw unusable();
-
-      const user = await tx.user.create({
-        data: {
-          email: invitation.email,
-          passwordHash,
-          firstName,
-          lastName,
-          role: "SELLER_STAFF",
-          status: "ACTIVE",
-          language: input.language,
-          termsVersion: input.termsVersion,
-          termsAcceptedAt: new Date(),
+      const seller = await requireStaffManager(tx, actorId, sellerId, known ? [known.id] : []);
+      const existing = await tx.user.findUnique({
+        where: { email },
+        select: {
+          id: true, role: true, status: true, deletedAt: true, passwordHash: true, firstName: true,
+          sellerMemberships: { select: { id: true, sellerId: true, isActive: true, permissions: true } },
         },
-        select: { id: true },
       });
-      const membership = await tx.sellerMembership.create({
-        data: { sellerId: invitation.sellerId, userId: user.id, title: invitation.title, permissions: invitation.permissions },
-      });
-      await tx.auditLog.createMany({
-        data: [
-          {
-            actorId: user.id,
-            sellerId: invitation.sellerId,
-            entityType: "SellerStaffInvitation",
-            entityId: invitation.id,
-            action: AuditAction.STATUS_CHANGE,
-            after: { accepted: true },
-          },
-          {
-            actorId: user.id,
-            sellerId: invitation.sellerId,
-            entityType: "SellerMembership",
-            entityId: membership.id,
-            action: AuditAction.CREATE,
-            after: { userId: user.id, permissions: membership.permissions },
-          },
-        ],
-      });
-      return { userId: user.id, email: invitation.email };
+      const result = { email, sellerNameEn: seller.businessNameEn, sellerNameAr: seller.businessNameAr };
+      const audit = (entityId: string, action: AuditAction, after: Prisma.InputJsonObject, before?: Prisma.InputJsonObject) =>
+        tx.auditLog.create({ data: { actorId, entityType: "SellerMembership", entityId, action, before, after } });
+
+      if (!existing) {
+        const user = await tx.user.create({
+          data: { email, firstName, lastName, role: UserRole.SELLER_STAFF, status: UserStatus.PENDING },
+        });
+        const membership = await tx.sellerMembership.create({ data: { sellerId, userId: user.id, title, permissions } });
+        await audit(membership.id, AuditAction.CREATE, { sellerId, userId: user.id, permissions });
+        return { ...result, membershipId: membership.id, userId: user.id, firstName, needsInvitation: true };
+      }
+
+      const seat = existing.sellerMemberships.find((row) => row.sellerId === sellerId);
+      if (!seat || existing.role !== UserRole.SELLER_STAFF || existing.deletedAt) throw emailTaken();
+      const needsInvitation = existing.status === UserStatus.PENDING && existing.passwordHash === null;
+      if (!needsInvitation) {
+        if (existing.status !== UserStatus.ACTIVE) throw emailTaken();
+        if (seat.isActive) throw new SellerStaffError("ALREADY_MEMBER", "This person is already on your team");
+      }
+      await tx.sellerMembership.update({ where: { id: seat.id }, data: { isActive: true, title, permissions } });
+      await audit(seat.id, AuditAction.UPDATE, { isActive: true, permissions }, { isActive: seat.isActive, permissions: seat.permissions });
+      return { ...result, membershipId: seat.id, userId: existing.id, firstName: existing.firstName, needsInvitation };
     });
   } catch (error) {
-    // A second acceptance or registration of the same address won the race.
-    if (error instanceof Error && "code" in error && error.code === "P2002") throw unusable();
+    // The address was registered between the read and the write.
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") throw emailTaken();
     throw error;
   }
 }
 
-export async function listSellerTeam(input: { sellerId: string; actorId: string }) {
-  return db.$transaction(async (tx) => {
-    await requireTeamOwner(tx, input.actorId, input.sellerId);
-    const members = await tx.sellerMembership.findMany({
-      where: { sellerId: input.sellerId, userId: { not: input.actorId } },
-      orderBy: { createdAt: "asc" },
-      include: { user: { select: { email: true, firstName: true, lastName: true } } },
-    });
-    const invitations = await tx.sellerInvitation.findMany({
-      where: { sellerId: input.sellerId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, email: true, title: true, permissions: true, expiresAt: true },
-    });
-    return {
-      members: members.map((m) => ({
-        id: m.id,
-        email: m.user.email,
-        firstName: m.user.firstName,
-        lastName: m.user.lastName,
-        title: m.title,
-        permissions: m.permissions,
-        isActive: m.isActive,
-      })),
-      invitations,
-    };
-  });
-}
-
-/** Owner-checked write to one staff membership of the owner's own store. */
-async function withStaffMember<T>(
-  input: { sellerId: string; actorId: string; membershipId: string },
-  write: (
-    tx: Prisma.TransactionClient,
-    member: { id: string; userId: string; isActive: boolean; permissions: string[]; user: { email: string } },
-  ) => Promise<T>,
-): Promise<T> {
-  const target = await db.sellerMembership.findUnique({ where: { id: input.membershipId }, select: { userId: true } });
-  return db.$transaction(async (tx) => {
-    await requireTeamOwner(tx, input.actorId, input.sellerId, target ? [target.userId] : []);
-    const member = await tx.sellerMembership.findFirst({
-      where: { id: input.membershipId, sellerId: input.sellerId, user: { role: "SELLER_STAFF", deletedAt: null } },
-      select: { id: true, userId: true, isActive: true, permissions: true, user: { select: { email: true } } },
-    });
-    if (!member) throw new SellerStaffError("NOT_FOUND", "That team member was not found");
-    return write(tx, member);
-  });
-}
-
-function auditMember(
-  tx: Prisma.TransactionClient,
-  input: { sellerId: string; actorId: string; membershipId: string },
-  action: AuditAction,
-  before: Prisma.InputJsonValue,
-  after: Prisma.InputJsonValue,
-) {
-  return tx.auditLog.create({
-    data: {
-      actorId: input.actorId,
-      sellerId: input.sellerId,
-      entityType: "SellerMembership",
-      entityId: input.membershipId,
-      action,
-      before,
-      after,
-    },
-  });
-}
-
-export async function updateSellerStaffPermissions(input: {
-  sellerId: string;
-  actorId: string;
-  membershipId: string;
-  permissions: readonly string[];
-}) {
-  const permissions = grantablePermissions(input.permissions);
-  await withStaffMember(input, async (tx, member) => {
-    await tx.sellerMembership.update({ where: { id: member.id }, data: { permissions } });
-    await auditMember(tx, input, AuditAction.UPDATE, { permissions: member.permissions }, { permissions });
-  });
-}
-
-/** Deactivate the membership and end the person's sessions. */
+/**
+ * End a seat. Takes effect on the person's next request. An account that never
+ * accepted its invitation exists only for this seat, so it goes with it: the
+ * address is free to register or be invited again, and the mailed link, which
+ * is bound to the user id, stays dead.
+ */
 export async function removeSellerStaff(input: { sellerId: string; actorId: string; membershipId: string }) {
-  await withStaffMember(input, async (tx, member) => {
-    if (!member.isActive) throw new SellerStaffError("NOT_FOUND", "That team member was already removed");
-    await tx.sellerMembership.update({ where: { id: member.id }, data: { isActive: false } });
-    await tx.user.update({ where: { id: member.userId }, data: { sessionsValidAfter: new Date() } });
-    await tx.sellerInvitation.updateMany({
-      where: { sellerId: input.sellerId, email: member.user.email.toLowerCase(), acceptedAt: null, revokedAt: null },
-      data: { revokedAt: new Date() },
+  const { sellerId, actorId, membershipId } = input;
+  const target = await db.sellerMembership.findFirst({ where: { id: membershipId, sellerId }, select: { userId: true } });
+  return db.$transaction(async (tx) => {
+    await requireStaffManager(tx, actorId, sellerId, target ? [target.userId] : []);
+    const membership = await tx.sellerMembership.findFirst({
+      where: { id: membershipId, sellerId, user: { role: UserRole.SELLER_STAFF } },
+      select: { id: true, userId: true, isActive: true },
     });
-    await auditMember(tx, input, AuditAction.STATUS_CHANGE, { isActive: true }, { isActive: false });
+    if (!membership) throw new SellerStaffError("NOT_FOUND", "That person is not on this team");
+    const audit = (action: AuditAction, after: Prisma.InputJsonObject) =>
+      tx.auditLog.create({
+        data: {
+          actorId, entityType: "SellerMembership", entityId: membership.id, action,
+          before: { isActive: membership.isActive }, after,
+        },
+      });
+    // Every condition is re-checked by the delete itself, so an acceptance that
+    // commits first keeps its account. The membership goes by cascade.
+    const { count: neverAccepted } = await tx.user.deleteMany({
+      where: {
+        id: membership.userId, role: UserRole.SELLER_STAFF, status: UserStatus.PENDING, passwordHash: null,
+        companyMember: { is: null }, companyJoinRequest: { is: null }, sellerProfile: { is: null }, adminProfile: { is: null },
+      },
+    });
+    if (neverAccepted) {
+      await audit(AuditAction.DELETE, { userId: membership.userId, accountDeleted: true });
+      return { userId: membership.userId };
+    }
+    await tx.sellerMembership.update({ where: { id: membership.id }, data: { isActive: false } });
+    // Ends every session already issued, so nothing waits for a token to expire.
+    await tx.user.update({ where: { id: membership.userId }, data: { sessionsValidAfter: new Date() } });
+    await audit(AuditAction.UPDATE, { isActive: false });
+    return { userId: membership.userId };
   });
 }
 
-/** Give a removed member their access back. Their old sessions stay ended. */
-export async function restoreSellerStaff(input: { sellerId: string; actorId: string; membershipId: string }) {
-  await withStaffMember(input, async (tx, member) => {
-    if (member.isActive) throw new SellerStaffError("NOT_FOUND", "That team member is already active");
-    await tx.sellerMembership.update({ where: { id: member.id }, data: { isActive: true } });
-    await auditMember(tx, input, AuditAction.STATUS_CHANGE, { isActive: false }, { isActive: true });
+export type SellerStaffState = "INVITED" | "ACTIVE" | "REMOVED";
+
+export async function listSellerStaff(input: { sellerId: string; actorId: string }) {
+  const { sellerId, actorId } = input;
+  return db.$transaction(async (tx) => {
+    await requireStaffManager(tx, actorId, sellerId);
+    const rows = await tx.sellerMembership.findMany({
+      where: { sellerId, user: { role: UserRole.SELLER_STAFF } },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true, title: true, permissions: true, isActive: true,
+        user: { select: { email: true, firstName: true, lastName: true, status: true } },
+      },
+    });
+    return rows.map((row) => ({
+      membershipId: row.id,
+      email: row.user.email,
+      name: `${row.user.firstName} ${row.user.lastName}`.trim(),
+      title: row.title,
+      permissions: row.permissions,
+      state: (!row.isActive ? "REMOVED" : row.user.status === UserStatus.PENDING ? "INVITED" : "ACTIVE") as SellerStaffState,
+    }));
   });
 }

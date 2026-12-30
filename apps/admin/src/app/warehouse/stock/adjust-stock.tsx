@@ -43,7 +43,8 @@ export function AdjustStock({ stockId, qty, reservedQty }: Props) {
     event.preventDefault();
     setError(null);
     setNotice(null);
-    const parsed = Number(newQty);
+    // Number("") is 0, which would set the stock to nothing.
+    const parsed = newQty.trim() === "" ? Number.NaN : Number(newQty);
     if (!Number.isInteger(parsed) || parsed < 0) {
       setError({ message: t("wholeNumber"), field: "newQty" });
       return;

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader,
   CellGrid,
@@ -52,6 +52,7 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.returns");
+  const locale = await getLocale();
 
   const status = Object.values(ReturnStatus).includes(searchParams.status as ReturnStatus)
     ? (searchParams.status as ReturnStatus)
@@ -75,7 +76,7 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
             company: { select: { nameEn: true } },
           },
         },
-        items: { select: { id: true, quantity: true, orderItem: { select: { nameEn: true } } } },
+        items: { select: { id: true, quantity: true, orderItem: { select: { nameEn: true, nameAr: true } } } },
       },
     }),
     // Tiles and tab counts describe the whole marketplace, not the filtered page.
@@ -244,33 +245,20 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
             {
               key: "items",
               label: t("columns.items"),
-              hideOnMobile: true,
-              render: (r) => {
-                const [firstItem, ...otherItems] = r.items;
-                const itemTitle = r.items
-                  .map((i) => `${i.orderItem.nameEn} × ${i.quantity}`)
-                  .join("\n");
-                if (!firstItem) {
+              // Every line, on every screen size: this is what the person
+              // confirming the refund checks the amount against.
+              render: (r) =>
+                r.items.length > 0 ? (
+                  <ul className="max-w-[240px] space-y-0.5 py-1 text-ink-1">
+                    {r.items.map((i) => (
+                      <li key={i.id}>{`${(locale === "ar" && i.orderItem.nameAr) || i.orderItem.nameEn} × ${i.quantity}`}</li>
+                    ))}
+                  </ul>
+                ) : (
                   // Legacy/admin-opened returns predate line selection; there is
                   // nothing itemised to show and nothing to infer.
-                  return <span className="u-meta text-ink-3">{t("notItemised")}</span>;
-                }
-                return (
-                  <div className="max-w-[200px] py-1">
-                    <p className="truncate text-ink-1" title={itemTitle}>
-                      {firstItem.orderItem.nameEn} × {firstItem.quantity}
-                    </p>
-                    {otherItems.length > 0 && (
-                      <p className="u-meta text-ink-3">
-                        {t("moreLines", {
-                          count: otherItems.length,
-                          value: String(otherItems.length),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                );
-              },
+                  <span className="u-meta text-ink-3">{t("notItemised")}</span>
+                ),
             },
             {
               key: "reason",
@@ -350,6 +338,8 @@ export default async function ReturnsPage(props: { searchParams: Promise<{ statu
                     status={r.status}
                     orderTotal={Number(r.refundAmount ?? r.order.total)}
                     currency={r.order.currency}
+                    resaleable={r.resaleable}
+                    itemised={r.items.length > 0}
                   />
                 </div>
               ),

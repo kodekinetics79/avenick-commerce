@@ -1,4 +1,5 @@
 import { db, PUBLIC_CATALOG_SELLER } from "@avenick/database";
+import { verificationBasisWhere } from "@avenick/database/verification-basis";
 
 /**
  * The first RFQ line, seeded from the product the buyer came from.
@@ -89,11 +90,7 @@ export async function readRfqProductSeed(
             country: true,
             tier: true,
             documents: {
-              where: {
-                status: "APPROVED",
-                reviewedAt: { not: null },
-                OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
-              },
+              where: verificationBasisWhere(),
               orderBy: { reviewedAt: "desc" },
               take: 1,
               select: { type: true, reviewedAt: true },
