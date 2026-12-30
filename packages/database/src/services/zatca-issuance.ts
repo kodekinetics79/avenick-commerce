@@ -1,0 +1,703 @@
+/**
+ * Issuing: a paid order's draft becomes a signed, numbered document in its
+ * supplier's hash chain, and is corrected only by a credit note.
+ *
+ * The number, the previous hash and the signature are taken in one transaction
+ * that holds the unit's row, so a failure uses up no number. Nothing is sent to
+ * ZATCA here. Callers authorise the actor for the supplier key they pass; an
+ * invoice of another supplier reads as not found.
+ */
+import { randomUUID } from "node:crypto";
+import { Prisma, type ZatcaTaxProfile, type ZatcaUnit } from "@prisma/client";
+import { db } from "../client";
+import { openSigner } from "../zatca/keys";
+import {
+  FIRST_PREVIOUS_HASH,
+  riyadhDateTime,
+  validateModel,
+  type ZatcaDocumentModel,
+  type ZatcaIdScheme,
+  type ZatcaLine,
+  type ZatcaParty,
+} from "../zatca/model";
+import { divideHalfUp, formatAmount, toHalalas, type Halalas } from "../zatca/money";
+import { signInvoice } from "../zatca/sign";
+import {
+  orderHoldReasons,
+  supplierHoldReason,
+  type InvoiceSnapshotDelivery,
+  type InvoiceSnapshotLine,
+} from "./zatca-invoices";
+import { PLATFORM_SUPPLIER_KEY, ZatcaError, profileIssues } from "./zatca-profile";
+
+export type { ZatcaParty };
+
+type Tx = Prisma.TransactionClient;
+type Decimalish = string | number | { toString(): string };
+
+const TX_OPTIONS = { timeout: 20_000, maxWait: 20_000 } as const;
+const DELIVERY_LINE_NAME = "Delivery / التوصيل";
+const REFUND_LINE_NAME = "Refund / استرداد مبلغ";
+/** A unit outside production signs test documents, numbered apart from real ones. */
+const NUMBER_PREFIX = { PRODUCTION: "", SIMULATION: "SIM-", SANDBOX: "SBX-" } as const;
+const CREDIT_HOLD = "A credit note could not be issued";
+
+/**
+ * A saved order line as document money, in halalas: what was paid is the net,
+ * and anything between it and quantity times unit price is the line's discount.
+ */
+export function invoiceLineMoney(line: {
+  quantity: number;
+  unitPrice: Decimalish;
+  vatAmount: Decimalish;
+  total: Decimalish;
+}): { quantity: number; unitPrice: Halalas; discount: Halalas; net: Halalas } {
+  const net = toHalalas(line.total) - toHalalas(line.vatAmount);
+  const quantity = BigInt(line.quantity);
+  // Rounded up, so that a unit price rounded down never leaves a negative discount.
+  const atLeast = Number((BigInt(net) + quantity - 1n) / quantity);
+  const unitPrice = Math.max(toHalalas(line.unitPrice), atLeast);
+  return { quantity: line.quantity, unitPrice, discount: line.quantity * unitPrice - net, net };
+}
+
+const invoiceInclude = {
+  order: {
+    include: {
+      items: true,
+      user: { select: { firstName: true, lastName: true } },
+      company: { select: { nameEn: true, nameAr: true, vatNumber: true, crNumber: true } },
+    },
+  },
+  zatcaDocuments: true,
+} satisfies Prisma.TaxInvoiceInclude;
+type LockedInvoice = Prisma.TaxInvoiceGetPayload<{ include: typeof invoiceInclude }>;
+type Document = LockedInvoice["zatcaDocuments"][number];
+
+/** Rows written before supplier keys existed belong to their seller, or to the platform. */
+const supplierKeyOf = (invoice: { supplierKey: string | null; sellerId: string | null }) =>
+  invoice.supplierKey ?? invoice.sellerId ?? PLATFORM_SUPPLIER_KEY;
+
+const isCancelled = (status: string) => status === "CANCELLED" || status === "REFUNDED";
+
+/** Holds the invoice row until the transaction ends. */
+async function lockInvoice(tx: Tx, taxInvoiceId: string, supplierKey: string): Promise<LockedInvoice> {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "TaxInvoice" WHERE id = ${taxInvoiceId} FOR UPDATE`);
+  const invoice = await tx.taxInvoice.findUnique({ where: { id: taxInvoiceId }, include: invoiceInclude });
+  // Another supplier's invoice is not told apart from one that does not exist.
+  if (!invoice || supplierKeyOf(invoice) !== supplierKey) throw new ZatcaError("NOT_FOUND", "Invoice not found");
+  return invoice;
+}
+
+const invoiceDocuments = (invoice: LockedInvoice) =>
+  invoice.zatcaDocuments
+    .filter((document) => document.documentKey.startsWith("INVOICE:"))
+    .sort((a, b) => Number(a.documentKey.slice(8)) - Number(b.documentKey.slice(8)));
+
+/** The signed invoice that stands now: the latest one, unless ZATCA rejected it. */
+function standingDocument(invoice: LockedInvoice): Document | null {
+  const latest = invoiceDocuments(invoice).at(-1);
+  return latest && latest.status !== "REJECTED" ? latest : null;
+}
+
+/** Issued and not rejected: nothing on it may change. */
+const isLocked = (invoice: LockedInvoice) =>
+  invoice.issuedAt !== null && invoiceDocuments(invoice).at(-1)?.status !== "REJECTED";
+
+async function lockUnit(tx: Tx, unitId: string): Promise<ZatcaUnit & { certificate: string }> {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "ZatcaUnit" WHERE id = ${unitId} FOR UPDATE`);
+  // Read again under the lock: the counter may have moved while this waited.
+  const unit = await tx.zatcaUnit.findUniqueOrThrow({ where: { id: unitId } });
+  if (unit.status !== "ACTIVE" || !unit.certificate) throw noUnit();
+  if (unit.environment !== "PRODUCTION" && !testIssuingAllowed()) throw noUnit();
+  return { ...unit, certificate: unit.certificate };
+}
+
+const testIssuingAllowed = () => process.env.ZATCA_ALLOW_TEST_ISSUING === "1";
+
+function noUnit() {
+  const message = "The supplier has no active signing unit";
+  return new ZatcaError("NOT_READY", message, [{ field: "unit", message }]);
+}
+
+async function issuingUnit(tx: Tx, supplierKey: string) {
+  const units = await tx.zatcaUnit.findMany({ where: { supplierKey, status: "ACTIVE" } });
+  const environments = testIssuingAllowed() ? ["PRODUCTION", "SIMULATION", "SANDBOX"] : ["PRODUCTION"];
+  const unit = environments.map((name) => units.find((row) => row.environment === name)).find(Boolean);
+  if (!unit) throw noUnit();
+  return lockUnit(tx, unit.id);
+}
+
+function requireSameVatNumber(unit: ZatcaUnit, vatNumber: string | undefined | null) {
+  if (unit.vatNumber !== vatNumber) {
+    throw new ZatcaError("NOT_READY", "The signing unit belongs to another VAT number", [
+      { field: "vatNumber", message: "Differs from the signing unit's VAT number" },
+    ]);
+  }
+}
+
+/** Takes the next number on the locked unit's chain, signs, stores and advances the chain. */
+async function signAndStore(
+  tx: Tx,
+  input: {
+    unit: ZatcaUnit & { certificate: string };
+    invoice: LockedInvoice;
+    model: Omit<ZatcaDocumentModel, "number" | "icv" | "previousHash" | "issueDate" | "issueTime">;
+    documentKey: string;
+    originalDocumentId?: string;
+    reason?: string;
+    actorId: string | null;
+  },
+) {
+  const { unit, invoice } = input;
+  const supplierKey = supplierKeyOf(invoice);
+  // Nothing in the database ties a document's unit, invoice and supplier together.
+  if (unit.supplierKey !== supplierKey) throw new ZatcaError("CONFLICT", "The signing unit belongs to another supplier");
+
+  const now = new Date();
+  const { date, time } = riyadhDateTime(now);
+  const icv = unit.lastIcv + 1;
+  const kind = input.model.kind === "381" ? "CRN" : "INV";
+  const model: ZatcaDocumentModel = {
+    ...input.model,
+    number: `${NUMBER_PREFIX[unit.environment]}${kind}-${String(icv).padStart(6, "0")}`,
+    issueDate: date,
+    issueTime: time,
+    icv,
+    previousHash: unit.lastHash ?? FIRST_PREVIOUS_HASH,
+  };
+  const issues = validateModel(model);
+  if (issues.length) {
+    const summary = issues.map((issue) => `${issue.field}: ${issue.message}`).join("; ");
+    throw new ZatcaError("NOT_READY", `The document is missing details. ${summary}`, issues);
+  }
+
+  let signed: ReturnType<typeof signInvoice>;
+  try {
+    const signer = openSigner(unit.sealedKey, { supplierKey, environment: unit.environment });
+    signed = signInvoice(model, { certificate: unit.certificate, signSha256: signer.signSha256 }, now);
+  } catch (error) {
+    // The signing modules never put key material in an error.
+    const cause = error instanceof Error ? error.message : "Unknown error";
+    console.error(`[zatca] signing failed for unit ${unit.id}: ${cause}`);
+    throw new ZatcaError("NOT_READY", `The document could not be signed: ${cause}`);
+  }
+
+  const amount = (value: Halalas) => new Prisma.Decimal(formatAmount(value));
+  const document = await tx.zatcaDocument.create({
+    data: {
+      unitId: unit.id,
+      taxInvoiceId: invoice.id,
+      supplierKey,
+      documentKey: input.documentKey,
+      typeCode: model.kind,
+      profile: model.profile,
+      number: model.number,
+      uuid: model.uuid,
+      icv,
+      previousHash: model.previousHash,
+      hash: signed.hash,
+      signedXml: signed.xml,
+      qrCode: signed.qr,
+      model: model as unknown as Prisma.InputJsonValue,
+      netAmount: amount(signed.totals.taxExclusive),
+      vatAmount: amount(signed.totals.tax),
+      totalAmount: amount(signed.totals.payable),
+      originalDocumentId: input.originalDocumentId,
+      reason: input.reason,
+      isTest: unit.environment !== "PRODUCTION",
+      issuedById: input.actorId,
+      issuedAt: now,
+    },
+  });
+  await tx.zatcaUnit.update({ where: { id: unit.id }, data: { lastIcv: icv, lastHash: signed.hash } });
+  await audit(tx, invoice, input.actorId, "CREATE", { documentId: document.id, number: model.number, typeCode: model.kind, icv });
+  return document;
+}
+
+async function audit(
+  tx: Tx,
+  invoice: LockedInvoice,
+  actorId: string | null,
+  action: "CREATE" | "UPDATE",
+  after: Prisma.InputJsonObject,
+) {
+  await tx.auditLog.create({
+    data: { actorId, sellerId: invoice.sellerId, entityType: "TaxInvoice", entityId: invoice.id, action, after },
+  });
+}
+
+function sellerParty(profile: ZatcaTaxProfile): ZatcaDocumentModel["seller"] {
+  // Complete: the caller has checked profileIssues.
+  return {
+    name: profile.legalNameAr,
+    vatNumber: profile.vatNumber!,
+    id: { scheme: profile.idScheme as ZatcaIdScheme, value: profile.idNumber! },
+    address: {
+      street: profile.streetAr!,
+      additionalStreet: profile.additionalStreet ?? undefined,
+      buildingNumber: profile.buildingNumber,
+      plotIdentification: profile.plotIdentification!,
+      district: profile.districtAr!,
+      city: profile.cityAr!,
+      postalZone: profile.postalZone,
+      region: profile.region ?? undefined,
+      countryCode: profile.countryCode,
+    },
+  };
+}
+
+/** What the supplier entered; otherwise only what the account holds, never an invented field. */
+function buyerParty(invoice: LockedInvoice): ZatcaParty | undefined {
+  if (invoice.buyerDetails) return invoice.buyerDetails as unknown as ZatcaParty;
+  const { company, user } = invoice.order;
+  if (company) {
+    const crNumber = company.crNumber && /^\d{10}$/.test(company.crNumber) ? company.crNumber : null;
+    return {
+      name: company.nameAr?.trim() || company.nameEn,
+      vatNumber: company.vatNumber || undefined,
+      id: crNumber ? { scheme: "CRN", value: crNumber } : undefined,
+    };
+  }
+  const name = `${user.firstName} ${user.lastName}`.trim().slice(0, 127);
+  return name ? { name } : undefined;
+}
+
+function invoiceLines(invoice: LockedInvoice): { lines: ZatcaLine[]; chargedTotal: Halalas } {
+  const snapshot = invoice.sellerSnapshot as {
+    lines?: InvoiceSnapshotLine[];
+    delivery?: InvoiceSnapshotDelivery;
+  };
+  const saved = snapshot.lines ?? [];
+  const lines: ZatcaLine[] = saved.map((line) => {
+    const { quantity, unitPrice, discount } = invoiceLineMoney(line);
+    return { name: line.nameAr, quantity, unitPrice, discount, vatRate: 15 };
+  });
+  if (snapshot.delivery) {
+    lines.push({ name: DELIVERY_LINE_NAME, quantity: 1, unitPrice: toHalalas(snapshot.delivery.amount), discount: 0, vatRate: 15 });
+  }
+  const rows = [...saved, ...(snapshot.delivery ? [snapshot.delivery] : [])];
+  return { lines, chargedTotal: rows.reduce((sum, row) => sum + toHalalas(row.total), 0) };
+}
+
+const PAYMENT_MEANS: Partial<Record<string, ZatcaDocumentModel["paymentMeansCode"]>> = {
+  BANK_TRANSFER: "30",
+  MADA: "48",
+  CREDIT_CARD: "48",
+  APPLE_PAY: "48",
+};
+
+export async function issueInvoice(input: {
+  taxInvoiceId: string;
+  supplierKey: string;
+  actorId: string | null;
+}): Promise<{ documentId: string }> {
+  const { supplierKey, actorId } = input;
+  const { documentId, orderId } = await db.$transaction(async (tx) => {
+    const invoice = await lockInvoice(tx, input.taxInvoiceId, supplierKey);
+    if (isLocked(invoice)) throw new ZatcaError("CONFLICT", "The invoice has already been issued");
+    if (invoice.order.status === "CANCELLED") throw new ZatcaError("NOT_READY", "A cancelled order is not invoiced");
+
+    // Checked again now: the profile may have changed since payment.
+    const profile = await tx.zatcaTaxProfile.findUnique({ where: { supplierKey } });
+    const supplierHold = supplierHoldReason(supplierKey, profile);
+    const holds = [...orderHoldReasons(invoice.order), ...(supplierHold ? [supplierHold] : [])];
+    if (holds.length) {
+      throw new ZatcaError("NOT_READY", holds.join("; "), [
+        ...holds.map((message) => ({ field: "invoice", message })),
+        ...(supplierHold ? profileIssues(profile) : []),
+      ]);
+    }
+    const supplier = profile!;
+    const unit = await issuingUnit(tx, supplierKey);
+    requireSameVatNumber(unit, supplier.vatNumber);
+
+    const buyer = buyerParty(invoice);
+    const standard = !!invoice.order.companyId || !!buyer?.vatNumber;
+    const previous = invoiceDocuments(invoice).length;
+    const document = await signAndStore(tx, {
+      unit,
+      invoice,
+      actorId,
+      documentKey: `INVOICE:${previous + 1}`,
+      model: {
+        kind: "388",
+        profile: standard ? "STANDARD" : "SIMPLIFIED",
+        uuid: previous ? randomUUID() : invoice.invoiceUuid,
+        seller: sellerParty(supplier),
+        buyer,
+        thirdParty: supplierKey !== PLATFORM_SUPPLIER_KEY && !!supplier.thirdPartyAcceptedAt,
+        supplyDate: invoice.supplyDate ? riyadhDateTime(invoice.supplyDate).date : undefined,
+        paymentMeansCode: PAYMENT_MEANS[invoice.order.paymentMethod ?? ""] ?? "1",
+        note: invoice.notes ?? undefined,
+        orderReference: invoice.purchaseOrderRef ?? undefined,
+        ...invoiceLines(invoice),
+      },
+    });
+    await tx.taxInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        invoiceNo: document.number,
+        invoiceUuid: document.uuid,
+        invoiceType: document.profile,
+        signedXml: document.signedXml,
+        qrCode: document.qrCode,
+        invoiceHash: document.hash,
+        icv: document.icv,
+        previousInvoiceHash: document.previousHash,
+        issuedAt: document.issuedAt,
+        submissionStatus: "READY",
+        holdReason: null,
+      },
+    });
+    return { documentId: document.id, orderId: invoice.orderId };
+  }, TX_OPTIONS);
+
+  // A refund made before the invoice existed is credited as soon as it does.
+  await reconcileCreditNotes(orderId);
+  return { documentId };
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
+
+/** After payment: issues the simplified invoices that need nothing from anyone. */
+export async function autoIssueForOrder(orderId: string): Promise<string[]> {
+  const issued: string[] = [];
+  try {
+    const drafts = await db.taxInvoice.findMany({
+      // An invoice with a document has been issued before; a person decides what happens next.
+      where: { orderId, issuedAt: null, invoiceType: "SIMPLIFIED", zatcaDocuments: { none: {} } },
+      orderBy: { createdAt: "asc" },
+    });
+    for (const draft of drafts) {
+      const supplierKey = supplierKeyOf(draft);
+      try {
+        const profile = await db.zatcaTaxProfile.findUnique({ where: { supplierKey } });
+        if (profile && !profile.autoIssueSimplified) continue;
+        issued.push((await issueInvoice({ taxInvoiceId: draft.id, supplierKey, actorId: null })).documentId);
+      } catch (error) {
+        if (error instanceof ZatcaError && error.code === "CONFLICT") continue;
+        if (!(error instanceof ZatcaError)) console.error(`[zatca] invoice ${draft.id} was not issued:`, error);
+        await db.taxInvoice.updateMany({
+          where: { id: draft.id, issuedAt: null },
+          data: { holdReason: errorMessage(error) },
+        });
+      }
+    }
+  } catch (error) {
+    console.error(`[zatca] automatic issuing failed for order ${orderId}:`, error);
+  }
+  return issued;
+}
+
+/** Trimmed text, null when blank; refused when longer than the document can carry. */
+function optionalText(field: string, value: string | null | undefined, max: number): string | null {
+  const text = value?.trim() ?? "";
+  if (text.length > max) {
+    throw new ZatcaError("INVALID", `${field} is too long`, [{ field, message: `Must be at most ${max} characters` }]);
+  }
+  return text || null;
+}
+
+/** Only the party fields a document carries, trimmed. Formats are checked when issuing. */
+function cleanBuyer(details: ZatcaParty): ZatcaParty {
+  const text = (field: string, value: string | undefined) => optionalText(`buyerDetails.${field}`, value, 127) ?? undefined;
+  const { address, id } = details;
+  return {
+    name: text("name", details.name) ?? "",
+    vatNumber: text("vatNumber", details.vatNumber),
+    id: id && text("id.value", id.value) ? { scheme: id.scheme, value: text("id.value", id.value)! } : undefined,
+    address: address && {
+      street: text("address.street", address.street) ?? "",
+      additionalStreet: text("address.additionalStreet", address.additionalStreet),
+      buildingNumber: text("address.buildingNumber", address.buildingNumber) ?? "",
+      plotIdentification: text("address.plotIdentification", address.plotIdentification),
+      district: text("address.district", address.district) ?? "",
+      city: text("address.city", address.city) ?? "",
+      postalZone: text("address.postalZone", address.postalZone) ?? "",
+      region: text("address.region", address.region),
+      countryCode: (text("address.countryCode", address.countryCode) ?? "").toUpperCase(),
+    },
+  };
+}
+
+export async function updateInvoiceDraft(input: {
+  taxInvoiceId: string;
+  supplierKey: string;
+  actorId: string;
+  patch: {
+    supplyDate?: Date | null;
+    purchaseOrderRef?: string | null;
+    paymentTerms?: string | null;
+    notes?: string | null;
+    buyerDetails?: ZatcaParty | null;
+  };
+}): Promise<void> {
+  const { patch } = input;
+  const data: Prisma.TaxInvoiceUpdateInput = {};
+  if (patch.supplyDate !== undefined) {
+    if (patch.supplyDate && Number.isNaN(patch.supplyDate.getTime())) {
+      throw new ZatcaError("INVALID", "The supply date is not a date", [{ field: "supplyDate", message: "Not a date" }]);
+    }
+    data.supplyDate = patch.supplyDate;
+  }
+  if (patch.purchaseOrderRef !== undefined) {
+    data.purchaseOrderRef = optionalText("purchaseOrderRef", patch.purchaseOrderRef, 127);
+  }
+  if (patch.paymentTerms !== undefined) data.paymentTerms = optionalText("paymentTerms", patch.paymentTerms, 1000);
+  if (patch.notes !== undefined) data.notes = optionalText("notes", patch.notes, 1000);
+  const buyer = patch.buyerDetails && cleanBuyer(patch.buyerDetails);
+  if (patch.buyerDetails !== undefined) {
+    data.buyerDetails = buyer ? (buyer as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+  }
+
+  await db.$transaction(async (tx) => {
+    const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
+    if (isLocked(invoice)) {
+      throw new ZatcaError("CONFLICT", "An issued invoice cannot be edited; correct it with a credit note");
+    }
+    const details = patch.buyerDetails === undefined ? (invoice.buyerDetails as ZatcaParty | null) : buyer;
+    data.invoiceType = invoice.order.companyId || details?.vatNumber ? "STANDARD" : "SIMPLIFIED";
+    await tx.taxInvoice.update({ where: { id: invoice.id }, data });
+    await audit(tx, invoice, input.actorId, "UPDATE", { fields: Object.keys(data) });
+  }, TX_OPTIONS);
+}
+
+function requireReason(reason: string): string {
+  const text = reason?.trim() ?? "";
+  if (!text || text.length > 127) {
+    throw new ZatcaError("INVALID", "A reason of up to 127 characters is required", [
+      { field: "reason", message: "1 to 127 characters" },
+    ]);
+  }
+  return text;
+}
+
+function invalidAmount(message: string) {
+  return new ZatcaError("INVALID", message, [{ field: "amount", message }]);
+}
+
+/** The amount in halalas, or undefined for everything not yet credited. */
+function creditAmount(amount: string | undefined): Halalas | undefined {
+  if (amount === undefined) return undefined;
+  let halalas = 0;
+  try {
+    halalas = toHalalas(amount.trim());
+  } catch {
+    throw invalidAmount("The amount is not a number");
+  }
+  if (halalas <= 0) throw invalidAmount("The amount must be above zero");
+  return halalas;
+}
+
+/** A credit note against a locked, issued invoice; the same source gives the same note. */
+async function creditNote(
+  tx: Tx,
+  invoice: LockedInvoice,
+  input: { sourceId: string; reason: string; amount?: Halalas; capToRemaining?: boolean; actorId: string | null },
+): Promise<string> {
+  const original = standingDocument(invoice);
+  if (!invoice.issuedAt || !original) throw new ZatcaError("NOT_READY", "Only an issued invoice can be credited");
+
+  const prefix = `CREDIT:${input.sourceId}:`;
+  const live = invoice.zatcaDocuments.filter(
+    (document) => document.originalDocumentId === original.id && document.status !== "REJECTED",
+  );
+  const already = live.find((document) => document.documentKey.startsWith(prefix));
+  if (already) return already.id;
+
+  const total = toHalalas(original.totalAmount);
+  const remaining = total - live.reduce((sum, document) => sum + toHalalas(document.totalAmount), 0);
+  if (remaining <= 0) throw new ZatcaError("CONFLICT", "The invoice has already been credited in full");
+  let amount = input.amount ?? remaining;
+  if (amount > remaining) {
+    if (!input.capToRemaining) throw invalidAmount("The amount is more than is left to credit on this invoice");
+    amount = remaining;
+  }
+
+  // The note stays with whoever issued the original, on the same unit and chain.
+  const unit = await lockUnit(tx, original.unitId);
+  const source = original.model as unknown as ZatcaDocumentModel;
+  requireSameVatNumber(unit, source.seller.vatNumber);
+  const body: Pick<ZatcaDocumentModel, "lines" | "chargedTotal"> =
+    amount === total
+      ? { lines: source.lines, chargedTotal: source.chargedTotal }
+      : {
+          lines: [
+            {
+              name: REFUND_LINE_NAME,
+              quantity: 1,
+              unitPrice: Number(divideHalfUp(BigInt(amount) * 100n, 115n)),
+              discount: 0,
+              vatRate: 15,
+            },
+          ],
+          chargedTotal: amount,
+        };
+  const earlier = invoice.zatcaDocuments.filter((document) => document.documentKey.startsWith(prefix)).length;
+  const note = await signAndStore(tx, {
+    unit,
+    invoice,
+    actorId: input.actorId,
+    documentKey: `${prefix}${earlier + 1}`,
+    originalDocumentId: original.id,
+    reason: input.reason,
+    model: {
+      kind: "381",
+      profile: original.profile,
+      uuid: randomUUID(),
+      seller: source.seller,
+      buyer: source.buyer,
+      thirdParty: source.thirdParty,
+      supplyDate: source.supplyDate,
+      paymentMeansCode: source.paymentMeansCode,
+      orderReference: source.orderReference,
+      reference: { number: original.number, issueDate: source.issueDate, reason: input.reason },
+      ...body,
+    },
+  });
+  return note.id;
+}
+
+export async function issueCreditNote(input: {
+  taxInvoiceId: string;
+  supplierKey: string;
+  sourceId: string;
+  reason: string;
+  /** Gross, VAT included; omitted credits everything not yet credited. */
+  amount?: string;
+  actorId: string | null;
+}): Promise<{ documentId: string }> {
+  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(input.sourceId)) {
+    throw new ZatcaError("INVALID", "The credit note needs a source id of letters, digits, dots and dashes");
+  }
+  const reason = requireReason(input.reason);
+  const amount = creditAmount(input.amount);
+  return db.$transaction(async (tx) => {
+    const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
+    return { documentId: await creditNote(tx, invoice, { sourceId: input.sourceId, reason, amount, actorId: input.actorId }) };
+  }, TX_OPTIONS);
+}
+
+/**
+ * Makes the credit notes an order's refunds and cancellation call for. Safe to
+ * repeat: each source is credited once. An invoice not yet issued is left for
+ * issueInvoice, which calls this.
+ */
+export async function reconcileCreditNotes(orderId: string): Promise<string[]> {
+  const notes: string[] = [];
+  try {
+    const order = await db.order.findUnique({
+      where: { id: orderId },
+      select: {
+        status: true,
+        refunds: {
+          where: { status: "COMPLETED" },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            amount: true,
+            returnRequest: { select: { sellerId: true, items: { select: { orderItemId: true } } } },
+          },
+        },
+        taxInvoices: {
+          select: { id: true, supplierKey: true, sellerId: true, issuedAt: true, sellerSnapshot: true },
+        },
+      },
+    });
+    if (!order) return notes;
+
+    type Invoice = (typeof order.taxInvoices)[number];
+    type Credit = { invoice: Invoice; sourceId: string; reason: string; amount?: Halalas };
+    const credits: Credit[] = [];
+    if (isCancelled(order.status)) {
+      for (const invoice of order.taxInvoices) {
+        credits.push({ invoice, sourceId: `order-${orderId}`, reason: "Order cancelled" });
+      }
+    } else {
+      for (const refund of order.refunds) {
+        const returned = refund.returnRequest;
+        const itemIds = new Set(returned?.items.map((item) => item.orderItemId));
+        const invoice = returned
+          ? (order.taxInvoices.find((row) =>
+              (row.sellerSnapshot as { lines?: InvoiceSnapshotLine[] }).lines?.some((line) => itemIds.has(line.orderItemId)),
+            ) ?? order.taxInvoices.find((row) => row.sellerId === returned.sellerId))
+          : order.taxInvoices.length === 1
+            ? order.taxInvoices[0]
+            : undefined;
+        if (!invoice) {
+          if (order.taxInvoices.length) console.error(`[zatca] no invoice matches refund ${refund.id}; no credit note`);
+          continue;
+        }
+        credits.push({ invoice, sourceId: refund.id, reason: "Goods returned and refunded", amount: toHalalas(refund.amount) });
+      }
+    }
+
+    for (const { invoice, sourceId, reason, amount } of credits) {
+      if (!invoice.issuedAt) continue;
+      try {
+        const noteId = await db.$transaction(async (tx) => {
+          const locked = await lockInvoice(tx, invoice.id, supplierKeyOf(invoice));
+          return creditNote(tx, locked, { sourceId, reason, amount, capToRemaining: true, actorId: null });
+        }, TX_OPTIONS);
+        notes.push(noteId);
+        await db.taxInvoice.updateMany({
+          where: { id: invoice.id, holdReason: { startsWith: CREDIT_HOLD } },
+          data: { holdReason: null },
+        });
+      } catch (error) {
+        if (error instanceof ZatcaError && error.code === "CONFLICT") continue;
+        console.error(`[zatca] credit note for invoice ${invoice.id} was not issued:`, error);
+        await db.taxInvoice.updateMany({
+          where: { id: invoice.id },
+          data: { holdReason: `${CREDIT_HOLD}: ${errorMessage(error)}` },
+        });
+      }
+    }
+  } catch (error) {
+    console.error(`[zatca] credit notes could not be reconciled for order ${orderId}:`, error);
+  }
+  return notes;
+}
+
+/**
+ * Credits the standing invoice in full and reopens the draft, so that a corrected
+ * invoice can be issued in its place. Refunds are credited again against the new
+ * one when it is issued.
+ */
+export async function correctInvoice(input: {
+  taxInvoiceId: string;
+  supplierKey: string;
+  reason: string;
+  actorId: string;
+}): Promise<void> {
+  const reason = requireReason(input.reason);
+  await db.$transaction(async (tx) => {
+    const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
+    const original = standingDocument(invoice);
+    if (!invoice.issuedAt || !original) throw new ZatcaError("NOT_READY", "Only an issued invoice can be corrected");
+    if (isCancelled(invoice.order.status)) {
+      throw new ZatcaError("CONFLICT", "A cancelled order is not invoiced again");
+    }
+    await creditNote(tx, invoice, { sourceId: `correction-${original.id}`, reason, actorId: input.actorId });
+    await tx.taxInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        invoiceNo: null,
+        issuedAt: null,
+        signedXml: null,
+        qrCode: null,
+        invoiceHash: null,
+        previousInvoiceHash: null,
+        icv: null,
+        submissionStatus: "DRAFT",
+        holdReason: null,
+        zatcaRequestId: null,
+        zatcaStatusCode: null,
+        zatcaResponse: Prisma.DbNull,
+        submittedAt: null,
+        acceptedAt: null,
+      },
+    });
+    await audit(tx, invoice, input.actorId, "UPDATE", { corrected: original.number, reason });
+  }, TX_OPTIONS);
+}
