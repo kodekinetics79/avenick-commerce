@@ -482,7 +482,10 @@ export async function createOrder(input: CreateOrderInput) {
         });
         const freightVatAmount = input.governedCommercial?.freightVatAmount;
         const vatAmount = freightVatAmount == null ? totals.vatAmount : money(goodsVatAmount + freightVatAmount);
-        const total = freightVatAmount == null ? totals.total : money(merchandiseTotal + shippingAmount + freightVatAmount);
+        // The delivery half of `vatAmount`: the accepted quote's own figure when
+        // there is one, so the two saved halves always sum to the saved total.
+        const shippingVatAmount = freightVatAmount == null ? totals.shippingVatAmount : money(freightVatAmount);
+        const total =freightVatAmount == null ? totals.total : money(merchandiseTotal + shippingAmount + freightVatAmount);
         if (input.governedCommercial && Math.round(total * 100) !== Math.round(input.governedCommercial.total * 100)) {
           throw new Error("Governed purchase-order total does not match the approved commercial snapshot");
         }
@@ -580,6 +583,8 @@ export async function createOrder(input: CreateOrderInput) {
             subtotal,
             discountAmount,
             vatAmount,
+            goodsVatAmount,
+            shippingVatAmount,
             shippingAmount,
             total,
             paymentMethod: input.paymentMethod,

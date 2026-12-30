@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
-import { ensureSellerInvoiceDrafts } from "../services/zatca-invoices";
+import { ensureSellerInvoiceDrafts, submitZatcaInvoice } from "../services/zatca-invoices";
+
+const stored = vi.hoisted(() => ({ findUnique: vi.fn(), updateMany: vi.fn(), update: vi.fn() }));
+vi.mock("../client", () => ({ db: { taxInvoice: stored } }));
 
 function paidOrder() {
   return {
@@ -127,5 +130,40 @@ describe("seller-scoped ZATCA invoice drafts", () => {
       "missing seller",
     );
     expect(tx.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("submitting a signed invoice", () => {
+  it.each([
+    ["SANDBOX", "developer-portal"],
+    ["SIMULATION", "simulation"],
+    ["PRODUCTION", "core"],
+  ])("sends a %s invoice to that environment's gateway only", async (environment, gateway) => {
+    vi.stubEnv("ZATCA_CREDENTIALS_JSON", JSON.stringify({ test: { username: "user", secret: "test-only" } }));
+    stored.findUnique.mockResolvedValueOnce({
+      id: "invoice-1",
+      sellerId: "seller-a",
+      invoiceType: "SIMPLIFIED",
+      submissionStatus: "READY",
+      signedXml: "<Invoice/>",
+      invoiceHash: "hash",
+      invoiceNo: "INV-1",
+      invoiceUuid: "uuid-1",
+      seller: {
+        country: "SA",
+        zatcaConfiguration: { enabled: true, environment, credentialReference: "test" },
+      },
+    });
+    stored.updateMany.mockResolvedValueOnce({ count: 1 });
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ reportingStatus: "REPORTED" })));
+
+    await submitZatcaInvoice("invoice-1", fetcher as never);
+
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith(
+      `https://gw-fatoora.zatca.gov.sa/e-invoicing/${gateway}/invoices/reporting/single`,
+      expect.anything(),
+    );
+    vi.unstubAllEnvs();
   });
 });

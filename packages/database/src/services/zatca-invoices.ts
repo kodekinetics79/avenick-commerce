@@ -1,4 +1,4 @@
-import { Prisma, type ZatcaSubmissionStatus } from "@prisma/client";
+import { Prisma, type ZatcaEnvironment, type ZatcaSubmissionStatus } from "@prisma/client";
 import { db } from "../client";
 
 type InvoiceTx = Pick<
@@ -155,11 +155,11 @@ function credentialFor(reference: string): Credential {
   return credential;
 }
 
-function endpoint(environment: "SANDBOX" | "PRODUCTION") {
-  return environment === "PRODUCTION"
-    ? "https://gw-fatoora.zatca.gov.sa/e-invoicing/core"
-    : "https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal";
-}
+const GATEWAYS: Record<ZatcaEnvironment, string> = {
+  SANDBOX: "https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal",
+  SIMULATION: "https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation",
+  PRODUCTION: "https://gw-fatoora.zatca.gov.sa/e-invoicing/core",
+};
 
 function safeResponse(value: unknown): Prisma.InputJsonValue {
   if (value && typeof value === "object") return value as Prisma.InputJsonValue;
@@ -263,7 +263,7 @@ export async function submitZatcaInvoice(invoiceId: string, fetcher: typeof fetc
       ? "/invoices/clearance/single"
       : "/invoices/reporting/single";
   try {
-    const response = await fetcher(`${endpoint(config.environment)}${path}`, {
+    const response = await fetcher(`${GATEWAYS[config.environment]}${path}`, {
       method: "POST",
       headers: {
         Authorization: `Basic ${Buffer.from(`${credential.username}:${credential.secret}`).toString("base64")}`,

@@ -380,6 +380,8 @@ integrationSuite()("b2b-purchase-orders RFQ continuation and delivery snapshots"
     expect(persisted.vatAmount.toString()).toBe(
       f.quote.vatAmount.add(f.quote.freightVatAmount).toString(),
     );
+    expect(persisted.goodsVatAmount?.toString()).toBe(f.quote.vatAmount.toString());
+    expect(persisted.shippingVatAmount?.toString()).toBe(f.quote.freightVatAmount.toString());
     expect(persisted.items).toHaveLength(2);
     expect(persisted.items.map((line) => line.unitPrice.toString()).sort()).toEqual(
       f.quote.items.map((line) => line.unitPrice.toString()).sort(),
