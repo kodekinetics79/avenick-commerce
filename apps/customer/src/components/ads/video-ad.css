@@ -2,7 +2,7 @@
 .video-ad {
   position: fixed;
   z-index: 29;
-  inset-inline-start: 1rem;
+  inset-inline-end: 1rem;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
   width: min(20rem, calc(100vw - 2rem));
   overflow: hidden;
@@ -38,7 +38,12 @@
 .video-ad-copy strong { color: hsl(var(--primary-ink)); font-size: .76rem; }
 
 @media (max-width: 640px) {
-  .video-ad { width: 13rem; inset-inline-start: .75rem; }
+  .video-ad { width: 13rem; inset-inline-end: .75rem; }
+}
+
+/* From lg up the assistant's button holds the corner, so the ad sits above it. */
+@media (min-width: 1024px) {
+  .video-ad { bottom: calc(env(safe-area-inset-bottom, 0px) + 4.5rem); }
 }
 
 /* The product page has a buy bar along the bottom below lg. */
