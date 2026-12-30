@@ -5079,7 +5079,7 @@
           "orders"
         ],
         "summary": "One order, in full",
-        "description": "totals.goodsVatAmount and totals.shippingVatAmount are nullable here, unlike on a quote: the Order table stores a single collapsed vatAmount and the two components are not persisted.",
+        "description": "totals.goodsVatAmount and totals.shippingVatAmount are nullable here, unlike on a quote: an order placed before checkout saved the two components has neither.",
         "security": [
           {
             "bearerAuth": []

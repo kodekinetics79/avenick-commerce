@@ -49,14 +49,19 @@ async function fixture(label: string) {
   return { stamp, buyer, admin, company, seller, product, first, second };
 }
 
-async function place(f: Awaited<ReturnType<typeof fixture>>, suffix: string, afterIntegrationRoutingLocks?: () => Promise<void>) {
+async function place(
+  f: Awaited<ReturnType<typeof fixture>>,
+  suffix: string,
+  afterIntegrationRoutingLocks?: () => Promise<void>,
+  delivery: { total: number; freightAmount?: number } = { total: 105 },
+) {
   const po = await db.purchaseOrder.create({ data: {
     poNumber: `ROUTE-${f.stamp}-${suffix}`,
     companyId: f.company.id,
     requesterId: f.buyer.id,
     status: "APPROVED",
     currency: "AED",
-    total: 105,
+    total: delivery.total,
   } });
   return secureCreateOrder({
     userId: f.buyer.id,
@@ -67,7 +72,7 @@ async function place(f: Awaited<ReturnType<typeof fixture>>, suffix: string, aft
     purchaseOrderId: po.id,
     idempotencyKey: `${f.stamp}:${suffix}`,
     governedCommercial: {
-      total: 105,
+      ...delivery,
       lines: [{
         productId: f.product.id, sellerId: f.seller.id, quantity: 1,
         unitPrice: 100, vatRate: 5, sku: f.product.sku, nameEn: f.product.nameEn,
@@ -108,6 +113,16 @@ run("company ERP routing governance", () => {
     const order = await place(f, "mapped");
     await expect(db.integrationOutbox.findFirstOrThrow({ where: { aggregateId: order.id } }))
       .resolves.toMatchObject({ connectionId: f.first.id, destination: "ERP" });
+  });
+
+  // Freight with no quoted freight VAT takes the same branch as zone-priced
+  // retail delivery, without a global shipping zone that parallel suites would see.
+  it("saves the VAT on delivery apart from the VAT on goods", async () => {
+    const f = await fixture("delivery-vat");
+    await db.integrationCompanyRoute.create({ data: { companyId: f.company.id, connectionId: f.first.id } });
+    const order = await place(f, "delivery-vat", undefined, { total: 115.5, freightAmount: 10 });
+    const saved = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect([saved.goodsVatAmount?.toFixed(2), saved.shippingVatAmount?.toFixed(2)]).toEqual(["5.00", "0.50"]);
   });
 
   it("fails closed when multiple outbound routes exist", async () => {

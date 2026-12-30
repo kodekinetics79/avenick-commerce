@@ -3,9 +3,9 @@ import en from "../../../../messages/en.json";
 import ar from "../../../../messages/ar.json";
 
 /**
- * The invoice numbers recorded against an order. Nothing signs or submits to
- * ZATCA (docs/zatca-einvoicing.md), so they are never presented as tax invoices.
- * Nothing is shown for an order with no numbered record.
+ * Invoice numbers recorded against an order that have no document the buyer may
+ * open (docs/zatca-einvoicing.md), so they are never presented as tax invoices.
+ * Nothing is shown when there are none.
  */
 export function TaxInvoiceReferences({ locale, numbers }: { locale: string; numbers: string[] }) {
   if (numbers.length === 0) return null;

@@ -87,7 +87,8 @@ const PUBLIC_PATHS: Record<PortalType, string[]> = {
 const PUBLIC_EXACT_PATHS: Record<PortalType, string[]> = {
   customer: ["/b2b"],
   seller: [],
-  admin: [],
+  // The scheduler has no session; the route checks CRON_SECRET itself.
+  admin: ["/api/cron/zatca"],
 };
 
 // API paths that must stay public: catalog browsing and externally-signed
