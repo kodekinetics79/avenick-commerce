@@ -1,0 +1,406 @@
+/**
+ * Sending signed documents to ZATCA: clearance for standard, reporting for
+ * simplified. A document is claimed with a short lease, so one caller sends it
+ * at a time, and every outcome is saved with a write that applies only if the
+ * document is still where that caller left it. The signed bytes are sent
+ * unchanged, however often.
+ *
+ * A rejected document keeps its number and its place in the chain. A rejected
+ * invoice reopens its draft, to be issued again by a person; a rejected
+ * correction note makes the previous invoice stand again.
+ */
+import { Prisma, type ZatcaDocument, type ZatcaDocumentStatus, type ZatcaUnit } from "@prisma/client";
+import { decrypt } from "@avenick/utils/crypto";
+import { db } from "../client";
+import { ZatcaClient, type ZatcaCredential, type ZatcaVerdict } from "../zatca/api";
+import type { ZatcaDocumentModel } from "../zatca/model";
+import { CREDIT_HOLD, PAID_BEFORE_UNIT, REFUSED_NOTE, autoIssueForOrder, reconcileCreditNotes } from "./zatca-issuance";
+import { PLATFORM_SUPPLIER_KEY, ZatcaError, issuerKey } from "./zatca-profile";
+
+type Deps = { fetcher?: typeof fetch };
+type Tx = Prisma.TransactionClient;
+type Attempt = { status: ZatcaDocumentStatus; tried: boolean };
+type Sent = { accepted: "REPORTED" | "CLEARED"; verdict: ZatcaVerdict };
+
+const TX_OPTIONS = { timeout: 20_000, maxWait: 20_000 } as const;
+/** Longer than the two calls a send can take. */
+const LEASE_MS = 2 * 60_000;
+const BACKOFF_MINUTES = [1, 5, 15, 60];
+/** A simplified invoice is due at the authority within a day of its issue. */
+const REPORTING_WINDOW_MS = 24 * 3_600_000;
+const OPEN: ZatcaDocumentStatus[] = ["PENDING", "SUBMITTING"];
+const SETTLED: ZatcaDocumentStatus[] = ["REPORTED", "CLEARED", "REJECTED"];
+const isAccepted = (status: ZatcaDocumentStatus) => status === "REPORTED" || status === "CLEARED";
+
+/** Not sent yet and free to be claimed: waiting, or abandoned by a sender that stopped. */
+const claimable = (now: Date): Prisma.ZatcaDocumentWhereInput => ({
+  OR: [{ status: "PENDING" }, { status: "SUBMITTING", OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] }],
+});
+
+/** Sends one document now, whatever its retry time, and says where it ended. */
+export async function submitDocument(documentId: string, deps: Deps = {}): Promise<ZatcaDocumentStatus> {
+  return (await attempt(documentId, deps)).status;
+}
+
+/**
+ * The scheduled run: issues what automatic issuing missed, makes the credit notes
+ * still owed, then sends what is due, oldest first. `supplierKeys` narrows it.
+ */
+export async function submitDueDocuments(
+  limit: number,
+  deps: Deps & { supplierKeys?: string[] } = {},
+): Promise<{ submitted: number; failed: number }> {
+  const scope = deps.supplierKeys && [...new Set(deps.supplierKeys.map(issuerKey))];
+  const result = { submitted: 0, failed: 0 };
+  if (scope && !scope.length) return result;
+  await sweep("missed invoices", () => issueMissed(limit, scope));
+  await sweep("missed credit notes", () => noteMissed(limit, scope));
+
+  const seen: string[] = [];
+  // Twice, so that a note goes out in the same run as the invoice it waited for.
+  for (let pass = 0; pass < 2; pass++) {
+    const room = limit - result.submitted - result.failed;
+    if (room <= 0) break;
+    const now = new Date();
+    const due = await db.zatcaDocument.findMany({
+      where: {
+        id: { notIn: seen },
+        unit: { status: "ACTIVE" },
+        ...(scope ? { supplierKey: { in: scope } } : {}),
+        AND: [
+          claimable(now),
+          { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }, { status: "SUBMITTING" }] },
+          { OR: [{ originalDocumentId: null }, { originalDocument: { status: { in: SETTLED } } }] },
+        ],
+      },
+      orderBy: [{ issuedAt: "asc" }, { icv: "asc" }],
+      take: room,
+      select: { id: true },
+    });
+    for (const { id } of due) {
+      seen.push(id);
+      try {
+        const { status, tried } = await attempt(id, deps);
+        if (tried) result[isAccepted(status) ? "submitted" : "failed"] += 1;
+      } catch (error) {
+        console.error(`[zatca] document ${id} was not sent:`, error);
+        result.failed += 1;
+      }
+    }
+  }
+  return result;
+}
+
+async function sweep(what: string, run: () => Promise<void>) {
+  try {
+    await run();
+  } catch (error) {
+    console.error(`[zatca] the sweep for ${what} failed:`, error);
+  }
+}
+
+/** Paid simplified drafts that automatic issuing never finished. */
+async function issueMissed(limit: number, scope?: string[]) {
+  const [units, turnedOff] = await Promise.all([
+    db.zatcaUnit.findMany({
+      where: { status: "ACTIVE", ...(scope ? { supplierKey: { in: scope } } : {}) },
+      select: { supplierKey: true },
+    }),
+    db.zatcaTaxProfile.findMany({ where: { autoIssueSimplified: false }, select: { supplierKey: true } }),
+  ]);
+  const off = new Set(turnedOff.map((profile) => profile.supplierKey));
+  const keys = [...new Set(units.map((unit) => unit.supplierKey))].filter((key) => !off.has(key));
+  if (!keys.length) return;
+  const suppliers: Prisma.TaxInvoiceWhereInput[] = [
+    { supplierKey: { in: keys } },
+    { supplierKey: null, sellerId: { in: keys } },
+  ];
+  if (keys.includes(PLATFORM_SUPPLIER_KEY)) {
+    suppliers.push({ supplierKey: { startsWith: `${PLATFORM_SUPPLIER_KEY}:` } }, { supplierKey: null, sellerId: null });
+  }
+  const drafts = await db.taxInvoice.findMany({
+    where: {
+      issuedAt: null,
+      invoiceType: "SIMPLIFIED",
+      zatcaDocuments: { none: {} },
+      AND: [{ OR: suppliers }, { OR: [{ holdReason: null }, { holdReason: { not: PAID_BEFORE_UNIT } }] }],
+      order: { status: { notIn: ["CANCELLED", "REFUNDED"] }, payments: { some: { paidAt: { not: null } } } },
+    },
+    // Newest first: what was just missed is still within its day, and drafts that keep failing sink.
+    orderBy: { createdAt: "desc" },
+    distinct: ["orderId"],
+    take: limit,
+    select: { orderId: true },
+  });
+  for (const { orderId } of drafts) await autoIssueForOrder(orderId);
+}
+
+/**
+ * Orders whose issued invoice lacks a note its cancellation or a refund calls
+ * for, including one that waited for the seller's consent.
+ */
+async function noteMissed(limit: number, scope?: string[]) {
+  const scoped = scope ? Prisma.sql`AND s."supplierKey" IN (${Prisma.join(scope)})` : Prisma.empty;
+  const orders = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT id FROM (
+      SELECT DISTINCT o.id
+      FROM "Order" o
+      JOIN "TaxInvoice" t ON t."orderId" = o.id AND t."issuedAt" IS NOT NULL
+      JOIN "ZatcaDocument" s ON s."taxInvoiceId" = t.id AND s.number = t."invoiceNo"
+      WHERE (
+        t."holdReason" LIKE ${`${CREDIT_HOLD}%`}
+        OR (o.status::text IN ('CANCELLED', 'REFUNDED') AND NOT EXISTS (
+          SELECT 1 FROM "ZatcaDocument" n
+          WHERE n."originalDocumentId" = s.id AND n."documentKey" LIKE 'CREDIT:order-' || o.id || ':%'
+        ))
+        OR (o.status::text NOT IN ('CANCELLED', 'REFUNDED') AND EXISTS (
+          SELECT 1 FROM "Refund" r
+          WHERE r."orderId" = o.id AND r.status::text = 'COMPLETED' AND NOT EXISTS (
+            SELECT 1 FROM "TaxInvoice" ti
+            JOIN "ZatcaDocument" os ON os."taxInvoiceId" = ti.id AND os.number = ti."invoiceNo"
+            JOIN "ZatcaDocument" n ON n."originalDocumentId" = os.id
+            WHERE ti."orderId" = o.id AND n."documentKey" LIKE 'CREDIT:' || r.id || ':%'
+          )
+        ))
+      ) ${scoped}
+    ) owed
+    ORDER BY random()
+    LIMIT ${limit}
+  `);
+  for (const { id } of orders) await reconcileCreditNotes(id, undefined, { unattended: true });
+}
+
+async function attempt(documentId: string, deps: Deps): Promise<Attempt> {
+  const found = await db.zatcaDocument.findUnique({
+    where: { id: documentId },
+    include: { unit: true, originalDocument: { select: { status: true } } },
+  });
+  if (!found) throw new ZatcaError("NOT_FOUND", "Document not found");
+  const { unit, originalDocument, ...document } = found;
+  const untouched = { status: document.status, tried: false };
+  if (SETTLED.includes(document.status)) return untouched;
+
+  if (originalDocument?.status === "REJECTED") {
+    // A note against an invoice that was refused would credit a sale the authority never took.
+    await db.zatcaDocument.updateMany({
+      where: { id: document.id, ...claimable(new Date()) },
+      data: { status: "REJECTED", leaseUntil: null, nextAttemptAt: null, response: { voided: true } },
+    });
+    return { status: await statusOf(document.id), tried: false };
+  }
+  // A note follows its invoice.
+  if (originalDocument && !isAccepted(originalDocument.status)) return untouched;
+
+  if (unit.status !== "ACTIVE") return untouched;
+  const sandbox = unit.environment === "SANDBOX";
+  const token = sandbox ? unit.complianceToken : unit.token;
+  const secret = sandbox ? unit.complianceSecret : unit.secret;
+  if (!token || !secret) return untouched;
+  const credential: ZatcaCredential = { token: decrypt(token), secret: decrypt(secret) };
+
+  const now = new Date();
+  const { count } = await db.zatcaDocument.updateMany({
+    where: { id: document.id, ...claimable(now) },
+    data: { status: "SUBMITTING", leaseUntil: new Date(now.getTime() + LEASE_MS), attempts: { increment: 1 } },
+  });
+  if (!count) return { status: await statusOf(document.id), tried: false };
+  const { attempts } = await db.zatcaDocument.findUniqueOrThrow({
+    where: { id: document.id },
+    select: { attempts: true },
+  });
+
+  const sent = await send(unit, document, credential, deps);
+  await record({ ...document, attempts }, unit, sent);
+  return { status: await statusOf(document.id), tried: true };
+}
+
+const statusOf = async (id: string) =>
+  (await db.zatcaDocument.findUniqueOrThrow({ where: { id }, select: { status: true } })).status;
+
+async function send(unit: ZatcaUnit, document: ZatcaDocument, credential: ZatcaCredential, deps: Deps): Promise<Sent> {
+  const client = new ZatcaClient(unit.environment, deps.fetcher);
+  const standard = document.profile === "STANDARD";
+  const accepted = standard ? "CLEARED" : "REPORTED";
+  const body = { invoiceHash: document.hash, uuid: document.uuid, xml: document.signedXml };
+  // The developer portal's unit has only a compliance CSID.
+  if (unit.environment === "SANDBOX") return { accepted, verdict: await client.checkCompliance(credential, body) };
+  if (standard) {
+    const verdict = await client.clearance(credential, body);
+    // 303: clearance is switched off, so the invoice is reported instead.
+    if (verdict.outcome !== "use_reporting") return { accepted, verdict };
+  }
+  return { accepted: "REPORTED", verdict: await client.reporting(credential, body) };
+}
+
+/** Saves what the authority answered, and what follows from it. */
+async function record(document: ZatcaDocument, unit: ZatcaUnit, { accepted, verdict }: Sent) {
+  await db.$transaction(async (tx) => {
+    // The invoice row first, as issuing does.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "TaxInvoice" WHERE id = ${document.taxInvoiceId} FOR UPDATE`);
+    const invoice = await tx.taxInvoice.findUniqueOrThrow({ where: { id: document.taxInvoiceId } });
+    const now = new Date();
+    const late = document.profile === "SIMPLIFIED" && now.getTime() > document.issuedAt.getTime() + REPORTING_WINDOW_MS;
+    const messages = { warnings: verdict.warnings, errors: verdict.errors };
+    const response = {
+      outcome: verdict.outcome,
+      httpStatus: verdict.httpStatus,
+      ...messages,
+      ...(late ? { late: true } : {}),
+    } as unknown as Prisma.InputJsonValue;
+    const settled = { httpStatus: verdict.httpStatus, response, leaseUntil: null };
+    // An answer about the document itself counts even if the lease has since passed to another sender.
+    const open = { id: document.id, status: { in: OPEN } };
+    // Anything else is only this sender's to say.
+    const mine = { id: document.id, status: "SUBMITTING" as const, attempts: document.attempts };
+
+    let status: ZatcaDocumentStatus = "PENDING";
+    if (verdict.outcome === "accepted") {
+      status = accepted;
+      const { count } = await tx.zatcaDocument.updateMany({
+        where: open,
+        data: { ...settled, status, nextAttemptAt: null, clearedXml: verdict.clearedXml },
+      });
+      if (!count) return;
+      if (document.documentKey.startsWith("INVOICE:") && invoice.invoiceNo === document.number) {
+        await tx.taxInvoice.update({
+          where: { id: invoice.id },
+          data: {
+            submissionStatus: status === "CLEARED" ? "CLEARED" : "REPORTED",
+            submittedAt: now,
+            acceptedAt: now,
+            zatcaStatusCode: verdict.httpStatus,
+            zatcaResponse: messages as unknown as Prisma.InputJsonValue,
+          },
+        });
+      }
+    } else if (verdict.outcome === "rejected") {
+      status = "REJECTED";
+      const { count } = await tx.zatcaDocument.updateMany({
+        where: open,
+        data: { ...settled, status, nextAttemptAt: null },
+      });
+      if (!count) return;
+      await rejected(tx, document, invoice, verdict, now);
+    } else if (verdict.outcome === "auth") {
+      const { count } = await tx.zatcaDocument.updateMany({
+        where: mine,
+        data: { ...settled, status, nextAttemptAt: null },
+      });
+      if (!count) return;
+      await suspend(tx, unit, verdict);
+    } else {
+      const minutes = BACKOFF_MINUTES[Math.min(document.attempts, BACKOFF_MINUTES.length) - 1]!;
+      const delay = Math.max(minutes * 60_000 * (1 + Math.random() / 10), (verdict.retryAfterSeconds ?? 0) * 1000);
+      const { count } = await tx.zatcaDocument.updateMany({
+        where: mine,
+        data: { ...settled, status, nextAttemptAt: new Date(now.getTime() + delay) },
+      });
+      if (!count) return;
+    }
+    await tx.auditLog.create({
+      data: {
+        actorId: null,
+        sellerId: invoice.sellerId,
+        entityType: "TaxInvoice",
+        entityId: invoice.id,
+        action: "UPDATE",
+        after: {
+          documentId: document.id,
+          number: document.number,
+          status,
+          httpStatus: verdict.httpStatus,
+          codes: verdict.errors.map((error) => error.code),
+        },
+      },
+    });
+  }, TX_OPTIONS);
+}
+
+/** The authority refused the unit's credentials: nothing more is sent until a person resumes it. */
+async function suspend(tx: Tx, unit: ZatcaUnit, verdict: ZatcaVerdict) {
+  const lastError = `The tax authority refused this unit's credentials (HTTP ${verdict.httpStatus})`;
+  const { count } = await tx.zatcaUnit.updateMany({
+    // Not a unit that has been given new credentials since this send began.
+    where: { id: unit.id, status: "ACTIVE", token: unit.token, complianceToken: unit.complianceToken },
+    data: { status: "SUSPENDED", lastError },
+  });
+  if (!count) return;
+  await tx.auditLog.create({
+    data: {
+      actorId: null,
+      sellerId: unit.sellerId,
+      entityType: "ZatcaUnit",
+      entityId: unit.id,
+      action: "SUSPEND",
+      after: { environment: unit.environment, from: "ACTIVE", status: "SUSPENDED", lastError },
+    },
+  });
+  console.error(`[zatca] ALERT unit ${unit.id} suspended: ${lastError}`);
+}
+
+/** What a refusal means for the draft, the notes and the invoice it corrected. */
+async function rejected(
+  tx: Tx,
+  document: ZatcaDocument,
+  invoice: { id: string; invoiceNo: string | null; issuedAt: Date | null },
+  verdict: ZatcaVerdict,
+  now: Date,
+) {
+  const why = verdict.errors.map((error) => `${error.code} ${error.message}`.trim()).join("; ") || "no reason given";
+  const short = (text: string) => text.slice(0, 1000);
+  // Its notes that were never sent would credit a sale the authority did not take.
+  await tx.zatcaDocument.updateMany({
+    where: { originalDocumentId: document.id, status: "PENDING" },
+    data: { status: "REJECTED", nextAttemptAt: null, response: { voided: true } },
+  });
+  const hold = async (holdReason: string, data: Prisma.TaxInvoiceUpdateInput = {}) => {
+    await tx.taxInvoice.update({ where: { id: invoice.id }, data: { ...data, holdReason: short(holdReason) } });
+  };
+
+  if (document.documentKey.startsWith("INVOICE:")) {
+    const reason = `Rejected by the tax authority: ${why}`;
+    // A corrected draft no longer shows the refused invoice.
+    if (invoice.invoiceNo !== document.number) return hold(reason);
+    return hold(reason, {
+      invoiceNo: null,
+      issuedAt: null,
+      signedXml: null,
+      qrCode: null,
+      invoiceHash: null,
+      previousInvoiceHash: null,
+      icv: null,
+      submissionStatus: "DRAFT",
+      zatcaStatusCode: verdict.httpStatus,
+      zatcaResponse: { errors: verdict.errors } as unknown as Prisma.InputJsonValue,
+      submittedAt: now,
+      acceptedAt: null,
+    });
+  }
+
+  const reason = `${CREDIT_HOLD}: ${REFUSED_NOTE} ${document.number}: ${why}`;
+  const correction = document.documentKey.startsWith("CREDIT:correction-") && invoice.issuedAt === null;
+  if (!correction || !document.originalDocumentId) return hold(reason);
+
+  // The correction did not happen, so the invoice it set out to replace stands.
+  const original = await tx.zatcaDocument.findUniqueOrThrow({ where: { id: document.originalDocumentId } });
+  const model = original.model as unknown as ZatcaDocumentModel;
+  await hold(reason, {
+    invoiceNo: original.number,
+    invoiceUuid: original.uuid,
+    invoiceType: original.profile,
+    signedXml: original.signedXml,
+    qrCode: original.qrCode,
+    invoiceHash: original.hash,
+    previousInvoiceHash: original.previousHash,
+    icv: original.icv,
+    issuedAt: original.issuedAt,
+    submissionStatus: original.status === "CLEARED" ? "CLEARED" : "REPORTED",
+    zatcaStatusCode: original.httpStatus,
+    submittedAt: original.updatedAt,
+    acceptedAt: original.updatedAt,
+    buyerDetails: model.buyer ? (model.buyer as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+    supplyDate: model.supplyDate ? new Date(`${model.supplyDate}T12:00:00+03:00`) : null,
+    notes: model.note ?? null,
+    purchaseOrderRef: model.orderReference ?? null,
+  });
+}

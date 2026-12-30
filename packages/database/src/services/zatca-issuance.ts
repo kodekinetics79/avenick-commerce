@@ -42,12 +42,15 @@ const DELIVERY_LINE_NAME = "Delivery / التوصيل";
 const REFUND_LINE_NAME = "Refund / استرداد مبلغ";
 /** A unit outside production signs test documents, numbered apart from real ones. */
 const NUMBER_PREFIX = { PRODUCTION: "", SIMULATION: "SIM-", SANDBOX: "SBX-" } as const;
-const CREDIT_HOLD = "A credit note could not be issued";
+/** The start of the hold reason an invoice shows while one of its credit notes is missing or refused. */
+export const CREDIT_HOLD = "A credit note could not be issued";
+/** In the hold reason of an invoice whose credit note the authority refused. */
+export const REFUSED_NOTE = "the tax authority rejected credit note";
 /** Reasons saved on a draft are these or a ZatcaError's own words, never a system error. */
 const AUTO_FAILED = "The invoice could not be issued automatically; issue it by hand to see why";
 const CREDIT_FAILED = "an unexpected error occurred; create it by hand";
 const LEGACY_DRAFT = "This draft was written before the current invoicing rules";
-const PAID_BEFORE_UNIT = "Paid before the signing unit was activated; issue it by hand";
+export const PAID_BEFORE_UNIT = "Paid before the signing unit was activated; issue it by hand";
 const ACCEPT_INVOICE = "Accept platform invoicing in the tax settings, or issue this invoice yourself";
 const ACCEPT_CREDIT = "Accept platform invoicing in the tax settings so this credit note can be issued";
 
@@ -243,7 +246,7 @@ async function audit(
   });
 }
 
-function sellerParty(profile: ZatcaTaxProfile): ZatcaDocumentModel["seller"] {
+export function sellerParty(profile: ZatcaTaxProfile): ZatcaDocumentModel["seller"] {
   // Complete: the caller has checked profileIssues.
   return {
     name: profile.legalNameAr,
@@ -314,6 +317,18 @@ export async function issueInvoice(input: {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, supplierKey);
     if (isLocked(invoice)) throw new ZatcaError("CONFLICT", "The invoice has already been issued");
     if (invoice.order.status === "CANCELLED") throw new ZatcaError("NOT_READY", "A cancelled order is not invoiced");
+    // Should the authority refuse that note, the previous invoice stands again and a new one would bill twice.
+    const uncorrected = invoice.zatcaDocuments.some(
+      (document) =>
+        document.documentKey.startsWith("CREDIT:correction-") &&
+        (document.status === "PENDING" || document.status === "SUBMITTING"),
+    );
+    if (uncorrected) {
+      throw new ZatcaError(
+        "NOT_READY",
+        "The credit note for the previous invoice has not been accepted yet; issue the new invoice after that",
+      );
+    }
 
     // Such a draft has no delivery row and no line ids, so it is never signed.
     if (!invoice.supplierKey && !invoice.zatcaDocuments.length) return { legacy: true as const, orderId: invoice.orderId };
@@ -713,6 +728,17 @@ export async function issueCreditNote(input: {
   }, TX_OPTIONS);
 }
 
+/** The authority has refused this source's note against the invoice that stands now. */
+function wasRefused(invoice: LockedInvoice, sourceId: string): boolean {
+  const original = standingDocument(invoice);
+  return invoice.zatcaDocuments.some(
+    (document) =>
+      document.status === "REJECTED" &&
+      document.originalDocumentId === original?.id &&
+      document.documentKey.startsWith(`CREDIT:${sourceId}:`),
+  );
+}
+
 /**
  * Makes the credit notes an order's refunds and cancellation call for. Safe to
  * repeat: each source is credited once. An invoice not yet issued is left for
@@ -722,10 +748,14 @@ export async function issueCreditNote(input: {
  * platform invoicing. `person` signs the invoices of their own supplier: a
  * non-null actorId with a seller's supplierKey means that seller's own user, so
  * pass it from the seller's session only, never for an administrator.
+ *
+ * `unattended` (the scheduled sweep) does not sign again a note the authority
+ * refused: it would be refused again, every day.
  */
 export async function reconcileCreditNotes(
   orderId: string,
   person?: { supplierKey: string; actorId: string },
+  options: { unattended?: boolean } = {},
 ): Promise<string[]> {
   const notes: string[] = [];
   try {
@@ -767,11 +797,18 @@ export async function reconcileCreditNotes(
       try {
         const noteId = await db.$transaction(async (tx) => {
           const locked = await lockInvoice(tx, invoice.id, supplierKeyOf(invoice));
+          if (options.unattended && wasRefused(locked, sourceId)) return null;
           return creditNote(tx, locked, { sourceId, reason, amount, capToRemaining: true, actorId });
         }, TX_OPTIONS);
+        if (!noteId) continue;
         notes.push(noteId);
         await db.taxInvoice.updateMany({
-          where: { id: invoice.id, holdReason: { startsWith: CREDIT_HOLD } },
+          where: {
+            id: invoice.id,
+            holdReason: { startsWith: CREDIT_HOLD },
+            // The sweep leaves a refusal shown: another source's note existing does not answer it.
+            ...(options.unattended ? { NOT: { holdReason: { contains: REFUSED_NOTE } } } : {}),
+          },
           data: { holdReason: null },
         });
       } catch (error) {

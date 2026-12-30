@@ -238,7 +238,8 @@ CREATE TRIGGER "zatca_document_no_truncate"
   FOR EACH STATEMENT EXECUTE FUNCTION "zatca_document_no_truncate"();
 
 -- A unit's counter only moves forward: a reset would reissue counter values and
--- fork the hash chain.
+-- fork the hash chain. The last hash belongs to the counter, so it moves only
+-- with it.
 CREATE OR REPLACE FUNCTION "zatca_unit_counter"()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -247,6 +248,9 @@ BEGIN
   IF NEW."lastIcv" < OLD."lastIcv" THEN
     RAISE EXCEPTION 'zatca_unit_counter: the counter of unit % cannot go back from % to %',
       OLD."id", OLD."lastIcv", NEW."lastIcv";
+  END IF;
+  IF NEW."lastIcv" = OLD."lastIcv" AND NEW."lastHash" IS DISTINCT FROM OLD."lastHash" THEN
+    RAISE EXCEPTION 'zatca_unit_counter: the last hash of unit % changes only with its counter', OLD."id";
   END IF;
   RETURN NEW;
 END;

@@ -1596,6 +1596,7 @@ model ZatcaUnit {
   certificateExpiresAt DateTime?
   /// Never decreases (trigger `zatca_unit_counter`).
   lastIcv              Int              @default(0)
+  /// Changes only together with lastIcv (same trigger).
   lastHash             String?
   lastError            String?
   activatedAt          DateTime?

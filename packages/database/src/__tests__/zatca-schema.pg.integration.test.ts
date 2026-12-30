@@ -250,6 +250,16 @@ run("ZATCA schema", () => {
     });
   });
 
+  it.each([["another-hash"], [null]])("never replaces the last hash with %s while the counter stays", async (lastHash) => {
+    await inRollback(async (tx) => {
+      const { unit } = await fixture(tx);
+      await tx.zatcaUnit.update({ where: { id: unit.id }, data: { lastIcv: 5, lastHash: "hash-5" } });
+      await expect(tx.zatcaUnit.update({ where: { id: unit.id }, data: { lastHash } })).rejects.toThrow(
+        /zatca_unit_counter/,
+      );
+    });
+  });
+
   it.each<[string, Partial<Prisma.ZatcaDocumentUncheckedCreateInput>, string[]]>([
     ["counter value of a unit", { number: "INV-000002", documentKey: "INVOICE:2" }, ["unitId", "icv"]],
     ["invoice number of a supplier", { icv: 2, documentKey: "INVOICE:2" }, ["supplierKey", "number"]],

@@ -658,6 +658,12 @@ run("credit notes", () => {
     // A replayed payment leaves the corrected draft for the seller.
     expect(await autoIssueForOrder(placed.id)).toEqual([]);
     await updateInvoiceDraft({ ...request, patch: { notes: "Corrected" } });
+    // The new invoice waits until the authority has taken the credit note.
+    await expect(issueInvoice(request)).rejects.toThrow(/credit note/);
+    await db.zatcaDocument.updateMany({
+      where: { documentKey: { startsWith: "CREDIT:correction-" }, taxInvoiceId: invoice.id },
+      data: { status: "REPORTED" },
+    });
     await issueInvoice(request);
 
     const documents = await documentsOf(placed.id);
