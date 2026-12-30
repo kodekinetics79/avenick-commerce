@@ -2997,6 +2997,7 @@
       "all": "All documents",
       "lateSummary": "Simplified documents still unsent: {over2} past 2 hours, {over12} past 12, {over20} past 20, {over24} past the 24 hour deadline.",
       "lateNone": "No simplified document has been waiting for more than 2 hours.",
+      "awaitingInvoice": "{count, plural, one {# paid order has no invoice yet.} other {# paid orders have no invoice yet.}} The daily run tries again.",
       "over2": "Unsent over 2 hours",
       "over12": "Unsent over 12 hours",
       "over20": "Unsent over 20 hours",

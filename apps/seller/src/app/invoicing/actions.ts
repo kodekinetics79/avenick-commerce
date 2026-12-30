@@ -87,6 +87,9 @@ export async function resumeUnitAction(_: InvoicingState, formData: FormData): P
   const t = await translator();
   const request = await unitRequest(t, formData);
   if (!("unit" in request)) return request;
+  // Resuming calls the authority as connecting does, so it draws on the same budget.
+  const limit = await checkRateLimit(RATE_LIMITS.zatcaOnboarding, request.actor.supplierKey);
+  if (!limit.ok) return { error: t("errors.rateLimited") };
   try {
     return ran(t, await resumeOnboarding(request.unit), "unit.resumed");
   } catch (error) {

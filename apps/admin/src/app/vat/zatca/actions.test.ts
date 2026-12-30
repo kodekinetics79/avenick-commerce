@@ -130,6 +130,13 @@ describe("the platform's own unit and profile", () => {
     expect(mocks.limit).toHaveBeenCalledWith("zatcaOnboarding", "PLATFORM");
   });
 
+  it("resumes only within the same attempt limit", async () => {
+    mocks.limit.mockResolvedValue({ ok: false });
+    await expect(resumeUnitAction({}, form(everything))).resolves.toEqual({ error: "Too many attempts. Wait an hour and try again." });
+    expect(mocks.limit).toHaveBeenCalledWith("zatcaOnboarding", "PLATFORM");
+    expect(mocks.resumeOnboarding).not.toHaveBeenCalled();
+  });
+
   it("takes a 6-digit code only, within the attempt limit", async () => {
     await expect(connectUnitAction({}, form({ ...everything, otp: "12345" }))).resolves.toEqual({ error: "The one-time code is 6 digits." });
     mocks.limit.mockResolvedValue({ ok: false });
@@ -215,7 +222,7 @@ describe("invoices", () => {
   it("reconciles as the platform and sends only a document of the opened invoice", async () => {
     await retryCreditAction({}, form(everything));
     // Own invoices only: an administrator's retry must not sign or hold a seller's note.
-    expect(mocks.reconcileCreditNotes).toHaveBeenCalledWith("order-1", { ...PLATFORM, actorId: "admin-1" }, { ownOnly: true });
+    expect(mocks.reconcileCreditNotes).toHaveBeenCalledWith("order-1", { ...PLATFORM, actorId: "admin-1" }, { ownOnly: true, retry: true });
     await expect(sendAction({}, form({ ...everything, documentId: "doc-other" }))).resolves.toEqual({ error: "Document not found." });
     expect(mocks.submitDocument).not.toHaveBeenCalled();
     await sendAction({}, form(everything));

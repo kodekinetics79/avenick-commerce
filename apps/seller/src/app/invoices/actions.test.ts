@@ -159,7 +159,7 @@ describe("credit notes and corrections", () => {
     mocks.detail.mockResolvedValueOnce(detail()).mockResolvedValue(detail(["doc-1", "doc-note"]));
     mocks.reconcile.mockResolvedValue(["doc-note", "doc-of-the-platform"]);
     expect(await retryCreditAction({}, form(id))).toEqual({ ok: "invoice.sent.accepted" });
-    expect(mocks.reconcile).toHaveBeenCalledWith("corder00001", session);
+    expect(mocks.reconcile).toHaveBeenCalledWith("corder00001", session, { retry: true });
     expect(mocks.submit.mock.calls).toEqual([["doc-note"]]);
   });
 

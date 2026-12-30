@@ -4,7 +4,9 @@
  */
 import { Prisma, type ZatcaDocumentStatus } from "@prisma/client";
 import { db } from "../client";
+import { awaitingDrafts } from "./zatca-invoices";
 import { PLATFORM_SUPPLIER_KEY, profileIssues } from "./zatca-profile";
+import { HELD_FOR_A_PERSON } from "./zatca-submission";
 
 type PageRequest = { page: number; limit: number };
 const window = ({ page, limit }: PageRequest) => ({ skip: (Math.max(1, page) - 1) * limit, take: limit });
@@ -174,6 +176,8 @@ export async function listZatcaDocuments({ view, ...request }: PageRequest & { v
     const answer = response as Response;
     return {
       ...document,
+      // A held document has no next attempt to show.
+      nextAttemptAt: document.nextAttemptAt?.getTime() === HELD_FOR_A_PERSON.getTime() ? null : document.nextAttemptAt,
       voided: !!answer?.voided,
       errors: answer?.errors ?? [],
       orderNumber: taxInvoice.order.orderNumber,
@@ -183,6 +187,24 @@ export async function listZatcaDocuments({ view, ...request }: PageRequest & { v
     };
   });
   return { rows, total };
+}
+
+/**
+ * Paid orders whose drafts could not be written and still have none, oldest first.
+ * The scheduled run keeps trying them.
+ */
+export async function listOrdersAwaitingInvoice(limit: number) {
+  const where: Prisma.ZatcaOwedDraftWhereInput = { order: awaitingDrafts() };
+  const [rows, total] = await Promise.all([
+    db.zatcaOwedDraft.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { orderId: "asc" }],
+      take: limit,
+      select: { orderId: true, lastTriedAt: true, order: { select: { orderNumber: true } } },
+    }),
+    db.zatcaOwedDraft.count({ where }),
+  ]);
+  return { rows: rows.map(({ order, ...row }) => ({ ...row, orderNumber: order.orderNumber })), total };
 }
 
 /**

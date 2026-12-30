@@ -272,6 +272,27 @@ describe("seller invoice drafts", () => {
     expect(tx.statements.join(";")).toContain("ROLLBACK TO SAVEPOINT");
     quiet.mockRestore();
   });
+
+  it("records that the order still needs its drafts, after the rollback", async () => {
+    const tx = transaction({ ...paidOrder(), paymentStatus: "UNPAID" });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    await ensureSellerInvoiceDrafts(tx as never, "order-1");
+    quiet.mockRestore();
+    expect(tx.statements.at(-1)).toContain('"ZatcaOwedDraft"');
+  });
+
+  it("logs the error's name and code, not what it says", async () => {
+    const tx = transaction();
+    tx.taxInvoice.upsert.mockRejectedValueOnce(
+      Object.assign(new Error("Invalid value: buyer Example Person, 0500000000"), { name: "ExampleError", code: "P2009" }),
+    );
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await ensureSellerInvoiceDrafts(tx as never, "order-1");
+    const text = logged.mock.calls.flat().map((part) => (part instanceof Error ? `${part.message} ${part.stack}` : String(part))).join(" ");
+    logged.mockRestore();
+    expect(text).toContain("ExampleError P2009");
+    expect(text).not.toContain("Example Person");
+  });
 });
 
 describe("per supplier item holds", () => {

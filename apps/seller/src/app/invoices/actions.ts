@@ -92,7 +92,7 @@ export async function checkAgainAction(_: InvoicingState, formData: FormData): P
 export async function retryCreditAction(_: InvoicingState, formData: FormData): Promise<InvoicingState> {
   return run(formData, "retryCredit", async (t, { supplierKey, actorId }, taxInvoiceId) => {
     const { orderId } = await getInvoiceDetail(taxInvoiceId, { supplierKey });
-    const made = await reconcileCreditNotes(orderId, { supplierKey, actorId });
+    const made = await reconcileCreditNotes(orderId, { supplierKey, actorId }, { retry: true });
     const after = await getInvoiceDetail(taxInvoiceId, { supplierKey });
     // Only this invoice's notes: the order may also carry the platform's.
     const mine = made.filter((id) => after.documents.some((document) => document.id === id));

@@ -15,6 +15,7 @@ import { db } from "../index";
 import { finalizeInternalOrderPayment } from "../services/payments";
 import { setReturnStatus } from "../services/workflow";
 import {
+  AUTO_FAILED,
   getInvoiceView,
   correctInvoice,
   issueCreditNote,
@@ -24,7 +25,7 @@ import {
 } from "../services/zatca-issuance";
 import { disconnectUnit, getOnboardingState, resumeOnboarding, startOnboarding } from "../services/zatca-onboarding";
 import { saveTaxProfile, type TaxProfileInput } from "../services/zatca-profile";
-import { submitDocument, submitDueDocuments } from "../services/zatca-submission";
+import { sendUnsent, submitDocument, submitDueDocuments } from "../services/zatca-submission";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 import { FIRST_PREVIOUS_HASH } from "../zatca/model";
 import { verifySignedXml } from "../zatca/sign";
@@ -724,10 +725,12 @@ run("rejection", () => {
     expect(invoice.invoiceNo).toBeTruthy();
     expect(invoice.holdReason).toContain("BR-55");
 
-    // The daily run does not sign a refused note again and again.
+    // Neither the daily run nor anything else that only reconciles signs a refused note again.
     await sweep(who);
+    expect(await reconcileCreditNotes(sold.order.id)).toEqual([]);
     expect(await documentsOf(sold.order.id)).toHaveLength(2);
-    expect(await reconcileCreditNotes(sold.order.id)).toHaveLength(1);
+    const asked = { supplierKey: who.id, actorId: who.ownerId };
+    expect(await reconcileCreditNotes(sold.order.id, asked, { retry: true })).toHaveLength(1);
     expect((await documentsOf(sold.order.id)).map((document) => document.documentKey.split(":").at(-1))).toEqual(["1", "1", "2"]);
     expect((await invoiceOf(sold.order.id)).holdReason).toBeNull();
   });
@@ -1130,6 +1133,16 @@ run("the sweep's share of the limit", () => {
     expect(await documentsOf(missed.id)).toHaveLength(1);
   });
 
+  it("puts a draft that failed at payment among the newest, although longer untouched ones are held", async () => {
+    const who = await automatic();
+    for (let n = 0; n < 4; n++) await who.held();
+    const missed = await who.missed();
+    await db.taxInvoice.updateMany({ where: { orderId: missed.id }, data: { holdReason: AUTO_FAILED } });
+
+    await daily(2, who);
+    expect(await documentsOf(missed.id)).toHaveLength(1);
+  });
+
   it("still reaches an old draft that failed for a passing reason, however many newer ones are held", async () => {
     const who = await automatic();
     const missed = await who.missed();
@@ -1225,6 +1238,23 @@ run("a run with a deadline", () => {
     return document!.id;
   }
 
+  it("ends the first sends about 15 seconds before it, so that the sweeps have time", async () => {
+    const who = await automatic();
+    const missed = await who.missed();
+    await due(who);
+    // The first call is never answered; the client gives up on it.
+    const answered = fakeZatca();
+    let calls = 0;
+    const fetcher = (async (url: unknown, init: RequestInit) => {
+      if (calls++) return answered.fetcher(url as string, init);
+      return new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("timed out"))));
+    }) as typeof fetch;
+
+    await submitDueDocuments(100, { fetcher, supplierKeys: [who.id], deadline: Date.now() + 19_000 });
+
+    expect(await documentsOf(missed.id)).toHaveLength(1);
+  }, 60_000);
+
   it("gives up on a send that outlasts it and leaves nothing claimed or unsent behind it", async () => {
     const who = await connected();
     const first = await issued(who);
@@ -1232,7 +1262,7 @@ run("a run with a deadline", () => {
     const zatca = silent();
     const started = Date.now();
 
-    const result = await submitDueDocuments(100, { fetcher: zatca.fetcher, supplierKeys: [who.id], deadline: started + 3_500 });
+    const result = await submitDueDocuments(100, { fetcher: zatca.fetcher, supplierKeys: [who.id], deadline: started + 4_500 });
 
     expect(Date.now() - started).toBeLessThan(8_000);
     expect(result).toEqual({ submitted: 0, failed: 1 });
@@ -1285,5 +1315,143 @@ run("a run with a deadline", () => {
     expect(await quietly(() => sweep(who))).toEqual({ submitted: 0, failed: 1 });
     // The scheduled run calls again while a batch did something.
     expect(await quietly(() => sweep(who))).toEqual({ submitted: 0, failed: 0 });
+  });
+});
+
+const CLEARANCE = "/invoices/clearance/single";
+/** An answer that clears the invoice with a copy changed from what was sent. */
+const clearedAs = (change: (xml: string) => string) =>
+  fakeZatca((call) =>
+    call.path === CLEARANCE
+      ? {
+          status: 200,
+          body: {
+            validationResults: PASS,
+            clearanceStatus: "CLEARED",
+            clearedInvoice: Buffer.from(change(xmlOf(call)), "utf8").toString("base64"),
+          },
+        }
+      : undefined,
+  );
+
+run("a cleared copy that is not the invoice sent", () => {
+  it.each([
+    ["another UUID", (document: { uuid: string; number: string }) => [document.uuid, "0f8fad5b-d9cb-469f-a165-70867728950e"]],
+    ["another number", (document: { uuid: string; number: string }) => [`>${document.number}<`, ">OTHER-1<"]],
+  ] as const)("is not stored when it has %s, and waits for a person", async (_, swap) => {
+    const who = await connected();
+    const sold = await issued(who, { company: true });
+    const [from, to] = swap(await documentOf(sold.documentId));
+    const zatca = clearedAs((xml) => xml.replace(from!, to!));
+
+    expect(await quietly(() => send(sold.documentId, zatca))).toBe("PENDING");
+
+    const held = await documentOf(sold.documentId);
+    expect(held).toMatchObject({ status: "PENDING", clearedXml: null, leaseUntil: null });
+    expect(held.response).toMatchObject({ errors: [expect.objectContaining({ code: "CLEARED_COPY_MISMATCH" })] });
+    expect((await invoiceOf(sold.order.id)).holdReason).toContain("cleared copy");
+    expect((await invoiceOf(sold.order.id)).submissionStatus).not.toBe("CLEARED");
+
+    // The daily run leaves it alone.
+    const later = fakeZatca();
+    expect(await sweep(who, later)).toEqual({ submitted: 0, failed: 0 });
+    expect(later.calls).toEqual([]);
+
+    // A person sends it again; a matching copy is stored and the reason goes.
+    expect(await send(sold.documentId)).toBe("CLEARED");
+    expect((await documentOf(sold.documentId)).clearedXml).toContain(held.uuid);
+    expect((await invoiceOf(sold.order.id)).holdReason).toBeNull();
+  });
+
+  it("does not stop the documents queued after it from being sent", async () => {
+    const who = await connected();
+    const first = await issued(who, { company: true });
+    const second = await issued(who);
+    const zatca = clearedAs((xml) => xml.replace(/<cbc:UUID>/, "<cbc:UUID>0"));
+
+    await quietly(async () => sendUnsent((await unitOf(who.id)).id, { fetcher: zatca.fetcher }));
+
+    expect((await documentOf(first.documentId)).status).toBe("PENDING");
+    expect((await documentOf(second.documentId)).status).toBe("REPORTED");
+  });
+});
+
+run("a unit's credentials", () => {
+  it("do not open when moved to another unit", async () => {
+    const other = await connected();
+    const who = await connected();
+    const sold = await issued(who);
+    const { token, secret } = await unitOf(other.id);
+    await db.zatcaUnit.updateMany({ where: { supplierKey: who.id }, data: { token, secret } });
+    const zatca = fakeZatca();
+
+    await expect(send(sold.documentId, zatca)).rejects.toThrow();
+    expect(zatca.calls).toEqual([]);
+  });
+});
+
+run("resuming after the VAT number changed", () => {
+  const change = (who: Seller) =>
+    saveTaxProfile(who.id, { ...completeProfile, vatNumber: "311111111100003" }, who.ownerId);
+  const suspend = (who: Seller) => db.zatcaUnit.updateMany({ where: { supplierKey: who.id }, data: { status: "SUSPENDED" } });
+
+  it("leaves the unit suspended when nothing is waiting; a new code connects it", async () => {
+    const who = await connected();
+    await suspend(who);
+    await change(who);
+
+    await expect(resume(who)).rejects.toMatchObject({ code: "NOT_READY", message: expect.stringContaining("VAT number changed") });
+
+    expect((await unitOf(who.id)).status).toBe("SUSPENDED");
+    expect((await connect(who)).status).toBe("ACTIVE");
+  });
+
+  it("resumes only to send what is already signed, and says a new code is needed", async () => {
+    const who = await connected();
+    const sold = await issued(who);
+    await suspend(who);
+    await change(who);
+
+    const state = await resume(who);
+
+    expect(state.unit!.lastError).toContain("The VAT number changed");
+    expect(await send(sold.documentId)).toBe("REPORTED");
+    expect((await connect(who, fakeZatca(), "SIMULATION", true)).status).toBe("ACTIVE");
+    expect((await unitOf(who.id)).vatNumber).toBe("311111111100003");
+  });
+});
+
+run("the audit of a tax profile change", () => {
+  it("records what changed, who had accepted before and both VAT numbers, never the bank details", async () => {
+    const who = await seller();
+    await saveTaxProfile(who.id, { ...completeProfile, bankDetails: "IBAN SA00 1111" }, who.ownerId);
+    const before = await db.zatcaTaxProfile.findUniqueOrThrow({ where: { supplierKey: who.id } });
+
+    await saveTaxProfile(
+      who.id,
+      { ...completeProfile, vatNumber: "311111111100003", bankDetails: "IBAN SA00 2222", thirdPartyAccepted: false },
+      adminId,
+    );
+
+    const rows = await db.auditLog.findMany({
+      where: { entityType: "ZatcaTaxProfile", entityId: before.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    const last = rows.at(-1)!;
+    expect(last).toMatchObject({ actorId: adminId, sellerId: who.id });
+    expect(last.before).toMatchObject({
+      vatNumber: VAT_NUMBER,
+      thirdPartyAcceptedAt: before.thirdPartyAcceptedAt!.toISOString(),
+      thirdPartyAcceptedById: who.ownerId,
+    });
+    expect(last.after).toMatchObject({
+      vatNumber: "311111111100003",
+      thirdPartyAcceptedAt: null,
+      thirdPartyAcceptedById: null,
+    });
+    const { changed } = last.after as { changed: string[] };
+    expect(changed).toEqual(expect.arrayContaining(["vatNumber", "bankDetails", "thirdPartyAcceptedAt"]));
+    expect(changed).not.toContain("legalNameEn");
+    expect(JSON.stringify(rows)).not.toContain("IBAN");
   });
 });

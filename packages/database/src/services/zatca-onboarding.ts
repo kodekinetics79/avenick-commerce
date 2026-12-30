@@ -12,13 +12,13 @@
  */
 import { randomUUID } from "node:crypto";
 import { Prisma, type ZatcaTaxProfile, type ZatcaUnit, type ZatcaUnitStatus } from "@prisma/client";
-import { decrypt, encrypt, isEncryptionConfigured } from "@avenick/utils/crypto";
+import { isEncryptionConfigured } from "@avenick/utils/crypto";
 import { platformName } from "@avenick/utils/portal-config";
 import { db } from "../client";
 import { ZatcaClient, type ZatcaCredential, type ZatcaMessage, type ZatcaVerdict } from "../zatca/api";
 import { parseCertificate } from "../zatca/cert";
 import { buildCsrPem, type ZatcaEnvironmentName } from "../zatca/csr";
-import { createSealedKey, openSigner } from "../zatca/keys";
+import { createSealedKey, openCredential, openSigner, sealCredential, type KeyContext } from "../zatca/keys";
 import { FIRST_PREVIOUS_HASH, riyadhDateTime, type ZatcaDocumentModel, type ZatcaParty } from "../zatca/model";
 import { signInvoice } from "../zatca/sign";
 import { sellerParty } from "./zatca-issuance";
@@ -201,6 +201,7 @@ function failureText(what: string, verdict: ZatcaVerdict) {
     auth: "the tax authority refused the credentials",
     retry: "the tax authority could not be reached; try again",
     use_reporting: "the tax authority did not accept it",
+    mismatch: "the answer could not be read",
     rejected: "the tax authority refused it",
     accepted: "the answer could not be read",
   }[verdict.outcome];
@@ -260,6 +261,7 @@ export async function startOnboarding(
     return getOnboardingState(supplierKey, environment);
   }
 
+  const compliance = sealedCsid({ supplierKey, environment }, result.csid);
   if (renewing) {
     const unit = await savePending(
       existing,
@@ -270,8 +272,8 @@ export async function startOnboarding(
         pendingCsr: csr,
         pendingSerial: serial,
         pendingCommonName: commonName,
-        pendingComplianceToken: encrypt(result.csid.token),
-        pendingComplianceSecret: encrypt(result.csid.secret),
+        pendingComplianceToken: compliance.token,
+        pendingComplianceSecret: compliance.secret,
         pendingComplianceRequestId: result.csid.requestId,
         lastError: null,
       },
@@ -286,8 +288,8 @@ export async function startOnboarding(
     ...NO_PENDING,
     ...identity,
     status: "COMPLIANCE_ISSUED" as const,
-    complianceToken: encrypt(result.csid.token),
-    complianceSecret: encrypt(result.csid.secret),
+    complianceToken: compliance.token,
+    complianceSecret: compliance.secret,
     complianceRequestId: result.csid.requestId,
     certificate: null,
     token: null,
@@ -333,7 +335,12 @@ export async function resumeOnboarding(input: UnitRef, deps: Deps = {}): Promise
     if (!unit.certificate || !credential || !(unit.certificateExpiresAt && unit.certificateExpiresAt > new Date())) {
       throw new ZatcaError("NOT_READY", NEW_OTP);
     }
-    unit = await transition(unit, { status: "ACTIVE", lastError: null }, actorId, "ACTIVATE");
+    // After a change of VAT number the unit comes back only to send what it has already signed.
+    const profile = await getTaxProfile(supplierKey);
+    const lastError = profile && unit.vatNumber !== profile.vatNumber ? `The VAT number changed. ${NEW_OTP}` : null;
+    if (lastError && !(await unsentOf(unit.id))) throw new ZatcaError("NOT_READY", lastError);
+    unit = await transition(unit, { status: "ACTIVE", lastError }, actorId, "ACTIVATE");
+    if (lastError) return getOnboardingState(supplierKey, environment);
   }
   if (unit.status !== "ACTIVE" || unit.pendingSealedKey) {
     const profile = await readyProfile(supplierKey);
@@ -378,9 +385,17 @@ export async function disconnectUnit(input: UnitRef): Promise<void> {
   });
 }
 
+const sealedTo = ({ supplierKey, environment }: ZatcaUnit): KeyContext => ({ supplierKey, environment });
+
+/** A CSID's token and secret, sealed so that they open only for the unit they were given to. */
+const sealedCsid = (to: KeyContext, { token, secret }: ZatcaCredential): ZatcaCredential => ({
+  token: sealCredential(token, to, "token"),
+  secret: sealCredential(secret, to, "secret"),
+});
+
 const complianceCredential = (unit: ZatcaUnit): ZatcaCredential => ({
-  token: decrypt(unit.complianceToken!),
-  secret: decrypt(unit.complianceSecret!),
+  token: openCredential(unit.complianceToken!, sealedTo(unit), "token"),
+  secret: openCredential(unit.complianceSecret!, sealedTo(unit), "secret"),
 });
 
 /** A CSID's certificate is its token, decoded. */
@@ -511,10 +526,11 @@ async function productionCertificate(
     const parsed = parseCertificate(certificate);
     const signer = openSigner(unit.sealedKey, { supplierKey: unit.supplierKey, environment: unit.environment });
     if (!parsed.publicKeySpki.equals(signer.publicKeySpki)) throw new Error("It is for another key");
+    const held = production && sealedCsid(sealedTo(unit), production);
     return {
       certificate,
-      token: production ? encrypt(production.token) : null,
-      secret: production ? encrypt(production.secret) : null,
+      token: held?.token ?? null,
+      secret: held?.secret ?? null,
       certificateExpiresAt: parsed.notAfter,
     };
   } catch {

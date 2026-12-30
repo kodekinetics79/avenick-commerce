@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getOnboardingState: vi.fn(),
   listZatcaDocuments: vi.fn(),
   countUnsentSimplified: vi.fn(),
+  listOrdersAwaitingInvoice: vi.fn(),
   listSellerTaxProfiles: vi.fn(),
   listPlatformInvoices: vi.fn(),
   getInvoiceView: vi.fn(),
@@ -117,6 +118,7 @@ beforeEach(() => {
   mocks.getTaxProfile.mockResolvedValue(null);
   mocks.getOnboardingState.mockResolvedValue({ status: "PROFILE_COMPLETE", profileIssues: [], unit: null, checks: [], renewal: null });
   mocks.listZatcaDocuments.mockResolvedValue({ rows: [], total: 0 });
+  mocks.listOrdersAwaitingInvoice.mockResolvedValue({ rows: [], total: 0 });
   mocks.countUnsentSimplified.mockResolvedValue({ over2: 0, over12: 0, over20: 0, over24: 0 });
   mocks.listSellerTaxProfiles.mockResolvedValue({ rows: [], total: 0 });
   mocks.listPlatformInvoices.mockResolvedValue({ rows: [], total: 0 });
@@ -159,6 +161,20 @@ describe("the platform's profile and unit", () => {
 });
 
 describe("the submission queue", () => {
+  it.each(["en", "ar"])("lists in %s the paid orders that no invoice has been drafted for", async (locale) => {
+    mocks.locale = locale;
+    expect(await render(DocumentsPage(search()))).not.toContain("ORD-77");
+    mocks.listOrdersAwaitingInvoice.mockResolvedValue({
+      rows: [{ orderId: "o1", orderNumber: "ORD-77", lastTriedAt: hoursAgo(2) }],
+      total: 3,
+    });
+    const html = await render(DocumentsPage(search()));
+    expect(html).toContain("ORD-77");
+    expect(html).toContain('href="/orders/o1"');
+    expect(mocks.listOrdersAwaitingInvoice).toHaveBeenCalledWith(50);
+    expect(errors).toEqual([]);
+  });
+
   it("names each supplier and flags simplified documents unsent for 2, 12, 20 and 24 hours", async () => {
     mocks.countUnsentSimplified.mockResolvedValue({ over2: 4, over12: 3, over20: 2, over24: 1 });
     mocks.listZatcaDocuments.mockResolvedValue({

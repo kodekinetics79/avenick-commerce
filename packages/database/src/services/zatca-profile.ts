@@ -37,6 +37,13 @@ export class ZatcaError extends Error {
   }
 }
 
+/** All of an error that may be logged: its message can quote what was being worked on. */
+export function errorTag(error: unknown): string {
+  if (!(error instanceof Error)) return "UnknownError";
+  const { code } = error as { code?: unknown };
+  return typeof code === "string" ? `${error.name} ${code}` : error.name;
+}
+
 type RequiredText =
   | "legalNameEn"
   | "legalNameAr"
@@ -97,6 +104,24 @@ const NULLABLE_TEXT: NullableText[] = [
   "logoUrl",
 ];
 
+/** What the audit trail names when it differs. Names only, so that bank details are never copied into it. */
+const AUDITED = [
+  ...REQUIRED_TEXT,
+  ...NULLABLE_TEXT,
+  "vatStatus",
+  "residency",
+  "countryCode",
+  "autoIssueSimplified",
+  "thirdPartyAcceptedAt",
+] as const;
+
+/** The VAT number and who had let the platform bill, as the trail keeps them on both sides of a change. */
+const trail = (profile: ZatcaTaxProfile) => ({
+  vatNumber: profile.vatNumber,
+  thirdPartyAcceptedAt: profile.thirdPartyAcceptedAt?.toISOString() ?? null,
+  thirdPartyAcceptedById: profile.thirdPartyAcceptedById,
+});
+
 /** Only the known columns, trimmed; a blank optional field is stored as empty. */
 function columns(input: TaxProfileInput) {
   const data: Record<string, string | boolean | Date | null> = {};
@@ -155,7 +180,15 @@ export async function saveTaxProfile(
         entityType: "ZatcaTaxProfile",
         entityId: saved.id,
         action: existing ? "UPDATE" : "CREATE",
-        after: { supplierKey, vatStatus: saved.vatStatus, residency: saved.residency, verified: !!saved.verifiedAt },
+        ...(existing ? { before: trail(existing) } : {}),
+        after: {
+          supplierKey,
+          vatStatus: saved.vatStatus,
+          residency: saved.residency,
+          verified: !!saved.verifiedAt,
+          changed: AUDITED.filter((name) => String(existing?.[name] ?? "") !== String(saved[name] ?? "")),
+          ...trail(saved),
+        },
       },
     });
     return { profile: saved, before: existing };

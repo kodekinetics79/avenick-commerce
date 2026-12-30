@@ -70,6 +70,7 @@ const SERVICE: Record<string, string> = {
   "the tax authority refused it": "authRefusedIt",
   "the answer could not be read": "authUnread",
   "The certificate issued cannot be used with this unit's key": "certificateMismatch",
+  "The authority returned a cleared copy that is not this invoice; a person has to check it and send it again": "clearedCopy",
   "no reason given": "noReason",
   "Unknown error": "unknownError",
 };

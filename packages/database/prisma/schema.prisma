@@ -1323,6 +1323,7 @@ model Order {
   refunds              Refund[]
   financialAdjustments SellerFinancialAdjustment[]
   taxInvoices          TaxInvoice[]
+  zatcaOwedDraft       ZatcaOwedDraft?
   shipments            Shipment[]
   returnRequests       ReturnRequest[]
   integrationStates    OrderIntegrationState[]
@@ -1527,6 +1528,19 @@ model SellerZatcaConfiguration {
 }
 
 // ─── ZATCA E-INVOICING ────────────────────────────────────────────────────────
+
+/// A paid order whose invoice drafts could not be written during its payment.
+/// The scheduled run writes them and removes the row. Only that failure makes
+/// one, so orders from before e-invoicing are never drafted after the fact.
+model ZatcaOwedDraft {
+  orderId     String    @id
+  createdAt   DateTime  @default(now())
+  lastTriedAt DateTime?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([lastTriedAt, createdAt])
+}
 
 /// The tax identity one supplier's invoices are issued under.
 model ZatcaTaxProfile {

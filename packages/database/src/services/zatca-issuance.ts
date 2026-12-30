@@ -36,7 +36,7 @@ import {
   type InvoiceSnapshotDelivery,
   type InvoiceSnapshotLine,
 } from "./zatca-invoices";
-import { PLATFORM_SUPPLIER_KEY, ZatcaError, hasArabic, issuerKey, lateSupplyKey, profileIssues } from "./zatca-profile";
+import { PLATFORM_SUPPLIER_KEY, ZatcaError, errorTag, hasArabic, issuerKey, lateSupplyKey, profileIssues } from "./zatca-profile";
 
 export type { ZatcaParty };
 
@@ -53,7 +53,7 @@ export const CREDIT_HOLD = "A credit note could not be issued";
 /** In the hold reason of an invoice whose credit note the authority refused. */
 export const REFUSED_NOTE = "the tax authority rejected credit note";
 /** Reasons saved on a draft are these or a ZatcaError's own words, never a system error. */
-const AUTO_FAILED = "The invoice could not be issued automatically; issue it by hand to see why";
+export const AUTO_FAILED = "The invoice could not be issued automatically; issue it by hand to see why";
 const CREDIT_FAILED = "an unexpected error occurred; create it by hand";
 const LEGACY_DRAFT = "This draft was written before the current invoicing rules";
 export const PAID_BEFORE_UNIT = "Paid before the signing unit was activated; issue it by hand";
@@ -243,13 +243,22 @@ const englishAddress = (profile: ZatcaTaxProfile): InvoiceViewAddress => ({
   countryCode: profile.countryCode,
 });
 
-/** The English name of a company buyer taken from its account, unless the supplier typed another name. */
-function buyerEnglishName(invoice: { buyerDetails: Prisma.JsonValue; order: { company: { nameEn: string; nameAr: string | null } | null } }) {
+/** The English name of a company buyer taken from its account, unless the supplier typed another name or number. */
+function buyerEnglishName(invoice: {
+  buyerDetails: Prisma.JsonValue;
+  order: { company: { nameEn: string; nameAr: string | null; vatNumber: string | null; crNumber: string | null } | null };
+}) {
   const { company } = invoice.order;
   if (!company) return null;
   // Saved corrections keep the account's name when only other details were changed.
   const saved = invoice.buyerDetails as ZatcaParty | null;
-  return !saved || saved.name === (company.nameAr?.trim() || company.nameEn) ? company.nameEn : null;
+  if (!saved) return company.nameEn;
+  const differs = (typed: string | undefined, account: string | null) => !!typed && !!account && typed !== account;
+  const other =
+    saved.name !== (company.nameAr?.trim() || company.nameEn) ||
+    differs(saved.vatNumber, company.vatNumber) ||
+    differs(saved.id?.value, company.crNumber);
+  return other ? null : company.nameEn;
 }
 
 function printExtras(profile: ZatcaTaxProfile, invoice: LockedInvoice): PrintExtras {
@@ -305,9 +314,7 @@ async function signAndStore(
     const signer = openSigner(unit.sealedKey, { supplierKey, environment: unit.environment });
     signed = signInvoice(model, { certificate: unit.certificate, signSha256: signer.signSha256 }, now);
   } catch (error) {
-    // The signing modules never put key material in an error.
-    const cause = error instanceof Error ? error.message : "Unknown error";
-    console.error(`[zatca] signing failed for unit ${unit.id}: ${cause}`);
+    console.error(`[zatca] signing failed for unit ${unit.id}: ${errorTag(error)}`);
     throw new ZatcaError("NOT_READY", "The document could not be signed; check the signing unit");
   }
 
@@ -489,6 +496,10 @@ export async function issueInvoice(input: {
         invoiceNo: document.number,
         invoiceUuid: document.uuid,
         invoiceType: document.profile,
+        // What was signed: VAT is rounded once per document, not line by line as on the draft.
+        totalAmount: document.totalAmount,
+        vatAmount: document.vatAmount,
+        netAmount: document.netAmount,
         signedXml: document.signedXml,
         qrCode: document.qrCode,
         invoiceHash: document.hash,
@@ -518,7 +529,7 @@ async function refuseLegacyDraft(taxInvoiceId: string, orderId: string): Promise
   try {
     await redraftOrder(orderId);
   } catch (error) {
-    console.error(`[zatca] order ${orderId} was not redrafted:`, error);
+    console.error(`[zatca] order ${orderId} was not redrafted: ${errorTag(error)}`);
     outcome = "it could not be drafted again";
   }
   throw new ZatcaError("NOT_READY", `${LEGACY_DRAFT}; ${outcome}`);
@@ -570,7 +581,7 @@ export async function autoIssueForOrder(orderId: string): Promise<string[]> {
         issued.push((await issueInvoice({ taxInvoiceId: draft.id, supplierKey, actorId: null })).documentId);
       } catch (error) {
         if (error instanceof ZatcaError && error.code === "CONFLICT") continue;
-        if (!(error instanceof ZatcaError)) console.error(`[zatca] invoice ${draft.id} was not issued:`, error);
+        if (!(error instanceof ZatcaError)) console.error(`[zatca] invoice ${draft.id} was not issued: ${errorTag(error)}`);
         await db.taxInvoice.updateMany({
           where: { id: draft.id, issuedAt: null },
           data: { holdReason: error instanceof ZatcaError ? error.message : AUTO_FAILED },
@@ -578,7 +589,7 @@ export async function autoIssueForOrder(orderId: string): Promise<string[]> {
       }
     }
   } catch (error) {
-    console.error(`[zatca] automatic issuing failed for order ${orderId}:`, error);
+    console.error(`[zatca] automatic issuing failed for order ${orderId}: ${errorTag(error)}`);
   }
   return issued;
 }
@@ -879,7 +890,7 @@ function wasRefused(invoice: LockedInvoice, sourceId: string): boolean {
 export async function reconcileCreditNotes(
   orderId: string,
   person?: { supplierKey: string; actorId: string },
-  options: { unattended?: boolean; ownOnly?: boolean } = {},
+  options: { retry?: boolean; ownOnly?: boolean } = {},
 ): Promise<string[]> {
   const notes: string[] = [];
   const isOwn = (invoice: { supplierKey: string | null; sellerId: string | null }) =>
@@ -919,11 +930,13 @@ export async function reconcileCreditNotes(
     for (const { invoice, sourceId, reason, amount } of credits) {
       const own = isOwn(invoice);
       if (!invoice.issuedAt || (options.ownOnly && !own)) continue;
+      // A note the authority refused is signed again only when its own supplier asks for that.
+      const again = !!options.retry && own;
       const actorId = own ? person!.actorId : null;
       try {
         const noteId = await db.$transaction(async (tx) => {
           const locked = await lockInvoice(tx, invoice.id, supplierKeyOf(invoice));
-          if (options.unattended && wasRefused(locked, sourceId)) return null;
+          if (!again && wasRefused(locked, sourceId)) return null;
           return creditNote(tx, locked, { sourceId, reason, amount, capToRemaining: true, actorId });
         }, TX_OPTIONS);
         if (!noteId) continue;
@@ -932,14 +945,14 @@ export async function reconcileCreditNotes(
           where: {
             id: invoice.id,
             holdReason: { startsWith: CREDIT_HOLD },
-            // The sweep leaves a refusal shown: another source's note existing does not answer it.
-            ...(options.unattended ? { NOT: { holdReason: { contains: REFUSED_NOTE } } } : {}),
+            // A refusal stays shown: another source's note existing does not answer it.
+            ...(again ? {} : { NOT: { holdReason: { contains: REFUSED_NOTE } } }),
           },
           data: { holdReason: null },
         });
       } catch (error) {
         if (error instanceof ZatcaError && error.code === "CONFLICT") continue;
-        console.error(`[zatca] credit note for invoice ${invoice.id} was not issued:`, error);
+        console.error(`[zatca] credit note for invoice ${invoice.id} was not issued: ${errorTag(error)}`);
         await db.taxInvoice.updateMany({
           where: { id: invoice.id },
           data: { holdReason: `${CREDIT_HOLD}: ${error instanceof ZatcaError ? error.message : CREDIT_FAILED}` },
@@ -950,7 +963,7 @@ export async function reconcileCreditNotes(
     const only = options.ownOnly ? order.taxInvoices.filter(isOwn).map((invoice) => invoice.id) : undefined;
     for (const refundId of unmatched) await holdUnmatchedRefund(orderId, refundId, only);
   } catch (error) {
-    console.error(`[zatca] credit notes could not be reconciled for order ${orderId}:`, error);
+    console.error(`[zatca] credit notes could not be reconciled for order ${orderId}: ${errorTag(error)}`);
   }
   return notes;
 }
@@ -970,7 +983,7 @@ export async function reconcileSellerCreditNotes(sellerId: string): Promise<stri
     });
     for (const { orderId } of rows) notes.push(...(await reconcileCreditNotes(orderId)));
   } catch (error) {
-    console.error(`[zatca] credit notes of seller ${sellerId} were not reconciled:`, error);
+    console.error(`[zatca] credit notes of seller ${sellerId} were not reconciled: ${errorTag(error)}`);
   }
   return notes;
 }

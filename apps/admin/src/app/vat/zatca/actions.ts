@@ -86,7 +86,12 @@ export async function connectUnitAction(_: ActionState, formData: FormData): Pro
 }
 
 export async function resumeUnitAction(_: ActionState, formData: FormData): Promise<ActionState> {
-  return unitAction("resumeUnit", formData, async (t, unit) => ran(t, await resumeOnboarding(unit), "unit.resumed"));
+  return unitAction("resumeUnit", formData, async (t, unit) => {
+    // Resuming calls the authority as connecting does, so it draws on the same budget.
+    const limit = await checkRateLimit(RATE_LIMITS.zatcaOnboarding, unit.supplierKey);
+    if (!limit.ok) return { error: t("errors.rateLimited") };
+    return ran(t, await resumeOnboarding(unit), "unit.resumed");
+  });
 }
 
 export async function disconnectUnitAction(_: ActionState, formData: FormData): Promise<ActionState> {

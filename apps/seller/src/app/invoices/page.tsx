@@ -71,19 +71,25 @@ export default async function InvoicesPage() {
   });
   const unit = await db.zatcaUnit.findFirst({
     where: { supplierKey: seller.id, environment: "PRODUCTION" },
-    select: { status: true, activatedAt: true },
+    select: { status: true, activatedAt: true, vatNumber: true },
   });
-  const producing = unit?.status === "ACTIVE";
+  // A unit of an earlier VAT number can be active to send what it has signed, and signs nothing new.
+  const profile = unit && (await db.zatcaTaxProfile.findUnique({ where: { supplierKey: seller.id }, select: { vatNumber: true } }));
+  const producing = unit?.status === "ACTIVE" && unit.vatNumber === profile?.vatNumber;
   // The activation date survives a suspension and a reconnection, and the daily run issues
   // what was paid since it. Issuing those elsewhere meanwhile would invoice a sale twice.
   const pausedSince = producing ? null : (unit?.activatedAt ?? null);
   const canManage = membership.permissions.includes("*") || membership.permissions.includes("settings.manage");
   // A cleared record downloads ZATCA's cleared copy, and the sandbox returns none.
+  const cleared = invoices.filter((inv) => inv.submissionStatus === "CLEARED").map((inv) => inv.id);
   const withoutCopy = new Set(
-    invoices.some((inv) => inv.submissionStatus === "CLEARED")
-      ? (await db.zatcaDocument.findMany({ where: { supplierKey: seller.id, status: "CLEARED", clearedXml: null }, select: { id: true } })).map(
-          (document) => document.id,
-        )
+    cleared.length
+      ? (
+          await db.zatcaDocument.findMany({
+            where: { supplierKey: seller.id, status: "CLEARED", clearedXml: null, taxInvoiceId: { in: cleared } },
+            select: { id: true },
+          })
+        ).map((document) => document.id)
       : [],
   );
 

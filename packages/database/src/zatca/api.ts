@@ -5,7 +5,8 @@
  *
  * Only a 200 or 202 carrying the expected status, and a 400 with a JSON body,
  * say anything about a document. Everything else leaves its outcome unknown, so
- * the same signed bytes are sent again.
+ * the same signed bytes are sent again. A clearance whose cleared copy does not
+ * name itself as the invoice sent is neither: a person has to look at it.
  */
 import type { ZatcaEnvironmentName } from "./csr";
 
@@ -18,7 +19,7 @@ export const ZATCA_BASE_URLS: Record<ZatcaEnvironmentName, string> = {
 export type ZatcaMessage = { code: string; message: string };
 
 export type ZatcaVerdict = {
-  outcome: "accepted" | "rejected" | "retry" | "auth" | "use_reporting";
+  outcome: "accepted" | "rejected" | "retry" | "auth" | "use_reporting" | "mismatch";
   httpStatus: number | null;
   warnings: ZatcaMessage[];
   errors: ZatcaMessage[];
@@ -46,6 +47,8 @@ type Json = Record<string, unknown>;
 export const ZATCA_TIMEOUT_MS = 30_000;
 const MAX_MESSAGES = 50;
 const MAX_RETRY_AFTER_SECONDS = 86_400;
+/** Far more than an answer with a cleared invoice in it runs to. */
+const MAX_ANSWER_BYTES = 5 * 1024 * 1024;
 
 export class ZatcaClient {
   private readonly baseUrl: string;
@@ -98,7 +101,7 @@ export class ZatcaClient {
       { ...headers, Authorization: basic(credential) },
       { invoiceHash: document.invoiceHash, uuid: document.uuid, invoice: base64(document.xml) },
     );
-    return verdict(call, answer, document.invoiceHash, secretsOf(credential));
+    return verdict(call, answer, document, secretsOf(credential));
   }
 
   private async csid(
@@ -138,13 +141,43 @@ export class ZatcaClient {
         redirect: "manual",
         signal: AbortSignal.timeout(this.timeoutMs),
       });
-      const text = await response.text();
+      const text = await readText(response);
       return { status: response.status, text, json: asObject(text), retryAfter: response.headers.get("retry-after") };
     } catch {
       // No answer at all. The error is dropped: it could quote the request.
       return { status: null, text: "", json: null, retryAfter: null };
     }
   }
+}
+
+/** The body as text. It throws rather than keep reading an answer that runs past the limit. */
+async function readText(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.byteLength;
+    if (size > MAX_ANSWER_BYTES) {
+      await reader.cancel();
+      throw new Error("The answer is too large");
+    }
+    chunks.push(part.value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/** The number and UUID a document names itself by. The extensions, with IDs of their own, are set aside. */
+function identity(xml: string): { number?: string; uuid?: string } {
+  const body = xml.replace(/<((?:[\w.-]+:)?UBLExtensions)[\s>][\s\S]*?<\/\1>/g, "");
+  const first = (name: string) => new RegExp(`<(?:[\\w.-]+:)?${name}(?:\\s[^<>]*)?>([^<]*)<`).exec(body)?.[1]?.trim();
+  return { number: first("ID"), uuid: first("UUID")?.toLowerCase() };
+}
+
+/** Whether a cleared copy names itself as the document that was sent. */
+function isCopyOf(copy: string, sent: ZatcaSubmission): boolean {
+  const theirs = identity(copy);
+  return !!theirs.number && theirs.number === identity(sent.xml).number && theirs.uuid === sent.uuid.toLowerCase();
 }
 
 const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
@@ -199,7 +232,7 @@ function decodeXml(value: unknown): string | undefined {
 function verdict(
   call: Call,
   answer: { status: number | null; json: Json | null; retryAfter: string | null },
-  invoiceHash: string | undefined,
+  sent: ZatcaSubmission | undefined,
   secrets: string[],
 ): ZatcaVerdict {
   const { status, json } = answer;
@@ -218,6 +251,14 @@ function verdict(
     ...(clearedXml ? { clearedXml } : {}),
     ...(retryAfter && outcome === "retry" ? { retryAfterSeconds: retryAfter } : {}),
   });
+  /** The cleared XML is the legal record: without it the document is asked for again, and another's is not taken. */
+  const cleared = (value: unknown): ZatcaVerdict => {
+    const xml = decodeXml(value);
+    if (!xml) return as("retry");
+    if (isCopyOf(xml, sent!)) return as("accepted", xml);
+    const message = "The cleared copy returned is not of the document that was sent";
+    return { ...as("mismatch"), errors: [{ code: "CLEARED_COPY_MISMATCH", message }, ...errors] };
+  };
 
   if (status === 401 || status === 403) return as("auth");
   if (status === 400) return as(json ? "rejected" : "retry");
@@ -226,12 +267,9 @@ function verdict(
   if (call === "reporting" && status === 409) {
     // Already reported. If the answer names a hash, it has to be the one sent.
     const theirs = json?.invoiceHash ?? results.invoiceHash;
-    return as(theirs === undefined || theirs === invoiceHash ? "accepted" : "retry");
+    return as(theirs === undefined || theirs === sent?.invoiceHash ? "accepted" : "retry");
   }
-  if (call === "clearance" && status === 208) {
-    const xml = decodeXml(json?.clearedInvoice);
-    return xml ? as("accepted", xml) : as("retry");
-  }
+  if (call === "clearance" && status === 208) return cleared(json?.clearedInvoice);
   if ((status !== 200 && status !== 202) || !json) return as("retry");
 
   const statuses = [json.clearanceStatus, json.reportingStatus];
@@ -243,10 +281,6 @@ function verdict(
     return as(passed ? "accepted" : "retry");
   }
   if (call === "reporting" && json.reportingStatus === "REPORTED") return as("accepted");
-  if (call === "clearance" && json.clearanceStatus === "CLEARED") {
-    // The cleared XML is the legal record; without it the document is asked for again.
-    const xml = decodeXml(json.clearedInvoice);
-    return xml ? as("accepted", xml) : as("retry");
-  }
+  if (call === "clearance" && json.clearanceStatus === "CLEARED") return cleared(json.clearedInvoice);
   return as(refused ? "rejected" : "retry");
 }

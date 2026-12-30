@@ -1,7 +1,7 @@
 import { createDecipheriv, createPublicKey, randomBytes, verify } from "node:crypto";
-import { decrypt } from "@avenick/utils/crypto";
+import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { createSealedKey, openSigner, type KeyContext } from "../zatca/keys";
+import { createSealedKey, openCredential, openSigner, sealCredential, type KeyContext } from "../zatca/keys";
 
 const context: KeyContext = { supplierKey: "seller-example-1", environment: "SANDBOX" };
 
@@ -131,5 +131,27 @@ describe("sealed signing keys", () => {
     } finally {
       process.env.PII_ENCRYPTION_KEYS = saved;
     }
+  });
+});
+
+describe("sealed credentials", () => {
+  const value = "not-a-real-api-secret";
+
+  it("open for the unit and the field they were sealed for, and nowhere else", () => {
+    const sealed = sealCredential(value, context, "secret");
+    expect(sealed).not.toContain(value);
+    expect(openCredential(sealed, { ...context }, "secret")).toBe(value);
+
+    const elsewhere = [
+      () => openCredential(sealed, { ...context, supplierKey: "seller-example-2" }, "secret"),
+      () => openCredential(sealed, { ...context, environment: "SIMULATION" }, "secret"),
+      () => openCredential(sealed, context, "token"),
+    ];
+    for (const open of elsewhere) expect(failure(open)).not.toContain(value);
+  });
+
+  it("do not accept a value that was never sealed to a unit", () => {
+    expect(() => openCredential(value, context, "secret")).toThrow();
+    expect(() => openCredential(encrypt(value), context, "secret")).toThrow();
   });
 });

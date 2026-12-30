@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
-import { countUnsentSimplified, listZatcaDocuments } from "@avenick/database";
+import { countUnsentSimplified, listOrdersAwaitingInvoice, listZatcaDocuments } from "@avenick/database";
 import { EmptyState, LedgerTable, Num, PageHeader, StatusPill, Surface } from "@avenick/ui";
 import type { ZatcaTranslator } from "@avenick/utils/zatca-text";
 import { FilterTabs, Pager } from "@/components/console/chrome";
@@ -40,7 +40,11 @@ export default async function ZatcaDocumentsPage(props: { searchParams: Promise<
   const limit = 25;
   const t = (await getTranslations("adminZatca")) as unknown as ZatcaTranslator;
   const locale = await getLocale();
-  const [{ rows, total }, unsent] = await Promise.all([listZatcaDocuments({ view, page, limit }), countUnsentSimplified()]);
+  const [{ rows, total }, unsent, awaiting] = await Promise.all([
+    listZatcaDocuments({ view, page, limit }),
+    countUnsentSimplified(),
+    listOrdersAwaitingInvoice(50),
+  ]);
 
   const now = Date.now();
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" });
@@ -65,6 +69,22 @@ export default async function ZatcaDocumentsPage(props: { searchParams: Promise<
         <Surface tone={unsent.over2 ? "warning" : undefined} className="p-4" role="status">
           <p className="u-ui text-ink-1">{unsent.over2 ? t("documents.lateSummary", unsent) : t("documents.lateNone")}</p>
         </Surface>
+
+        {/* A paid order whose invoice could not be drafted has no document to appear in the table below. */}
+        {awaiting.total ? (
+          <Surface tone="warning" className="space-y-2 p-4">
+            <p className="u-ui text-ink-1">{t("documents.awaitingInvoice", { count: awaiting.total })}</p>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+              {awaiting.rows.map((order) => (
+                <li key={order.orderId}>
+                  <Link href={`/orders/${order.orderId}`} className="u-mono text-meta text-primary-ink underline-offset-4 hover:underline">
+                    {order.orderNumber}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Surface>
+        ) : null}
 
         <FilterTabs
           label={t("documents.status")}

@@ -10,11 +10,13 @@
  * correction note makes the previous invoice stand again.
  */
 import { Prisma, type ZatcaDocument, type ZatcaDocumentStatus, type ZatcaUnit } from "@prisma/client";
-import { decrypt } from "@avenick/utils/crypto";
 import { db } from "../client";
 import { ZATCA_TIMEOUT_MS, ZatcaClient, type ZatcaCredential, type ZatcaVerdict } from "../zatca/api";
+import { openCredential } from "../zatca/keys";
 import type { ZatcaDocumentModel } from "../zatca/model";
+import { awaitingDrafts, redraftOrder } from "./zatca-invoices";
 import {
+  AUTO_FAILED,
   CREDIT_HOLD,
   NO_UNIT,
   PAID_BEFORE_UNIT,
@@ -24,12 +26,13 @@ import {
   reconcileCreditNotes,
   voidedNoteHold,
 } from "./zatca-issuance";
-import { PLATFORM_SUPPLIER_KEY, ZatcaError, issuerKey } from "./zatca-profile";
+import { PLATFORM_SUPPLIER_KEY, ZatcaError, errorTag, issuerKey, lateSupplyKey } from "./zatca-profile";
 
 /** `deadline` is when the caller has to be finished, in epoch milliseconds. */
 type Deps = { fetcher?: typeof fetch; timeoutMs?: number; deadline?: number };
 type Tx = Prisma.TransactionClient;
-type Attempt = { status: ZatcaDocumentStatus; tried: boolean };
+/** `held`: the answer was set aside for a person, so it says nothing about the documents after this one. */
+type Attempt = { status: ZatcaDocumentStatus; tried: boolean; held?: boolean };
 type Sent = { accepted: "REPORTED" | "CLEARED"; verdict: ZatcaVerdict };
 
 const TX_OPTIONS = { timeout: 20_000, maxWait: 20_000 } as const;
@@ -42,6 +45,12 @@ const SEND_NOW_TIMEOUT_MS = 10_000;
 const MIN_SEND_MS = 3_000;
 /** A document that could not even be sent is left alone this long, longer than a scheduled run. */
 const FAULT_DELAY_MS = 60_000;
+/** What the first sends of a run leave of its time, for the sweeps. */
+const SWEEP_RESERVE_MS = 15_000;
+/** The next attempt of a document that only a person sends again. */
+export const HELD_FOR_A_PERSON = new Date("9999-12-31T00:00:00.000Z");
+export const MISMATCHED_COPY =
+  "The authority returned a cleared copy that is not this invoice; a person has to check it and send it again";
 /** A simplified invoice is due at the authority within a day of its issue. */
 const REPORTING_WINDOW_MS = 24 * 3_600_000;
 const OPEN: ZatcaDocumentStatus[] = ["PENDING", "SUBMITTING"];
@@ -120,7 +129,9 @@ export async function sendIssued(documentIds: string[]): Promise<void> {
     documentIds.map((id) => attempt(id, { timeoutMs: SEND_NOW_TIMEOUT_MS })),
   );
   sent.forEach((result, index) => {
-    if (result.status === "rejected") console.error(`[zatca] document ${documentIds[index]} was not sent:`, result.reason);
+    if (result.status === "rejected") {
+      console.error(`[zatca] document ${documentIds[index]} was not sent: ${errorTag(result.reason)}`);
+    }
   });
 }
 
@@ -133,10 +144,10 @@ export async function sendUnsent(unitId: string, deps: Deps = {}): Promise<void>
   });
   for (const { id } of documents) {
     try {
-      const { status, tried } = await attempt(id, deps);
-      if (tried && status === "PENDING") break;
+      const { status, tried, held } = await attempt(id, deps);
+      if (tried && status === "PENDING" && !held) break;
     } catch (error) {
-      console.error(`[zatca] document ${id} was not sent:`, error);
+      console.error(`[zatca] document ${id} was not sent: ${errorTag(error)}`);
     }
   }
 }
@@ -185,13 +196,14 @@ export async function promoteRenewal(unitId: string, actorId: string | null): Pr
 }
 
 /**
- * The scheduled run: issues what automatic issuing missed, makes the credit notes
- * still owed, and sends what is due: what was never tried first, then the most
- * overdue. `supplierKeys` narrows it.
+ * The scheduled run: drafts what payments could not, issues what automatic issuing
+ * missed, makes the credit notes still owed, and sends what is due: what was never
+ * tried first, then the most overdue. `supplierKeys` narrows it.
  *
- * With a `deadline`, what is already signed is sent before the sweeps, nothing
- * new is started once the time is up, and no call outlasts it, so that the run
- * ends by itself with nothing left claimed.
+ * With a `deadline`, what is already signed is sent before the sweeps, in all but
+ * the last part of the time, which is theirs. Nothing new is started once the time
+ * is up and no call outlasts it, so that the run ends by itself with nothing left
+ * claimed.
  */
 export async function submitDueDocuments(
   limit: number,
@@ -202,11 +214,11 @@ export async function submitDueDocuments(
   if (scope && !scope.length) return result;
 
   const seen: string[] = [];
-  const sendDue = async () => {
+  const sendDue = async (within: Deps) => {
     // Twice, so that a note goes out in the same run as the invoice it waited for.
     for (let pass = 0; pass < 2; pass++) {
       const room = limit - result.submitted - result.failed;
-      if (room <= 0 || timeLeft(deps.deadline) < MIN_SEND_MS) return;
+      if (room <= 0 || timeLeft(within.deadline) < MIN_SEND_MS) return;
       const now = new Date();
       const due = await db.zatcaDocument.findMany({
         where: {
@@ -225,14 +237,14 @@ export async function submitDueDocuments(
         select: { id: true },
       });
       for (const { id } of due) {
-        if (timeLeft(deps.deadline) < MIN_SEND_MS) return;
+        if (timeLeft(within.deadline) < MIN_SEND_MS) return;
         seen.push(id);
         try {
-          const { status, tried } = await attempt(id, deps);
+          const { status, tried } = await attempt(id, within);
           if (tried) result[isAccepted(status) ? "submitted" : "failed"] += 1;
           else await endTurn(id);
         } catch (error) {
-          console.error(`[zatca] document ${id} was not sent:`, error);
+          console.error(`[zatca] document ${id} was not sent: ${errorTag(error)}`);
           result.failed += 1;
           await endTurn(id, FAULT_DELAY_MS);
         }
@@ -240,10 +252,11 @@ export async function submitDueDocuments(
     }
   };
 
-  if (deps.deadline !== undefined) await sendDue();
+  if (deps.deadline !== undefined) await sendDue({ ...deps, deadline: deps.deadline - SWEEP_RESERVE_MS });
+  await sweep("orders without drafts", () => draftMissed(limit, scope, deps.deadline));
   await sweep("missed invoices", () => issueMissed(limit, scope, deps.deadline));
   await sweep("missed credit notes", () => noteMissed(limit, scope, deps.deadline));
-  await sendDue();
+  await sendDue(deps);
   await sweep("waiting certificates", () => promoteWaiting(scope, deps.deadline));
   return result;
 }
@@ -271,7 +284,31 @@ async function sweep(what: string, run: () => Promise<void>) {
   try {
     await run();
   } catch (error) {
-    console.error(`[zatca] the sweep for ${what} failed:`, error);
+    console.error(`[zatca] the sweep for ${what} failed: ${errorTag(error)}`);
+  }
+}
+
+/**
+ * Drafts the orders marked as paid without any. Only the mark makes an order one of
+ * them, so none from before e-invoicing is drafted after the fact. Longest untried
+ * first, so that one that always fails does not keep the others out.
+ */
+async function draftMissed(limit: number, scope?: string[], deadline?: number) {
+  if (limit <= 0) return;
+  const owed = await db.zatcaOwedDraft.findMany({
+    where: { order: awaitingDrafts(scope) },
+    orderBy: [{ lastTriedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
+    take: limit,
+    select: { orderId: true },
+  });
+  for (const { orderId } of owed) {
+    if (timeLeft(deadline) <= 0) return;
+    try {
+      await db.zatcaOwedDraft.updateMany({ where: { orderId }, data: { lastTriedAt: new Date() } });
+      if ((await redraftOrder(orderId)).length) await db.zatcaOwedDraft.deleteMany({ where: { orderId } });
+    } catch (error) {
+      console.error(`[zatca] order ${orderId} was not drafted: ${errorTag(error)}`);
+    }
   }
 }
 
@@ -310,7 +347,11 @@ async function issueMissed(limit: number, scope?: string[], deadline?: number) {
       take,
       select: { orderId: true },
     });
-  const fresh = await pick({ OR: [{ holdReason: null }, { holdReason: NO_UNIT }] }, { createdAt: "desc" }, Math.ceil(limit / 2));
+  const fresh = await pick(
+    { OR: [{ holdReason: null }, { holdReason: NO_UNIT }, { holdReason: AUTO_FAILED }] },
+    { createdAt: "desc" },
+    Math.ceil(limit / 2),
+  );
   const inTurn = await pick(
     { orderId: { notIn: fresh.map((draft) => draft.orderId) } },
     { updatedAt: "asc" },
@@ -325,18 +366,36 @@ async function issueMissed(limit: number, scope?: string[], deadline?: number) {
 }
 
 /**
- * Orders whose issued invoice lacks a note its cancellation or a refund calls
- * for, including one that waited for the seller's consent.
+ * Orders where an invoice with something left to credit lacks a note its
+ * cancellation or a refund calls for, including one that waited for the seller's
+ * consent. A refund is judged by the invoice it falls to, as invoiceForRefund
+ * picks it; one that falls to none is picked too, so that it is held.
  */
-async function noteMissed(limit: number, scope?: string[], deadline?: number) {
+export async function ordersOwedNotes(limit: number, scope?: string[]): Promise<string[]> {
   const scoped = scope ? Prisma.sql`AND s."supplierKey" IN (${Prisma.join(scope)})` : Prisma.empty;
+  /** Some line of this invoice was returned. */
+  const hasReturned = (invoice: Prisma.Sql) => Prisma.sql`EXISTS (
+    SELECT 1 FROM "ReturnRequestItem" ri
+    WHERE ri."returnRequestId" = rr.id
+      AND ${invoice}."sellerSnapshot"->'lines' @> jsonb_build_array(jsonb_build_object('orderItemId', ri."orderItemId"))
+  )`;
+  const ofReturningSeller = (invoice: Prisma.Sql) => Prisma.sql`(
+    ${invoice}."sellerId" = rr."sellerId" OR ${invoice}."supplierKey" = ${lateSupplyKey("")} || rr."sellerId"
+  )`;
+  const [t, other] = [Prisma.sql`t`, Prisma.sql`x`];
+  const inOrder = (matches: Prisma.Sql) =>
+    Prisma.sql`EXISTS (SELECT 1 FROM "TaxInvoice" x WHERE x."orderId" = o.id AND ${matches})`;
   const orders = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT id FROM (
       SELECT DISTINCT o.id
       FROM "Order" o
       JOIN "TaxInvoice" t ON t."orderId" = o.id AND t."issuedAt" IS NOT NULL
       JOIN "ZatcaDocument" s ON s."taxInvoiceId" = t.id AND s.number = t."invoiceNo"
-      WHERE (
+      WHERE s."totalAmount" > COALESCE((
+        SELECT SUM(n."totalAmount") FROM "ZatcaDocument" n
+        WHERE n."originalDocumentId" = s.id AND n.status::text <> 'REJECTED'
+      ), 0)
+      AND (
         t."holdReason" LIKE ${`${CREDIT_HOLD}%`}
         OR (o.status::text IN ('CANCELLED', 'REFUNDED') AND NOT EXISTS (
           SELECT 1 FROM "ZatcaDocument" n
@@ -344,11 +403,18 @@ async function noteMissed(limit: number, scope?: string[], deadline?: number) {
         ))
         OR (o.status::text NOT IN ('CANCELLED', 'REFUNDED') AND EXISTS (
           SELECT 1 FROM "Refund" r
-          WHERE r."orderId" = o.id AND r.status::text = 'COMPLETED' AND NOT EXISTS (
+          LEFT JOIN "ReturnRequest" rr ON rr.id = r."returnRequestId"
+          WHERE r."orderId" = o.id AND r.status::text = 'COMPLETED'
+          AND NOT EXISTS (
             SELECT 1 FROM "TaxInvoice" ti
             JOIN "ZatcaDocument" os ON os."taxInvoiceId" = ti.id AND os.number = ti."invoiceNo"
             JOIN "ZatcaDocument" n ON n."originalDocumentId" = os.id
             WHERE ti."orderId" = o.id AND n."documentKey" LIKE 'CREDIT:' || r.id || ':%'
+          )
+          AND (
+            rr.id IS NULL
+            OR ${hasReturned(t)}
+            OR (NOT ${inOrder(hasReturned(other))} AND (${ofReturningSeller(t)} OR NOT ${inOrder(ofReturningSeller(other))}))
           )
         ))
       ) ${scoped}
@@ -356,9 +422,13 @@ async function noteMissed(limit: number, scope?: string[], deadline?: number) {
     ORDER BY random()
     LIMIT ${limit}
   `);
-  for (const { id } of orders) {
+  return orders.map(({ id }) => id);
+}
+
+async function noteMissed(limit: number, scope?: string[], deadline?: number) {
+  for (const id of await ordersOwedNotes(limit, scope)) {
     if (timeLeft(deadline) <= 0) return;
-    await reconcileCreditNotes(id, undefined, { unattended: true });
+    await reconcileCreditNotes(id);
   }
 }
 
@@ -384,7 +454,11 @@ async function attempt(documentId: string, deps: Deps): Promise<Attempt> {
   const token = sandbox ? unit.complianceToken : unit.token;
   const secret = sandbox ? unit.complianceSecret : unit.secret;
   if (!token || !secret) return untouched;
-  const credential: ZatcaCredential = { token: decrypt(token), secret: decrypt(secret) };
+  const sealedTo = { supplierKey: unit.supplierKey, environment: unit.environment };
+  const credential: ZatcaCredential = {
+    token: openCredential(token, sealedTo, "token"),
+    secret: openCredential(secret, sealedTo, "secret"),
+  };
 
   const now = new Date();
   const { count } = await db.zatcaDocument.updateMany({
@@ -399,7 +473,7 @@ async function attempt(documentId: string, deps: Deps): Promise<Attempt> {
 
   const sent = await send(unit, document, credential, deps);
   await record({ ...document, attempts }, unit, sent);
-  return { status: await statusOf(document.id), tried: true };
+  return { status: await statusOf(document.id), tried: true, held: sent.verdict.outcome === "mismatch" };
 }
 
 const statusOf = async (id: string) =>
@@ -450,6 +524,7 @@ async function record(document: ZatcaDocument, unit: ZatcaUnit, { accepted, verd
         data: { ...settled, status, nextAttemptAt: null, clearedXml: verdict.clearedXml },
       });
       if (!count) return;
+      await tx.taxInvoice.updateMany({ where: { id: invoice.id, holdReason: MISMATCHED_COPY }, data: { holdReason: null } });
       if (document.documentKey.startsWith("INVOICE:") && invoice.invoiceNo === document.number) {
         await tx.taxInvoice.update({
           where: { id: invoice.id },
@@ -462,6 +537,14 @@ async function record(document: ZatcaDocument, unit: ZatcaUnit, { accepted, verd
           },
         });
       }
+    } else if (verdict.outcome === "mismatch") {
+      // Cleared, the authority says, but with a copy of something else: nothing of it is kept.
+      const { count } = await tx.zatcaDocument.updateMany({
+        where: mine,
+        data: { ...settled, status, nextAttemptAt: HELD_FOR_A_PERSON },
+      });
+      if (!count) return;
+      await tx.taxInvoice.updateMany({ where: { id: invoice.id, holdReason: null }, data: { holdReason: MISMATCHED_COPY } });
     } else if (verdict.outcome === "rejected") {
       status = "REJECTED";
       const { count } = await tx.zatcaDocument.updateMany({
@@ -585,6 +668,9 @@ async function rejected(
     previousInvoiceHash: original.previousHash,
     icv: original.icv,
     issuedAt: original.issuedAt,
+    totalAmount: original.totalAmount,
+    vatAmount: original.vatAmount,
+    netAmount: original.netAmount,
     submissionStatus: original.status === "CLEARED" ? "CLEARED" : "REPORTED",
     zatcaStatusCode: original.httpStatus,
     submittedAt: original.updatedAt,

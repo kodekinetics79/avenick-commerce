@@ -8,6 +8,7 @@ import ar from "../../../../messages/ar.json";
 
 const mocks = vi.hoisted(() => ({
   locale: "en", invoices: vi.fn(), unit: vi.fn(), permissions: ["*"] as string[], empty: vi.fn(async () => []),
+  profile: vi.fn(),
 }));
 vi.mock("@/lib/auth", () => ({
   requireSellerPermission: async () => ({
@@ -29,6 +30,7 @@ vi.mock("@avenick/database", async () => ({
     taxInvoice: { findMany: mocks.invoices },
     zatcaDocument: { findMany: mocks.empty },
     zatcaUnit: { findFirst: mocks.unit },
+    zatcaTaxProfile: { findUnique: mocks.profile },
     orderItem: { findMany: mocks.empty }, inventoryStock: { findMany: mocks.empty, count: async () => 0 },
     returnRequest: { findMany: mocks.empty }, sellerPayout: { findMany: mocks.empty },
     commission: { findMany: mocks.empty },
@@ -66,6 +68,7 @@ beforeEach(() => {
   mocks.permissions = ["*"];
   mocks.invoices.mockResolvedValue([draft]);
   mocks.unit.mockResolvedValue(null);
+  mocks.profile.mockResolvedValue({ vatNumber: "300000000000003" });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -118,6 +121,16 @@ it("offers no XML for a cleared record with no cleared copy, as in the sandbox",
   const html = await page();
   expect(html).toContain('href="/invoices/i2"');
   expect(html).not.toContain('href="/api/invoices/i2/xml"');
+  // Asked only about the invoices on the page, not every document the seller ever had.
+  expect(mocks.empty).toHaveBeenCalledWith({
+    where: { supplierKey: "seller", status: "CLEARED", clearedXml: null, taxInvoiceId: { in: ["i2"] } },
+    select: { id: true },
+  });
+});
+
+// Resuming after a change of VAT number only sends what was signed; signing needs a new code.
+it("says in the paused advice that a changed VAT number needs a new code", () => {
+  expect(en.sellerRelations.invoices.pausedAction).toMatch(/VAT number has changed, connect it again with a new one-time code/);
 });
 
 const activatedAt = new Date("2026-11-03T09:00:00Z");
@@ -149,14 +162,27 @@ it("keeps the not-connected advice for a unit that never finished its first conn
 });
 
 it("says a production unit is signing once one is active, asking only about this supplier", async () => {
-  mocks.unit.mockResolvedValue({ status: "ACTIVE", activatedAt });
+  mocks.unit.mockResolvedValue({ status: "ACTIVE", activatedAt, vatNumber: "300000000000003" });
   const html = await page();
   expect(mocks.unit).toHaveBeenCalledWith({
     where: { supplierKey: "seller", environment: "PRODUCTION" },
-    select: { status: true, activatedAt: true },
+    select: { status: true, activatedAt: true, vatNumber: true },
   });
+  expect(mocks.profile).toHaveBeenCalledWith({ where: { supplierKey: "seller" }, select: { vatNumber: true } });
   expect(html).toContain(list.productionActive);
   expect(html).not.toContain(en.sellerRelations.invoices.notConnected);
+});
+
+// Resumed only to send what it signed: it cannot sign for the number now on the profile.
+it.each(["en", "ar"] as const)("does not call a unit of another VAT number signing, and says so in %s", async (locale) => {
+  mocks.locale = locale;
+  mocks.unit.mockResolvedValue({ status: "ACTIVE", activatedAt, vatNumber: "300000000000003" });
+  mocks.profile.mockResolvedValue({ vatNumber: "399999999900003" });
+  const copy = messages[locale].sellerRelations.invoices;
+  const html = await page();
+  expect(html).toContain(copy.paused);
+  expect(html).toContain(copy.pausedAction.replace("{date}", formatCalendarDate(activatedAt, locale)));
+  expect(html).not.toContain(list.productionActive);
 });
 
 it("marks test and held records, and never counts a test invoice as accepted", async () => {

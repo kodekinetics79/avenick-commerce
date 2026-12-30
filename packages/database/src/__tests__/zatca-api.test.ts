@@ -12,8 +12,13 @@ const BASE = {
 } as const;
 
 const credential = { token: "dG9rZW4=", secret: "not-a-real-secret" };
-const submission = { invoiceHash: "aGFzaA==", uuid: "0f8fad5b-d9cb-469f-a165-70867728950e", xml: "<Invoice>تجربة</Invoice>" };
-const CLEARED_XML = "<Invoice>cleared</Invoice>";
+const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+/** As much of a document as names it: the extensions come first and have an ID of their own. */
+const invoiceXml = (number: string, uuid: string, note: string) =>
+  "<Invoice><ext:UBLExtensions><ext:UBLExtension><cbc:ID>urn:example:signature</cbc:ID></ext:UBLExtension></ext:UBLExtensions>" +
+  `<cbc:ProfileID>reporting:1.0</cbc:ProfileID><cbc:ID>${number}</cbc:ID><cbc:UUID>${uuid}</cbc:UUID><cbc:Note>${note}</cbc:Note></Invoice>`;
+const submission = { invoiceHash: "aGFzaA==", uuid: UUID, xml: invoiceXml("INV-1", UUID, "تجربة") };
+const CLEARED_XML = invoiceXml("INV-1", UUID, "cleared");
 const base64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
 
 type Call = { url: string; init: RequestInit & { headers: Record<string, string> } };
@@ -224,6 +229,24 @@ describe("verdicts", () => {
       clearedXml: CLEARED_XML,
     });
     expect(await answer("clearance", 208, {})).toMatchObject({ outcome: "retry" });
+  });
+
+  it.each([
+    ["another UUID", invoiceXml("INV-1", "7c9e6679-7425-40de-944b-e07fc1f90ae7", "cleared")],
+    ["another number", invoiceXml("INV-2", UUID, "cleared")],
+    ["no number or UUID", "<Invoice>cleared</Invoice>"],
+  ])("does not take a cleared copy with %s", async (_label, copy) => {
+    for (const status of [200, 208]) {
+      const verdict = await answer("clearance", status, { ...cleared, clearedInvoice: base64(copy) });
+      expect(verdict).toMatchObject({ outcome: "mismatch", errors: [{ code: "CLEARED_COPY_MISMATCH" }] });
+      expect(verdict.clearedXml).toBeUndefined();
+    }
+  });
+
+  it("reads an answer of a couple of MB, and gives up on a much larger one", async () => {
+    const large = (megabytes: number) => ({ ...reported, padding: "x".repeat(megabytes * 1024 * 1024) });
+    expect(await answer("reporting", 200, large(2))).toMatchObject({ outcome: "accepted" });
+    expect(await answer("reporting", 200, large(9))).toMatchObject({ outcome: "retry", httpStatus: null });
   });
 
   it.each([400, 404, 429, 500, 502, 503, 504])("retries a %i without a JSON body", async (status) => {

@@ -1,7 +1,15 @@
 import { Prisma, type TaxInvoice, type ZatcaSubmissionStatus, type ZatcaTaxProfile } from "@prisma/client";
 import { db } from "../client";
 import { formatAmount, percentOf, toHalalas, type Halalas } from "../zatca/money";
-import { PLATFORM_SUPPLIER_KEY, hasArabic, issuerKey, lateSupplyKey, profileIssues, resolveSupplier } from "./zatca-profile";
+import {
+  PLATFORM_SUPPLIER_KEY,
+  errorTag,
+  hasArabic,
+  issuerKey,
+  lateSupplyKey,
+  profileIssues,
+  resolveSupplier,
+} from "./zatca-profile";
 
 type InvoiceTx = Pick<
   Prisma.TransactionClient,
@@ -99,8 +107,8 @@ export function supplierHoldReason(supplierKey: string, profile: ZatcaTaxProfile
 
 /**
  * One invoice draft per supplier of a paid order, inside the payment
- * transaction. Nothing here may undo the payment: a failure rolls back to a
- * savepoint, leaves no drafts and is logged.
+ * transaction. A drafting failure may not undo the payment: it rolls back to a
+ * savepoint and is logged, and the order is marked for the scheduled run to draft.
  */
 export async function ensureSellerInvoiceDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[]> {
   await tx.$executeRaw(Prisma.sql`SAVEPOINT zatca_drafts`);
@@ -110,7 +118,9 @@ export async function ensureSellerInvoiceDrafts(tx: InvoiceTx, orderId: string):
     return drafts;
   } catch (error) {
     await tx.$executeRaw(Prisma.sql`ROLLBACK TO SAVEPOINT zatca_drafts`);
-    console.error(`[zatca] invoice drafts were not created for order ${orderId}:`, error);
+    console.error(`[zatca] invoice drafts were not created for order ${orderId}: ${errorTag(error)}`);
+    // Outside any catch: a paid order with neither drafts nor this mark would be lost for good.
+    await tx.$executeRaw(Prisma.sql`INSERT INTO "ZatcaOwedDraft" ("orderId") VALUES (${orderId}) ON CONFLICT DO NOTHING`);
     return [];
   }
 }
@@ -126,6 +136,14 @@ async function createDrafts(tx: InvoiceTx, orderId: string): Promise<TaxInvoice[
   if (!order.items.length) throw new Error("A paid order without seller lines cannot be invoiced");
   return regroup(tx, order, []);
 }
+
+/** Marked orders that still have no draft. `scope` narrows them to these suppliers' sales. */
+export const awaitingDrafts = (scope?: string[]): Prisma.OrderWhereInput => ({
+  paymentStatus: { in: ["PAID", "REFUNDED"] },
+  status: { not: "CANCELLED" },
+  items: { some: scope && !scope.includes(PLATFORM_SUPPLIER_KEY) ? { sellerId: { in: scope } } : {} },
+  taxInvoices: { none: {} },
+});
 
 const REDRAFT_OPTIONS = { timeout: 20_000, maxWait: 20_000 } as const;
 
@@ -161,10 +179,10 @@ export async function redraftSellerOrders(sellerId: string): Promise<void> {
       select: { orderId: true },
     });
     for (const { orderId } of rows) {
-      await redraftOrder(orderId).catch((error) => console.error(`[zatca] order ${orderId} was not redrafted:`, error));
+      await redraftOrder(orderId).catch((error) => console.error(`[zatca] order ${orderId} was not redrafted: ${errorTag(error)}`));
     }
   } catch (error) {
-    console.error(`[zatca] orders of seller ${sellerId} were not redrafted:`, error);
+    console.error(`[zatca] orders of seller ${sellerId} were not redrafted: ${errorTag(error)}`);
   }
 }
 

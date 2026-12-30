@@ -81,25 +81,37 @@ was activated. Older orders are issued by hand.
   automatically on payment or refund waits at most 10 seconds for ZATCA; issuing
   by hand and the retry buttons wait up to 30 seconds.
 - The cron job in `apps/admin/vercel.json` runs **once a day** (03:00 UTC). It
-  sends what is unsent on active units, issues simplified invoices and makes
-  credit notes that were missed, and switches to a renewed certificate that was
-  waiting for the queue to empty. The retry buttons also send. A simplified
-  invoice must reach ZATCA within 24 hours of issue, so a failed first send **can
-  miss that window, and nothing alerts anyone**. It is marked late and still
-  sent. Watch the queue at `/vat/zatca/documents`, or run the job more often.
+  sends what is unsent on active units, drafts the invoice records of paid orders
+  whose drafting failed, issues simplified invoices and makes credit notes that
+  were missed, and switches to a renewed certificate that was waiting for the
+  queue to empty. The retry buttons also send. A simplified invoice must reach
+  ZATCA within 24 hours of issue, so a failed first send **can miss that window,
+  and nothing alerts anyone**. It is marked late and still sent. Watch the queue
+  at `/vat/zatca/documents`, or run the job more often.
+- A paid order whose drafting failed is listed at `/vat/zatca/documents` until a
+  daily run drafts it. Only failures that this release records are retried: older
+  paid orders without an invoice record are left as they are.
+- A cleared copy that is not the invoice that was sent is not stored. The
+  document stays unsent, with the reason on its invoice, until a person sends it
+  again.
 - A 401 or 403 suspends the unit and writes `[zatca] ALERT` to the server log.
   While it is suspended it signs and sends nothing, and the job passes it over.
   Bring it back with **Resume** at `/invoicing` (the seller's account owner) or
   `/vat/zatca` (the platform), or connect it again with a new OTP if Resume is
-  refused or ZATCA refuses the unit again.
+  refused or ZATCA refuses the unit again. After a change of VAT number, Resume
+  only lets documents already signed be sent; signing needs a new OTP, which is
+  accepted once they have been sent.
 - The daily runs that follow send what was queued, make the missed credit notes,
   and issue the simplified invoices missed meanwhile: those of orders paid since
   the unit was first activated, for suppliers that qualify for automatic issue.
   So a seller must **not** invoice those orders from another system while its
-  unit is suspended; its `/invoices` page says so. Standard invoices, and
-  everything for a seller without automatic issue, are issued from that page by a
+  unit is suspended; its `/invoices` page says so. Standard invoices, and every
+  invoice of a seller without automatic issue, are issued from that page by a
   person. Reconnecting after a disconnect or a change of VAT number is a new
-  activation: nothing paid before it is signed automatically.
+  activation: no invoice paid before it is signed automatically. Credit notes
+  differ: the daily run also makes the missed ones for standard invoices, for
+  sellers without automatic issue that have accepted the billing agreement, and
+  for invoices issued before a reconnection under the same VAT number.
 - A rejected document keeps its number and its place in the chain. A rejected
   invoice reopens as a draft. A rejected credit note leaves its invoice issued,
   with the reason shown on it (a refused correction puts the original invoice

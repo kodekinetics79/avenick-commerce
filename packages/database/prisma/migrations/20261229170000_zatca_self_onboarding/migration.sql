@@ -35,6 +35,21 @@ ADD COLUMN     "supplierKey" TEXT,
 ADD COLUMN     "supplyDate" TIMESTAMP(3);
 
 -- CreateTable
+CREATE TABLE "ZatcaOwedDraft" (
+    "orderId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "lastTriedAt" TIMESTAMP(3),
+
+    CONSTRAINT "ZatcaOwedDraft_pkey" PRIMARY KEY ("orderId")
+);
+
+-- CreateIndex
+CREATE INDEX "ZatcaOwedDraft_lastTriedAt_createdAt_idx" ON "ZatcaOwedDraft"("lastTriedAt", "createdAt");
+
+-- AddForeignKey
+ALTER TABLE "ZatcaOwedDraft" ADD CONSTRAINT "ZatcaOwedDraft_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- CreateTable
 CREATE TABLE "ZatcaTaxProfile" (
     "id" TEXT NOT NULL,
     "supplierKey" TEXT NOT NULL,

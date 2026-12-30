@@ -385,6 +385,7 @@
     "stepSimplifiedCredit": "Simplified credit note check",
     "stepSimplifiedDebit": "Simplified debit note check",
     "certificateMismatch": "The certificate issued cannot be used with this unit's key",
+    "clearedCopy": "The authority returned a cleared copy that is not this invoice. Check it, then send the document again.",
     "noReason": "no reason given",
     "unknownError": "Unknown error",
     "credentialsRefused": "The tax authority refused this unit's credentials (HTTP {status})",

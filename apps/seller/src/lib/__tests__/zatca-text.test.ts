@@ -219,6 +219,7 @@ const NOT_SHOWN = new Set([
   "The credit note needs a source id of letters, digits, dots and dashes",
   'A source id may not start with "correction-" or "order-"',
   // Names of the retry sweeps in the server log.
+  "orders without drafts",
   "missed invoices",
   "missed credit notes",
   "waiting certificates",

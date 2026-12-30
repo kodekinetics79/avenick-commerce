@@ -195,6 +195,13 @@ describe("the one-time code", () => {
     noServiceCalls();
   });
 
+  it("limits resuming with the same budget", async () => {
+    mocks.rateLimit.mockResolvedValue({ ok: false });
+    expect(await resumeUnitAction({}, form(connect))).toEqual({ error: "errors.rateLimited" });
+    expect(mocks.rateLimit).toHaveBeenCalledWith({ name: "zatca-onboarding" }, "cseller0001");
+    noServiceCalls();
+  });
+
   it("reports why the run stopped", async () => {
     mocks.start.mockResolvedValue({ status: "COMPLIANCE_ISSUED", unit: { lastError: "Something new from the authority" }, renewal: null });
     const result = await connectUnitAction({}, form(connect));
