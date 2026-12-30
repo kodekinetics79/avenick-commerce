@@ -2153,7 +2153,7 @@
     "notifications": {
       "loading": "Loading notifications…",
       "trigger": "Notifications",
-      "triggerUnread": "Notifications ({count} unread)",
+      "triggerUnread": "Notifications, {count} unread",
       "title": "Notifications",
       "markAllRead": "Mark all read",
       "markFailedTitle": "Couldn't mark these as read",
