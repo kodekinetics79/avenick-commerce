@@ -59,6 +59,18 @@ describe("ProductCard on a quote-only catalogue", () => {
     expect(push).toHaveBeenCalledWith("/quotes/new?product=p1");
   });
 
+  /**
+   * WCAG 2.5.3. The product link wrapped the whole tile and was then renamed
+   * "View <product>", so the words on screen were not in its name (axe
+   * label-content-name-mismatch). It lies over the tile and holds no text.
+   */
+  it("names the product link without contradicting the text on the tile", () => {
+    render(<ProductCard {...quoteOnly} />);
+    const link = screen.getByRole("link", { name: /viewProduct/ });
+    expect(link.textContent).toBe("");
+    expect(link.getAttribute("href")).toBe("/products/receptacle-16a");
+  });
+
   it("keeps asking about availability for a priced product whose stock is unknown, and never carts it", () => {
     render(<ProductCard {...quoteOnly} price={120} currency="AED" vatRate={5} />);
     expect(screen.getByRole("button", { name: /requestAvailability/ })).toBeTruthy();

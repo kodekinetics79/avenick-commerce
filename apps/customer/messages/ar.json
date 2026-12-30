@@ -817,7 +817,7 @@
       "title": "التقييمات",
       "outOf": "{value} من 5",
       "ofFive": "من 5",
-      "averageAria": "التقييم {value} من 5. اقرأ {count, plural, one {مراجعة واحدة} two {مراجعتين} few {# مراجعات} many {# مراجعة} other {# مراجعة}}.",
+      "averageLabel": "متوسط التقييم",
       "count": "{count, plural, one {مراجعة واحدة} two {مراجعتان} few {# مراجعات} many {# مراجعة} other {# مراجعة}}",
       "countRecent": "{count, plural, one {مراجعة حديثة واحدة} two {مراجعتان حديثتان} few {# مراجعات حديثة} many {# مراجعة حديثة} other {# مراجعة حديثة}}",
       "averagedOver": "متوسط {count, plural, one {مراجعة واحدة} two {مراجعتين} few {# مراجعات} many {# مراجعة} other {# مراجعة}}",

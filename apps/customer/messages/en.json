@@ -817,7 +817,7 @@
       "title": "Reviews",
       "outOf": "{value} out of 5",
       "ofFive": "out of 5",
-      "averageAria": "Rated {value} out of 5. Read {count, plural, one {# review} other {# reviews}}.",
+      "averageLabel": "Average rating",
       "count": "{count, plural, one {# review} other {# reviews}}",
       "countRecent": "{count, plural, one {# recent review} other {# recent reviews}}",
       "averagedOver": "Averaged over {count, plural, one {# review} other {# reviews}}",
