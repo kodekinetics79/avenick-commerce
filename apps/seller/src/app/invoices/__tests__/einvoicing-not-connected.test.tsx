@@ -67,7 +67,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it.each(["en", "ar"] as const)("says in %s that e-invoicing is not connected and the records are drafts", async (locale) => {
+// Wording from before e-invoicing existed: it claims the platform cannot do it at all.
+const STALE = /Invoice drafts|Invoice draft report|E-invoicing is not connected|مسودات الفواتير|الفوترة الإلكترونية غير مربوطة/;
+
+it.each(["en", "ar"] as const)("says in %s that this supplier has no production unit and the records are drafts", async (locale) => {
   mocks.locale = locale;
   const copy = messages[locale].sellerRelations.invoices;
   const html = await render(await InvoicesPage());
@@ -77,11 +80,16 @@ it.each(["en", "ar"] as const)("says in %s that e-invoicing is not connected and
   expect(html).toContain(copy.status.DRAFT);
   // No accepted record exists, so no "accepted tax invoices" figure is offered.
   expect(html).not.toContain(copy.accepted);
+  expect(html).not.toMatch(STALE);
 });
 
-it("repeats it where the reports page lists the records", async () => {
+it.each(["en", "ar"] as const)("lists the records in %s on the reports page without calling them tax invoices", async (locale) => {
+  mocks.locale = locale;
+  const copy = messages[locale].sellerOps.reports.reports;
   const html = await render(await ReportsPage());
-  expect(html).toContain("E-invoicing is not connected");
+  expect(html).toContain(copy.invoices);
+  expect(html).toContain(copy.invoicesBody);
+  expect(html).not.toMatch(STALE);
   expect(html).not.toMatch(/Tax invoice report|submission states/);
 });
 

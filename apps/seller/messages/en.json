@@ -1015,7 +1015,7 @@
     "reports": {
       "eyebrow": "Reporting",
       "title": "Reports",
-      "description": "Seller-scoped sales, inventory, returns, invoice draft and payout records.",
+      "description": "Seller-scoped sales, inventory, returns, invoice and payout records.",
       "dateline": "Computed from this seller organization only · downloads are the rows available to this account",
       "kpi": {
         "sales": "Seller-line sales",
@@ -1034,8 +1034,8 @@
         "inventoryBody": "On-hand, reserved and available stock by warehouse.",
         "returns": "Returns report",
         "returnsBody": "Returns with refund values and current lifecycle state.",
-        "invoices": "Invoice draft report",
-        "invoicesBody": "Draft invoice records. E-invoicing is not connected; these are not tax invoices.",
+        "invoices": "Invoice report",
+        "invoicesBody": "Invoice records for your order lines. A draft is not a tax invoice; each record shows where it stands with the tax authority.",
         "payouts": "Payout report",
         "payoutsBody": "Settlement periods, gross, commission and net payout."
       },
@@ -1842,12 +1842,12 @@
       "contact": "Contact admin"
     },
     "invoices": {
-      "metaTitle": "Invoice drafts",
+      "metaTitle": "Invoices",
       "eyebrow": "Finance",
-      "title": "Invoice drafts",
-      "description": "Draft records of your order lines on paid orders.",
-      "notConnected": "E-invoicing is not connected. These records are drafts, not tax invoices.",
-      "issueYourself": "If you are VAT-registered, issue the tax invoice to your buyer from your own invoicing system.",
+      "title": "Invoices",
+      "description": "Invoice records of your order lines on paid orders: drafts, and the invoices issued from them.",
+      "notConnected": "No new tax invoice is being issued in your name: you have no active production signing unit. Draft records are not tax invoices.",
+      "issueYourself": "If you are VAT-registered, connect a unit under E-invoicing setup. Until then, issue the tax invoice to your buyer from your own invoicing system, and do not issue it a second time here.",
       "einvoicing": "E-invoicing",
       "status": {
         "DRAFT": "Draft",
@@ -1861,7 +1861,7 @@
       "dateline": "Your legal-supplier slice only · totals are never converted · the hundred newest records",
       "accepted": "Accepted tax invoices",
       "acceptedNote": "{rows} invoices reported or cleared by ZATCA.",
-      "unpaid": "Draft records",
+      "unpaid": "Not yet accepted",
       "unpaidNote": "{count, plural, one {{n} record} other {{n} records}} not accepted by ZATCA.",
       "tableDateline": "Newest first · VAT and total are your lines only",
       "footer": "{count, plural, one {{n} record} other {{n} records}} · amounts are your lines on each order, in the order currency",
@@ -1877,8 +1877,8 @@
       "noFile": "No file",
       "fileFor": " for invoice {invoice}",
       "emptyEyebrow": "Nothing recorded",
-      "emptyHeadline": "No draft invoice has been recorded against your orders.",
-      "emptyBody": "The platform writes a draft record when an order with your lines is paid. A draft is not a tax invoice.",
+      "emptyHeadline": "No invoice has been recorded against your orders.",
+      "emptyBody": "The platform writes a draft record when an order with your lines is paid. A draft is not a tax invoice until it is issued.",
       "openOrders": "Open your orders",
       "currencyNote": "Each record carries the order currency. Where there is more than one, the figures above are listed per currency and never added together."
     },

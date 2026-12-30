@@ -1176,6 +1176,6 @@
     "print": "Print or save as PDF",
     "backToOrder": "Back to the order",
     "referencesTitle": "Invoice references",
-    "notConnected": "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket."
+    "notConnected": "These references have no tax invoice to view here, so they are not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket."
   }
 }

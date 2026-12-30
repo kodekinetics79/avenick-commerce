@@ -83,11 +83,12 @@ it("links each invoice and credit note on the order, and marks test documents", 
   expect(await render("ar")).toContain(ar.einvoicing.test);
 });
 
-it("keeps saying e-invoicing is not connected until a real document is listed", async () => {
+it("keeps saying a recorded number is not a tax invoice until a real document is listed", async () => {
   mocks.order.mockResolvedValue({ ...order, taxInvoices: [{ id: "invoice-1", invoiceNo: "SBX-INV-000001" }, { id: "old", invoiceNo: "OLD-7" }] });
   mocks.documents.mockResolvedValue([document]);
   const testing = await render("en");
   expect(testing).toContain(en.einvoicing.notConnected);
+  expect(testing).not.toContain("E-invoicing is not connected");
   expect(testing).toContain("OLD-7");
   // A listed document is not repeated as an unconnected reference.
   expect(testing.split("SBX-INV-000001</").length - 1).toBe(1);

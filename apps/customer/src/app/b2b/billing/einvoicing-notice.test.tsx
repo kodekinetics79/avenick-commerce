@@ -20,16 +20,21 @@ const escape = (text: string) => renderToStaticMarkup(<>{text}</>);
 // A buyer on a multi-supplier order has no way to reach a supplier directly.
 const TICKET = { en: "or open a support ticket", ar: "أو افتح تذكرة دعم" } as const;
 
-it.each(["en", "ar"] as const)("tells a company buyer in %s that e-invoicing is not connected", async (locale) => {
+// Wording from before e-invoicing existed: it claims the platform cannot do it at all.
+const STALE = /E-invoicing is not connected|الفوترة الإلكترونية غير مربوطة/;
+
+it.each(["en", "ar"] as const)("tells a company buyer in %s that no tax invoice is listed yet", async (locale) => {
   mocks.locale = locale;
   const html = renderToStaticMarkup(await BillingPage());
   expect(html).toContain(escape(b2bT(locale)("billing.einvoicing.notConnected")));
   expect(html).not.toMatch(/Request one from your account contact|اطلبها من جهة التواصل/);
   expect(b2bT(locale)("billing.einvoicing.notConnected")).toContain(TICKET[locale]);
   expect(b2bT(locale)("billing.invoices.basis")).not.toMatch(/invoice issued against|كل فاتورة صدرت/);
+  expect(html).not.toMatch(STALE);
+  expect(b2bT(locale)("billing.invoices.empty.body")).not.toMatch(STALE);
 });
 
-it.each([["en", "E-invoicing is not connected"], ["ar", "الفوترة الإلكترونية غير مربوطة"]] as const)(
+it.each([["en", "are not tax invoices"], ["ar", "ليست فواتير ضريبية"]] as const)(
   "does not present an order's invoice reference in %s as a tax invoice",
   (locale, notice) => {
     const html = renderToStaticMarkup(<TaxInvoiceReferences locale={locale} numbers={["INV-1"]} />);
@@ -37,6 +42,7 @@ it.each([["en", "E-invoicing is not connected"], ["ar", "الفوترة الإل
     expect(html).toContain(notice);
     expect(html).toContain(TICKET[locale]);
     expect(html).not.toContain("Tax invoice references");
+    expect(html).not.toMatch(STALE);
   },
 );
 

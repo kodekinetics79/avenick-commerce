@@ -600,7 +600,7 @@
         "emptyBody": "A month appears here once an order billed with VAT in that month reaches paid."
       },
       "invoices": {
-        "title": "Invoice drafts",
+        "title": "Invoice records",
         "notConnected": "A draft is not a tax invoice. An issued invoice is signed and sent to ZATCA; the e-invoicing queue shows where it stands.",
         "draft": "Draft",
         "platformInvoice": "Legacy platform record",
@@ -614,7 +614,7 @@
           "REJECTED": "Rejected",
           "FAILED": "Failed"
         },
-        "dateline": "Draft records written when an order is paid · amounts in the currency of the order",
+        "dateline": "Records written when an order is paid · amounts in the currency of the order",
         "columns": {
           "invoiceNo": "Invoice #",
           "order": "Order",
@@ -626,8 +626,8 @@
           "vat": "VAT",
           "issued": "Issued"
         },
-        "emptyEyebrow": "Capability gap",
-        "emptyHeadline": "No draft invoice has been recorded.",
+        "emptyEyebrow": "Nothing recorded",
+        "emptyHeadline": "No invoice has been recorded.",
         "emptyBody": "The platform writes a draft record when an order is paid. A draft becomes a tax invoice only when it is issued.",
         "footer": "<n>{total}</n> {count, plural, one {invoice record} other {invoice records}} on file",
         "deliveryInvoice": "Platform invoice"

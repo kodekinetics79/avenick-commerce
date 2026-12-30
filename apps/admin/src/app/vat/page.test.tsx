@@ -51,6 +51,16 @@ it.each(["en", "ar"] as const)("says in %s that a draft is not a tax invoice", a
   expect(html).toContain(copy.status.DRAFT);
   expect(html).not.toContain(">draft<");
   expect(html).not.toMatch(/Tax invoices issued|الفواتير الضريبية الصادرة/);
+  // The register holds issued invoices too, not only drafts.
+  expect(html).not.toMatch(/Invoice drafts|مسودات الفواتير/);
+});
+
+it.each(["en", "ar"] as const)("does not call an empty register a missing capability in %s", async (locale) => {
+  mocks.locale = locale;
+  mocks.invoices.mockResolvedValue({ invoices: [], total: 0 });
+  const html = await render();
+  expect(html).toContain(messages[locale].adminCommerce.vat.invoices.emptyHeadline);
+  expect(html).not.toMatch(/Capability gap|قصور في القدرات|No draft invoice|أي مسودة/);
 });
 
 it.each(["en", "ar"] as const)("names the platform as supplier in %s, and calls only a keyless record legacy", async (locale) => {
@@ -75,7 +85,7 @@ it("does not claim the platform creates no invoice records", async () => {
   mocks.invoices.mockResolvedValue({ invoices: [], total: 0 });
   const html = await render();
   expect(html).not.toMatch(/creates no invoice today|No tax invoice has ever been issued|Tax invoices issued under/);
-  expect(html).toContain("No draft invoice has been recorded.");
+  expect(html).toContain("No invoice has been recorded.");
 });
 
 it("dates an issued record in Arabic for an Arabic admin", async () => {
