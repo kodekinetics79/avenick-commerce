@@ -2153,7 +2153,7 @@
     "notifications": {
       "loading": "جارٍ تحميل الإشعارات…",
       "trigger": "الإشعارات",
-      "triggerUnread": "الإشعارات ({count} غير مقروءة)",
+      "triggerUnread": "الإشعارات، {count} غير مقروءة",
       "title": "الإشعارات",
       "markAllRead": "تحديد الكل كمقروء",
       "markFailedTitle": "تعذّر تحديد هذه الإشعارات كمقروءة",

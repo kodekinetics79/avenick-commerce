@@ -120,6 +120,9 @@ run("seller report and dashboard figures", () => {
         sellerId: f.seller.id, currency: "AED" as const, amount: 1,
         status: i === 0 ? ("FAILED" as const) : ("PENDING" as const),
         periodFrom: new Date(), periodTo: new Date(),
+        // Dated old on purpose: other suites share this database, and the admin settlement board
+        // lists only the newest 500 payouts, so these would push theirs off it.
+        createdAt: new Date(0),
       })),
     });
 
