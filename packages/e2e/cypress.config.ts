@@ -24,10 +24,6 @@ export default defineConfig({
     pageLoadTimeout: 20_000,
     retries: { runMode: 1, openMode: 0 },
 
-    // Cypress 15 warns that leaving this on lets any browser code read
-    // Cypress.env(). These suites need no secrets, so keep it closed.
-    allowCypressEnv: false,
-
     setupNodeEvents(_on, config) {
       return config;
     },

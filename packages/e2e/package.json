@@ -19,7 +19,7 @@
   "devDependencies": {
     "@playwright/test": "^1.62.1",
     "@types/node": "^22.19.19",
-    "cypress": "^15.20.1",
+    "cypress": "^16.7.0",
     "puppeteer": "^25.7.0"
   }
 }
