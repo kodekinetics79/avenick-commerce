@@ -1594,6 +1594,7 @@ model ZatcaUnit {
   token                String?          @db.Text
   secret               String?          @db.Text
   certificateExpiresAt DateTime?
+  /// Never decreases (trigger `zatca_unit_counter`).
   lastIcv              Int              @default(0)
   lastHash             String?
   lastError            String?
@@ -1611,7 +1612,8 @@ model ZatcaUnit {
 /// A signed invoice or note. Append only: the trigger `zatca_document_immutable`
 /// refuses every delete, and every update outside the submission columns
 /// (status, attempts, nextAttemptAt, leaseUntil, httpStatus, response,
-/// clearedXml once, updatedAt).
+/// clearedXml once, updatedAt). A status of REPORTED, CLEARED or REJECTED is
+/// final.
 model ZatcaDocument {
   id                 String              @id @default(cuid())
   unitId             String

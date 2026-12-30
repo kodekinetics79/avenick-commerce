@@ -193,6 +193,7 @@ ALTER TABLE "ZatcaDocument" ADD CONSTRAINT "ZatcaDocument_originalDocumentId_fke
 -- A signed document is a legal record: it is never deleted, and only what
 -- records its submission may move. Comparing the whole row minus those columns
 -- means a column added later is protected without editing this function.
+-- A reported, cleared or rejected document has its answer, so its status stays.
 CREATE OR REPLACE FUNCTION "zatca_document_immutable"()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -208,6 +209,9 @@ BEGIN
   IF (to_jsonb(NEW) - submission_columns) IS DISTINCT FROM (to_jsonb(OLD) - submission_columns) THEN
     RAISE EXCEPTION 'zatca_document_immutable: the signed content of document % cannot change', OLD."id";
   END IF;
+  IF OLD."status" IN ('REPORTED', 'CLEARED', 'REJECTED') AND NEW."status" IS DISTINCT FROM OLD."status" THEN
+    RAISE EXCEPTION 'zatca_document_immutable: the status of document % is already %', OLD."id", OLD."status";
+  END IF;
   IF OLD."clearedXml" IS NOT NULL AND NEW."clearedXml" IS DISTINCT FROM OLD."clearedXml" THEN
     RAISE EXCEPTION 'zatca_document_immutable: the cleared XML of document % is already stored', OLD."id";
   END IF;
@@ -218,3 +222,36 @@ $$;
 CREATE TRIGGER "zatca_document_immutable"
   BEFORE UPDATE OR DELETE ON "ZatcaDocument"
   FOR EACH ROW EXECUTE FUNCTION "zatca_document_immutable"();
+
+-- TRUNCATE skips row triggers, so the table needs its own statement-level guard.
+CREATE OR REPLACE FUNCTION "zatca_document_no_truncate"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'zatca_document_immutable: the signed documents cannot be truncated';
+END;
+$$;
+
+CREATE TRIGGER "zatca_document_no_truncate"
+  BEFORE TRUNCATE ON "ZatcaDocument"
+  FOR EACH STATEMENT EXECUTE FUNCTION "zatca_document_no_truncate"();
+
+-- A unit's counter only moves forward: a reset would reissue counter values and
+-- fork the hash chain.
+CREATE OR REPLACE FUNCTION "zatca_unit_counter"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW."lastIcv" < OLD."lastIcv" THEN
+    RAISE EXCEPTION 'zatca_unit_counter: the counter of unit % cannot go back from % to %',
+      OLD."id", OLD."lastIcv", NEW."lastIcv";
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "zatca_unit_counter"
+  BEFORE UPDATE ON "ZatcaUnit"
+  FOR EACH ROW EXECUTE FUNCTION "zatca_unit_counter"();

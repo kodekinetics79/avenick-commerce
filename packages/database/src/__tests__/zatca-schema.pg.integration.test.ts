@@ -138,6 +138,16 @@ run("ZATCA schema", () => {
     });
   });
 
+  // Row triggers do not fire on TRUNCATE. The catalogue is read so that the
+  // statement itself is never run.
+  it("guards the whole table against TRUNCATE", async () => {
+    const rows = await db.$queryRaw<{ tgtype: number }[]>`
+      SELECT tgtype FROM pg_trigger
+      WHERE tgrelid = '"ZatcaDocument"'::regclass AND tgname = 'zatca_document_no_truncate' AND tgenabled <> 'D'`;
+    // 34 = BEFORE (2) + TRUNCATE (32), without the per-row bit (1).
+    expect(rows).toEqual([{ tgtype: 34 }]);
+  });
+
   it("never deletes a document", async () => {
     await inRollback(async (tx) => {
       const { document } = await fixture(tx);
@@ -146,6 +156,11 @@ run("ZATCA schema", () => {
   });
 
   it.each<[string, Prisma.ZatcaDocumentUncheckedUpdateInput]>([
+    ["id", { id: "another-document" }],
+    ["unitId", { unitId: "another-unit" }],
+    ["taxInvoiceId", { taxInvoiceId: "another-invoice" }],
+    ["supplierKey", { supplierKey: "another-supplier" }],
+    ["originalDocumentId", { originalDocumentId: "another-document" }],
     ["hash", { hash: "another-hash" }],
     ["previousHash", { previousHash: "another-hash" }],
     ["signedXml", { signedXml: "<Invoice changed='1'/>" }],
@@ -206,6 +221,32 @@ run("ZATCA schema", () => {
       await expect(
         tx.zatcaDocument.update({ where: { id: document.id }, data: { clearedXml } }),
       ).rejects.toThrow(IMMUTABLE);
+    });
+  });
+
+  it.each(["REPORTED", "CLEARED", "REJECTED"] as const)("never changes the status once it is %s", async (status) => {
+    await inRollback(async (tx) => {
+      const { document } = await fixture(tx);
+      await tx.zatcaDocument.update({ where: { id: document.id }, data: { status } });
+      // The rest of the submission record still moves.
+      await tx.zatcaDocument.update({
+        where: { id: document.id },
+        data: { status, attempts: 2, leaseUntil: null, httpStatus: 200, response: { received: true } },
+      });
+      await expect(
+        tx.zatcaDocument.update({ where: { id: document.id }, data: { status: "PENDING" } }),
+      ).rejects.toThrow(IMMUTABLE);
+    });
+  });
+
+  it("lets a unit's counter go forward and never back", async () => {
+    await inRollback(async (tx) => {
+      const { unit } = await fixture(tx);
+      await tx.zatcaUnit.update({ where: { id: unit.id }, data: { lastIcv: 5, lastHash: "hash-5" } });
+      await tx.zatcaUnit.update({ where: { id: unit.id }, data: { lastIcv: 5, lastError: "retry" } });
+      await expect(tx.zatcaUnit.update({ where: { id: unit.id }, data: { lastIcv: 4 } })).rejects.toThrow(
+        /zatca_unit_counter/,
+      );
     });
   });
 

@@ -30,12 +30,11 @@ type ShippingAddressInput = z.infer<typeof ShippingAddressInputSchema>;
  * `composeOrderTotals` computes, and it is read from the columns rather than
  * reconstructed.
  *
- * `Order` now HAS `goodsVatAmount` and `shippingVatAmount`
+ * `Order` has `goodsVatAmount` and `shippingVatAmount`
  * (`20260905150000_order_vat_component_split`), both nullable and neither
- * backfilled. Nothing writes them yet: `services/orders.ts` still does
- * `const { vatAmount, total } = totals;` and drops the two components on the
- * floor. So they read NULL for every order in the database today, and NULL is
- * the honest answer — "this order predates the split being recorded".
+ * backfilled. `createOrder` in `services/orders.ts` saves both, so they read
+ * NULL only for an order placed before it did, and NULL is the honest answer
+ * there — "this order predates the split being recorded".
  *
  * Deriving them would be worse than the gap. `goodsVatAmount = vatAmount` (or
  * `shippingVatAmount = 0`) is indistinguishable from a measured figure to
