@@ -17,11 +17,6 @@ import { requireSellerActionPermission as requireSellerPermission } from "@/lib/
 export type ReplyActionState = {
   error?: string;
   ok?: boolean;
-  /**
-   * False when the reply was stored but the buyer has no page that shows it
-   * (thread without an RFQ). The form says so instead of implying delivery.
-   */
-  buyerVisible?: boolean;
 };
 
 /**
@@ -78,9 +73,8 @@ export async function replyToThreadAction(input: unknown): Promise<ReplyActionSt
     return { error: t("replyErrors.rateLimited", { count: minutes, n: String(minutes) }) };
   }
 
-  let result;
   try {
-    result = await replyToThread({ threadId, sellerId: seller.id, actorId: userId, body });
+    await replyToThread({ threadId, sellerId: seller.id, actorId: userId, body });
   } catch (error) {
     // Only refusals written for the member are shown verbatim: "closed",
     // "not found" and the actor fence each say something different about why
@@ -96,5 +90,5 @@ export async function replyToThreadAction(input: unknown): Promise<ReplyActionSt
 
   revalidatePath("/messages");
   revalidatePath(`/messages/${encodeURIComponent(threadId)}`);
-  return { ok: true, buyerVisible: result.buyerVisible };
+  return { ok: true };
 }

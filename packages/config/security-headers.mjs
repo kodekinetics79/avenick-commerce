@@ -25,10 +25,11 @@ const BASE_IMG_SRC = ["https://*.avenick.com", "https://placehold.co"];
  * @param {object}   [options]
  * @param {string[]} [options.imgSrc]     Extra image origins for this portal.
  * @param {string[]} [options.connectSrc] Extra XHR/fetch origins (e.g. a split backend).
+ * @param {string[]} [options.mediaSrc]   Video and audio origins beyond self.
  * @param {boolean}  [options.isDev]      Relax only what local development requires.
  * @returns {{ key: string, value: string }[]}
  */
-export function securityHeaders({ imgSrc = [], connectSrc = [], isDev = false } = {}) {
+export function securityHeaders({ imgSrc = [], connectSrc = [], mediaSrc = [], isDev = false } = {}) {
   const scriptSrc = ["'self'", "'unsafe-inline'"];
   if (isDev) {
     // React Refresh and the dev overlay evaluate generated code.
@@ -79,6 +80,8 @@ export function securityHeaders({ imgSrc = [], connectSrc = [], isDev = false } 
     // cannot POST credentials to another origin.
     "form-action 'self'",
     "manifest-src 'self'",
+    // Without this directive, media falls back to default-src.
+    ...(mediaSrc.length ? [`media-src 'self' ${mediaSrc.join(" ")}`] : []),
   ];
 
   if (!isDev) {

@@ -30,6 +30,7 @@ run("admin replies to Seller support conversations", () => {
     const ids = [ownerId, adminId, otherAdminId].filter(Boolean);
     await db.supportTicket.deleteMany({ where: { userId: ownerId } });
     await db.auditLog.deleteMany({ where: { actorId: { in: ids } } });
+    await db.notification.deleteMany({ where: { userId: { in: ids } } });
     await db.sellerProfile.deleteMany({ where: { userId: ownerId } });
     await db.user.deleteMany({ where: { id: { in: ids } } });
   });
@@ -125,6 +126,20 @@ run("admin replies to Seller support conversations", () => {
     expect((await db.supportTicket.findUniqueOrThrow({ where: { id: target.id } })).status).toBe("CLOSED");
     expect(await db.supportMessage.count({ where: { ticketId: target.id } })).toBe(2);
     expect(await db.auditLog.count({ where: { entityId: target.id } })).toBe(3);
+  });
+  it("tells the ticket owner about the reply, keeping a store ticket in the seller workspace", async () => {
+    const store = await ticket();
+    const personal = await db.supportTicket.create({
+      data: { ticketNumber: `${stamp}-P`, userId: ownerId, subject: "Personal question", description: "Help" },
+    });
+    for (const target of [store, personal]) {
+      await expect(replyToSupportTicket(target.id, form())).rejects.toThrow("?reply=recorded");
+    }
+    const notices = await db.notification.findMany({ where: { userId: ownerId } });
+    const dataFor = (ticketId: string) => notices.filter((n) => (n.data as { ticketId: string }).ticketId === ticketId).map((n) => n.data);
+    expect(dataFor(store.id)).toEqual([{ ticketId: store.id, sellerId }]);
+    expect(dataFor(personal.id)).toEqual([{ ticketId: personal.id }]);
+    expect(JSON.stringify(notices)).not.toContain("Platform answer");
   });
   it("refuses stale admin authority and already closed tickets without writes", async () => {
     const target = await ticket();

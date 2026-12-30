@@ -168,6 +168,8 @@ export interface PersistedOrder {
   shippingVatAmount: number | null;
   shippingAddress: PersistedAddress | null;
   items: PersistedOrderLine[];
+  /** ISO time an unpaid bank-transfer order lapses; null when nothing can lapse. */
+  paymentDueBy: string | null;
 }
 
 const num = (value: unknown): number | null => {
@@ -238,6 +240,7 @@ export function parsePersistedOrder(json: unknown): PersistedOrder | null {
       ? { label: str(address.label), line1: str(address.line1), city: str(address.city), country: str(address.country) }
       : null,
     items,
+    paymentDueBy: typeof o.paymentDueBy === "string" && !Number.isNaN(Date.parse(o.paymentDueBy)) ? o.paymentDueBy : null,
   };
 }
 

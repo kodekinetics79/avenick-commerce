@@ -626,13 +626,16 @@ const en = {
   "billing.noPo": "No PO",
   "billing.noFile": "No file",
   "billing.downloadPdf": "Download invoice {number} as PDF",
+  "billing.downloadXml": "Download XML for invoice {number}",
+  "billing.creditNote": "Credit note {number} · −{amount}",
+  "billing.status.credited": "Credited",
   "billing.status.paid": "Paid",
   "billing.status.due": "Due",
   "billing.status.overdue": "Overdue",
   "billing.invoices.empty.eyebrow": "Nothing recorded",
   "billing.invoices.empty.headline": "No tax invoice has been issued to this company.",
   "billing.invoices.empty.body":
-    "Tax invoices are not generated automatically. Request one from your account contact and it is listed here once it is issued.",
+    "A tax invoice is issued once an order is paid and each supplier's tax details are complete. It is listed here when issued.",
   "billing.invoices.empty.action": "See purchase orders",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -1782,13 +1785,16 @@ const ar: Record<B2BKey, string> = {
   "billing.noPo": "بلا أمر شراء",
   "billing.noFile": "لا يوجد ملف",
   "billing.downloadPdf": "تنزيل الفاتورة {number} بصيغة PDF",
+  "billing.downloadXml": "تنزيل ملف XML للفاتورة {number}",
+  "billing.creditNote": "إشعار دائن {number} · −{amount}",
+  "billing.status.credited": "ملغاة بإشعار دائن",
   "billing.status.paid": "مدفوعة",
   "billing.status.due": "مستحقة",
   "billing.status.overdue": "متأخرة",
   "billing.invoices.empty.eyebrow": "لا يوجد مسجَّل",
   "billing.invoices.empty.headline": "لم تصدر أي فاتورة ضريبية لهذه الشركة.",
   "billing.invoices.empty.body":
-    "الفواتير الضريبية لا تصدر تلقائيًا. اطلبها من جهة التواصل الخاصة بحسابك وتُدرَج هنا بعد إصدارها.",
+    "تصدر الفاتورة الضريبية بعد سداد الطلب واكتمال البيانات الضريبية لكل مورّد، وتُدرَج هنا عند إصدارها.",
   "billing.invoices.empty.action": "عرض أوامر الشراء",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */

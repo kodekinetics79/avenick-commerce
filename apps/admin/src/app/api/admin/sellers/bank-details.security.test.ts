@@ -14,6 +14,7 @@ vi.mock("@avenick/database", () => ({
     productReview: { aggregate: async () => ({ _avg: { rating: null }, _count: { _all: 0 } }) },
   },
   computeSellerPerformanceScore: async () => null,
+  PUBLIC_PRODUCT_REVIEW_WHERE: {},
 }));
 
 import { GET as list } from "./route";

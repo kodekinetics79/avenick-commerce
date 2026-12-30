@@ -17,6 +17,7 @@ import {
   StatusPill,
 } from "@avenick/ui";
 import { CheckCircle, Clock, Download, FileText } from "lucide-react";
+import { ZatcaDeviceForm } from "./zatca-device-form";
 
 export async function generateMetadata() {
   const t = await getTranslations("sellerRelations.invoices");
@@ -58,35 +59,56 @@ export default async function InvoicesPage() {
           company: { select: { nameEn: true } },
         },
       },
+      creditNotes: { orderBy: { issuedAt: "asc" } },
     },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
 
   // Only what the ledger records: the invoice's own currency, this seller's
-  // share of the lines, and whether the order is paid. There is no due date on
-  // a TaxInvoice, so the "30 days from issue" due date and the "overdue" status
-  // this page used to derive from it are gone — they were invented terms.
-  const rows = invoices.map((inv) => ({
-    id: inv.id,
-    invoiceNo: inv.invoiceNo ?? t("notIssued"),
-    orderNumber: inv.order.orderNumber,
-    buyer:
-      inv.order.company?.nameEn ?? `${inv.order.user.firstName} ${inv.order.user.lastName}`.trim(),
-    currency: inv.currency as string,
-    total: Number(inv.totalAmount),
-    vat: Number(inv.vatAmount),
-    issuedAt: inv.issuedAt,
-    downloadable: Boolean(inv.signedXml && ["REPORTED", "CLEARED"].includes(inv.submissionStatus)),
-    status: inv.submissionStatus,
-  }));
+  // share of the lines, its credit notes and whether it has been issued.
+  const rows = invoices.map((inv) => {
+    const accepted = ["REPORTED", "CLEARED"].includes(inv.submissionStatus);
+    const issued = Boolean(inv.issuedAt) || accepted;
+    const creditNotes = (inv.creditNotes ?? []).map((note) => ({
+      id: note.id,
+      number: note.creditNoteNo,
+      total: Number(note.totalAmount),
+    }));
+    return {
+      id: inv.id,
+      invoiceNo: inv.invoiceNo ?? t("notIssued"),
+      orderNumber: inv.order.orderNumber,
+      buyer:
+        inv.order.company?.nameEn ?? `${inv.order.user.firstName} ${inv.order.user.lastName}`.trim(),
+      currency: inv.currency as string,
+      total: Number(inv.totalAmount),
+      vat: Number(inv.vatAmount),
+      credited: creditNotes.reduce((sum, note) => sum + note.total, 0),
+      creditNotes,
+      issuedAt: inv.issuedAt,
+      issued,
+      downloadable: issued && Boolean(inv.signedXml ?? inv.unsignedXml),
+      draftReasons:
+        (inv.sellerSnapshot as { draftReasons?: string[] } | null | undefined)?.draftReasons ?? [],
+      status: inv.submissionStatus,
+    };
+  });
 
-  const paidRows = rows.filter((row) => ["REPORTED", "CLEARED"].includes(row.status));
-  const unpaidRows = rows.filter((row) => !["REPORTED", "CLEARED"].includes(row.status));
-  const totalPaid = perCurrency(paidRows.map((r) => ({ currency: r.currency, amount: r.total })));
-  const totalUnpaid = perCurrency(
-    unpaidRows.map((r) => ({ currency: r.currency, amount: r.total })),
+  const issuedRows = rows.filter((row) => row.issued);
+  const draftRows = rows.filter((row) => !row.issued);
+  const totalIssued = perCurrency(
+    issuedRows.map((r) => ({ currency: r.currency, amount: r.total - r.credited })),
   );
+  const totalDraft = perCurrency(draftRows.map((r) => ({ currency: r.currency, amount: r.total })));
+
+  // The device settings only matter to a Saudi seller who may change settings.
+  const permissions = membership.permissions;
+  const canConfigureDevice =
+    seller.country === "SA" && (permissions.includes("*") || permissions.includes("settings.manage"));
+  const device = canConfigureDevice
+    ? await db.sellerZatcaConfiguration.findUnique({ where: { sellerId: seller.id } })
+    : null;
 
   return (
     <SellerLayout
@@ -112,20 +134,20 @@ export default async function InvoicesPage() {
             state is carried by the chip, which resolves in both themes. */}
         <CellGrid cols={{ base: 1, sm: 2 }}>
           <Stat
-            label={t("accepted")}
-            value={totalPaid}
+            label={t("issuedTotal")}
+            value={totalIssued}
             rank="section"
             icon={CheckCircle}
-            chip={paidRows.length > 0 ? "success" : "neutral"}
-            note={t("acceptedNote", { rows: String(paidRows.length) })}
+            chip={issuedRows.length > 0 ? "success" : "neutral"}
+            note={t("issuedNote", { rows: String(issuedRows.length) })}
           />
           <Stat
-            label={t("unpaid")}
-            value={totalUnpaid}
+            label={t("draftTotal")}
+            value={totalDraft}
             rank="section"
             icon={Clock}
-            chip={unpaidRows.length > 0 ? "warning" : "neutral"}
-            note={t("unpaidNote", { rows: String(unpaidRows.length) })}
+            chip={draftRows.length > 0 ? "warning" : "neutral"}
+            note={t("draftNote", { rows: String(draftRows.length) })}
           />
         </CellGrid>
 
@@ -140,7 +162,17 @@ export default async function InvoicesPage() {
               key: "invoiceNo",
               label: t("invoice"),
               render: (row) => (
-                <span className="u-mono text-meta font-medium text-ink-1">{row.invoiceNo}</span>
+                <span className="block">
+                  <span className="u-mono text-meta font-medium text-ink-1">{row.invoiceNo}</span>
+                  {row.creditNotes.map((note) => (
+                    <span key={note.id} className="u-meta mt-1 block text-ink-2">
+                      <a className="u-focus underline" href={`/api/credit-notes/${note.id}/xml`} download>
+                        {t("creditNote", { number: note.number })}
+                      </a>{" "}
+                      <span dir="ltr">−{money(note.total, row.currency)}</span>
+                    </span>
+                  ))}
+                </span>
               ),
             },
             {
@@ -183,17 +215,32 @@ export default async function InvoicesPage() {
             },
             {
               key: "status",
-              label: "ZATCA",
+              label: t("status"),
               render: (row) =>
-                ["REPORTED", "CLEARED"].includes(row.status) ? (
-                  <StatusPill tone="success">
-                    <CheckCircle className="h-3 w-3" aria-hidden="true" />{" "}
-                    {t(row.status === "CLEARED" ? "cleared" : "reported")}
-                  </StatusPill>
+                row.issued ? (
+                  <span className="block">
+                    <StatusPill tone="success">
+                      <CheckCircle className="h-3 w-3" aria-hidden="true" /> {t("statusIssued")}
+                    </StatusPill>
+                    <span className="u-meta mt-1 block text-ink-3">
+                      {row.status === "CLEARED"
+                        ? t("cleared")
+                        : row.status === "REPORTED"
+                          ? t("reported")
+                          : t("notSubmitted")}
+                    </span>
+                  </span>
                 ) : (
-                  <StatusPill tone="warning">
-                    <Clock className="h-3 w-3" aria-hidden="true" /> {row.status.toLowerCase()}
-                  </StatusPill>
+                  <span className="block max-w-[18rem]">
+                    <StatusPill tone="warning">
+                      <Clock className="h-3 w-3" aria-hidden="true" /> {t("statusDraft")}
+                    </StatusPill>
+                    {(row.draftReasons.length > 0 ? row.draftReasons : ["PENDING"]).map((reason) => (
+                      <span key={reason} className="u-meta mt-1 block text-ink-2">
+                        {t(`reason.${reason}` as "reason.PENDING")}
+                      </span>
+                    ))}
+                  </span>
                 ),
             },
             {
@@ -221,8 +268,6 @@ export default async function InvoicesPage() {
               glyph={<FileText />}
               eyebrow={t("emptyEyebrow")}
               headline={t("emptyHeadline")}
-              // Nothing issues tax invoices automatically today, so this states
-              // what is recorded rather than promising when one will appear.
               body={t("emptyBody")}
               action={
                 <Button variant="secondary" size="sm" asChild>
@@ -234,6 +279,16 @@ export default async function InvoicesPage() {
         />
 
         <Dateline>{t("currencyNote")}</Dateline>
+
+        {canConfigureDevice && (
+          <ZatcaDeviceForm
+            initial={{
+              deviceSerial: device?.deviceSerial ?? "",
+              environment: device?.environment ?? "SANDBOX",
+              enabled: device?.enabled ?? false,
+            }}
+          />
+        )}
       </div>
     </SellerLayout>
   );

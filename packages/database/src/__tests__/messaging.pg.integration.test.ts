@@ -80,6 +80,7 @@ afterAll(async () => {
   await db.messageThread.deleteMany({ where: { id: { in: threadIds } } });
   await db.auditLog.deleteMany({ where: { actorId: { in: [ownerId, staffId, viewerId, adminId] } } });
   await db.rFQRequest.deleteMany({ where: { id: rfqId } });
+  await db.notification.deleteMany({ where: { userId: { in: [ownerId, staffId, buyerId] } } });
   await db.sellerProfile.deleteMany({ where: { id: { in: [sellerId, otherSellerId] } } });
   await db.user.deleteMany({ where: { id: { in: [ownerId, staffId, viewerId, adminId, buyerId, otherOwnerId] } } });
 });
@@ -91,7 +92,7 @@ run("seller thread replies", () => {
     const result = await replyToThread({ threadId: thread.id, sellerId, actorId: staffId, body: "  We can supply this.  " });
 
     expect(result.message).toMatchObject({ threadId: thread.id, rfqId, senderId: staffId, senderType: "SELLER", body: "We can supply this." });
-    expect(result).toMatchObject({ buyerVisible: true, markedRead: 2, firstResponse: true });
+    expect(result).toMatchObject({ markedRead: 2, firstResponse: true });
 
     const after = await db.messageThread.findUniqueOrThrow({ where: { id: thread.id }, include: { messages: true } });
     expect(after.firstResponseAt?.getTime()).toBe(result.message.createdAt.getTime());
@@ -121,12 +122,12 @@ run("seller thread replies", () => {
     expect(after.updatedAt.getTime()).toBe(second.message.createdAt.getTime());
   });
 
-  it("records a reply on a thread without an RFQ but reports that the buyer cannot see it", async () => {
+  it("records a reply on a thread without an RFQ and tells the buyer", async () => {
     const thread = await openThread({ sellerId, buyerMessages: 1 });
     const result = await replyToThread({ threadId: thread.id, sellerId, actorId: staffId, body: "Noted" });
     expect(result.message.rfqId).toBeNull();
     expect(result.message.threadId).toBe(thread.id);
-    expect(result.buyerVisible).toBe(false);
+    expect(await db.notification.count({ where: { userId: buyerId, data: { path: ["threadId"], equals: thread.id } } })).toBe(1);
   });
 
   it("refuses a closed thread and writes nothing", async () => {

@@ -10,7 +10,7 @@ import { ProductCard } from "@/components/products/product-card";
 import { ProductGrid } from "@/components/products/product-grid";
 import { toCardRow } from "@/lib/product-card-row";
 import { useCartDrawerStore } from "@/components/cart/cart-drawer-store";
-import { ChevronRight, FileText, Heart, RotateCcw, ShieldCheck, Truck } from "lucide-react";
+import { ChevronRight, FileText, Heart, MessageSquare, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import {
   AvailabilityDot,
   Button,
@@ -999,6 +999,17 @@ export default function ProductPage({
                   }}
                 />
               )}
+
+              {/* Signing in is the middleware's job: /account is private and keeps this address. */}
+              {seller?.id ? (
+                <Button asChild variant="secondary" className="w-full">
+                  <Link
+                    href={`/account/messages/new?sellerId=${encodeURIComponent(String(seller.id))}&productId=${encodeURIComponent(String(p.id))}`}
+                  >
+                    <MessageSquare className="h-4 w-4" aria-hidden="true" /> {t("askSeller")}
+                  </Link>
+                </Button>
+              ) : null}
             </div>
           </div>
 

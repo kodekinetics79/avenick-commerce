@@ -88,7 +88,11 @@ export default async function PayoutsPage() {
     db.sellerPayout.findMany({
       where: { sellerId: seller.id },
       orderBy: { createdAt: "desc" },
-      include: { items: { select: { amount: true, commission: true, net: true } } },
+      include: {
+        items: { select: { amount: true, commission: true, net: true } },
+        // Refund receivables from earlier payouts that this one paid back.
+        appliedAdjustments: { select: { id: true, amount: true, order: { select: { orderNumber: true } } } },
+      },
     }),
     db.sellerFinancialAdjustment.groupBy({
       by: ["currency"],
@@ -248,12 +252,22 @@ export default async function PayoutsPage() {
               key: "net",
               label: t("payouts.history.col.net"),
               numeric: true,
-              render: (p) => {
-                const net = p.items.reduce((s, i) => s + Number(i.net), 0);
-                // The one figure a seller opens this page for, so it is the one
-                // figure in the row carrying full ink and weight.
-                return <span className="font-medium text-ink-1">{money(net || Number(p.amount), p.currency)}</span>;
-              },
+              // The payout's own amount: line nets less anything recovered below.
+              // The one figure a seller opens this page for, so it is the one
+              // figure in the row carrying full ink and weight.
+              render: (p) => (
+                <span className="flex flex-col items-end">
+                  <span className="font-medium text-ink-1">{money(Number(p.amount), p.currency)}</span>
+                  {p.appliedAdjustments.map((a) => (
+                    <span key={a.id} className="u-meta text-ink-3">
+                      {t("payouts.history.deduction", {
+                        amount: money(Math.abs(Number(a.amount)), p.currency),
+                        order: a.order.orderNumber,
+                      })}
+                    </span>
+                  ))}
+                </span>
+              ),
             },
             {
               key: "status",

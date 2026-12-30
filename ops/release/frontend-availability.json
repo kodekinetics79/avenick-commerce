@@ -40,6 +40,14 @@
           "availability": "operational",
           "evidence": "Authenticated, customer-scoped order register."
         },
+        "/account/notifications": {
+          "availability": "operational",
+          "evidence": "Authenticated, user-scoped notification register with mark-read."
+        },
+        "/account/messages": {
+          "availability": "operational",
+          "evidence": "Authenticated, buyer-scoped seller conversations."
+        },
         "/wishlist": {
           "availability": "limited",
           "limitation": "Browser-local wishlist; not synchronized across devices."
@@ -244,6 +252,10 @@
           "availability": "read_only",
           "limitation": "Explains the connected seller support ticket channel and links to ticket creation and conversations; no separate direct-message form or notification delivery guarantee."
         },
+        "/team": {
+          "availability": "operational",
+          "evidence": "Owner-only team invitations, staff permissions and removal, backed by the database."
+        },
         "/settings": {
           "availability": "limited",
           "limitation": "Permission-gated business profile editing and owner-only payout identity updates are connected; registration and platform decisions remain read-only, and two-factor enrollment is unavailable."
@@ -315,6 +327,10 @@
           "availability": "operational",
           "evidence": "Governed listing decisions and links to supplier and compliance review queues."
         },
+        "/reviews": {
+          "availability": "operational",
+          "evidence": "Database-backed review moderation: hide with a reason and restore, both audited."
+        },
         "/sellers": {
           "availability": "operational",
           "evidence": "Database-backed seller administration."
@@ -366,6 +382,10 @@
         "/campaigns": {
           "availability": "operational",
           "evidence": "Governed promotion and referral administration."
+        },
+        "/campaigns/video-ads": {
+          "availability": "operational",
+          "evidence": "Database-backed video ad booking with view and click counts."
         },
         "/segments": {
           "availability": "read_only",

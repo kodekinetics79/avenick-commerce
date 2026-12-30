@@ -31,6 +31,12 @@ describe("support reply feedback", () => {
     expect(html).not.toContain("Reply to seller");
     expect(mocks.auth).toHaveBeenCalledOnce();
   });
+  it("labels a buyer's reply as the customer's, not the seller's", async () => {
+    mocks.ticket.mockResolvedValue({ ...(await mocks.ticket()), replies: [{ id: "r", body: "Still late", authorRole: "CUSTOMER", createdAt: new Date() }] });
+    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "ticket" }), searchParams: Promise.resolve({}) }));
+    expect(html).toContain("Customer · ");
+    expect(html).not.toContain("Seller · ");
+  });
   it("renders validation feedback returned by the action", async () => {
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "ticket" }), searchParams: Promise.resolve({ replyError: "invalid" }) }));
     expect(html).toContain('role="alert"');

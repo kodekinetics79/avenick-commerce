@@ -579,6 +579,10 @@ export async function createOrder(input: CreateOrderInput) {
             subtotal,
             discountAmount,
             vatAmount,
+            // The two halves of vatAmount: the seller invoices declare the goods
+            // VAT and the platform's delivery invoice declares the rest.
+            goodsVatAmount,
+            shippingVatAmount: freightVatAmount ?? totals.shippingVatAmount,
             shippingAmount,
             total,
             paymentMethod: input.paymentMethod,

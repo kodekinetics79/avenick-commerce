@@ -15,15 +15,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const invoice = await db.taxInvoice.findFirst({
     where: {
       id,
-      submissionStatus: { in: ["REPORTED", "CLEARED"] },
+      // Issued means numbered and dated; drafts and authority rejections are never buyer documents.
+      issuedAt: { not: null },
+      submissionStatus: { not: "REJECTED" },
       order: readableOrderScope(userId, company?.companyId),
     },
-    select: { invoiceNo: true, signedXml: true },
+    select: { invoiceNo: true, signedXml: true, unsignedXml: true },
   });
   // Do not reveal whether another buyer or company owns the identifier.
-  if (!invoice?.signedXml) return Response.json({ error: "Invoice not found" }, { status: 404 });
+  const xml = invoice?.signedXml ?? invoice?.unsignedXml;
+  if (!invoice || !xml) return Response.json({ error: "Invoice not found" }, { status: 404 });
   const filename = (invoice.invoiceNo ?? "invoice").replace(/[^A-Za-z0-9._-]/g, "_");
-  return new Response(invoice.signedXml, {
+  return new Response(xml, {
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}.xml"`,

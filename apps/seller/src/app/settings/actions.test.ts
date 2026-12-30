@@ -10,6 +10,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("@avenick/observability", () => ({ log: { error: mocks.log } }));
 import { updateSellerBankAction, updateSellerProfileAction } from "./actions";
+import { editableNames } from "./editable-names";
 
 const bank = { iban: "SA03 8000 0000 6080 1016 7519", bankName: "Example Bank", accountName: "Example Supplier" };
 const form = (input: Record<string, string>) => {
@@ -54,5 +55,20 @@ describe("settings action authority and privacy", () => {
     const profile = { businessNameEn: "Example Supplier", businessNameAr: "", description: "", descriptionAr: "", city: "Dubai" };
     expect(await updateSellerProfileAction({}, form({ ...profile, sellerId: "foreign", status: "ACTIVE", commissionRate: "0", crNumber: "changed" }))).toEqual({ ok: true, changed: ["city"] });
     expect(mocks.update).toHaveBeenCalledWith({ sellerId: "cseller0001", actorId: "cowner0001", profile: { ...profile, businessNameAr: null, description: null, descriptionAr: null } });
+  });
+});
+
+describe("business name awaiting approval", () => {
+  const profile = { businessNameEn: "New name", businessNameAr: "", description: "", descriptionAr: "", city: "Dubai" };
+
+  it("says the new name is waiting rather than saved", async () => {
+    mocks.update.mockResolvedValue({ changed: ["nameChangeRequest"], pendingApproval: true });
+    expect(await updateSellerProfileAction({}, form(profile))).toEqual({ ok: true, changed: ["nameChangeRequest"], pendingApproval: true });
+  });
+
+  it("edits the waiting request, so saving other fields does not withdraw it", () => {
+    const live = { businessNameEn: "Live", businessNameAr: "الحالي", pendingBusinessNameEn: "Wanted", pendingBusinessNameAr: null };
+    expect(editableNames({ ...live, nameChangeRequestedAt: new Date() })).toEqual({ businessNameEn: "Wanted", businessNameAr: null });
+    expect(editableNames({ ...live, nameChangeRequestedAt: null })).toEqual({ businessNameEn: "Live", businessNameAr: "الحالي" });
   });
 });

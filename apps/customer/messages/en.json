@@ -21,6 +21,9 @@
     "metaDescription": "A GCC marketplace for business buying: search a supplier catalogue, request quotes, and order through a reviewed company account."
   },
   "nav": {
+    "notifications": "Notifications",
+    "messages": "Messages",
+    "notificationsWithCount": "Notifications, {count, plural, one {# unread} other {# unread}}",
     "home": "Home",
     "products": "Products",
     "shop": "Shop",
@@ -361,6 +364,7 @@
       "nextTitle": "What happens next",
       "bankPending": "Payment is pending finance confirmation. The order is not marked paid until funds are verified.",
       "pilotRecorded": "Pilot test payment recorded — no card was charged.",
+      "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.",
       "statusAtSubmission": "Status as at submission · the order record carries the current one",
       "viewOrder": "View this order",
       "viewOrders": "My orders",
@@ -369,9 +373,11 @@
     }
   },
   "orders": {
+    "askSeller": "Ask the seller",
     "title": "Your orders",
     "backToOrders": "Back to my orders",
     "backToCompanyOrders": "Back to company orders",
+    "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.",
     "orderNumber": "Order #",
     "status": "Status",
     "date": "Date",
@@ -666,6 +672,7 @@
     "sourcingGuides": "Sourcing guides"
   },
   "pdp": {
+    "askSeller": "Ask the seller",
     "breadcrumbLabel": "Breadcrumb",
     "home": "Home",
     "allProducts": "Products",
@@ -1139,5 +1146,57 @@
     "brandsBody": "Already know your preferred manufacturer? Explore the brands in our catalog.",
     "productsBody": "Go straight to the catalog and compare products using the available filters.",
     "sceneLabel": "Connected sourcing"
+  },
+  "inbox": {
+    "notifications": {
+      "title": "Notifications",
+      "unread": "{count, plural, =0 {Nothing unread.} one {# unread.} other {# unread.}}",
+      "markAll": "Mark all as read",
+      "markRead": "Mark as read",
+      "open": "Open",
+      "new": "Unread",
+      "empty": "No notifications yet.",
+      "emptyBody": "Updates about your orders, quotes, messages and tickets appear here.",
+      "pages": "Notification pages",
+      "newer": "Newer",
+      "older": "Older"
+    },
+    "messages": {
+      "title": "Messages",
+      "description": "Your conversations with sellers.",
+      "back": "All messages",
+      "empty": "No messages yet.",
+      "emptyBody": "Use “Ask the seller” on a product or an order to start a conversation.",
+      "unread": "{count, plural, one {# unread} other {# unread}}",
+      "general": "General enquiry",
+      "you": "You",
+      "replyLabel": "Your reply",
+      "messageLabel": "Your message",
+      "send": "Send",
+      "sent": "Sent.",
+      "closed": "This conversation is closed.",
+      "newTitle": "Ask the seller",
+      "unavailable": "This seller cannot be messaged.",
+      "unavailableBody": "Open a product or one of your orders and choose “Ask the seller” there."
+    },
+    "ticket": {
+      "title": "Support ticket",
+      "back": "Help centre",
+      "seller": "Seller",
+      "platform": "Platform",
+      "reopens": "Replying reopens this ticket.",
+      "closed": "This ticket is closed. Open a new ticket if you still need help.",
+      "storeRecord": "This ticket belongs to your store. Reply from the seller portal.",
+      "status": {
+        "OPEN": "Open",
+        "IN_PROGRESS": "In progress",
+        "RESOLVED": "Resolved",
+        "CLOSED": "Closed"
+      }
+    },
+    "errors": {
+      "rateLimited": "Too many messages. Try again later.",
+      "failed": "That could not be sent. Try again."
+    }
   }
 }

@@ -2,7 +2,7 @@ import { isSessionRevoked, sessionIssuedAtSeconds } from "@avenick/auth/session-
 import { requireDurableSessionGate } from "@avenick/auth/durable-session-gate";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-instance";
-import { db } from "@avenick/database";
+import { buyerSupportTicketWhere, db } from "@avenick/database";
 import { isDurableB2BMember } from "@/lib/b2b-access";
 import { readableOrderScope } from "@/lib/order-access";
 import { log } from "@avenick/observability";
@@ -48,31 +48,7 @@ export async function GET() {
     }
 
     const tickets = await db.supportTicket.findMany({
-      where: {
-        userId,
-        OR: [
-          // Seller creation persists a SELLER opening message by the requester.
-          // Keep that provenance after role changes. Customer order tickets can
-          // also have sellerId and replies from sellers, but belong to the buyer.
-          { replies: { none: { authorId: userId, authorRole: "SELLER" } } },
-          {
-            user: { status: "ACTIVE", deletedAt: null },
-            seller: {
-              status: "ACTIVE",
-              deletedAt: null,
-              OR: [
-                { userId, user: { role: "SELLER_OWNER" } },
-                { sellerMemberships: { some: {
-                  userId,
-                  isActive: true,
-                  permissions: { hasSome: ["support.view", "*"] },
-                  user: { role: "SELLER_STAFF" },
-                } } },
-              ],
-            },
-          },
-        ],
-      },
+      where: buyerSupportTicketWhere(userId),
       orderBy: { createdAt: "desc" },
       include: {
         replies: {

@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Truck,
+  Truck, Star,
   LayoutDashboard, Brain, Package, Tag, Award, Percent,
   Building2, FileQuestion, Quote, CheckSquare, Store, Clock, FileCheck, TrendingUp,
   ShoppingCart, Ship, RotateCcw, Send, Warehouse, ArrowDownToLine, Boxes, PackageCheck,
@@ -87,6 +87,7 @@ const NAV_GROUPS = [
     key: "commerce",
     items: [
       { href: "/products", icon: Package, key: "products" },
+      { href: "/reviews", icon: Star, key: "reviews" },
       { href: "/catalog-import", icon: FileUp, key: "catalogImport" },
       { href: "/categories", icon: Tag, key: "categories" },
       { href: "/brands", icon: Award, key: "brands" },

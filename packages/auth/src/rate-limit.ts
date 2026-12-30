@@ -153,6 +153,8 @@ export const RATE_LIMITS = {
    * companyJoinRequest above, which limits how many applications exist at all.
    */
   emailVerification: { name: "email-verification", limit: 10, windowMs: 15 * 60_000 },
+  /** Team invitations per seller owner: each one can send an email to any address. */
+  sellerStaffInvite: { name: "seller-staff-invite", limit: 20, windowMs: 60 * 60_000 },
   /** Seller self-registrations per client IP. */
   sellerRegister: { name: "seller-register", limit: 5, windowMs: 60 * 60_000 },
   /** Product review submissions per user. */

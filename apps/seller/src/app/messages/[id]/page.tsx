@@ -306,7 +306,6 @@ export default async function SellerThreadPage(props: { params: Promise<{ id: st
           <ReplyForm
             threadId={thread.id}
             isOpen={thread.isOpen}
-            hasRfq={rfq !== null}
             maxLength={MESSAGE_BODY_MAX_LENGTH}
           />
         </Surface>

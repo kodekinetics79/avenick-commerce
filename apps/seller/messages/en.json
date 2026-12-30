@@ -915,8 +915,9 @@
       },
       "history": {
         "title": "Payout history",
-        "dateline": "Every payout raised on your account, as recorded · gross, commission and net are summed from that payout's own lines",
+        "dateline": "Every payout raised on your account, as recorded · gross and commission are summed from that payout's own lines; net is the amount paid out",
         "footer": "{count, plural, one {{n} payout recorded} other {{n} payouts recorded}}",
+        "deduction": "after {amount} recovered for a refund on order {order}",
         "col": {
           "period": "Period",
           "gross": "Gross",
@@ -984,7 +985,7 @@
         "returns": "Returns report",
         "returnsBody": "Returns with refund values and current lifecycle state.",
         "invoices": "Tax invoice report",
-        "invoicesBody": "ZATCA invoice records and submission states.",
+        "invoicesBody": "Issued tax invoices and credit notes. Credit notes are negative, so the VAT column adds up to net VAT.",
         "payouts": "Payout report",
         "payoutsBody": "Settlement periods, gross, commission and net payout."
       },
@@ -1000,7 +1001,14 @@
         "warehouse": "Warehouse",
         "onHand": "On hand",
         "reserved": "Reserved",
-        "available": "Available"
+        "available": "Available",
+        "document": "Document",
+        "number": "Number",
+        "originalInvoice": "Original invoice",
+        "net": "Net",
+        "vat": "VAT",
+        "invoice": "Invoice",
+        "creditNote": "Credit note"
       },
       "export": "Export CSV",
       "open": "Open register",
@@ -1141,10 +1149,8 @@
       "threadClosed": "This thread is closed. Replies are no longer accepted on it.",
       "writeSomething": "Write a reply before sending.",
       "sendFailed": "Couldn't send the reply — please retry.",
-      "sentVisible": "Reply sent. The buyer will see it on their RFQ page.",
-      "recordedNotVisible": "Reply recorded. This thread has no RFQ, so the buyer cannot read it yet.",
-      "provenanceRfq": "The buyer can read replies on their RFQ page.",
-      "provenanceNoRfq": "The buyer can read replies on their RFQ page; general threads are not yet visible to buyers.",
+      "sentVisible": "Reply sent. The buyer can read it in their messages.",
+      "provenance": "The buyer is notified and can read replies in their messages.",
       "charactersLeft": "{n} left",
       "send": "Send reply",
       "sending": "Sending…"
@@ -1466,7 +1472,10 @@
         "save": "Save business details",
         "saved": "Business details saved.",
         "savedToast": "Business details saved",
-        "nothingChanged": "Nothing to save — the details already match."
+        "nothingChanged": "Nothing to save — the details already match.",
+        "awaitingTitle": "New business name awaiting approval",
+        "awaitingBody": "You asked to be shown as {requested}. Buyers still see {current} until it is approved. To withdraw the request, enter the current name and save.",
+        "savedPendingApproval": "Saved. The new business name is awaiting approval."
       },
       "registration": {
         "title": "Registration & platform terms",
@@ -1760,6 +1769,7 @@
       "conversation": "Support conversation",
       "platform": "Platform",
       "seller": "Seller",
+      "customer": "Customer",
       "raised": "raised",
       "order": "order",
       "contact": "Contact admin"
@@ -1768,12 +1778,8 @@
       "metaTitle": "Invoices",
       "eyebrow": "Finance",
       "title": "Invoices",
-      "description": "Seller-scoped drafts and ZATCA-accepted tax invoices for your order lines.",
-      "dateline": "Your legal-supplier slice only · accepted means reported or cleared by ZATCA · totals are never converted · the hundred newest records",
-      "accepted": "Accepted tax invoices",
-      "acceptedNote": "{rows} invoices reported or cleared by ZATCA.",
-      "unpaid": "Not yet accepted",
-      "unpaidNote": "{rows} draft, ready, rejected or failed invoices.",
+      "description": "Tax invoices and credit notes for your order lines. Issued here does not mean submitted to ZATCA.",
+      "dateline": "Your legal-supplier slice only · issued means numbered and dated · totals are never converted · the hundred newest records",
       "tableDateline": "Issued newest first · VAT and total are your lines only",
       "footer": "{rows} invoices · amounts are your lines on each order, in the invoice currency",
       "invoice": "Invoice",
@@ -1789,9 +1795,39 @@
       "fileFor": " for invoice {invoice}",
       "emptyEyebrow": "Nothing recorded",
       "emptyHeadline": "No tax invoice has been recorded against your orders.",
-      "emptyBody": "Invoices are written by the platform against orders that contain your lines. None exists yet, and nothing on this account is waiting to be issued.",
+      "emptyBody": "An invoice is created when an order with your lines is paid in full.",
       "openOrders": "Open your orders",
-      "currencyNote": "A tax invoice carries the order currency. Where this account has invoiced in more than one, the figures above are listed per currency rather than added together — a cross-currency sum is a number that exists in no ledger."
+      "currencyNote": "A tax invoice carries the order currency. Where this account has invoiced in more than one, the figures above are listed per currency rather than added together — a cross-currency sum is a number that exists in no ledger.",
+      "issuedTotal": "Issued, net of credit notes",
+      "issuedNote": "{rows} issued invoices.",
+      "draftTotal": "Not yet issued",
+      "draftNote": "{rows} drafts awaiting the details needed to issue them.",
+      "status": "Status",
+      "statusIssued": "Issued",
+      "statusDraft": "Draft",
+      "notSubmitted": "Not submitted to ZATCA",
+      "creditNote": "Credit note {number}",
+      "reason": {
+        "PENDING": "Waiting to be issued by the platform.",
+        "LEGAL_NAME_MISSING": "Add your legal business name in Settings.",
+        "CR_MISSING": "Your commercial registration number is missing.",
+        "CITY_MISSING": "Add your city in Settings.",
+        "VAT_NUMBER_MISSING": "Your VAT registration number is missing.",
+        "VAT_NUMBER_INVALID": "Your VAT registration number is not valid for your country."
+      },
+      "deviceTitle": "ZATCA e-invoicing device",
+      "deviceNote": "Saving these settings does not register the device with ZATCA. Signing and submission still need the platform to complete ZATCA onboarding and obtain a CSID for this device. Until then no invoice is cleared or reported.",
+      "deviceSerial": "Device serial number",
+      "deviceEnvironment": "Environment",
+      "deviceSandbox": "Sandbox (testing)",
+      "deviceProduction": "Production",
+      "deviceEnabled": "Use this device once onboarding is complete",
+      "deviceSave": "Save device",
+      "deviceSaving": "Saving…",
+      "deviceSaved": "Device settings saved.",
+      "deviceInvalid": "Enter a device serial number of up to 128 characters.",
+      "devicePermission": "Your permission to change these settings has been withdrawn.",
+      "deviceSaveFailed": "The device settings could not be saved."
     },
     "commission": {
       "metaTitle": "Commission",
@@ -1923,7 +1959,8 @@
         "compliance": "Compliance",
         "tickets": "Tickets",
         "contactAdmin": "Contact Admin",
-        "reports": "Reports"
+        "reports": "Reports",
+        "team": "Team"
       }
     },
     "tier": {
@@ -2339,6 +2376,116 @@
       "provenance": "Written from the text above · not checked against your catalogue, stock, prices or lead times",
       "copy": "Copy",
       "copied": "Copied"
+    }
+  },
+  "sellerTeam": {
+    "metaTitle": "Team",
+    "eyebrow": "Account",
+    "title": "Team",
+    "description": "People who sign in to this store. Only the store owner can change this list, and payout bank details stay with the owner.",
+    "permissionsLegend": "What they can do",
+    "groups": {
+      "overview": "Overview",
+      "catalog": "Catalog",
+      "orders": "Orders",
+      "quotes": "Quotes",
+      "finance": "Finance",
+      "documents": "Documents",
+      "account": "Account and support"
+    },
+    "permissions": {
+      "dashboard_view": "View the dashboard",
+      "analytics_view": "View analytics and reports",
+      "catalog_view": "View products",
+      "catalog_manage": "Add and edit products",
+      "pricing_manage": "Change prices",
+      "inventory_view": "View inventory",
+      "inventory_manage": "Change stock",
+      "orders_view": "View orders",
+      "orders_fulfill": "Fulfil orders",
+      "shipments_view": "View shipments",
+      "shipments_manage": "Manage shipments",
+      "returns_view": "View returns",
+      "returns_manage": "Handle returns",
+      "rfqs_view": "View requests for quotation and the inbox",
+      "quotes_submit": "Send quotes",
+      "finance_view": "View payouts, invoices and commission",
+      "documents_view": "View compliance documents",
+      "documents_manage": "Upload compliance documents",
+      "settings_manage": "Edit the business profile and store settings",
+      "support_view": "View support tickets",
+      "support_manage": "Open and answer support tickets"
+    },
+    "invite": {
+      "title": "Invite a team member",
+      "description": "The invitation link works once and expires after 7 days.",
+      "email": "Email address",
+      "jobTitle": "Job title (optional)",
+      "submit": "Create invitation",
+      "emailed": "Invitation emailed to {email}. You can also share the link yourself.",
+      "shareLink": "No email was sent. Share this link with {email} yourself.",
+      "linkLabel": "Invitation link",
+      "linkHint": "Shown only now. Anyone who has it can create this account, so send it only to that person.",
+      "copy": "Copy link",
+      "copied": "Copied"
+    },
+    "pending": {
+      "title": "Open invitations",
+      "empty": "No open invitations.",
+      "expires": "Expires {date}",
+      "revoke": "Revoke",
+      "revokeFor": "Revoke the invitation for {email}"
+    },
+    "members": {
+      "title": "Team members",
+      "empty": "No team members yet.",
+      "active": "Active",
+      "removed": "Removed",
+      "editFor": "Change permissions for {name}",
+      "save": "Save permissions",
+      "saved": "Permissions saved.",
+      "remove": "Remove",
+      "removeFor": "Remove {name}",
+      "confirmRemove": "Remove {name} and sign them out?",
+      "cancel": "Cancel",
+      "restore": "Restore access"
+    },
+    "errors": {
+      "NOT_OWNER": "Only the store owner can manage the team.",
+      "INVALID_INPUT": "Check the email address and choose at least one permission. Some permissions also need their view permission.",
+      "ALREADY_MEMBER": "That person is already on your team.",
+      "REMOVED_MEMBER": "That person was removed from your team. Restore their access below instead.",
+      "NOT_FOUND": "That entry is no longer there. Reload the page.",
+      "INVITE_UNUSABLE": "This invitation cannot be used.",
+      "rateLimited": "Too many invitations. Try again later.",
+      "failed": "The change could not be saved. Try again."
+    },
+    "accept": {
+      "metaTitle": "Join a seller team",
+      "title": "Join {store}",
+      "intro": "Create your sign-in for {email}.",
+      "unusableTitle": "This invitation cannot be used",
+      "unusableBody": "It may have expired, been used or been withdrawn. Ask the store owner for a new link.",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "password": "Password",
+      "passwordHint": "At least 8 characters, with an uppercase letter and a number.",
+      "acceptTerms": "I have read and accept the <link>terms of service</link>.",
+      "submit": "Create account",
+      "done": "Your account is ready. Sign in with your email address and password.",
+      "signIn": "Sign in",
+      "errors": {
+        "invalid": "Check the highlighted fields.",
+        "unusable": "This invitation cannot be used. Ask the store owner for a new link.",
+        "rateLimited": "Too many attempts. Try again later.",
+        "failed": "Something went wrong. Try again."
+      },
+      "fieldErrors": {
+        "firstName": "Enter at least 2 characters.",
+        "lastName": "Enter at least 2 characters.",
+        "password": "Use 8 to 128 characters with an uppercase letter and a number.",
+        "acceptTerms": "Accept the terms of service to continue."
+      }
     }
   }
 }

@@ -66,7 +66,7 @@ const PUBLIC_PATHS: Record<PortalType, string[]> = {
     // which is what makes a prefix entry safe.
     "/b2b/join",
   ],
-  seller: ["/login", "/register", "/auth/forgot-password"],
+  seller: ["/login", "/register", "/auth/forgot-password", "/invite"],
   admin: ["/login"],
 };
 
@@ -129,6 +129,8 @@ const PUBLIC_API_PATHS: Record<PortalType, string[]> = {
     "/api/search",
     "/api/signals",
     "/api/cart",
+    // The floating video ad is shown to visitors who have not signed in.
+    "/api/ads",
     "/api/payments/webhook",
     "/api/v1/products",
     "/api/v1/categories",
@@ -141,7 +143,8 @@ const PUBLIC_API_PATHS: Record<PortalType, string[]> = {
     "/api/auth/invite/redeem",
   ],
   seller: [],
-  admin: ["/api/integrations/inbound"],
+  // The scheduler has no session; the route itself demands CRON_SECRET.
+  admin: ["/api/integrations/inbound", "/api/cron/expire-bank-transfers"],
 };
 
 /**

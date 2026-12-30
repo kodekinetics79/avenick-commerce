@@ -169,7 +169,7 @@ export default async function SupportPage() {
           status: string;
           description: string;
           createdAt: string;
-          replies?: Array<{ id: string; authorRole: "SELLER" | "PLATFORM"; body: string; createdAt: string }>;
+          replies?: Array<{ id: string; authorRole: "CUSTOMER" | "SELLER" | "PLATFORM"; body: string; createdAt: string }>;
         }>
       >("/api/support", undefined, cookieHeaderFromStore(cookieStore))
     : [];
@@ -380,7 +380,9 @@ export default async function SupportPage() {
                                       <span className="font-medium text-ink-1">
                                         {reply.authorRole === "PLATFORM"
                                           ? isAr ? "فريق المنصة" : "Platform"
-                                          : isAr ? "المورّد" : "Seller"}:
+                                          : reply.authorRole === "CUSTOMER"
+                                            ? isAr ? "أنت" : "You"
+                                            : isAr ? "المورّد" : "Seller"}:
                                       </span>{" "}
                                       {reply.body}
                                     </li>
@@ -391,6 +393,13 @@ export default async function SupportPage() {
                                 {categoryLabel(t.category, locale)} ·{" "}
                                 {isAr ? "تم الإنشاء في" : "opened"} {fmt(t.createdAt, locale)}
                               </p>
+                              <Link
+                                href={`/support/${t.id}`}
+                                className="u-focus u-ui mt-1.5 inline-block rounded-nested font-medium text-primary-ink hover:underline"
+                              >
+                                {isAr ? "عرض المحادثة والرد" : "View and reply"}
+                                <span className="sr-only"> {t.ticketNumber}</span>
+                              </Link>
                             </li>
                           );
                         })}

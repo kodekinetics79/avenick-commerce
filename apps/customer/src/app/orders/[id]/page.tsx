@@ -8,6 +8,7 @@ import {
   AlertCircle,
   ArrowLeft,
   MapPin,
+  MessageSquare,
   RotateCcw,
   Clock,
 } from "lucide-react";
@@ -27,7 +28,7 @@ import {
 } from "@avenick/ui";
 import { auth } from "@/lib/auth-instance";
 import { hasDurableCustomerSession } from "@/lib/durable-session";
-import { db } from "@avenick/database";
+import { bankTransferDeadline, db } from "@avenick/database";
 import { cn, formatCurrency, isRecordId } from "@avenick/utils";
 import { copyFrom, MoneyRow, Receipt } from "../../cart/_money-path";
 import { getServerB2BContext } from "@/lib/b2b-server";
@@ -228,12 +229,20 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
       statusHistory: { orderBy: { createdAt: "asc" } },
       company: { select: { paymentTerms: true } },
       taxInvoices: {
-        where: { submissionStatus: { in: ["REPORTED", "CLEARED"] } },
-        select: { id: true, invoiceNo: true },
+        where: { issuedAt: { not: null }, submissionStatus: { not: "REJECTED" } },
+        select: { id: true, invoiceNo: true, creditNotes: { select: { id: true, creditNoteNo: true } } },
       },
     },
   });
   if (!order) notFound();
+
+  const sellerIds = [...new Set(order.items.map((item) => item.sellerId).filter(Boolean))];
+  const sellers = sellerIds.length
+    ? await db.sellerProfile.findMany({
+        where: { id: { in: sellerIds } },
+        select: { id: true, businessNameEn: true, businessNameAr: true },
+      })
+    : [];
 
   // getTranslations / getLocale, not the client hooks: this page is and stays a
   // Server Component. Nothing here ever gets a "use client" directive to reach
@@ -304,6 +313,21 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               return c("orders.placedOn", `Placed on ${placed}`, { date: placed });
             })()}
           </Dateline>
+          {order.status === "PENDING_PAYMENT" && order.paymentStatus === "UNPAID" && order.paymentMethod === "BANK_TRANSFER" && (
+            <p className="u-body mt-2 max-w-desc text-ink-2">
+              {(() => {
+                const date = bankTransferDeadline(order.createdAt, order.company?.paymentTerms ?? 0).toLocaleDateString(
+                  dateLocale(locale),
+                  { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" },
+                );
+                return c(
+                  "orders.payBy",
+                  `Pay by ${date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.`,
+                  { date },
+                );
+              })()}
+            </p>
+          )}
         </header>
 
         {/* The same shape as the cart and the checkout: the record on the inline
@@ -587,12 +611,35 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             {order.taxInvoices.some((invoice) => invoice.invoiceNo) && (
               <Surface rung={2} className="p-5">
                 <h2 className="u-h3 text-ink-1">
-                  {locale === "ar" ? "مراجع الفواتير الضريبية" : "Tax invoice references"}
+                  {locale === "ar" ? "الفواتير الضريبية" : "Tax invoices"}
                 </h2>
                 <ul className="mt-3 space-y-2">
                   {order.taxInvoices.filter((invoice) => invoice.invoiceNo).map((invoice) => (
-                    <li key={invoice.id} className="u-mono u-ui break-all text-ink-1" dir="ltr">
-                      {invoice.invoiceNo}
+                    <li key={invoice.id} className="u-ui text-ink-1">
+                      <a
+                        href={`/api/invoices/${invoice.id}/xml`}
+                        className="u-focus u-mono break-all rounded-nested font-medium text-primary-ink hover:underline"
+                        aria-label={`${locale === "ar" ? "تنزيل ملف XML للفاتورة" : "Download XML for invoice"} ${invoice.invoiceNo}`}
+                        dir="ltr"
+                      >
+                        {invoice.invoiceNo}
+                      </a>
+                      {invoice.creditNotes.length > 0 && (
+                        <ul className="mt-1 space-y-1 ps-4">
+                          {invoice.creditNotes.map((note) => (
+                            <li key={note.id} className="u-meta text-ink-2">
+                              {locale === "ar" ? "إشعار دائن" : "Credit note"}{" "}
+                              <a
+                                href={`/api/credit-notes/${note.id}/xml`}
+                                className="u-focus u-mono break-all rounded-nested text-primary-ink hover:underline"
+                                dir="ltr"
+                              >
+                                {note.creditNoteNo}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -607,6 +654,15 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
                   </Link>
                 </Button>
               )}
+              {sellers.map((seller) => (
+                <Button asChild variant="secondary" key={seller.id}>
+                  <Link href={`/account/messages/new?sellerId=${seller.id}&orderId=${order.id}`}>
+                    <MessageSquare className="h-4 w-4" aria-hidden="true" />{" "}
+                    {c("orders.askSeller", "Ask the seller")}:{" "}
+                    {locale === "ar" ? seller.businessNameAr || seller.businessNameEn : seller.businessNameEn}
+                  </Link>
+                </Button>
+              ))}
               <Button asChild variant="secondary">
                 <Link href="/support">
                   <AlertCircle className="h-4 w-4" aria-hidden="true" />{" "}

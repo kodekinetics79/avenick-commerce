@@ -471,6 +471,46 @@ run("Task 7 server pages with real PostgreSQL and durable seller authorization",
     expect(render(await InvoicesPage())).not.toContain(`/api/invoices/${invoice.id}/xml`);
   });
 
+  it("exports issued tax documents with credit notes as negatives so VAT is not overstated", async () => {
+    const f = await fixture();
+    const p = await f.product();
+    const o = await f.order(p.id, { total: 105 });
+    const base = {
+      orderId: o.id,
+      currency: "AED",
+      invoiceType: "SIMPLIFIED",
+      buyerSnapshot: {},
+      sellerSnapshot: {},
+      totalAmount: 105,
+      netAmount: 100,
+      vatAmount: 5,
+    } as const;
+    const invoice = await db.taxInvoice.create({
+      data: { ...base, sellerId: f.seller.id, invoiceNo: `INV-${o.id}`, issuedAt: new Date() },
+    });
+    const refund = await db.refund.create({
+      data: { orderId: o.id, amount: 42, netAmount: 40, vatAmount: 2, status: "COMPLETED" },
+    });
+    await db.creditNote.create({
+      data: {
+        refundId: refund.id,
+        taxInvoiceId: invoice.id,
+        sellerId: f.seller.id,
+        creditNoteNo: `CN-${o.id}`,
+        netAmount: 40,
+        vatAmount: 2,
+        totalAmount: 42,
+        currency: "AED",
+        reason: "Goods returned",
+      },
+    });
+    const value = csv(render(await ReportsPage()), "seller-invoices.csv")!;
+    expect(value).toContain(`INV-${o.id},,`);
+    expect(value).toContain("AED,100.00,5.00,105.00");
+    expect(value).toContain(`CN-${o.id},INV-${o.id},`);
+    expect(value).toContain("AED,-40.00,-2.00,-42.00");
+  });
+
   it("keeps commission ledger currency, VAT basis and refund reversal semantics", async () => {
     const f = await fixture();
     const p = await f.product();

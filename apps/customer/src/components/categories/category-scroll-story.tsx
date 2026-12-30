@@ -1,41 +1,21 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
-import Link from "next/link";
-import { useLocale } from "next-intl";
 import { ArrowDown, Boxes, Layers3, ScanLine } from "lucide-react";
 import { CategoryScene } from "./category-scene";
-import { FloatingPanel } from "./floating-panel";
 import "./category-scroll-story.css";
-
-export interface CategoryScrollAdItem {
-  id: string;
-  slug: string;
-  name: string;
-  detail: string | null;
-  imageUrl: string | null;
-  label: string;
-}
 
 export interface CategoryScrollStoryProps {
   eyebrow: string;
   title: string;
   description: string;
   steps: Array<{ title: string; body: string }>;
-  adItems?: CategoryScrollAdItem[];
 }
 
 /** A native-scroll story: text stays in the document and usable without animation. */
-export function CategoryScrollStory({ eyebrow, title, description, steps, adItems = [] }: CategoryScrollStoryProps) {
-  const ar = useLocale() === "ar";
-  const adItemsSafe = adItems.slice(0, 6);
+export function CategoryScrollStory({ eyebrow, title, description, steps }: CategoryScrollStoryProps) {
   const root = React.useRef<HTMLElement>(null);
   const headingId = React.useId();
-  const [adPlaying, setAdPlaying] = React.useState(true);
-  const [adOpen, setAdOpen] = React.useState(true);
-  const [adIndex, setAdIndex] = React.useState(0);
-
   React.useEffect(() => {
     const host = root.current;
     if (!host) return;
@@ -73,7 +53,6 @@ export function CategoryScrollStory({ eyebrow, title, description, steps, adItem
       host.style.removeProperty("--story-progress");
     };
     const sync = () => {
-      if (reduced.matches) setAdPlaying(false);
       if (!desktop.matches || reduced.matches) { stop(); return; }
       host.dataset.scrollStory = "active";
       if (!listening) {
@@ -93,13 +72,6 @@ export function CategoryScrollStory({ eyebrow, title, description, steps, adItem
     };
   }, [steps.length]);
 
-  React.useEffect(() => {
-    if (!adPlaying || adItemsSafe.length < 2) return;
-    const timer = window.setInterval(() => {
-      setAdIndex((current) => (current + 1) % adItemsSafe.length);
-    }, 5200);
-    return () => window.clearInterval(timer);
-  }, [adPlaying, adItemsSafe.length]);
   const icons = [Layers3, ScanLine, Boxes];
   return (
     <section ref={root} className="category-scroll-story" aria-labelledby={headingId}>
@@ -114,34 +86,6 @@ export function CategoryScrollStory({ eyebrow, title, description, steps, adItem
             <div className="category-scroll-halo" />
             <div className="category-scroll-orbit" />
             <div className="category-scroll-model"><CategoryScene /></div>
-            {adItemsSafe.length > 0 && adOpen && (
-              <div className="panel-promo-host">
-              <FloatingPanel panelKey="product-promo" kind="promo" label={ar ? "منتجات من الكتالوج" : "Catalogue products"} playing={adOpen && adPlaying} onTogglePlay={() => setAdPlaying(c => !c)} onClose={() => setAdOpen(false)}>
-                <div className="category-scroll-ad">
-                <div className="category-scroll-ad-window" aria-hidden="true">
-                  {adItemsSafe.map((item, index) => (
-                    <div className="category-scroll-ad-slide" data-active={String(index === adIndex)} key={item.id}>
-                      <span className="category-scroll-ad-image">
-                        {item.imageUrl ? (
-                          <Image src={item.imageUrl} alt="" fill sizes="(max-width: 899px) 60vw, 16rem" />
-                        ) : (<CategoryScene />)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <Link
-                  href={`/products/${adItemsSafe[adIndex]?.slug ?? adItemsSafe[0]?.slug ?? ""}`}
-                  className="category-scroll-ad-content u-focus"
-                >
-                  <span className="category-scroll-ad-label">{adItemsSafe[adIndex]?.label}</span>
-                  <strong>{adItemsSafe[adIndex]?.name}</strong>
-                  {adItemsSafe[adIndex]?.detail ? <small>{adItemsSafe[adIndex]?.detail}</small> : null}
-                  <span className="category-scroll-ad-cta">{ar ? "عرض المنتج" : "View product"}<span aria-hidden="true"> →</span></span>
-                </Link>
-                </div>
-              </FloatingPanel>
-            </div>
-            )}
             <div className="category-scroll-meter">
               <span className="category-scroll-meter-line"><span /></span>
               <div className="category-scroll-dots">{steps.map((_, index) => <span className="category-scroll-dot" key={index}>{String(index + 1).padStart(2, "0")}</span>)}</div>

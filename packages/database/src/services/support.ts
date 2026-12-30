@@ -1,5 +1,6 @@
 import { AuditAction, Prisma, db, type SupportPriority } from "../index";
-import { lockSellerCommercialRows, requireCurrentSellerActor } from "./checkout-invariants";
+import { lockSellerCommercialRows, lockUserCommerceRows, requireCurrentSellerActor } from "./checkout-invariants";
+import { notifyUser } from "./notifications";
 
 const CATEGORIES = ["ORDER", "DELIVERY", "PAYMENT", "PRODUCT", "ACCOUNT", "OTHER"] as const;
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
@@ -113,6 +114,8 @@ export async function replyToSellerSupportTicket(input: {
       data: { ticketId: ticket.id, authorId: input.actorId, authorRole: "SELLER", body },
     });
     await tx.supportTicket.update({ where: { id: ticket.id }, data: { status: ticket.status === "RESOLVED" ? "OPEN" : ticket.status, updatedAt: new Date() } });
+    // Colleagues share the store's own tickets in the workspace; only a customer needs telling.
+    await notifyTicketOwner(tx, ticket, input.actorId, { customerTicketsOnly: true });
     await tx.auditLog.create({
       data: {
         actorId: input.actorId,
@@ -124,6 +127,37 @@ export async function replyToSellerSupportTicket(input: {
       },
     });
     return message;
+  });
+}
+
+/**
+ * Tell the person who raised a ticket that someone else has answered it. A store
+ * ticket (opened with their own SELLER reply) is tagged with the seller so the
+ * notice stays in that workspace.
+ */
+export async function notifyTicketOwner(
+  tx: Prisma.TransactionClient,
+  ticket: { id: string; userId: string; sellerId: string | null; ticketNumber: string },
+  authorId: string,
+  options: { customerTicketsOnly?: boolean } = {},
+): Promise<void> {
+  if (ticket.userId === authorId) return;
+  const owner = await tx.user.findFirst({ where: { id: ticket.userId, deletedAt: null }, select: { id: true } });
+  if (!owner) return;
+  const storeRecord = ticket.sellerId
+    && (await tx.supportMessage.findFirst({
+      where: { ticketId: ticket.id, authorId: ticket.userId, authorRole: "SELLER" },
+      select: { id: true },
+    }));
+  if (storeRecord && options.customerTicketsOnly) return;
+  await notifyUser(tx, {
+    userId: owner.id,
+    type: "SYSTEM",
+    titleEn: `New reply on ticket ${ticket.ticketNumber}`,
+    titleAr: `رد جديد على التذكرة ${ticket.ticketNumber}`,
+    bodyEn: "Open the ticket to read the reply.",
+    bodyAr: "افتح التذكرة لقراءة الرد.",
+    data: storeRecord ? { ticketId: ticket.id, sellerId: ticket.sellerId! } : { ticketId: ticket.id },
   });
 }
 
@@ -139,4 +173,112 @@ export async function getAdminSupportQueue(page = 1, settledPage = 1) {
     db.supportTicket.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
   return { live, settled, counts, limit };
+}
+
+// ── The buyer's side ─────────────────────────────────────────────────────────
+
+/** A refusal the requester is meant to read; anything else stays in the server log. */
+export class SupportRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SupportRefusal";
+  }
+}
+
+/**
+ * The tickets a person may see in the storefront. A seller organisation ticket
+ * opens with the requester's own SELLER reply and stays the store's record: it
+ * is shown only while they still hold support access there.
+ */
+export function buyerSupportTicketWhere(userId: string): Prisma.SupportTicketWhereInput {
+  return {
+    userId,
+    OR: [
+      { replies: { none: { authorId: userId, authorRole: "SELLER" } } },
+      {
+        user: { status: "ACTIVE", deletedAt: null },
+        seller: {
+          status: "ACTIVE",
+          deletedAt: null,
+          OR: [
+            { userId, user: { role: "SELLER_OWNER" } },
+            { sellerMemberships: { some: {
+              userId,
+              isActive: true,
+              permissions: { hasSome: ["support.view", "*"] },
+              user: { role: "SELLER_STAFF" },
+            } } },
+          ],
+        },
+      },
+    ],
+  };
+}
+
+export async function getBuyerSupportTicket(ticketId: string, userId: string) {
+  const ticket = await db.supportTicket.findFirst({
+    where: { id: ticketId, ...buyerSupportTicketWhere(userId) },
+    include: {
+      replies: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, authorId: true, authorRole: true, body: true, createdAt: true },
+      },
+    },
+  });
+  if (!ticket) return null;
+  const storeRecord = ticket.replies.some((reply) => reply.authorRole === "SELLER" && reply.authorId === userId);
+  return {
+    ...ticket,
+    replies: ticket.replies.map(({ authorId: _author, ...reply }) => reply),
+    storeRecord,
+    canReply: !storeRecord && ticket.status !== "CLOSED",
+  };
+}
+
+/**
+ * The requester's reply on their own ticket. A seller organisation ticket is
+ * answered from the seller workspace, so it is refused here: a CUSTOMER message
+ * on it would put a person's words into the store's record.
+ */
+export async function replyToBuyerSupportTicket(input: { userId: string; ticketId: string; body: string }) {
+  const body = input.body.trim();
+  if (!body || body.length > 5000) throw new SupportRefusal("Reply must be between 1 and 5000 characters");
+  return db.$transaction(async (tx) => {
+    await lockUserCommerceRows(tx, [input.userId]);
+    const user = await tx.user.findFirst({
+      where: { id: input.userId, status: "ACTIVE", deletedAt: null },
+      select: { id: true },
+    });
+    if (!user) throw new SupportRefusal("Your account cannot reply to tickets");
+    // Same row fence as the seller and platform replies: a concurrent close
+    // commits first and is then seen here.
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupportTicket"
+      WHERE "id" = ${input.ticketId} AND "userId" = ${input.userId} FOR UPDATE`);
+    const ticket = await tx.supportTicket.findFirst({
+      where: {
+        id: input.ticketId,
+        userId: input.userId,
+        replies: { none: { authorId: input.userId, authorRole: "SELLER" } },
+      },
+      select: { id: true, sellerId: true, status: true },
+    });
+    if (!ticket) throw new SupportRefusal("Support ticket not found");
+    if (ticket.status === "CLOSED") throw new SupportRefusal("Closed tickets cannot receive replies");
+    const status = ticket.status === "RESOLVED" ? "OPEN" : ticket.status;
+    const message = await tx.supportMessage.create({
+      data: { ticketId: ticket.id, authorId: input.userId, authorRole: "CUSTOMER", body },
+    });
+    await tx.supportTicket.update({ where: { id: ticket.id }, data: { status, updatedAt: new Date() } });
+    await tx.auditLog.create({
+      data: {
+        actorId: input.userId,
+        sellerId: ticket.sellerId,
+        entityType: "SupportTicket",
+        entityId: ticket.id,
+        action: AuditAction.UPDATE,
+        after: { replyId: message.id, status },
+      },
+    });
+    return message;
+  });
 }

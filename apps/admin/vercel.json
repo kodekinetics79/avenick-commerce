@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "cd ../.. && pnpm db:generate && pnpm --filter @avenick/database db:deploy:vercel && pnpm turbo run build --filter=@avenick/admin",
+  "crons": [{ "path": "/api/cron/expire-bank-transfers", "schedule": "0 1 * * *" }],
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != \"main\" ] || { [ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- ':/apps/admin' ':/packages' ':/pnpm-lock.yaml' ':/package.json' ':/turbo.json'; } || exit 1"
 }

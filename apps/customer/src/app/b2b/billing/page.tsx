@@ -82,14 +82,17 @@ export default async function BillingPage() {
   // for a company whose terms were never set; there is no default term here.
   const terms = ctx.company.paymentTerms;
   const invoices = await db.taxInvoice.findMany({
-    // Buyer invoice book contains only legally accepted records for this exact
-    // durable company membership. Draft/rejected XML is never buyer-visible.
+    // Buyer invoice book contains only issued records for this exact durable
+    // company membership. Drafts and rejected XML are never buyer-visible.
     where: {
       order: { companyId: ctx.companyId },
-      submissionStatus: { in: ["REPORTED", "CLEARED"] },
       issuedAt: { not: null },
+      submissionStatus: { not: "REJECTED" },
     },
-    include: { order: { include: { purchaseOrder: { select: { poNumber: true } } } } },
+    include: {
+      order: { include: { purchaseOrder: { select: { poNumber: true } } } },
+      creditNotes: { orderBy: { issuedAt: "asc" } },
+    },
     orderBy: { issuedAt: "desc" },
   });
 
@@ -97,12 +100,15 @@ export default async function BillingPage() {
   const rows = invoices.map((inv) => {
     // The query excludes null, but Prisma does not narrow nullable scalar
     // fields from a where predicate.
-    if (!inv.issuedAt) throw new Error("Accepted invoice is missing its issue date");
+    if (!inv.issuedAt) throw new Error("Issued invoice is missing its issue date");
     const due = new Date(inv.issuedAt.getTime() + terms * 86400000);
+    // What is still owed on this document once its credit notes are taken off.
+    const open = inv.creditNotes.reduce((sum, note) => sum.sub(note.totalAmount), inv.totalAmount);
+    const credited = open.lte(ZERO);
     const paid = inv.order.paymentStatus === "PAID";
-    const overdue = !paid && due < now;
+    const overdue = !paid && !credited && due < now;
     const daysOverdue = overdue ? Math.floor((now.getTime() - due.getTime()) / 86400000) : 0;
-    return { inv, issuedAt: inv.issuedAt, due, paid, overdue, daysOverdue, currency: inv.currency };
+    return { inv, issuedAt: inv.issuedAt, due, open, credited, paid, overdue, daysOverdue, currency: inv.currency };
   });
 
   // Exposure is tracked per currency. An invoice in SAR and an invoice in AED
@@ -113,7 +119,7 @@ export default async function BillingPage() {
     { outstanding: Prisma.Decimal; aging: Map<Bucket, Prisma.Decimal> }
   >();
   for (const row of rows) {
-    if (row.paid) continue;
+    if (row.paid || row.credited) continue;
     const entry = exposureByCurrency.get(row.currency) ?? {
       outstanding: ZERO,
       aging: new Map<Bucket, Prisma.Decimal>(),
@@ -125,8 +131,8 @@ export default async function BillingPage() {
         : row.daysOverdue <= 60
           ? "31-60"
           : "60+";
-    entry.outstanding = entry.outstanding.add(row.inv.totalAmount);
-    entry.aging.set(bucket, (entry.aging.get(bucket) ?? ZERO).add(row.inv.totalAmount));
+    entry.outstanding = entry.outstanding.add(row.open);
+    entry.aging.set(bucket, (entry.aging.get(bucket) ?? ZERO).add(row.open));
     exposureByCurrency.set(row.currency, entry);
   }
   const exposure = [...exposureByCurrency.entries()]
@@ -352,15 +358,29 @@ export default async function BillingPage() {
         rows={rows}
         getRowKey={({ inv }) => inv.id}
         stickyHead
-        rowProps={({ paid, overdue }) => ({
-          className: toneRule(paid ? "success" : overdue ? "danger" : "warning"),
+        rowProps={({ paid, overdue, credited }) => ({
+          className: toneRule(credited ? "neutral" : paid ? "success" : overdue ? "danger" : "warning"),
         })}
         columns={[
           {
             key: "invoiceNo",
             label: t("billing.col.invoice"),
-            render: ({ inv }) => (
-              <span className="u-mono font-medium text-primary-ink">{inv.invoiceNo ?? "—"}</span>
+            render: ({ inv, currency }) => (
+              <div>
+                <span className="u-mono font-medium text-primary-ink">{inv.invoiceNo ?? "—"}</span>
+                {inv.creditNotes.map((note) => (
+                  <a
+                    key={note.id}
+                    href={`/api/credit-notes/${note.id}/xml`}
+                    className="u-focus u-meta mt-1 block rounded-nested text-ink-2 hover:underline"
+                  >
+                    {t("billing.creditNote", {
+                      number: note.creditNoteNo,
+                      amount: money(note.totalAmount, currency),
+                    })}
+                  </a>
+                ))}
+              </div>
             ),
           },
           {
@@ -407,8 +427,10 @@ export default async function BillingPage() {
           {
             key: "status",
             label: t("common.status"),
-            render: ({ paid, overdue }) => {
-              const st: { label: B2BKey; tone: PillTone; icon: typeof Clock } = paid
+            render: ({ paid, overdue, credited }) => {
+              const st: { label: B2BKey; tone: PillTone; icon: typeof Clock } = credited
+                ? { label: "billing.status.credited", tone: "neutral", icon: Receipt }
+                : paid
                 ? { label: "billing.status.paid", tone: "success", icon: CheckCircle2 }
                 : overdue
                   ? { label: "billing.status.overdue", tone: "danger", icon: AlertTriangle }
@@ -425,11 +447,11 @@ export default async function BillingPage() {
             label: t("billing.col.file"),
             align: "end",
             render: ({ inv }) =>
-              inv.signedXml ? (
+              (inv.signedXml ?? inv.unsignedXml) ? (
                 <a
                   href={`/api/invoices/${inv.id}/xml`}
                   className="u-focus u-meta inline-flex items-center gap-1 rounded-nested font-medium text-primary-ink hover:underline"
-                  aria-label={`Download signed XML for invoice ${inv.invoiceNo ?? ""}`}
+                  aria-label={t("billing.downloadXml", { number: inv.invoiceNo ?? "" })}
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" /> XML
                 </a>

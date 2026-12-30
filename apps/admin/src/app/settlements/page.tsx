@@ -377,7 +377,7 @@ export default async function SettlementsPage(props: PageProps) {
             // variant of its own the wash is REPLACED the moment the pointer
             // lands on the row — i.e. exactly when the operator is reading it.
             // The hover state is a deeper wash of the same hue, never a neutral.
-            className: p.lineTotals.net.equals(p.amount)
+            className: p.lineTotals.net.sub(p.deducted).equals(p.amount)
               ? undefined
               : "bg-danger-soft hover:bg-danger/10",
           })}
@@ -473,6 +473,16 @@ export default async function SettlementsPage(props: PageProps) {
                             {money(lineNet, p.currency)}
                           </td>
                         </tr>
+                        {p.deductions.map((deduction) => (
+                          <tr key={deduction.id}>
+                            <td colSpan={3} className="py-1 text-meta text-ink-2">
+                              {t("lines.deduction", { order: deduction.orderNumber })}
+                            </td>
+                            <td className="fig py-1 text-end text-meta text-danger-ink">
+                              −{money(deduction.amount, p.currency)}
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                     {p._count.items > p.items.length && (
@@ -497,10 +507,15 @@ export default async function SettlementsPage(props: PageProps) {
                 return (
                   <div className="flex flex-col items-end gap-1 py-1">
                     <Num value={money(p.amount, p.currency)} className="whitespace-nowrap" />
+                    {p.deducted.gt(0) && (
+                      <span className="u-meta whitespace-nowrap text-ink-3">
+                        {t("deducted", { amount: money(p.deducted, p.currency) })}
+                      </span>
+                    )}
                     {/* Refund netting decrements the payout and its lines
                         together, so these agree unless something wrote one
                         without the other. Say so rather than pick one. */}
-                    {!lineNet.equals(p.amount) && (
+                    {!lineNet.sub(p.deducted).equals(p.amount) && (
                       <span className="u-meta inline-flex items-center gap-1 whitespace-nowrap font-medium text-danger-ink">
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                         {t("lineMismatch", { amount: money(lineNet, p.currency) })}

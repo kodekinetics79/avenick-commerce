@@ -408,6 +408,21 @@ export function OrderConfirmation({
                   {c(`orders.next.${nextKey}`, NEXT_FALLBACK[nextKey])}
                 </p>
               )}
+              {record?.paymentDueBy && (
+                <p className="u-body mt-2 max-w-desc font-medium text-ink-1">
+                  {(() => {
+                    const date = new Date(record.paymentDueBy).toLocaleDateString(
+                      locale === "ar" ? "ar-AE-u-nu-latn" : "en-US",
+                      { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" },
+                    );
+                    return c(
+                      "checkout.success.payBy",
+                      `Pay by ${date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.`,
+                      { date },
+                    );
+                  })()}
+                </p>
+              )}
               <p className="u-meta mt-2 max-w-desc text-ink-3">
                 {paymentMethod === "BANK_TRANSFER"
                   ? c(

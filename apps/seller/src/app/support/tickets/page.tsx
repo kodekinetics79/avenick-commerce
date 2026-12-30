@@ -216,7 +216,7 @@ export default async function TicketsPage(props: {
                               {ticket.replies.map((reply) => (
                                 <li key={reply.id} className="u-meta text-ink-2">
                                   <span className="font-medium text-ink-1">
-                                    {reply.authorRole === "PLATFORM" ? t("platform") : t("seller")}:
+                                    {reply.authorRole === "PLATFORM" ? t("platform") : reply.authorRole === "CUSTOMER" ? t("customer") : t("seller")}:
                                   </span>{" "}
                                   <span className="whitespace-pre-wrap">{reply.body}</span>
                                 </li>

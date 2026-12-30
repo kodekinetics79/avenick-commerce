@@ -31,6 +31,7 @@ import {
   Search,
   BarChart3,
   Info,
+  Users,
 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { useTranslations } from "next-intl";
@@ -219,6 +220,13 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
         labelKey: "compliance",
         permissions: ["documents.view", "documents.manage"],
       },
+    ],
+  },
+  {
+    labelKey: "account",
+    items: [
+      // Staff can never hold team.manage; only the owner's "*" matches it.
+      { href: "/team", icon: Users, labelKey: "team", permissions: ["team.manage"] },
     ],
   },
   {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/auth";
-import { computeSellerPerformanceScore, db } from "@avenick/database";
+import { computeSellerPerformanceScore, db, PUBLIC_PRODUCT_REVIEW_WHERE } from "@avenick/database";
 import { isRecordId } from "@avenick/utils";
 
 export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
@@ -44,7 +44,7 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ id: stri
     // application (nor, any longer, by the seed), so the stored columns are replaced with
     // the aggregate of the reviews buyers actually left on this seller's products.
     const reviews = await db.productReview.aggregate({
-      where: { product: { sellerId: seller.id } },
+      where: { product: { sellerId: seller.id }, ...PUBLIC_PRODUCT_REVIEW_WHERE },
       _avg: { rating: true },
       _count: { _all: true },
     });

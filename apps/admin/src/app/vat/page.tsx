@@ -1,7 +1,7 @@
 import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { getVatSummary, getTaxInvoices, Prisma, type Currency } from "@avenick/database";
+import { db, getVatSummary, getTaxInvoices, Prisma, type Currency } from "@avenick/database";
 import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { Receipt } from "lucide-react";
 import { format } from "date-fns";
@@ -19,6 +19,7 @@ import {
 } from "@avenick/ui";
 import { CountStat, MoneyStat } from "@/app/finance/money-figures";
 import { Pager } from "@/components/console/chrome";
+import { BackfillForm } from "./backfill-form";
 
 export async function generateMetadata() {
   const t = await getTranslations("adminCommerce.vat");
@@ -48,6 +49,23 @@ export default async function VATPage(props: PageProps) {
     getTaxInvoices({ page, limit, search }),
   ]);
   const totalPages = Math.max(1, Math.ceil(total / limit));
+  // Supplier identity, draft reasons and credit notes for the rows on this page.
+  const documents = new Map(
+    (
+      await db.taxInvoice.findMany({
+        where: { id: { in: invoices.map((invoice) => invoice.id) } },
+        select: {
+          id: true,
+          sellerId: true,
+          sellerSnapshot: true,
+          creditNotes: {
+            select: { id: true, creditNoteNo: true, totalAmount: true, vatAmount: true },
+            orderBy: { issuedAt: "asc" },
+          },
+        },
+      })
+    ).map((document) => [document.id, document]),
+  );
 
   return (
     <AdminLayout>
@@ -173,6 +191,8 @@ export default async function VATPage(props: PageProps) {
           />
         </div>
 
+        <BackfillForm />
+
         {/* Tax invoices */}
         <LedgerTable
           title={t("invoices.title")}
@@ -185,9 +205,34 @@ export default async function VATPage(props: PageProps) {
               key: "invoiceNo",
               label: t("invoices.columns.invoiceNo"),
               render: (inv) => (
-                <span className="u-mono text-meta font-medium text-ink-1">
-                  {inv.invoiceNo ?? "Draft"}
-                </span>
+                <div>
+                  {inv.issuedAt && inv.invoiceNo ? (
+                    <a
+                      href={`/api/invoices/${inv.id}/xml`}
+                      className="u-focus u-mono rounded-nested text-meta font-medium text-primary-ink hover:underline"
+                      aria-label={t("invoices.downloadInvoice", { number: inv.invoiceNo })}
+                    >
+                      {inv.invoiceNo}
+                    </a>
+                  ) : (
+                    <span className="u-mono text-meta font-medium text-ink-1">
+                      {inv.invoiceNo ?? t("invoices.draft")}
+                    </span>
+                  )}
+                  {documents.get(inv.id)?.creditNotes.map((note) => (
+                    <a
+                      key={note.id}
+                      href={`/api/credit-notes/${note.id}/xml`}
+                      className="u-focus u-meta mt-1 block rounded-nested text-ink-2 hover:underline"
+                    >
+                      {t("invoices.creditNote", {
+                        number: note.creditNoteNo,
+                        amount: money(note.totalAmount, inv.currency),
+                        vat: money(note.vatAmount, inv.currency),
+                      })}
+                    </a>
+                  ))}
+                </div>
               ),
             },
             {
@@ -199,8 +244,8 @@ export default async function VATPage(props: PageProps) {
             },
             {
               key: "supplier",
-              label: "Legal supplier",
-              render: (inv) => inv.seller?.businessNameEn ?? "Legacy platform invoice",
+              label: t("invoices.columns.supplier"),
+              render: (inv) => inv.seller?.businessNameEn ?? t("invoices.platformSupplier"),
             },
             {
               key: "buyer",
@@ -237,11 +282,26 @@ export default async function VATPage(props: PageProps) {
               key: "issuedAt",
               label: t("invoices.columns.issued"),
               hideOnMobile: true,
-              render: (inv) => (
-                <span className="whitespace-nowrap text-ink-2">
-                  {inv.issuedAt ? format(inv.issuedAt, "MMM d, yyyy") : "Not issued"}
-                </span>
-              ),
+              render: (inv) => {
+                if (inv.issuedAt)
+                  return (
+                    <span className="whitespace-nowrap text-ink-2">
+                      {format(inv.issuedAt, "MMM d, yyyy")}
+                    </span>
+                  );
+                const snapshot = documents.get(inv.id)?.sellerSnapshot as { draftReasons?: string[] } | null;
+                const reasons = snapshot?.draftReasons?.length ? snapshot.draftReasons : ["PENDING"];
+                return (
+                  <div className="text-ink-2">
+                    <span>{t("invoices.notIssued")}</span>
+                    <ul className="u-meta">
+                      {reasons.map((reason) => (
+                        <li key={reason}>{t(`invoices.reason.${reason}`)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              },
             },
             {
               key: "zatcaStatus",
@@ -252,7 +312,9 @@ export default async function VATPage(props: PageProps) {
                     ["REPORTED", "CLEARED"].includes(inv.submissionStatus) ? "success" : "warning"
                   }
                 >
-                  {inv.submissionStatus.toLowerCase()}
+                  {inv.submissionStatus === "DRAFT"
+                    ? t("invoices.notSubmitted")
+                    : inv.submissionStatus.toLowerCase()}
                 </StatusPill>
               ),
             },

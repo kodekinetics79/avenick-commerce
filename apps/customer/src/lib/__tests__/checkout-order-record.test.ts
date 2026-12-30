@@ -103,6 +103,12 @@ describe("parsePersistedOrder", () => {
     items: [{ sku: "A", nameEn: "A", nameAr: "أ", quantity: 1, unitPrice: "600.00", vatRate: "5.00", vatAmount: "27.00", total: "567.00" }],
   };
 
+  it("keeps the payment deadline the API states, and none when it states none", () => {
+    expect(parsePersistedOrder({ ...row, paymentDueBy: "2027-01-05T10:00:00.000Z" })?.paymentDueBy).toBe("2027-01-05T10:00:00.000Z");
+    expect(parsePersistedOrder(row)?.paymentDueBy).toBeNull();
+    expect(parsePersistedOrder({ ...row, paymentDueBy: "soon" })?.paymentDueBy).toBeNull();
+  });
+
   it("reads the API's Decimal strings as numbers", () => {
     const order = parsePersistedOrder(row);
     expect(order).toMatchObject({ id: "o1", status: "PENDING_PAYMENT", subtotal: 1000, vatAmount: 46.25, total: 971.25 });

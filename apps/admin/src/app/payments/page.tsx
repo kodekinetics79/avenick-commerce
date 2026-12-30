@@ -1,7 +1,7 @@
 import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { db, getPayments, PaymentStatus, Prisma } from "@avenick/database";
+import { bankTransferHoldDays, db, getPayments, PaymentStatus, Prisma } from "@avenick/database";
 import { formatCurrency } from "@avenick/utils";
 import {
   CreditCard,
@@ -30,11 +30,12 @@ import {
   Eyebrow,
   Dateline,
   Button,
+  FieldWell,
   type PillTone,
 } from "@avenick/ui";
 import { MoneyStat } from "@/app/finance/money-figures";
 import { FilterTabs, Pager, CONTROL, CONTROL_SM } from "@/components/console/chrome";
-import { confirmBankTransfer } from "./actions";
+import { confirmBankTransfer, expireOverdueBankTransfers } from "./actions";
 
 export async function generateMetadata() {
   const t = await getTranslations("adminCommerce.payments");
@@ -160,6 +161,9 @@ interface PageProps {
     sharedRef?: string;
     confirmError?: string;
     payment?: string;
+    // Outcome of an expiry run.
+    expired?: string;
+    expireFailed?: string;
   }>;
 }
 
@@ -171,6 +175,8 @@ const OUTCOME_PARAMS = {
   sharedRef: undefined,
   confirmError: undefined,
   payment: undefined,
+  expired: undefined,
+  expireFailed: undefined,
 };
 
 export default async function PaymentsPage(props: PageProps) {
@@ -266,6 +272,13 @@ export default async function PaymentsPage(props: PageProps) {
         detail: searchParams.confirmError,
       };
     }
+    if (searchParams.expired && /^\d+$/.test(searchParams.expired)) {
+      return {
+        tone: "ok" as const,
+        title: t("expiry.done", { count: Number(searchParams.expired), value: searchParams.expired }),
+        detail: searchParams.expireFailed ? t("expiry.failed", { orders: searchParams.expireFailed }) : null,
+      };
+    }
     if (!searchParams.confirmed) return null;
     const orderNumber = searchParams.confirmed;
     const title =
@@ -330,6 +343,18 @@ export default async function PaymentsPage(props: PageProps) {
             )}
           </Surface>
         )}
+
+        <form action={expireOverdueBankTransfers}>
+          <FieldWell className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <input type="hidden" name="returnTo" value={returnTo} />
+            <p id="expiry-help" className="u-meta max-w-prose text-ink-2">
+              {t("expiry.help", { days: String(bankTransferHoldDays()) })}
+            </p>
+            <Button type="submit" variant="secondary" size="sm" aria-describedby="expiry-help">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {t("expiry.button")}
+            </Button>
+          </FieldWell>
+        </form>
 
         <CellGrid cols={{ base: 2, lg: 4 }} density="compact">
           {tiles.map((tile) => {

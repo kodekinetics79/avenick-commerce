@@ -185,7 +185,11 @@
       "reasonLabel": "Reason (shown to the customer)",
       "confirmCancellation": "Confirm cancellation",
       "noteLabel": "Internal note (staff only; the customer never sees it)",
-      "saveNote": "Save note"
+      "saveNote": "Save note",
+      "cancelAndRefund": "Cancel and refund",
+      "refundWarning": "Send {amount} back to the buyer first, then record the bank or gateway reference here. This cancels the order, releases unshipped stock and reverses seller earnings. It cannot be undone.",
+      "refundReferenceLabel": "Refund reference",
+      "confirmRefund": "Cancel and record refund"
     },
     "orderActions": {
       "invalidOrderRef": "Invalid order reference",
@@ -203,7 +207,11 @@
       "advanced": "Order is now {status}",
       "cancelledWithRelease": "Order cancelled; {count, plural, one {{value} reserved unit released} other {{value} reserved units released}}",
       "cancelled": "Order cancelled",
-      "noteSaved": "Note saved"
+      "noteSaved": "Note saved",
+      "refundReferenceRequired": "Enter the bank or gateway refund reference",
+      "refundReferenceTooLong": "Keep the refund reference under {max} characters",
+      "refundFailed": "Could not cancel and refund the order; reload and retry",
+      "cancelledAndRefunded": "Order cancelled and refund of {amount} {currency} recorded"
     },
     "orderDetail": {
       "meta": {
@@ -323,6 +331,12 @@
         "partiallyPaid": "Order {orderNumber} is now partially paid; an unpaid instruction for the balance remains open in the ledger.",
         "recorded": "Order {orderNumber}: bank transfer recorded.",
         "sharedRef": "{count, plural, one {The same bank reference is also recorded against order {orders}.} other {The same bank reference is also recorded against orders {orders}.}} That is expected when one wire settles several orders; if it is one statement line banked twice, it needs correcting."
+      },
+      "expiry": {
+        "help": "Cancels bank-transfer orders that are still completely unpaid after {days} days (or the company's payment terms, if longer), releases their stock and tells the buyer. This also runs daily.",
+        "button": "Expire overdue bank transfers",
+        "done": "{count, plural, =0 {No order was past its payment deadline.} one {{value} unpaid order cancelled and its stock released.} other {{value} unpaid orders cancelled and their stock released.}}",
+        "failed": "These orders could not be expired and are unchanged: {orders}"
       },
       "tiles": {
         "collected": "Collected",
@@ -464,9 +478,11 @@
           "net": "Net"
         },
         "total": "Total",
-        "truncated": "First {shown} of {total} lines shown; the totals cover every line."
+        "truncated": "First {shown} of {total} lines shown; the totals cover every line.",
+        "deduction": "Recovered for a refund on order {order}"
       },
       "lineMismatch": "lines total {amount}",
+      "deducted": "after {amount} refund recovery",
       "record": {
         "settled": "Settled",
         "retry": "Retry transfer",
@@ -596,15 +612,43 @@
           "vatNumber": "VAT reg.",
           "amount": "Amount",
           "vat": "VAT",
-          "issued": "Issued"
+          "issued": "Issued",
+          "supplier": "Legal supplier"
         },
-        "emptyEyebrow": "Capability gap",
-        "emptyHeadline": "No tax invoice has ever been issued.",
-        "emptyBody": "Automatic tax-invoice generation is not implemented, so the platform creates no invoice today. This register populates on its own once it does.",
+        "platformSupplier": "Platform (delivery)",
+        "draft": "Draft",
+        "notIssued": "Not issued",
+        "notSubmitted": "Not submitted",
+        "creditNote": "Credit note {number} · −{amount} (VAT {vat})",
+        "downloadInvoice": "Download XML for invoice {number}",
+        "reason": {
+          "PENDING": "Waiting to be issued",
+          "LEGAL_NAME_MISSING": "Supplier legal name is missing",
+          "CR_MISSING": "Supplier commercial registration is missing",
+          "CITY_MISSING": "Supplier city is missing",
+          "VAT_NUMBER_MISSING": "Supplier VAT number is missing",
+          "VAT_NUMBER_INVALID": "Supplier VAT number is not a valid 15-digit KSA number",
+          "PLATFORM_VAT_UNSET": "NEXT_PUBLIC_COMPANY_VAT_NUMBER is not set",
+          "PLATFORM_CR_UNSET": "NEXT_PUBLIC_COMPANY_CR_NUMBER is not set",
+          "PLATFORM_ADDRESS_UNSET": "NEXT_PUBLIC_COMPANY_HQ_ADDRESS is not set",
+          "DELIVERY_VAT_UNPROVEN": "The delivery VAT of this older order cannot be proven from its totals",
+          "DELIVERY_VAT_NOT_CHARGED": "No VAT was charged on this delivery fee"
+        },
+        "emptyEyebrow": "Nothing recorded",
+        "emptyHeadline": "No tax invoice has been created yet.",
+        "emptyBody": "Invoices are created when an order is paid. Use the backfill above for orders paid earlier.",
         "footer": "<n>{total}</n> {count, plural, one {tax invoice} other {tax invoices}} on record"
       },
       "emptyEyebrow": "Nothing recorded",
-      "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in."
+      "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in. Issued invoices are stored as unsigned XML and are not submitted to ZATCA: clearance and reporting need CSID onboarding, which is not set up.",
+      "backfill": {
+        "title": "Issue missing tax documents",
+        "body": "Issues invoices still in draft, adds missing delivery invoices and creates credit notes for earlier refunds. Safe to run again.",
+        "button": "Run backfill",
+        "pending": "Running…",
+        "done": "Checked {orders} orders: {issued} invoices issued, {credited} credit notes created, {failed} failed.",
+        "failed": "The backfill could not run."
+      }
     },
     "pricing": {
       "meta": {
@@ -1747,6 +1791,8 @@
       }
     },
     "sellers": {
+      "nameChanges": "Name changes ({count})",
+      "nameChangeWaiting": "Name change requested",
       "eyebrow": "Supply base",
       "title": "Sellers",
       "description": "{count, plural, =0 {No supplier account matches this filter.} one {1 supplier account matches this filter.} other {{total} supplier accounts match this filter.}}",
@@ -1835,6 +1881,15 @@
       "confirmReject": "Confirm rejection"
     },
     "sellerDetail": {
+      "nameChange": {
+        "title": "Business name change requested",
+        "current": "Shown to buyers now",
+        "requested": "Requested",
+        "reasonLabel": "Reason (required to reject)",
+        "reasonHint": "Sent to the store owner and recorded in the audit trail.",
+        "approve": "Approve new name",
+        "reject": "Reject"
+      },
       "eyebrow": "Supplier record",
       "breadcrumbSellers": "Sellers",
       "dateline": "Every field below is as recorded by the platform · a decision is written against this record's state at the moment of the click",
@@ -2075,6 +2130,7 @@
         "dashboard": "Dashboard",
         "aiInsights": "AI Insights",
         "automation": "Automation",
+        "reviews": "Reviews",
         "products": "Products",
         "catalogImport": "Catalog Import",
         "categories": "Categories",
@@ -2887,9 +2943,46 @@
     "No_reply_has_been_recorded_yet": "No reply has been recorded yet.",
     "Platform_team": "Platform team",
     "Seller": "Seller",
+    "Customer": "Customer",
     "Reply_to_the_requester": "Reply to the requester",
     "Send_reply": "Send reply",
     "Every_transition_is_written_to_the_audit_stream_with_the_acting_administrator": "Every transition is written to the audit stream with the acting administrator.",
     "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited"
+  },
+  "adminReviewModeration": {
+    "eyebrow": "Commerce",
+    "title": "Product reviews",
+    "description": "Hiding a review removes it from every public list and rating. Each decision is written to the audit trail.",
+    "filterVisibility": "Filter reviews by visibility",
+    "filterRating": "Filter reviews by rating",
+    "visibility": {
+      "all": "All",
+      "visible": "Visible",
+      "hidden": "Hidden"
+    },
+    "anyRating": "Any rating",
+    "stars": "{rating} / 5",
+    "searchLabel": "Search reviews",
+    "searchPlaceholder": "Product or review text",
+    "verified": "Verified purchase",
+    "hiddenOn": "Hidden on {date}. Reason: {reason}",
+    "subject": "review by {author} of {product}",
+    "reasonLabel": "Reason for hiding",
+    "reasonHint": "Recorded in the audit trail. Up to 500 characters.",
+    "hide": "Hide review",
+    "restore": "Restore review",
+    "count": "{count, plural, one {# review} other {# reviews}}",
+    "empty": {
+      "eyebrow": "Nothing to show",
+      "headline": "No review matches these filters",
+      "body": "Clear the filters to see every review."
+    },
+    "errors": {
+      "forbidden": "You do not have permission to moderate reviews.",
+      "reasonRequired": "Enter a reason.",
+      "reasonTooLong": "Keep the reason to 500 characters.",
+      "changed": "This review was already changed. Reload the page.",
+      "failed": "The change was not saved. Try again."
+    }
   }
 }

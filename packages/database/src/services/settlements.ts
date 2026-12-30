@@ -74,8 +74,10 @@ export interface GeneratedPayout {
   gross: Prisma.Decimal;
   commission: Prisma.Decimal;
   net: Prisma.Decimal;
+  /** Owed from earlier refunds and taken out of this payout, which pays `net - deducted`. */
+  deducted: Prisma.Decimal;
   orderCount: number;
-  /** OPEN refund receivables on the claimed orders that this payout absorbed. */
+  /** OPEN refund receivables this payout absorbed, on its own orders and earlier ones. */
   adjustmentsApplied: number;
 }
 
@@ -400,15 +402,45 @@ async function settleSeller(
 
     const orderIds = items.map((item) => item.orderId);
     const adjustmentIds = items.flatMap((item) => item.adjustmentIds);
+
+    // Refunds made after the seller was paid: receivables on orders already on
+    // a payout, which no later line will ever absorb. Deducted here, oldest
+    // first, whole and only while the payout stays at or above zero; one that
+    // does not fit stays OPEN. Read before this payout's items exist, so the
+    // orders being claimed above cannot be counted twice.
+    const owed = await tx.sellerFinancialAdjustment.findMany({
+      where: {
+        sellerId: seller.id,
+        currency,
+        status: "OPEN",
+        order: { payoutItems: { some: { payout: { sellerId: seller.id } } } },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, amount: true },
+    });
+    let deducted = ZERO;
+    const deductedIds: string[] = [];
+    for (const row of owed) {
+      const next = deducted.add(row.amount.abs());
+      if (next.gt(net)) continue;
+      deducted = next;
+      deductedIds.push(row.id);
+    }
+    const amount = net.sub(deducted);
+    // Nothing left to transfer. PAID otherwise demands a bank reference that
+    // cannot exist, so the payout is closed here without one.
+    const nothingToTransfer = amount.isZero();
+
     const payout = await tx.sellerPayout.create({
       data: {
         sellerId: seller.id,
-        amount: net,
+        amount,
         currency,
-        status: "PENDING",
+        status: nothingToTransfer ? "PAID" : "PENDING",
+        processedAt: nothingToTransfer ? now : null,
         periodFrom,
         periodTo,
-        notes: `Settlement run ${periodFrom.toISOString().slice(0, 10)} → ${periodTo.toISOString().slice(0, 10)}: ${items.length} order(s), gross ${fixed(gross)} ${currency} less ${fixed(commission)} commission${adjustmentIds.length ? `; ${adjustmentIds.length} refund receivable(s) applied` : ""}`,
+        notes: `Settlement run ${periodFrom.toISOString().slice(0, 10)} → ${periodTo.toISOString().slice(0, 10)}: ${items.length} order(s), gross ${fixed(gross)} ${currency} less ${fixed(commission)} commission${adjustmentIds.length ? `; ${adjustmentIds.length} refund receivable(s) applied` : ""}${deductedIds.length ? `; less ${fixed(deducted)} ${currency} owed from earlier refunds` : ""}${nothingToTransfer ? "; nothing was transferred" : ""}`,
         items: {
           create: items.map((item) => ({
             orderId: item.orderId,
@@ -450,6 +482,24 @@ async function settleSeller(
       }
     }
 
+    if (deductedIds.length > 0) {
+      const applied = await tx.sellerFinancialAdjustment.updateMany({
+        where: { id: { in: deductedIds }, status: "OPEN" },
+        data: { status: "APPLIED", appliedAt: now, appliedPayoutId: payout.id },
+      });
+      if (applied.count !== deductedIds.length) {
+        throw new Error(
+          `Settlement receivable conflict for seller ${seller.id}: ${applied.count} of ${deductedIds.length} owed adjustments could be deducted`,
+        );
+      }
+    }
+    if (nothingToTransfer) {
+      await tx.commission.updateMany({
+        where: { sellerId: seller.id, settledAt: null, orderId: { in: orderIds } },
+        data: { settledAt: now },
+      });
+    }
+
     await tx.auditLog.create({
       data: {
         actorId,
@@ -458,17 +508,20 @@ async function settleSeller(
         entityId: payout.id,
         action: AuditAction.CREATE,
         after: {
-          status: "PENDING",
+          status: nothingToTransfer ? "PAID" : "PENDING",
           currency,
           // Money is written to the audit trail as fixed-scale strings; a
           // JSON number would round it.
           gross: fixed(gross),
           commission: fixed(commission),
           net: fixed(net),
+          deducted: fixed(deducted),
+          amount: fixed(amount),
           periodFrom: periodFrom.toISOString(),
           periodTo: periodTo.toISOString(),
           orderIds,
           adjustmentIds,
+          deductedAdjustmentIds: deductedIds,
         },
       },
     });
@@ -481,8 +534,9 @@ async function settleSeller(
       gross,
       commission,
       net,
+      deducted,
       orderCount: items.length,
-      adjustmentsApplied: adjustmentIds.length,
+      adjustmentsApplied: adjustmentIds.length + deductedIds.length,
     });
   }
   if (created.length === 0) return { kind: "nothingPayable" };
@@ -586,6 +640,10 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
       include: {
         seller: { select: { id: true, businessNameEn: true, bankDetails: true } },
         _count: { select: { items: true } },
+        appliedAdjustments: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, amount: true, order: { select: { orderNumber: true } } },
+        },
         items: {
           orderBy: { id: "asc" },
           take: PAYOUT_LINE_PREVIEW,
@@ -631,9 +689,10 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
   ]);
 
   // Exact line totals for the listed payouts, aggregated in Postgres over every
-  // line rather than over the preview. SellerPayout.amount and the sum of its
-  // lines are maintained together (generation writes both; workflow's refund
-  // netting decrements both), so a disagreement is worth showing, not hiding.
+  // line rather than over the preview. SellerPayout.amount is the sum of its
+  // lines less its deductions, and both are maintained together (generation
+  // writes them; refund netting decrements them), so a disagreement is worth
+  // showing, not hiding.
   const lineTotals = payouts.length
     ? await db.sellerPayoutItem.groupBy({
         by: ["payoutId"],
@@ -688,6 +747,13 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
         seller,
         _count: payout._count,
         items: payout.items,
+        /** Earlier refunds taken out of this payout: `amount` = line net less these. */
+        deductions: payout.appliedAdjustments.map((row) => ({
+          id: row.id,
+          amount: row.amount.abs(),
+          orderNumber: row.order.orderNumber,
+        })),
+        deducted: payout.appliedAdjustments.reduce((sum, row) => sum.add(row.amount.abs()), ZERO),
         beneficiaryReady: payout.status === "PENDING" || payout.status === "FAILED"
           ? hasValidPayoutBeneficiary(bankDetails)
           : isPayoutBeneficiarySnapshot(payout.beneficiarySnapshot),

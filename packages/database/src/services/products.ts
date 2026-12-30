@@ -440,14 +440,13 @@ export interface ProductRating {
 }
 
 /**
- * Stage reviews are deliberately identifiable but the legacy schema has no
- * moderation/status column. Keep one shared exclusion at every public read so
- * demo data can support an internal rehearsal without becoming customer
+ * Stage reviews are deliberately identifiable. Keep one shared exclusion at
+ * every public read so demo data can support an internal rehearsal without becoming customer
  * testimony, a rating, or a seller-performance claim.
  */
 export const DEMO_REVIEW_MARKER = "[DEMO REVIEW — not a real customer]";
 
-export const PUBLIC_PRODUCT_REVIEW_WHERE = {
+export const NON_DEMO_REVIEW_WHERE = {
   AND: [
     {
       OR: [
@@ -463,6 +462,11 @@ export const PUBLIC_PRODUCT_REVIEW_WHERE = {
     },
     { NOT: { user: { email: { endsWith: "@demo-reviewer.avenick.test" } } } },
   ],
+} satisfies Prisma.ProductReviewWhereInput;
+
+/** What the public may see and count: real reviews that moderation has not hidden. */
+export const PUBLIC_PRODUCT_REVIEW_WHERE = {
+  AND: [...NON_DEMO_REVIEW_WHERE.AND, { hiddenAt: null }],
 } satisfies Prisma.ProductReviewWhereInput;
 
 /**

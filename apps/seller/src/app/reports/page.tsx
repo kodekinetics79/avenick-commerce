@@ -18,7 +18,8 @@ function money(value: number, currency: string) {
 
 function csvCell(value: unknown) {
   const text = String(value ?? "");
-  const safe = /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
+  // A plain negative amount is data, not a formula; quoting it would stop a spreadsheet summing it.
+  const safe = /^[=+\-@]/.test(text.trimStart()) && !/^-\d+(\.\d+)?$/.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
@@ -47,7 +48,7 @@ export default async function ReportsPage() {
       take: 1000,
     }) : [],
     canReturns ? db.returnRequest.findMany({ where: { sellerId: seller.id }, include: { order: { select: { orderNumber: true, currency: true } }, refund: { select: { status: true, amount: true } } }, orderBy: { createdAt: "desc" }, take: 500 }) : [],
-    canFinance ? db.taxInvoice.findMany({ where: { sellerId: seller.id }, orderBy: { createdAt: "desc" }, take: 500 }) : [],
+    canFinance ? db.taxInvoice.findMany({ where: { sellerId: seller.id, issuedAt: { not: null } }, include: { order: { select: { orderNumber: true } }, creditNotes: { orderBy: { issuedAt: "asc" } } }, orderBy: { issuedAt: "desc" }, take: 500 }) : [],
     canFinance ? db.sellerPayout.findMany({ where: { sellerId: seller.id }, orderBy: { createdAt: "desc" }, take: 500 }) : [],
     canFinance ? db.commission.findMany({ where: { sellerId: seller.id }, orderBy: { createdAt: "desc" }, take: 1000 }) : [],
   ]);
@@ -83,11 +84,21 @@ export default async function ReportsPage() {
     ...inventory.map((row) => [row.product?.sku ?? "", row.product?.nameEn ?? "", row.location.warehouse.nameEn, row.qty, row.reservedQty, row.qty - row.reservedQty]),
   ]);
 
+  // Credit notes are negative rows, so the VAT column adds up to net VAT.
+  const taxDocuments = invoices.flatMap((invoice) => [
+    [t("columns.invoice"), invoice.invoiceNo ?? "", "", invoice.issuedAt?.toISOString() ?? "", invoice.order.orderNumber, invoice.currency, Number(invoice.netAmount).toFixed(2), Number(invoice.vatAmount).toFixed(2), Number(invoice.totalAmount).toFixed(2)],
+    ...invoice.creditNotes.map((note) => [t("columns.creditNote"), note.creditNoteNo, invoice.invoiceNo ?? "", note.issuedAt.toISOString(), invoice.order.orderNumber, note.currency, (-Number(note.netAmount)).toFixed(2), (-Number(note.vatAmount)).toFixed(2), (-Number(note.totalAmount)).toFixed(2)]),
+  ]);
+  const invoicesCsv = downloadData([
+    [t("columns.document"), t("columns.number"), t("columns.originalInvoice"), t("columns.date"), t("columns.order"), t("columns.currency"), t("columns.net"), t("columns.vat"), t("columns.total")],
+    ...taxDocuments,
+  ]);
+
   const reportRows = [
     { key: "sales", title: t("reports.sales"), description: t("reports.salesBody"), href: salesCsv, icon: ShoppingCart, count: lines.length },
     ...(canInventory ? [{ key: "inventory", title: t("reports.inventory"), description: t("reports.inventoryBody"), href: inventoryCsv, icon: Package, count: inventory.length }] : []),
     ...(canReturns ? [{ key: "returns", title: t("reports.returns"), description: t("reports.returnsBody"), icon: RotateCcw, count: returns.length }] : []),
-    ...(canFinance ? [{ key: "invoices", title: t("reports.invoices"), description: t("reports.invoicesBody"), icon: Receipt, count: invoices.length }] : []),
+    ...(canFinance ? [{ key: "invoices", title: t("reports.invoices"), description: t("reports.invoicesBody"), href: invoicesCsv, icon: Receipt, count: taxDocuments.length }] : []),
     ...(canFinance ? [{ key: "payouts", title: t("reports.payouts"), description: t("reports.payoutsBody"), icon: Wallet, count: payouts.length }] : []),
   ];
 
@@ -113,7 +124,7 @@ export default async function ReportsPage() {
                     <p className="u-meta mt-1 text-ink-2">{report.description}</p>
                     <Dateline className="mt-1">{t("rows", { count: report.count, n: String(report.count) })}</Dateline>
                   </div>
-                  {report.href ? <a href={report.href} download={`seller-${report.key}.csv`} className="inline-flex min-h-9 items-center gap-2 rounded-nested bg-primary px-3 text-ui font-medium text-ink-inv"><Download className="h-3.5 w-3.5" aria-hidden="true" />{t("export")}</a> : <Link href={report.key === "returns" ? "/returns" : report.key === "invoices" ? "/invoices" : "/payouts"} className="inline-flex min-h-9 items-center rounded-nested border border-border px-3 text-ui text-ink-1">{t("open")}</Link>}
+                  {report.href ? <a href={report.href} download={`seller-${report.key}.csv`} className="inline-flex min-h-9 items-center gap-2 rounded-nested bg-primary px-3 text-ui font-medium text-ink-inv"><Download className="h-3.5 w-3.5" aria-hidden="true" />{t("export")}</a> : <Link href={report.key === "returns" ? "/returns" : "/payouts"} className="inline-flex min-h-9 items-center rounded-nested border border-border px-3 text-ui text-ink-1">{t("open")}</Link>}
                 </div>
               );
             })}

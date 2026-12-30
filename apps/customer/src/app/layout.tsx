@@ -12,6 +12,7 @@ import { JsonLd } from "@/components/seo/json-ld";
 import { siteIdentity } from "@/components/seo/structured-data";
 import { CookieConsent } from "@/components/legal/cookie-consent";
 import { TermsUpdatePrompt } from "@/components/legal/terms-update-prompt";
+import { VideoAd } from "@/components/ads/video-ad";
 import "./globals.css";
 
 // "The leading platform" (المنصة الرائدة) was a market-position claim nothing
@@ -173,6 +174,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <CookieConsent />
           <TermsUpdatePrompt locale={locale} />
           <AuthProvider>{children}</AuthProvider>
+          <VideoAd />
         </NextIntlClientProvider>
       </body>
     </html>

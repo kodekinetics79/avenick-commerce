@@ -1,6 +1,7 @@
 import { Prisma, type Message, type RFQStatus } from "@prisma/client";
 import { db, AuditAction } from "../index";
-import { requireCurrentSellerActor } from "./checkout-invariants";
+import { lockUserCommerceRows, requireCurrentSellerActor } from "./checkout-invariants";
+import { notifyUser } from "./notifications";
 
 /**
  * Thread messaging between a buyer and a seller organisation.
@@ -47,6 +48,15 @@ export const UNREAD_BUYER_MESSAGE_WHERE = {
   senderType: "BUYER",
   isRead: false,
 } satisfies Prisma.MessageWhereInput;
+
+function messageBody(value: string, label: "Message" | "Reply"): string {
+  const body = value.trim();
+  if (!body) throw new MessagingRefusal(`${label} cannot be empty`);
+  if (body.length > MESSAGE_BODY_MAX_LENGTH) {
+    throw new MessagingRefusal(`${label} is limited to ${MESSAGE_BODY_MAX_LENGTH} characters`);
+  }
+  return body;
+}
 
 /**
  * What a seller is shown of the buyer's identity: first name and last initial.
@@ -173,13 +183,6 @@ export interface ReplyToThreadInput {
 
 export interface ReplyToThreadResult {
   message: Message;
-  /**
-   * True when the reply was also stamped with the thread's RFQ id. The customer
-   * portal has no inbox; its only message surface is the RFQ detail page, which
-   * renders Messages by `rfqId`. A reply on a thread without an RFQ is stored
-   * but not yet visible to the buyer anywhere — the seller UI says so.
-   */
-  buyerVisible: boolean;
   /** Buyer messages flipped to read as a consequence of this reply. */
   markedRead: number;
   /** True when this reply was the seller's first response on the thread. */
@@ -198,11 +201,7 @@ export interface ReplyToThreadResult {
  * keep counting a conversation the seller has already answered.
  */
 export async function replyToThread(input: ReplyToThreadInput): Promise<ReplyToThreadResult> {
-  const body = input.body.trim();
-  if (!body) throw new MessagingRefusal("Reply cannot be empty");
-  if (body.length > MESSAGE_BODY_MAX_LENGTH) {
-    throw new MessagingRefusal(`Reply is limited to ${MESSAGE_BODY_MAX_LENGTH} characters`);
-  }
+  const body = messageBody(input.body, "Reply");
 
   return db.$transaction(async (tx) => {
     await requireCurrentSellerActor(tx, input.actorId, input.sellerId, SELLER_MESSAGING_PERMISSION);
@@ -216,7 +215,10 @@ export async function replyToThread(input: ReplyToThreadInput): Promise<ReplyToT
 
     const thread = await tx.messageThread.findFirst({
       where: { id: input.threadId, sellerId: input.sellerId },
-      select: { id: true, rfqId: true, isOpen: true, firstResponseAt: true },
+      select: {
+        id: true, buyerId: true, rfqId: true, isOpen: true, firstResponseAt: true,
+        seller: { select: { businessNameEn: true, businessNameAr: true } },
+      },
     });
     if (!thread) throw new MessagingRefusal("Thread not found");
     if (!thread.isOpen) throw new MessagingRefusal("This thread is closed; replies are no longer accepted");
@@ -225,8 +227,7 @@ export async function replyToThread(input: ReplyToThreadInput): Promise<ReplyToT
     const message = await tx.message.create({
       data: {
         threadId: thread.id,
-        // The buyer reads replies on their RFQ page, which selects by rfqId.
-        // Stamping both ids is what makes a seller reply reach the buyer at all.
+        // The RFQ page selects its conversation by rfqId, the inbox by thread.
         rfqId: thread.rfqId,
         senderId: input.actorId,
         senderType: "SELLER",
@@ -266,7 +267,20 @@ export async function replyToThread(input: ReplyToThreadInput): Promise<ReplyToT
       },
     });
 
-    return { message, buyerVisible: thread.rfqId !== null, markedRead: read.count, firstResponse };
+    const buyer = await tx.user.findFirst({ where: { id: thread.buyerId, deletedAt: null }, select: { id: true } });
+    if (buyer) {
+      await notifyUser(tx, {
+        userId: buyer.id,
+        type: "MESSAGE",
+        titleEn: `New message from ${thread.seller.businessNameEn}`,
+        titleAr: `رسالة جديدة من ${thread.seller.businessNameAr ?? thread.seller.businessNameEn}`,
+        bodyEn: "Open your inbox to read and reply.",
+        bodyAr: "افتح صندوق الرسائل للقراءة والرد.",
+        data: { threadId: thread.id },
+      });
+    }
+
+    return { message, markedRead: read.count, firstResponse };
   });
 }
 
@@ -291,4 +305,262 @@ export async function markThreadRead(threadId: string, sellerId: string, actorId
     });
     return read.count;
   });
+}
+
+// ── The buyer's side ─────────────────────────────────────────────────────────
+
+export const UNREAD_SELLER_MESSAGE_WHERE = {
+  senderType: "SELLER",
+  isRead: false,
+} satisfies Prisma.MessageWhereInput;
+
+type Reader = Prisma.TransactionClient | typeof db;
+
+const currentCompanyOf = (userId: string) =>
+  ({ status: "ACTIVE", deletedAt: null, members: { some: { userId, isActive: true } } }) satisfies Prisma.CompanyWhereInput;
+
+/** Own personal orders, plus company orders while still an active member. */
+const buyerOrderScope = (userId: string): Prisma.OrderWhereInput => ({
+  OR: [
+    { userId, type: "B2C", companyId: null },
+    { type: "B2B", company: currentCompanyOf(userId) },
+  ],
+});
+
+/**
+ * A thread about a company order or RFQ is the company's business: it closes to
+ * the person who opened it once they can no longer read that order or RFQ.
+ */
+async function readableBuyerThreads<T extends { orderId: string | null; rfqId: string | null }>(
+  client: Reader,
+  buyerId: string,
+  threads: T[],
+): Promise<T[]> {
+  const orderIds = threads.flatMap((thread) => (thread.orderId ? [thread.orderId] : []));
+  const rfqIds = threads.flatMap((thread) => (thread.rfqId ? [thread.rfqId] : []));
+  const [orders, rfqs] = await Promise.all([
+    orderIds.length
+      ? client.order.findMany({ where: { id: { in: orderIds }, ...buyerOrderScope(buyerId) }, select: { id: true } })
+      : [],
+    rfqIds.length
+      ? client.rFQRequest.findMany({
+          where: { id: { in: rfqIds }, OR: [{ companyId: null, buyerId }, { company: currentCompanyOf(buyerId) }] },
+          select: { id: true },
+        })
+      : [],
+  ]);
+  const open = new Set([...orders, ...rfqs].map((row) => row.id));
+  return threads.filter((thread) => (!thread.orderId || open.has(thread.orderId)) && (!thread.rfqId || open.has(thread.rfqId)));
+}
+
+export interface BuyerThreadTarget {
+  buyerId: string;
+  sellerId: string;
+  orderId?: string | null;
+  productId?: string | null;
+}
+
+/**
+ * Who a buyer may start a conversation with: a seller trading publicly, or one
+ * they have an order with. The subject is taken from the order or product, never
+ * typed, so the thread row itself carries no personal text.
+ */
+async function resolveBuyerThreadTarget(client: Reader, input: BuyerThreadTarget) {
+  const buyer = await client.user.findFirst({
+    where: { id: input.buyerId, status: "ACTIVE", deletedAt: null },
+    select: { id: true },
+  });
+  if (!buyer) throw new MessagingRefusal("Your account cannot send messages");
+
+  const orderWhere = { items: { some: { sellerId: input.sellerId } }, ...buyerOrderScope(input.buyerId) };
+  const order = input.orderId
+    ? await client.order.findFirst({ where: { id: input.orderId, ...orderWhere }, select: { id: true, orderNumber: true } })
+    : null;
+  if (input.orderId && !order) throw new MessagingRefusal("Order not found");
+
+  const seller = await client.sellerProfile.findFirst({
+    where: { id: input.sellerId, deletedAt: null },
+    select: { id: true, userId: true, status: true, businessNameEn: true, businessNameAr: true },
+  });
+  const allowed = seller
+    && (seller.status === "ACTIVE" || order || (await client.order.findFirst({ where: orderWhere, select: { id: true } })));
+  if (!seller || !allowed) throw new MessagingRefusal("This seller is not available");
+
+  const product = !order && input.productId
+    ? await client.product.findFirst({
+        where: { id: input.productId, sellerId: seller.id, deletedAt: null },
+        select: { nameEn: true },
+      })
+    : null;
+  if (!order && input.productId && !product) throw new MessagingRefusal("Product not found");
+
+  return {
+    seller,
+    orderId: order?.id ?? null,
+    subject: order ? `Order ${order.orderNumber}` : product?.nameEn ?? null,
+  };
+}
+
+/** The open conversation a new message on this subject would continue. */
+function openThreadWhere(buyerId: string, target: { seller: { id: string }; orderId: string | null; subject: string | null }) {
+  return { buyerId, sellerId: target.seller.id, orderId: target.orderId, subject: target.subject, rfqId: null, isOpen: true };
+}
+
+/** What the "new message" page shows; null when the buyer may not write. */
+export async function getBuyerThreadStart(input: BuyerThreadTarget) {
+  try {
+    const target = await resolveBuyerThreadTarget(db, input);
+    const existing = await db.messageThread.findFirst({ where: openThreadWhere(input.buyerId, target), select: { id: true } });
+    return {
+      sellerName: target.seller.businessNameEn,
+      sellerNameAr: target.seller.businessNameAr,
+      subject: target.subject,
+      threadId: existing?.id ?? null,
+    };
+  } catch (error) {
+    if (error instanceof MessagingRefusal) return null;
+    throw error;
+  }
+}
+
+async function appendBuyerMessage(
+  tx: Prisma.TransactionClient,
+  thread: { id: string; sellerId: string; rfqId: string | null },
+  buyerId: string,
+  body: string,
+): Promise<Message> {
+  const now = new Date();
+  const message = await tx.message.create({
+    data: { threadId: thread.id, rfqId: thread.rfqId, senderId: buyerId, senderType: "BUYER", body, createdAt: now },
+  });
+  // Writing back means the buyer has seen what was there.
+  await tx.message.updateMany({
+    where: { threadId: thread.id, ...UNREAD_SELLER_MESSAGE_WHERE },
+    data: { isRead: true, readAt: now },
+  });
+  await tx.messageThread.update({ where: { id: thread.id }, data: { updatedAt: now } });
+  await tx.auditLog.create({
+    data: {
+      actorId: buyerId,
+      sellerId: thread.sellerId,
+      entityType: "Message",
+      entityId: message.id,
+      action: AuditAction.CREATE,
+      after: { threadId: thread.id, rfqId: thread.rfqId },
+    },
+  });
+
+  // Only people who can open the seller inbox. The notice carries neither the
+  // buyer's name nor their words: it outlives the buyer's erasure.
+  const seller = await tx.sellerProfile.findUniqueOrThrow({
+    where: { id: thread.sellerId },
+    select: {
+      userId: true,
+      sellerMemberships: {
+        where: {
+          isActive: true,
+          permissions: { hasSome: [SELLER_MESSAGING_PERMISSION, "*"] },
+          user: { status: "ACTIVE", deletedAt: null },
+        },
+        select: { userId: true },
+      },
+    },
+  });
+  for (const userId of new Set([seller.userId, ...seller.sellerMemberships.map((member) => member.userId)])) {
+    if (userId === buyerId) continue;
+    await notifyUser(tx, {
+      userId,
+      type: "MESSAGE",
+      titleEn: "New buyer message",
+      titleAr: "رسالة جديدة من مشترٍ",
+      bodyEn: "Open Messages to read and reply.",
+      bodyAr: "افتح الرسائل للقراءة والرد.",
+      data: { threadId: thread.id, sellerId: thread.sellerId },
+    });
+  }
+  return message;
+}
+
+/** Send a buyer's first message, continuing the open conversation on the same subject if there is one. */
+export async function startBuyerThread(input: BuyerThreadTarget & { body: string }) {
+  const body = messageBody(input.body, "Message");
+  return db.$transaction(async (tx) => {
+    await lockUserCommerceRows(tx, [input.buyerId]);
+    const target = await resolveBuyerThreadTarget(tx, input);
+    // The buyer lock above also stops a double submit creating two threads.
+    const thread =
+      (await tx.messageThread.findFirst({ where: openThreadWhere(input.buyerId, target) })) ??
+      (await tx.messageThread.create({
+        data: { buyerId: input.buyerId, sellerId: target.seller.id, orderId: target.orderId, subject: target.subject },
+      }));
+    const message = await appendBuyerMessage(tx, thread, input.buyerId, body);
+    return { thread, message };
+  });
+}
+
+/** A buyer's reply on their own open thread. */
+export async function replyToThreadAsBuyer(input: { threadId: string; buyerId: string; body: string }) {
+  const body = messageBody(input.body, "Reply");
+  return db.$transaction(async (tx) => {
+    await lockUserCommerceRows(tx, [input.buyerId]);
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`message-thread:${input.threadId}`}))`);
+    const buyer = await tx.user.findFirst({
+      where: { id: input.buyerId, status: "ACTIVE", deletedAt: null },
+      select: { id: true },
+    });
+    if (!buyer) throw new MessagingRefusal("Your account cannot send messages");
+    const found = await tx.messageThread.findFirst({ where: { id: input.threadId, buyerId: input.buyerId } });
+    const [thread] = await readableBuyerThreads(tx, input.buyerId, found ? [found] : []);
+    if (!thread) throw new MessagingRefusal("Thread not found");
+    if (!thread.isOpen) throw new MessagingRefusal("This thread is closed; replies are no longer accepted");
+    return appendBuyerMessage(tx, thread, input.buyerId, body);
+  });
+}
+
+/** The buyer's inbox, newest activity first. */
+export async function listBuyerThreads(buyerId: string) {
+  const threads = await db.messageThread.findMany({
+    where: { buyerId },
+    orderBy: { updatedAt: "desc" },
+    take: THREAD_INBOX_LIMIT,
+    include: {
+      seller: { select: { businessNameEn: true, businessNameAr: true } },
+      messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: { body: true, senderType: true, createdAt: true } },
+      _count: { select: { messages: { where: UNREAD_SELLER_MESSAGE_WHERE } } },
+    },
+  });
+  return (await readableBuyerThreads(db, buyerId, threads)).map(({ _count, ...thread }) => ({
+    ...thread,
+    unreadCount: _count.messages,
+  }));
+}
+
+/**
+ * One of the buyer's conversations, or null. Sender names are left out: the
+ * buyer deals with the seller business, not with a named member of its staff.
+ */
+export async function getBuyerThread(threadId: string, buyerId: string) {
+  const found = await db.messageThread.findFirst({
+    where: { id: threadId, buyerId },
+    include: {
+      seller: { select: { businessNameEn: true, businessNameAr: true } },
+      messages: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, senderType: true, body: true, createdAt: true, isRead: true },
+      },
+    },
+  });
+  const [thread] = await readableBuyerThreads(db, buyerId, found ? [found] : []);
+  return thread ?? null;
+}
+
+/** Mark the seller's messages in the buyer's own thread as read. */
+export async function markBuyerThreadRead(threadId: string, buyerId: string) {
+  const thread = await db.messageThread.findFirst({ where: { id: threadId, buyerId }, select: { id: true } });
+  if (!thread) throw new MessagingRefusal("Thread not found");
+  const read = await db.message.updateMany({
+    where: { threadId: thread.id, ...UNREAD_SELLER_MESSAGE_WHERE },
+    data: { isRead: true, readAt: new Date() },
+  });
+  return read.count;
 }

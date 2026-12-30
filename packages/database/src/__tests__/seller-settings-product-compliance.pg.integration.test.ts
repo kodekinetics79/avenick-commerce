@@ -88,7 +88,10 @@ run("settings and product compliance PostgreSQL boundaries", () => {
     const before = await db.sellerProfile.findUniqueOrThrow({ where: { id: seller } });
     await updateSellerSettings({ sellerId: seller, actorId: staff, profile: { ...profile, status: "SUSPENDED", commissionRate: 0 } as typeof profile });
     const after = await db.sellerProfile.findUniqueOrThrow({ where: { id: seller } });
-    expect(after.businessNameEn).toBe(profile.businessNameEn);
+    expect(after.description).toBe(profile.description);
+    // This store is ACTIVE, so its new name waits for review (seller-name-change suite).
+    expect(after.businessNameEn).toBe(before.businessNameEn);
+    expect(after.pendingBusinessNameEn).toBe(profile.businessNameEn);
     expect(after.bankDetails).toEqual(before.bankDetails);
     expect(after.status).toBe(before.status);
     expect(after.commissionRate).toEqual(before.commissionRate);

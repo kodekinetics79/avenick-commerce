@@ -6,6 +6,8 @@ import {
   type ReturnStatus,
 } from "../index";
 import { lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
+import { issueCreditNotesForRefund } from "./credit-notes";
+import { capturedAmount, recoverSellerRefund } from "./refund-recovery";
 
 // ─── RFQs (admin oversight) ───────────────────────────────────────────────────
 
@@ -113,6 +115,36 @@ const RETURN_TRANSITIONS: Record<ReturnStatus, ReturnStatus[]> = {
   RECEIVED: ["REFUNDED"],
   REFUNDED: [],
 };
+
+/**
+ * Once completed refunds give back everything the buyer paid, the order is
+ * REFUNDED. Nothing on it can be settled after that, so a receivable against a
+ * seller who was never paid for it recovers nothing and is closed.
+ */
+async function closeFullyRefundedOrder(tx: Prisma.TransactionClient, orderId: string, completedAt: Date) {
+  const order = await tx.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: {
+      paymentStatus: true,
+      total: true,
+      payments: { select: { status: true, amount: true } },
+      refunds: { where: { status: "COMPLETED" }, select: { amount: true } },
+      payoutItems: { select: { payout: { select: { sellerId: true } } } },
+    },
+  });
+  const captured = capturedAmount(order);
+  const refunded = order.refunds.reduce((sum, row) => sum.add(row.amount), new Prisma.Decimal(0));
+  if (captured.lte(0) || refunded.lt(captured)) return;
+  await tx.order.update({ where: { id: orderId }, data: { paymentStatus: "REFUNDED" } });
+  await tx.sellerFinancialAdjustment.updateMany({
+    where: {
+      orderId,
+      status: "OPEN",
+      sellerId: { notIn: order.payoutItems.map((item) => item.payout.sellerId) },
+    },
+    data: { status: "APPLIED", appliedAt: completedAt },
+  });
+}
 
 /**
  * Advance a return/dispute with an audit entry. Moving to REFUNDED also
@@ -237,6 +269,11 @@ export async function setReturnStatus(opts: {
       },
     });
     if (opts.status === "REFUNDED") {
+      // Order money first, then seller money: two sellers' returns on one order
+      // must see each other's refunds before deciding the order is refunded.
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`order-payment:${target.orderId}`}))`,
+      );
       await tx.$executeRaw(
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-finance:${target.sellerId}`}))`,
       );
@@ -298,84 +335,19 @@ export async function setReturnStatus(opts: {
         currency: target.order.currency,
       } });
 
-      // FAILED is unpaid too: setPayoutStatus retries it, so money left on it
-      // would still be transferred.
-      const payoutItems = await tx.sellerPayoutItem.findMany({
-        where: {
-          orderId: target.orderId,
-          payout: { sellerId: target.sellerId, status: { in: ["PENDING", "PROCESSING", "FAILED"] } },
-        },
-        include: { payout: { select: { id: true } } },
-        orderBy: { id: "asc" },
+      await recoverSellerRefund(tx, {
+        sellerId: target.sellerId,
+        orderId: target.orderId,
+        refundId: refund.id,
+        refundGross: refundAmount,
+        commissionReversal: reversal,
+        currency: target.order.currency,
+        refundReference: refundReference!,
+        actorId: opts.actorId,
+        completedAt,
       });
-      let remainingGross = refundAmount;
-      let remainingCommission = reversal;
-      let nettedFromUnpaidPayouts = 0;
-      for (const item of payoutItems) {
-        if (remainingGross <= 0) break;
-        const grossReduction = Math.min(remainingGross, Number(item.amount));
-        const commissionReduction = Math.min(remainingCommission, Number(item.commission));
-        const payoutReduction = Number(Math.max(0, grossReduction - commissionReduction).toFixed(2));
-        await tx.sellerPayoutItem.update({ where: { id: item.id }, data: {
-          amount: Number((Number(item.amount) - grossReduction).toFixed(2)),
-          commission: Number((Number(item.commission) - commissionReduction).toFixed(2)),
-          net: Number(Math.max(0, Number(item.net) - payoutReduction).toFixed(2)),
-        } });
-        await tx.sellerPayout.update({ where: { id: item.payout.id }, data: {
-          amount: { decrement: payoutReduction },
-        } });
-        remainingGross = Number((remainingGross - grossReduction).toFixed(2));
-        remainingCommission = Number((remainingCommission - commissionReduction).toFixed(2));
-        nettedFromUnpaidPayouts = Number((nettedFromUnpaidPayouts + payoutReduction).toFixed(2));
-      }
-      // A payout netted to zero has nothing to transfer, and PAID otherwise
-      // demands a bank reference that cannot exist. Close it here, without one.
-      // PROCESSING is left alone: that transfer is already in the admin's hands.
-      const emptied = await tx.sellerPayout.findMany({
-        where: {
-          id: { in: payoutItems.map((item) => item.payout.id) },
-          status: { in: ["PENDING", "FAILED"] },
-          amount: { lte: 0 },
-        },
-        select: { id: true, status: true, notes: true },
-      });
-      for (const payout of emptied) {
-        const note = `Netted to zero by refund ${refundReference}; nothing was transferred`;
-        await tx.sellerPayout.update({ where: { id: payout.id }, data: {
-          status: "PAID",
-          processedAt: completedAt,
-          notes: payout.notes ? `${payout.notes}\n${note}` : note,
-        } });
-        await tx.commission.updateMany({
-          where: {
-            sellerId: target.sellerId,
-            settledAt: null,
-            order: { payoutItems: { some: { payoutId: payout.id } } },
-          },
-          data: { settledAt: completedAt },
-        });
-        await tx.auditLog.create({ data: {
-          actorId: opts.actorId,
-          sellerId: target.sellerId,
-          entityType: "SellerPayout",
-          entityId: payout.id,
-          action: AuditAction.STATUS_CHANGE,
-          before: { status: payout.status },
-          after: { status: "PAID", amount: "0.00", reason: note },
-        } });
-      }
-      const sellerClawback = Number(Math.max(0, refundAmount - reversal - nettedFromUnpaidPayouts).toFixed(2));
-      if (sellerClawback > 0) {
-        await tx.sellerFinancialAdjustment.create({ data: {
-          sellerId: target.sellerId,
-          orderId: target.orderId,
-          refundId: refund.id,
-          amount: -sellerClawback,
-          currency: target.order.currency,
-          status: "OPEN",
-          reason: `Completed refund ${refundReference} was not recoverable from an unpaid payout`,
-        } });
-      }
+      await closeFullyRefundedOrder(tx, target.orderId, completedAt);
+      await issueCreditNotesForRefund(tx, refund.id);
     }
     return ret;
   });

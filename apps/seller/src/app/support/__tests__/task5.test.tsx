@@ -94,6 +94,29 @@ describe("Task 5 support recovery and conversation", () => {
     const html = renderToStaticMarkup(await TicketsPage({}));
     expect(html).toContain("Platform answer visible");
   });
+  it("labels a buyer's reply as the customer's, not the seller's", async () => {
+    mocks.list.mockResolvedValue({
+      total: 1,
+      open: 1,
+      tickets: [
+        {
+          id: "ticket-b",
+          ticketNumber: "SUP-B",
+          subject: "Order question",
+          description: "Original description",
+          status: "OPEN",
+          priority: "NORMAL",
+          createdAt: new Date("2026-01-01"),
+          orderRef: null,
+          replyTotal: 1,
+          replies: [{ id: "reply-b", body: "Still waiting", authorRole: "CUSTOMER" }],
+        },
+      ],
+    });
+    const html = renderToStaticMarkup(await TicketsPage({}));
+    expect(html).toContain(`>${en.sellerRelations.support.customer}:</span>`);
+    expect(html).not.toContain(`>${en.sellerRelations.support.seller}:</span>`);
+  });
   it("states the available support ticket channel on the contact page", async () => {
     const html = renderToStaticMarkup(await ContactAdminPage());
     expect(html).toContain('href="/support/tickets"');
