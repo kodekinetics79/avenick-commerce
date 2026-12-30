@@ -64,8 +64,8 @@ describe("getProductBySlug seller verification basis", () => {
     expect(documents.where.status).toBe("APPROVED");
     expect(documents.where.reviewedAt).toEqual({ not: null });
     expect(documents.where.OR).toHaveLength(2);
-    expect(documents.where.OR[0]).toEqual({ expiryDate: null });
-    expect(documents.where.OR[1].expiryDate.gt).toBeInstanceOf(Date);
+    expect(documents.where.OR[0].expiryDate.gt).toBeInstanceOf(Date);
+    expect(documents.where.OR[1]).toEqual({ expiryDate: null, type: { notIn: ["TRADE_LICENSE"] } });
     expect(documents.orderBy).toEqual({ reviewedAt: "desc" });
     expect(documents.take).toBe(1);
     expect(documents.select).toEqual({ type: true, reviewedAt: true });

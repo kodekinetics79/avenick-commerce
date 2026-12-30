@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@avenick/database";
+import { TRADING_SELLER_SELECT, isSellerTrading } from "@avenick/database/seller-visibility";
 import { getB2BContext, type B2BActionState } from "@/lib/b2b";
 import { actionT } from "@/components/b2b/action-i18n";
 import { companyCurrencyForCountry } from "@/lib/company-currency";
@@ -56,7 +57,7 @@ export async function addItem(listId: string, formData: FormData) {
     where: { sku },
     include: {
       prices: { where: { isActive: true, type: "B2B", currency }, orderBy: { minQty: "asc" }, take: 1 },
-      seller: { select: { status: true, deletedAt: true } },
+      seller: { select: TRADING_SELLER_SELECT },
     },
   });
 
@@ -71,8 +72,7 @@ export async function addItem(listId: string, formData: FormData) {
     (product.deletedAt !== null ||
       product.status !== "ACTIVE" ||
       !product.isB2BEnabled ||
-      product.seller.deletedAt !== null ||
-      product.seller.status !== "ACTIVE");
+      !isSellerTrading(product.seller));
   if (unavailable) {
     // The outcome is carried back in the query string, as the governed
     // purchase-order actions do: this action is bound to a plain form and so

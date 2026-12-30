@@ -118,6 +118,26 @@ for (const journey of JOURNEYS) {
       expect(await findSessionCookie(context, persona.portal), "the context lost the session cookie").toBeTruthy();
     });
 
+    // Seeded accounts have never accepted the terms, so a portal that asks must
+    // ask them, save the answer, and not ask again.
+    if (persona.portal !== "admin") {
+      test(`${persona.portal} asks for the current terms once`, async () => {
+        // The seller root redirects in the browser, so go to where it lands.
+        await page.goto(url(persona.portal, persona.portal === "seller" ? "/dashboard" : "/"), { waitUntil: "load" });
+        await settle(page);
+        const agree = page.getByRole("button", { name: "I agree" });
+        await expect(agree).toBeVisible();
+        if (persona.portal === "seller") {
+          // The seller shell is exactly one screen tall; the prompt must not push its foot off.
+          await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+        }
+        await agree.click();
+        await expect(agree).toBeHidden();
+        await page.reload({ waitUntil: "load" });
+        await expect(agree).toHaveCount(0);
+      });
+    }
+
     for (const stop of journey.stops) {
       test(`${persona.portal} ${stop.path} renders`, async ({}, testInfo) => {
         const label = `${persona.label} at ${persona.portal} ${stop.path}`;

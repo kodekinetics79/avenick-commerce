@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "../index";
 import { createInvitedRFQ } from "../services/rfq-invitations";
 import { getSellerRfqQuoteWorkspace, listSellerQuoteRevisions, listSellerRfqInvitations } from "../services/seller-rfq-read";
@@ -251,7 +251,7 @@ run("multi-supplier RFQ commercial foundation", () => {
     expect(detail).toMatchObject({ status: "QUOTED", quoteVersion: 3 });
     expect(detail!.supplierQuotes.map((quote) => quote.id).sort()).toEqual([revised.id, other.id].sort());
     expect(Number(detail!.totalQuoted)).toBe(Number(other.total));
-    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, decision: "ACCEPTED", expectedQuoteVersion: 3 })).rejects.toThrow(/explicit supplier/);
+    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, decision: "ACCEPTED", expectedQuoteVersion: 3 })).rejects.toThrow(/more than one supplier/);
     const accept = (quote = revised, buyerId = buyerAId) => acceptPersonalSupplierQuote({
       rfqId: rfq.id, quoteId: quote.id, buyerId, expectedFingerprint: quote.commercialFingerprint,
     });
@@ -530,5 +530,31 @@ run("multi-supplier RFQ commercial foundation", () => {
     await expect(db.rFQQuote.findUniqueOrThrow({ where: { id: quote.id } })).resolves.toMatchObject({ status: "SUBMITTED" });
     expect(await db.purchaseOrder.count({ where: { sourceRfqQuoteId: quote.id } })).toBe(0);
     expect(await db.auditLog.count({ where: { entityType: "RFQQuote", entityId: quote.id, action: "APPROVE" } })).toBe(0);
+  });
+
+  it("fails the award when the database refuses the PO at commit", async () => {
+    const rfq = await createRfq("INCOMPLETE-PO");
+    const quote = await submitSupplierQuote(quoteInput(rfq, "A", "incomplete-po", 44));
+    // Drop one line from the PO, so the database's completeness rule refuses it.
+    const real = db.$transaction.bind(db) as (work: (tx: any) => Promise<any>) => Promise<any>;
+    const spy = vi.spyOn(db, "$transaction").mockImplementationOnce(((work: (tx: any) => Promise<any>) =>
+      real((tx) => work(new Proxy(tx, {
+        get: (target, property) => property !== "purchaseOrder" ? Reflect.get(target, property) : {
+          create: (args: any) => {
+            args.data.items.create.pop();
+            return target.purchaseOrder.create(args);
+          },
+        },
+      })))) as any);
+    try {
+      await expect(acceptSupplierQuote({
+        rfqId: rfq.id, quoteId: quote.id, companyId, actorId: buyerAId,
+        expectedFingerprint: quote.commercialFingerprint,
+      })).rejects.toThrow(/every accepted quote line/);
+    } finally {
+      spy.mockRestore();
+    }
+    await expect(db.rFQQuote.findUniqueOrThrow({ where: { id: quote.id } })).resolves.toMatchObject({ status: "SUBMITTED" });
+    expect(await db.purchaseOrder.count({ where: { sourceRfqQuoteId: quote.id } })).toBe(0);
   });
 });

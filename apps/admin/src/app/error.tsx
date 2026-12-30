@@ -20,7 +20,7 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
   }, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-12">
+    <div data-error-boundary="" className="flex min-h-screen items-center justify-center px-4 py-12">
       <div className="w-full max-w-2xl space-y-3">
         <EmptyState
           variant="certificate"

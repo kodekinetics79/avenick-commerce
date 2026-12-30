@@ -1,6 +1,7 @@
 import { AuditAction, Prisma, type DocumentStatus, type DocumentType, type SellerStatus } from "@prisma/client";
 import { db } from "../index";
 import { lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
+import { EXPIRY_REQUIRED_DOCUMENT_TYPES } from "./verification-basis";
 
 // ─── SELLER COMPLIANCE DOCUMENTS ─────────────────────────────────────────────
 //
@@ -60,6 +61,14 @@ export const EXPIRING_DOCUMENT_TYPES: readonly DocumentType[] = [
 
 export function documentTypeExpires(type: DocumentType): boolean {
   return EXPIRING_DOCUMENT_TYPES.includes(type);
+}
+
+export function documentExpiryRequired(type: string): boolean {
+  return (EXPIRY_REQUIRED_DOCUMENT_TYPES as readonly string[]).includes(type);
+}
+
+export function documentMissingRequiredExpiry(document: { type: string; expiryDate: Date | null }): boolean {
+  return documentExpiryRequired(document.type) && !document.expiryDate;
 }
 
 /**
@@ -204,6 +213,9 @@ export async function recordSellerDocument(input: RecordSellerDocumentInput): Pr
     throw new Error("File size must be a positive number of bytes");
   }
   if (input.expiryDate && Number.isNaN(input.expiryDate.getTime())) throw new Error("Expiry date is not a valid date");
+  if (documentExpiryRequired(input.type) && !input.expiryDate) {
+    throw new Error("A trade licence needs its expiry date");
+  }
 
   return db.$transaction(async (tx) => {
     await requireCurrentOnboardingSellerActor(tx, input.actorId, input.sellerId, "documents.manage");

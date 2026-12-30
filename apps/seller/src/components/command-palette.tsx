@@ -25,6 +25,7 @@ import {
   Plus,
   AlertTriangle,
   LifeBuoy,
+  Users,
 } from "lucide-react";
 import { cn } from "@avenick/utils";
 import { Eyebrow, Surface } from "@avenick/ui";
@@ -158,6 +159,14 @@ const ITEMS: Item[] = [
     href: "/settings",
     icon: Settings,
     permissions: ["settings.manage"],
+  },
+  {
+    group: "goTo",
+    labelKey: "shell.team",
+    href: "/team",
+    icon: Users,
+    // Owner only: no staff permission is "*".
+    permissions: ["*"],
   },
   {
     group: "goTo",

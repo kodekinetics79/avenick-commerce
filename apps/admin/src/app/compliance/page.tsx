@@ -9,6 +9,7 @@ import { getTranslations } from "next-intl/server";
 import { Button, EmptyState, LedgerTable, PageHeader, StatusPill, type PillTone } from "@avenick/ui";
 import { documentTypeLabel, statusLabel } from "@/app/approvals/status-labels";
 import { ProductComplianceQueue } from "./product-compliance-queue";
+import { MissingExpiryNotice } from "./missing-expiry-notice";
 
 export async function generateMetadata() {
   const t = await getTranslations("adminReview");
@@ -168,6 +169,8 @@ export default async function AdminCompliancePage() {
           // act rather than as clicking a file share.
           dateline={t("compliance.dateline")}
         />
+
+        <MissingExpiryNotice />
 
         <ProductComplianceQueue
           rows={productDocuments.map((document) => ({

@@ -1,5 +1,7 @@
+import { TRADING_SELLER_WHERE } from "@avenick/database/seller-visibility";
 import { NextResponse } from "next/server";
 import { db } from "@avenick/database";
+import { verificationBasisWhere } from "@avenick/database/verification-basis";
 import { getServerB2BContext } from "@/lib/b2b-server";
 import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
 
@@ -26,8 +28,7 @@ export async function GET(request: Request) {
 
   const suppliers = await db.sellerProfile.findMany({
     where: {
-      status: "ACTIVE",
-      deletedAt: null,
+      ...TRADING_SELLER_WHERE,
       OR: [
         { businessNameEn: { contains: query, mode: "insensitive" } },
         { businessNameAr: { contains: query, mode: "insensitive" } },
@@ -44,11 +45,7 @@ export async function GET(request: Request) {
       country: true,
       tier: true,
       documents: {
-        where: {
-          status: "APPROVED",
-          reviewedAt: { not: null },
-          OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
-        },
+        where: verificationBasisWhere(),
         take: 1,
         select: { type: true, reviewedAt: true },
       },

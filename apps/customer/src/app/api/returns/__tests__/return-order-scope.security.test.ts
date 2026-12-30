@@ -35,6 +35,14 @@ describe("personal return boundaries", () => {
     mocks.createReturns.mockResolvedValue([]);
   });
 
+  it("does not tell the buyer the seller's assessment of the returned goods", async () => {
+    mocks.returnFindMany.mockResolvedValue([{ id: "return-1", status: "RECEIVED", resaleable: false }]);
+
+    const body = await (await GET(new NextRequest("https://storefront.test/api/returns"))).json();
+
+    expect(body.data.myReturns).toEqual([{ id: "return-1", status: "RECEIVED" }]);
+  });
+
   it("lists only the person's non-company B2C orders and returns", async () => {
     const response = await GET(new NextRequest("https://storefront.test/api/returns"));
 
@@ -43,7 +51,7 @@ describe("personal return boundaries", () => {
       userId: "buyer-1",
       type: "B2C",
       companyId: null,
-      status: "DELIVERED",
+      items: { some: { status: "DELIVERED" } },
     });
     expect(mocks.returnFindMany.mock.calls[0]![0].where).toEqual({
       order: { userId: "buyer-1", type: "B2C", companyId: null },
@@ -66,7 +74,7 @@ describe("personal return boundaries", () => {
     expect(mocks.orderFindMany.mock.calls[0]![0].where).toMatchObject({
       companyId: "company-1",
       type: "B2B",
-      status: "DELIVERED",
+      items: { some: { status: "DELIVERED" } },
     });
     expect(mocks.returnFindMany.mock.calls[0]![0].where).toEqual({
       order: { companyId: "company-1", type: "B2B" },

@@ -1,5 +1,6 @@
 import { db, Prisma, type Currency } from "../index";
 import { PERFORMANCE_WINDOW_DAYS, scoreFromSignals } from "./seller-settings";
+import { EXPIRY_REQUIRED_DOCUMENT_TYPES } from "./verification-basis";
 
 // ─── EXECUTIVE DASHBOARD ──────────────────────────────────────────────────────
 
@@ -600,7 +601,7 @@ export async function getSupplierPerformance() {
         currentdocuments: bigint;
         approveddocuments: bigint;
       }>
-    >`
+    >(Prisma.sql`
     SELECT sp.id, sp."businessNameEn" AS name, sp.tier::text AS tier,
       (SELECT COUNT(DISTINCT oi."orderId") FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId"
         WHERE oi."sellerId" = sp.id AND o."paymentStatus" = 'PAID') AS orders,
@@ -633,15 +634,17 @@ export async function getSupplierPerformance() {
           ORDER BY sd.type, sd."uploadedAt" DESC
         ) current_document) AS currentdocuments
       ,(SELECT COUNT(*) FROM (
-          SELECT DISTINCT ON (sd.type) sd.status, sd."expiryDate"
+          SELECT DISTINCT ON (sd.type) sd.type, sd.status, sd."expiryDate"
           FROM "SellerDocument" sd WHERE sd."sellerId" = sp.id
           ORDER BY sd.type, sd."uploadedAt" DESC
         ) current_document
         WHERE current_document.status = 'APPROVED'
-          AND (current_document."expiryDate" IS NULL OR current_document."expiryDate" > ${now})) AS approveddocuments
+          AND (current_document."expiryDate" > ${now}
+            OR (current_document."expiryDate" IS NULL
+              AND current_document.type::text NOT IN (${Prisma.join(EXPIRY_REQUIRED_DOCUMENT_TYPES)})))) AS approveddocuments
     FROM "SellerProfile" sp
     WHERE sp.status = 'ACTIVE' AND sp."deletedAt" IS NULL
-    ORDER BY sp."businessNameEn", sp.id`,
+    ORDER BY sp."businessNameEn", sp.id`),
     db.$queryRaw<Array<{ sellerid: string; currency: Currency; gmv: Prisma.Decimal }>>`
     SELECT oi."sellerId" AS sellerid, o.currency::text AS currency,
            COALESCE(SUM(oi.total), 0) AS gmv

@@ -32,6 +32,7 @@ export interface DocumentTypeOption {
   label: string;
   /** Whether the form asks for an expiry date for this type. */
   expires: boolean;
+  expiryRequired: boolean;
 }
 
 export interface DocumentUploaderProps {
@@ -379,12 +380,13 @@ export function UploadDocumentPanel() {
         {selected?.expires && (
           <Input
             type="date"
-            label={t("upload.expiryLabel")}
+            label={t(selected.expiryRequired ? "upload.expiryRequiredLabel" : "upload.expiryLabel")}
+            required={selected.expiryRequired}
             value={expiryDate}
             min={tomorrowIso()}
             onChange={(event) => setExpiryDate(event.target.value)}
             disabled={busy}
-            hint={t("upload.expiryHint")}
+            hint={t(selected.expiryRequired ? "upload.expiryRequiredHint" : "upload.expiryHint")}
           />
         )}
       </div>

@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { getSupportTicket } from "@avenick/database";
+import { getSupportTicket, listWithheldSupportTicketIds } from "@avenick/database";
 import { replyToSupportTicket, setTicketStatus } from "../actions";
 import { User, Tag, Package } from "lucide-react";
 
@@ -49,6 +49,10 @@ export default async function TicketDetailPage(props: { params: Promise<{ id: st
 
   const ticket = await getSupportTicket(params.id);
   if (!ticket) notFound();
+  // A buyer ticket on a multi-supplier order stays with the platform team even
+  // if it was once attached to one supplier.
+  const sharedWithSupplier = !!ticket.sellerId
+    && (await listWithheldSupportTicketIds({ ticketIds: [ticket.id] })).length === 0;
 
   const status = STATUS[ticket.status] ?? STATUS["OPEN"]!;
 
@@ -148,6 +152,11 @@ export default async function TicketDetailPage(props: { params: Promise<{ id: st
 
         <Surface rung={2} className="p-4">
           <Eyebrow>{tr("Conversation")}</Eyebrow>
+          <Dateline className="mt-2">
+            {sharedWithSupplier
+              ? tr("Visible_to_supplier", { supplier: (locale === "ar" && ticket.seller?.businessNameAr) || ticket.seller?.businessNameEn || tr("Seller") })
+              : tr("Not_visible_to_any_supplier")}
+          </Dateline>
           {ticket.replies.length === 0 ? (
             <Dateline className="mt-2">{tr("No_reply_has_been_recorded_yet")}</Dateline>
           ) : (

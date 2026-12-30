@@ -170,15 +170,13 @@ export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
     const order = await tx.order.findUnique({ where: { id: event.orderId } });
     if (!order) throw new Error("Payment attempt order was not found");
     if (event.type === "payment_declined") {
-      // A failed attempt must not downgrade an order paid by another attempt.
-      if (order.paymentStatus !== "PAID") {
+      // A failed attempt must not downgrade an order paid, or paid and since
+      // refunded, through another attempt.
+      const orderChanged = order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED";
+      if (orderChanged) {
         await tx.order.update({ where: { id: order.id }, data: { paymentStatus: "FAILED" } });
       }
-      return {
-        payment: updatedPayment,
-        replay: false,
-        orderChanged: order.paymentStatus !== "PAID",
-      };
+      return { payment: updatedPayment, replay: false, orderChanged };
     }
 
     if (CLOSED_ORDER_STATUSES.has(order.status)) {

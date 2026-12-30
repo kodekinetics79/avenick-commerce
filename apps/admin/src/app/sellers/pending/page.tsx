@@ -24,7 +24,7 @@ import { documentTypeLabel, sellerTypeLabel, statusLabel } from "@/app/approvals
 
 interface SellerDoc { id: string; type: string; fileName: string; status: string }
 interface PendingSeller {
-  id: string; businessNameEn: string; businessNameAr?: string; crNumber: string;
+  id: string; businessNameEn: string; businessNameAr?: string; crNumber: string; vatNumber: string | null;
   type: string; country: string; city: string; createdAt: string;
   user: { firstName: string; lastName: string; email: string };
   documents: SellerDoc[];
@@ -295,6 +295,7 @@ function ApplicationRow({ seller, busy, notice, onApprove, onReject, onDropped }
               the old middot-separated run of spans said none of that. */}
           <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2">
             <Fact label={t("pendingSellers.facts.cr")} value={seller.crNumber} mono />
+            <Fact label={t("vat.label")} value={seller.vatNumber?.trim() || t("vat.notRecorded")} mono={Boolean(seller.vatNumber?.trim())} />
             <Fact label={t("pendingSellers.facts.type")} value={sellerTypeLabel(t, seller.type)} />
             <Fact
               label={t("pendingSellers.facts.registeredIn")}

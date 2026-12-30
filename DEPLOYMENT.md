@@ -53,6 +53,8 @@ so splits JWT issuance and validation across independently configured secrets.
      [portal origins table](#portal-origins-sender-and-contacts) below.
    - customer: `RESEND_API_KEY` + `RESEND_FROM_EMAIL`. There is no default
      sender: without `RESEND_FROM_EMAIL` every email refuses to send.
+   - seller: the same two `RESEND_*` values (staff invitations, bank-change notice)
+   - all three portal services: the same `INVITE_TOKEN_SECRET`
    - any: `NEXTAUTH_URL` is optional on Render, but if you set it, set it to
      **that service's own origin**. The blueprint used to pin it to a Vercel
      host, which pointed a Render-hosted portal's auth callbacks at another
@@ -168,13 +170,24 @@ one links into the others:
 | `NEXT_PUBLIC_GCC_ENTITY` | `Legal Name\|line1\|city\|country` | Registered GCC entity is omitted until configured |
 
 Set wherever email is sent — today the **customer** portal (buyer invitations,
-password reset, already-registered notices) and the **admin** portal (manual
-seller invitations):
+password reset, already-registered notices), the **admin** portal (manual
+seller invitations) and the **seller** portal (staff invitations and the notice
+sent when the payout bank account changes):
 
 | Variable | Value | Missing |
 | --- | --- | --- |
 | `RESEND_API_KEY` | Resend API key | Emails are skipped and logged at info |
 | `RESEND_FROM_EMAIL` | `Name <noreply@<your-domain>>` or `noreply@<your-domain>`, on a domain verified in Resend | **Required for any email to send — there is no default sender.** Password-reset, invitation and notice emails refuse to send and log at error |
+
+Invitations are signed by the portal that sends them and checked by the customer
+portal that accepts them. Set the same `INVITE_TOKEN_SECRET`
+(`openssl rand -base64 32`) on all three portals, so each can keep its own login
+secret. Without it each portal signs with its `AUTH_SECRET`, and an invitation
+from the seller or admin portal is only accepted if that value matches the
+customer portal's.
+
+The seller portal refuses a staff invitation unless it has `RESEND_API_KEY`,
+`RESEND_FROM_EMAIL` and `NEXT_PUBLIC_CUSTOMER_PORTAL_URL`.
 
 Validation rules, so a typo fails loudly instead of quietly:
 

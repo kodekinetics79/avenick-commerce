@@ -50,10 +50,12 @@ export function AcceptForm({
   locale,
   token,
   companyName,
+  signInHref = "/login?callbackUrl=%2Fb2b",
 }: {
   locale: IdentityLocale;
   token: string;
   companyName: string;
+  signInHref?: string | null;
 }) {
   const t = identityCopy(locale).invite;
   const [password, setPassword] = useState("");
@@ -121,11 +123,13 @@ export function AcceptForm({
     return (
       <div className="space-y-4">
         <AuthNotice icon={<CheckCircle2 className="h-4 w-4" />}>{t.done(companyName)}</AuthNotice>
-        {/* Signed in, they belong in the buyer workspace, not in /account/orders.
-            /login validates this parameter with safeReturnTo before using it. */}
-        <Button asChild size="lg" className="w-full">
-          <Link href="/login?callbackUrl=%2Fb2b">{t.signIn}</Link>
-        </Button>
+        {/* Signed in, a buyer belongs in the workspace, not in /account/orders.
+            /login validates callbackUrl with safeReturnTo before using it. */}
+        {signInHref && (
+          <Button asChild size="lg" className="w-full">
+            <Link href={signInHref}>{t.signIn}</Link>
+          </Button>
+        )}
       </div>
     );
   }

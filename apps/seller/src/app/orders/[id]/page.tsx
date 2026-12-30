@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
-import { db } from "@avenick/database";
-import { formatCurrency, isSupportedCurrency, type SupportedCurrency } from "@avenick/utils";
+import { db, getSellerLineDiscounts, isReleasedToSeller, sellerOrderStatus } from "@avenick/database";
 import {
   PageHeader,
   Surface,
@@ -18,6 +17,7 @@ import {
 import { getLocale, getTranslations } from "next-intl/server";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { requireSellerAnyPermission } from "@/lib/auth";
+import { formatMoney } from "@/lib/localized-money";
 import { ORDER_PRE_RELEASE, ORDER_STAGES, orderStatusMeta } from "@/components/orders/status-meta";
 import { createShipment } from "@/app/shipments/actions";
 import { ShipmentDetailsForm } from "@/app/shipments/shipment-forms";
@@ -42,19 +42,11 @@ const statusView = orderStatusMeta;
 const STAGES = ORDER_STAGES;
 const PRE_RELEASE = ORDER_PRE_RELEASE;
 
-/**
- * formatCurrency's own fallback prints an unrecognised code verbatim rather than
- * another currency's symbol, so an unknown code is routed to it deliberately.
- * What this page used to do — `order.currency as "AED"` — asserted one specific
- * currency into the type system for a value that can legitimately be SAR or KWD.
- */
-const money = (amount: number, code: string) =>
-  formatCurrency(amount, isSupportedCurrency(code) ? code : (code as SupportedCurrency));
-
 export default async function SellerOrderDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const t = await getTranslations("sellerOps");
   const locale = await getLocale();
+  const money = (amount: number, code: string, sign: "" | "−" = "") => formatMoney(amount, code, locale, sign);
   const { seller, membership } = await requireSellerAnyPermission([
     "orders.view",
     "orders.fulfill",
@@ -67,6 +59,11 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
       currency: true,
       type: true,
       status: true,
+      // What is needed to deliver this seller's lines. Readable only because
+      // the query above requires the order to contain them, and shown only
+      // while the order is released to this seller.
+      shippingAddress: true,
+      notes: true,
       shipments: { where: { sellerId: seller.id }, select: { id: true }, take: 1 },
       user: { select: { firstName: true, lastName: true } },
       company: { select: { nameEn: true } },
@@ -93,8 +90,20 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   );
   const sellerVat = order.items.reduce((sum, item) => sum + Number(item.vatAmount), 0);
   const sellerTotal = order.items.reduce((sum, item) => sum + Number(item.total), 0);
+  // This seller's lines only; a line with no price trace shows no discount.
+  const discounts = await getSellerLineDiscounts(seller.id, [params.id]);
+  const sellerDiscount = Number(discounts.byOrder.get(params.id) ?? 0);
+  const address = (order.shippingAddress ?? {}) as Partial<Record<"label" | "line1" | "line2" | "city" | "postalCode" | "country", string>>;
+  const addressLines = [
+    address.label,
+    address.line1,
+    address.line2,
+    [address.city, address.postalCode, address.country].filter(Boolean).join(t("listSeparator")),
+  ].filter(Boolean);
   const buyer = `${order.user.firstName} ${order.user.lastName}`.trim();
   const status = statusView(order.status);
+  // The pill says what the order list says: this seller's own progress.
+  const ownStatus = statusView(sellerOrderStatus(order.status, order.items));
   const statusLabel = (view: ReturnType<typeof statusView>) =>
     view.labelKey ? t(view.labelKey) : view.fallbackLabel;
 
@@ -112,9 +121,8 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
    * seller's own.
    *
    * So the position is the floor of this seller's own lines, computed with the
-   * same least-advanced rule the platform itself uses. The order's own status
-   * stays visible in the pill beside the title, where it is labelled as the
-   * order's.
+   * same least-advanced rule the platform itself uses. The pill beside the title
+   * follows the same lines, and names a closure the lines never recorded.
    */
   const stageOf = (value: string) => (STAGES as readonly string[]).indexOf(value);
   const lineStages = order.items.map((item) => stageOf(item.status));
@@ -136,10 +144,14 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
   // The list separator is a message too: Arabic sets a series with the Arabic
   // comma (،), and joining with a Latin one leaves a foreign mark mid-sentence.
   const lineStates = lineStateLabels.join(t("listSeparator")).toLowerCase();
+  // Lines marked shipped from the ledger have no shipment yet; carrier facts can still be added.
+  const inFlight = order.items.filter((item) => item.status !== "RETURNED");
+  const lateTracking = inFlight.length > 0 &&
+    inFlight.every((item) => ["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(item.status));
   const canCreateShipment = (membership.permissions.includes("*") || membership.permissions.includes("shipments.manage")) &&
-    order.shipments.length === 0 && order.items.length > 0 &&
+    order.shipments.length === 0 && inFlight.length > 0 &&
     ["CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(order.status) &&
-    order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
+    (lateTracking || inFlight.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status)));
 
   return (
     <SellerLayout
@@ -167,13 +179,10 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
                   <span className="sr-only">{t("orderDetail.orderTypeLabel")}</span>
                   {order.type}
                 </StatusPill>
-                {/* Named for a screen reader as the ORDER's status, because the
-                    rail below deliberately reports a different thing — this
-                    seller's own lines — and two unlabelled state pills a few
-                    pixels apart is how the two get read as one. */}
-                <StatusPill tone={status.tone} dot>
+                {/* Named for a screen reader, so it is not read as the order type. */}
+                <StatusPill tone={ownStatus.tone} dot>
                   <span className="sr-only">{t("orderDetail.orderStatusLabel")}</span>
-                  {statusLabel(status)}
+                  {statusLabel(ownStatus)}
                 </StatusPill>
               </>
             }
@@ -182,11 +191,36 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
 
         {canCreateShipment && (
           <Surface rung={1} className="p-4">
-            <Eyebrow>{t("shipments.create.heading")}</Eyebrow>
-            <p className="u-body mt-2 text-ink-2">{t("shipments.create.description")}</p>
+            <Eyebrow>{t(lateTracking ? "shipments.create.lateHeading" : "shipments.create.heading")}</Eyebrow>
+            <p className="u-body mt-2 text-ink-2">{t(lateTracking ? "shipments.create.lateDescription" : "shipments.create.description")}</p>
             <ShipmentDetailsForm action={createShipment.bind(null, params.id)} />
           </Surface>
         )}
+
+        <Surface rung={1} className="p-4">
+          <Eyebrow>{t("orderDetail.delivery.heading")}</Eyebrow>
+          {!isReleasedToSeller(order.status, order.items) ? (
+            <p className="u-body mt-2 text-ink-2">{t("orderDetail.delivery.notReleased")}</p>
+          ) : (
+            <>
+              {addressLines.length ? (
+                <address className="u-body mt-2 not-italic text-ink-1">
+                  {addressLines.map((line, index) => (
+                    <p key={index} dir="auto">{line}</p>
+                  ))}
+                </address>
+              ) : (
+                <p className="u-body mt-2 text-ink-2">{t("orderDetail.delivery.noAddress")}</p>
+              )}
+              {order.notes && (
+                <>
+                  <Eyebrow className="mt-3">{t("orderDetail.delivery.notes")}</Eyebrow>
+                  <p className="u-body mt-1 whitespace-pre-line text-ink-1" dir="auto">{order.notes}</p>
+                </>
+              )}
+            </>
+          )}
+        </Surface>
 
         {/* THE FULFILMENT TRACK.
             Recessed, because it is context rather than an action: nothing here is
@@ -333,6 +367,25 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
               hideOnMobile: true,
               render: (item) => money(Number(item.unitPrice), order.currency),
             },
+            ...(sellerDiscount > 0
+              ? [{
+                  key: "discount",
+                  label: t("orderDetail.lines.col.discount"),
+                  numeric: true,
+                  render: (item: (typeof order.items)[number]) => {
+                    const discount = Number(discounts.byLine.get(item.id) ?? 0);
+                    if (discount <= 0) return <span className="text-ink-3">—</span>;
+                    return (
+                      <>
+                        <span>{money(discount, order.currency, "−")}</span>
+                        <span className="u-meta block text-ink-3">
+                          {t("orderDetail.lines.beforeDiscount", { amount: money(Number(item.unitPrice) * item.quantity, order.currency) })}
+                        </span>
+                      </>
+                    );
+                  },
+                }]
+              : []),
             {
               key: "vatAmount",
               label: t("orderDetail.lines.col.vat"),
@@ -379,12 +432,21 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
         <div className="ms-auto w-full max-w-sm">
           <Surface rung={2} className="overflow-hidden">
             <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-              <Eyebrow>{t("orderDetail.summary.subtotal")}</Eyebrow>
+              <Eyebrow>{t(sellerDiscount > 0 ? "orderDetail.summary.subtotalBeforeDiscount" : "orderDetail.summary.subtotal")}</Eyebrow>
               <span className="fig text-ui text-ink-2">
                 {money(sellerSubtotal, order.currency)}
               </span>
             </div>
             <Divider />
+            {sellerDiscount > 0 && (
+              <>
+                <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+                  <Eyebrow>{t("orderDetail.summary.discount")}</Eyebrow>
+                  <span className="fig text-ui text-ink-2">{money(sellerDiscount, order.currency, "−")}</span>
+                </div>
+                <Divider />
+              </>
+            )}
             <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
               <Eyebrow>{t("orderDetail.summary.vat")}</Eyebrow>
               <span className="fig text-ui text-ink-2">{money(sellerVat, order.currency)}</span>
@@ -396,6 +458,9 @@ export default async function SellerOrderDetailPage(props: { params: Promise<{ i
             </div>
           </Surface>
           <Dateline className="mt-1.5">{t("orderDetail.summary.dateline")}</Dateline>
+          {sellerDiscount > 0 && (
+            <p className="u-meta mt-1 text-ink-2">{t("orderDetail.summary.discountNotice")}</p>
+          )}
         </div>
       </div>
     </SellerLayout>

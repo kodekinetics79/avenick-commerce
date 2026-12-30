@@ -1,3 +1,4 @@
+import { isSellerTrading } from "@avenick/database/seller-visibility";
 import type { Channel, CheckoutQuoteRequest, Currency } from "@avenick/contracts";
 import { assertMinimumOrderQuantity, resolveUnitPrice, type PriceTierRow } from "@avenick/database";
 
@@ -63,7 +64,7 @@ export interface QuotableProduct {
   weight: Decimalish | null;
   isB2CEnabled: boolean;
   isB2BEnabled: boolean;
-  seller: { status: string; deletedAt: Date | null };
+  seller: Parameters<typeof isSellerTrading>[0];
   prices: PriceRow[];
   variants: QuotableVariant[];
 }
@@ -124,7 +125,7 @@ export function priceQuoteLines(input: {
     const product = input.products.get(item.productId);
     if (!product) throw notFound(`Product ${item.productId} is no longer available.`);
     if (product.status !== "ACTIVE") throw conflict(`"${product.nameEn}" is no longer available.`);
-    if (product.seller.status !== "ACTIVE" || product.seller.deletedAt) {
+    if (!isSellerTrading(product.seller)) {
       throw conflict(`The seller of "${product.nameEn}" is not currently trading.`);
     }
     if (input.channel === "B2B" && !product.isB2BEnabled) {

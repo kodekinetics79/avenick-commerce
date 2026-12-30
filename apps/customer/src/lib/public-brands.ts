@@ -1,3 +1,4 @@
+import { PUBLIC_CATALOG_SELLER } from "@avenick/database/seller-visibility";
 import { db } from "@avenick/database";
 
 /**
@@ -12,7 +13,7 @@ const PUBLICLY_VISIBLE = {
   status: "ACTIVE",
   deletedAt: null,
   isPubliclyDiscoverable: true,
-  seller: { is: { deletedAt: null, status: "ACTIVE" } },
+  seller: PUBLIC_CATALOG_SELLER,
 } as const;
 
 export interface PublicBrand {

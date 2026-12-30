@@ -99,7 +99,8 @@ export default async function BillingPage() {
     // fields from a where predicate.
     if (!inv.issuedAt) throw new Error("Accepted invoice is missing its issue date");
     const due = new Date(inv.issuedAt.getTime() + terms * 86400000);
-    const paid = inv.order.paymentStatus === "PAID";
+    // REFUNDED is an order returned in full: nothing is owed on it either.
+    const paid = inv.order.paymentStatus === "PAID" || inv.order.paymentStatus === "REFUNDED";
     const overdue = !paid && due < now;
     const daysOverdue = overdue ? Math.floor((now.getTime() - due.getTime()) / 86400000) : 0;
     return { inv, issuedAt: inv.issuedAt, due, paid, overdue, daysOverdue, currency: inv.currency };
@@ -159,6 +160,12 @@ export default async function BillingPage() {
       title={t("billing.title")}
       description={t("billing.description", { company: ctx.company.nameEn })}
     >
+      {/* Nothing signs or submits to ZATCA (docs/zatca-einvoicing.md). Said before
+          the credit figures, which are computed from accepted invoices only. */}
+      <Surface rung={2} tone="warning" className="mb-4 p-4" role="note">
+        <p className="u-ui max-w-prose text-ink-1">{t("billing.einvoicing.notConnected")}</p>
+      </Surface>
+
       {/* No statement export exists yet; a "Download statement" button that did nothing has been removed. */}
       {/* ══ THE CREDIT LINE ═══════════════════════════════════════════════════
           The one hero-rank figure on this page is AVAILABLE CREDIT, because it

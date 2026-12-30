@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { cookieHeaderFromStore, fetchBackendJsonWithCookies } from "@/lib/backend";
 import { LOCALE_COOKIE, toIdentityLocale } from "../auth/identity-copy";
+import en from "../../../messages/en.json";
+import ar from "../../../messages/ar.json";
 
 /**
  * PRESENTATION ONLY. Every branch, every guard, every request and every returned
@@ -19,23 +21,25 @@ const MESSAGES = {
   en: {
     needSubject: "Add a subject.",
     needDescription: "Describe your issue.",
-    // No response-time promise: the platform measures no support SLA.
-    submitted: "Ticket submitted. Track its status below.",
     failed: "Failed to submit ticket.",
   },
   ar: {
     needSubject: "أضف موضوعاً.",
     needDescription: "اشرح المشكلة.",
-    submitted: "تم إرسال التذكرة. تابع حالتها أدناه.",
     failed: "تعذّر إرسال التذكرة.",
   },
 } as const;
+
+// Says who can read what was just filed. No response-time promise: the
+// platform measures no support SLA.
+const SUBMITTED = { en: en.supportVisibility, ar: ar.supportVisibility } as const;
 
 type State = { error?: string; ok?: boolean; message?: string };
 
 export async function createTicket(_prev: State, formData: FormData): Promise<State> {
   const store = await cookies();
-  const m = MESSAGES[toIdentityLocale(store.get(LOCALE_COOKIE)?.value)];
+  const locale = toIdentityLocale(store.get(LOCALE_COOKIE)?.value);
+  const m = MESSAGES[locale];
   try {
     const cookieHeader = cookieHeaderFromStore(store);
 
@@ -49,7 +53,7 @@ export async function createTicket(_prev: State, formData: FormData): Promise<St
     if (!payload.subject) return { error: m.needSubject };
     if (!payload.description) return { error: m.needDescription };
 
-    const result = await fetchBackendJsonWithCookies<{ message?: string }>(
+    const result = await fetchBackendJsonWithCookies<{ visibility?: "SUPPLIER" | "PLATFORM_ONLY" | "MULTIPLE_SUPPLIERS" }>(
       "/api/support",
       {
         method: "POST",
@@ -60,7 +64,11 @@ export async function createTicket(_prev: State, formData: FormData): Promise<St
     );
 
     revalidatePath("/support");
-    return { ok: true, message: result.message ?? m.submitted };
+    const copy = SUBMITTED[locale];
+    const message = result.visibility === "SUPPLIER" ? copy.submittedSupplier
+      : result.visibility === "MULTIPLE_SUPPLIERS" ? copy.submittedMultiple
+      : copy.submittedPlatform;
+    return { ok: true, message };
   } catch {
     return { error: m.failed };
   }

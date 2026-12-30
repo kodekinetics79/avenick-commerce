@@ -1,5 +1,5 @@
 import { ONBOARDING_SELLER_STATUSES, requireSellerAnyPermission } from "@/lib/auth";
-import { SELLER_DOCUMENT_TYPES, SELLER_DOCUMENT_TYPE_LABELS, SUPERSEDED_REJECTION_REASON, db } from "@avenick/database";
+import { SELLER_DOCUMENT_TYPES, SELLER_DOCUMENT_TYPE_LABELS, SUPERSEDED_REJECTION_REASON, documentMissingRequiredExpiry, db } from "@avenick/database";
 import { browserDirectUploadsEnabled } from "@avenick/utils/browser-upload-policy";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import {
@@ -39,6 +39,7 @@ const DOC_STATUS: Record<string, { icon: typeof CheckCircle; tone: PillTone }> =
   REJECTED: { icon: XCircle, tone: "danger" },
   EXPIRED: { icon: AlertTriangle, tone: "danger" },
   SUPERSEDED: { icon: RefreshCw, tone: "neutral" },
+  EXPIRY_MISSING: { icon: Clock, tone: "warning" },
 };
 
 function DocStatus({ status, label }: { status: string; label: string }) {
@@ -81,7 +82,13 @@ export default async function CompliancePage() {
       isExpired,
       isExpiring,
       superseded,
-      status: superseded ? "SUPERSEDED" : isExpired && doc.status === "APPROVED" ? "EXPIRED" : doc.status,
+      status: superseded
+        ? "SUPERSEDED"
+        : doc.status === "APPROVED" && documentMissingRequiredExpiry(doc)
+          ? "EXPIRY_MISSING"
+          : isExpired && doc.status === "APPROVED"
+            ? "EXPIRED"
+            : doc.status,
     };
   });
   type ComplianceRow = (typeof rows)[number];
@@ -225,7 +232,7 @@ export default async function CompliancePage() {
                   {r.doc.rejectionReason && !r.superseded && (
                     <Dateline className="text-danger-ink">{r.doc.rejectionReason}</Dateline>
                   )}
-                  {canUpload && (r.isExpired || r.isExpiring || r.doc.status === "REJECTED") && !r.superseded && (
+                  {canUpload && (r.isExpired || r.isExpiring || r.doc.status === "REJECTED" || r.status === "EXPIRY_MISSING") && !r.superseded && (
                     <Button variant="secondary" size="sm" asChild>
                       <Link href={`/documents?upload=${r.doc.type}`}>
                         <RefreshCw className="h-3 w-3" aria-hidden="true" />

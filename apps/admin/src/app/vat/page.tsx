@@ -2,11 +2,11 @@ import { normalizeSearchParams } from "@/lib/query-params";
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { getVatSummary, getTaxInvoices, Prisma, type Currency } from "@avenick/database";
-import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
+import { formatCalendarDate, formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { Receipt } from "lucide-react";
 import { format } from "date-fns";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import {
   PageHeader,
   CellGrid,
@@ -38,6 +38,7 @@ export default async function VATPage(props: PageProps) {
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
   const t = await getTranslations("adminCommerce.vat");
+  const locale = await getLocale();
 
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
   const limit = 25;
@@ -173,7 +174,12 @@ export default async function VATPage(props: PageProps) {
           />
         </div>
 
-        {/* Tax invoices */}
+        {/* Invoice drafts. Nothing signs or submits to ZATCA
+            (docs/zatca-einvoicing.md), so this is said before the register. */}
+        <Surface tone="warning" className="p-4" role="note">
+          <p className="u-ui max-w-prose text-ink-1">{t("invoices.notConnected")}</p>
+        </Surface>
+
         <LedgerTable
           title={t("invoices.title")}
           dateline={t("invoices.dateline")}
@@ -186,7 +192,7 @@ export default async function VATPage(props: PageProps) {
               label: t("invoices.columns.invoiceNo"),
               render: (inv) => (
                 <span className="u-mono text-meta font-medium text-ink-1">
-                  {inv.invoiceNo ?? "Draft"}
+                  {inv.invoiceNo ?? t("invoices.draft")}
                 </span>
               ),
             },
@@ -199,8 +205,8 @@ export default async function VATPage(props: PageProps) {
             },
             {
               key: "supplier",
-              label: "Legal supplier",
-              render: (inv) => inv.seller?.businessNameEn ?? "Legacy platform invoice",
+              label: t("invoices.columns.supplier"),
+              render: (inv) => inv.seller?.businessNameEn ?? t("invoices.platformInvoice"),
             },
             {
               key: "buyer",
@@ -239,20 +245,20 @@ export default async function VATPage(props: PageProps) {
               hideOnMobile: true,
               render: (inv) => (
                 <span className="whitespace-nowrap text-ink-2">
-                  {inv.issuedAt ? format(inv.issuedAt, "MMM d, yyyy") : "Not issued"}
+                  {inv.issuedAt ? formatCalendarDate(inv.issuedAt, locale) : t("invoices.notIssued")}
                 </span>
               ),
             },
             {
               key: "zatcaStatus",
-              label: "ZATCA",
+              label: t("invoices.columns.einvoicing"),
               render: (inv) => (
                 <StatusPill
                   tone={
                     ["REPORTED", "CLEARED"].includes(inv.submissionStatus) ? "success" : "warning"
                   }
                 >
-                  {inv.submissionStatus.toLowerCase()}
+                  {t(`invoices.status.${inv.submissionStatus}`)}
                 </StatusPill>
               ),
             },

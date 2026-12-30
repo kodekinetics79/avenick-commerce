@@ -34,7 +34,7 @@ export default function Error({
   }, [error]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-16">
+    <div data-error-boundary="" className="mx-auto w-full max-w-3xl px-4 py-16">
       <Divider drawn on className="w-12" />
       <Eyebrow className="mt-4">{t("eyebrow")}</Eyebrow>
 

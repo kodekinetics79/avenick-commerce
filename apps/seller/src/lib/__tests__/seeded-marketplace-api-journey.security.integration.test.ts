@@ -359,7 +359,7 @@ integrationSuite()("seeded-role marketplace API journey", () => {
     await db.productPrice.delete({ where: { id: price.id } });
   });
 
-  it("requires pricing permission when enabling a channel would create a price", async () => {
+  it("needs pricing permission for a price cell, and creates no price when enabling a channel without one", async () => {
     const sku = `API-CSV-CHANNEL-${stamp}`;
     const listing = await db.product.create({
       data: {
@@ -372,19 +372,18 @@ integrationSuite()("seeded-role marketplace API journey", () => {
     try {
       await setCatalogPermissions(["catalog.view", "catalog.manage"]);
       sessionFor(catalogStaffId);
-      const refused = await importProductsCsv([{ sku, isB2BEnabled: "true" }]);
-      expect(refused).toMatchObject({ updated: 0, skipped: 1 });
-      expect(refused.errors[0]).toMatch(/pricing\.manage/);
+      await expect(importProductsCsv([{ sku, isB2BEnabled: "true", price: "90", currency: "AED" }]))
+        .rejects.toThrow(/pricing\.manage/);
       expect(await db.product.findUniqueOrThrow({ where: { id: listing.id } }))
         .toMatchObject({ isB2BEnabled: false });
       expect(await db.productPrice.count({ where: { productId: listing.id } })).toBe(1);
 
-      await setCatalogPermissions(["catalog.view", "catalog.manage", "pricing.manage"]);
+      // A blank price cell never copies the other channel's price.
       const allowed = await importProductsCsv([{ sku, isB2BEnabled: "true" }]);
       expect(allowed).toMatchObject({ updated: 1, skipped: 0 });
       expect(await db.product.findUniqueOrThrow({ where: { id: listing.id } }))
         .toMatchObject({ isB2BEnabled: true });
-      expect(await db.productPrice.count({ where: { productId: listing.id } })).toBe(2);
+      expect(await db.productPrice.count({ where: { productId: listing.id } })).toBe(1);
     } finally {
       await setCatalogPermissions(["catalog.view", "catalog.manage"]);
       await db.product.delete({ where: { id: listing.id } });

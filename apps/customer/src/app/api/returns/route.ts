@@ -32,7 +32,10 @@ export async function GET(req: NextRequest) {
       db.order.findMany({
         where: {
           ...ownerScope,
-          status: "DELIVERED",
+          // Per line, not per order: one seller's delivered lines are returnable
+          // while another seller's are still on the way.
+          status: { notIn: ["CANCELLED", "REFUNDED", "RETURNED"] },
+          items: { some: { status: "DELIVERED" } },
         },
         orderBy: { createdAt: "desc" },
         take: 20,
@@ -72,7 +75,10 @@ export async function GET(req: NextRequest) {
       return items.length ? [{ ...eligibleOrder, items }] : [];
     });
 
-    return NextResponse.json({ success: true, data: { eligibleOrders, myReturns } });
+    // The seller's view of the goods' condition is not the buyer's to read.
+    const ownReturns = myReturns.map(({ resaleable: _assessment, ...ret }) => ret);
+
+    return NextResponse.json({ success: true, data: { eligibleOrders, myReturns: ownReturns } });
   } catch (error) {
     log.error("returns request failed", error, { path: "/api/returns" });
     return NextResponse.json({ success: false, error: "Failed to load returns" }, { status: 500 });
@@ -135,7 +141,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Order not found." }, { status: 404 });
     }
     if (code === "RETURN_ORDER_NOT_DELIVERED") {
-      return NextResponse.json({ success: false, error: "Only delivered orders can be returned." }, { status: 400 });
+      return NextResponse.json({ success: false, error: "Only delivered items can be returned." }, { status: 400 });
     }
     if (code === "RETURN_BUYER_AUTHORITY_REQUIRED") {
       return NextResponse.json(

@@ -17,6 +17,49 @@ function rank(status: OrderStatus) {
 }
 
 /**
+ * Whether the order is released for this seller to fulfil: the order and line
+ * states advanceSellerOrderItems accepts. Until then (and once cancelled) the
+ * seller has no use for the buyer's delivery details.
+ */
+export const isReleasedToSeller = (orderStatus: OrderStatus, ownLines: Array<{ status: OrderStatus }>) =>
+  SELLER_FULFILLMENT.includes(orderStatus) && ownLines.some((line) => SELLER_FULFILLMENT.includes(line.status));
+
+/**
+ * This seller's lines waiting to be shipped: not yet shipped, on an order that
+ * is released for fulfilment (the same order states advanceSellerOrderItems
+ * accepts). Lines default to CONFIRMED before payment, so the line status alone
+ * is not enough. The dashboard count and the list it links to both use this.
+ */
+export const SELLER_LINES_TO_FULFIL_WHERE = (sellerId: string): Prisma.OrderItemWhereInput => ({
+  sellerId,
+  status: { in: ["CONFIRMED", "PROCESSING"] },
+  order: { status: { in: SELLER_FULFILLMENT } },
+});
+
+/** Oldest first, so the longest-waiting line is at the top. `total` covers every line, not just the page. */
+export async function getSellerLinesToFulfil(sellerId: string, limit = 200) {
+  const where = SELLER_LINES_TO_FULFIL_WHERE(sellerId);
+  const [lines, total] = await Promise.all([
+    db.orderItem.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+      select: {
+        id: true,
+        sku: true,
+        nameEn: true,
+        nameAr: true,
+        quantity: true,
+        status: true,
+        order: { select: { id: true, orderNumber: true, createdAt: true } },
+      },
+    }),
+    db.orderItem.count({ where }),
+  ]);
+  return { lines, total };
+}
+
+/**
  * Advance only one seller's lines inside a marketplace order. The parent order
  * is derived from the least-advanced seller line, so a single seller can never
  * declare another seller's items shipped/delivered.
@@ -52,8 +95,12 @@ export async function advanceSellerOrderItemsInTx(tx: Prisma.TransactionClient, 
       throw new Error(`Order is not released for seller fulfillment (${order.status})`);
     }
 
-    const sellerItems = order.items.filter((item) => item.sellerId === input.sellerId);
-    if (sellerItems.length === 0) throw new Error("Order does not contain items for this seller");
+    const ownItems = order.items.filter((item) => item.sellerId === input.sellerId);
+    if (ownItems.length === 0) throw new Error("Order does not contain items for this seller");
+    // A returned line has finished its journey: it neither moves nor holds the
+    // rest back. With nothing else left, the per-line check below refuses.
+    const inFlight = ownItems.filter((item) => item.status !== "RETURNED");
+    const sellerItems = inFlight.length ? inFlight : ownItems;
 
     const targetRank = rank(input.status);
     const shipments = await tx.shipment.findMany({ where: { orderId: order.id, sellerId: input.sellerId }, select: { status: true } });
@@ -133,12 +180,12 @@ export async function advanceSellerOrderItemsInTx(tx: Prisma.TransactionClient, 
     }
 
     await tx.orderItem.updateMany({
-      where: { orderId: order.id, sellerId: input.sellerId },
+      where: { orderId: order.id, sellerId: input.sellerId, status: { not: "RETURNED" } },
       data: { status: input.status },
     });
 
     const refreshed = await tx.orderItem.findMany({
-      where: { orderId: order.id },
+      where: { orderId: order.id, status: { not: "RETURNED" } },
       select: { status: true },
     });
     const fulfillmentRanks = refreshed.map((item) => rank(item.status));

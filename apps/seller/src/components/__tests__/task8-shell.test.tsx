@@ -75,6 +75,30 @@ async function openPalette() {
   await act(async () => window.dispatchEvent(new Event("open-command-palette")));
 }
 
+// Voice control users say what they see, so a header button's name must hold the words it shows.
+// axe (WCAG 2.5.3) also drops anything in parentheses before comparing.
+describe("header button names", () => {
+  it("shows no words the account button's name lacks", async () => {
+    await render(<SellerLayout permissions={["*"]} sellerName="Desert Supplies">Home</SellerLayout>);
+    const button = host.querySelector('button[aria-label="Account menu for Desert Supplies"]');
+    expect(button?.textContent).toBe("Desert Supplies");
+    expect(button?.querySelector(".seller-mark")?.getAttribute("data-initial")).toBe("D");
+  });
+  it.each([
+    ["en", "Notifications, 1 unread"],
+    ["ar", "الإشعارات، 1 غير مقروءة"],
+  ])("keeps the unread count in the bell's name (%s)", async (locale, name) => {
+    fetcher.mockResolvedValue({ ok: true, json: async () => data });
+    await render(
+      <ToastProvider>
+        <NotificationBell />
+      </ToastProvider>,
+      locale,
+    );
+    expect(host.querySelector("button")?.getAttribute("aria-label")).toBe(name);
+  });
+});
+
 describe("Task 8 capability navigation", () => {
   it("does not offer unauthorized header or account routes to catalog staff", async () => {
     await render(<SellerLayout permissions={["catalog.view"]} performance={null}>Catalog</SellerLayout>);
@@ -82,6 +106,15 @@ describe("Task 8 capability navigation", () => {
     for (const route of ["/messages", "/performance", "/settings"])
       expect(host.querySelector(`a[href="${route}"]`)).toBeNull();
     expect(host.querySelector('a[href="/products"]')).not.toBeNull();
+  });
+  it("offers team management to the owner only, in the sidebar and the palette", async () => {
+    await render(<SellerLayout permissions={["settings.manage"]}>Staff</SellerLayout>);
+    await openPalette();
+    expect(host.querySelector('a[href="/team"]')).toBeNull();
+    expect([...host.querySelectorAll('[role="option"]')].some((x) => x.textContent === "Team")).toBe(false);
+    await render(<SellerLayout permissions={["*"]}>Owner</SellerLayout>);
+    expect(host.querySelector('a[href="/team"]')).not.toBeNull();
+    expect([...host.querySelectorAll('[role="option"]')].some((x) => x.textContent === "Team")).toBe(true);
   });
   it("keeps owner shortcuts and marks only the most specific current route", async () => {
     navigation.path = "/quotes/submit";
@@ -122,6 +155,19 @@ describe("Task 8 capability navigation", () => {
   });
 });
 
+describe("message threads, which nothing can open", () => {
+  it.each([["en", "RFQ inbox"], ["ar", "صندوق طلبات عروض الأسعار"]])(
+    "offers the RFQ inbox only, with no messages button or unread badge (%s)",
+    async (locale, label) => {
+      await render(<SellerLayout permissions={["*"]} performance={null}>Home</SellerLayout>, locale);
+      const links = [...host.querySelectorAll('a[href="/messages"]')];
+      expect(links.length).toBeGreaterThan(0);
+      expect(host.querySelector('.seller-topbar-actions a[href="/messages"]')).toBeNull();
+      expect(host.querySelector('nav a[href="/messages"]')?.textContent).toBe(label);
+    },
+  );
+});
+
 describe("Task 8 notification recovery", () => {
   it("announces loading instead of a false empty inbox while the initial request is pending", async () => {
     fetcher.mockReturnValue(new Promise(() => {}));
@@ -143,7 +189,7 @@ describe("Task 8 notification recovery", () => {
         <NotificationBell />
       </ToastProvider>,
     );
-    await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+    await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
     expect(host.textContent).toContain("Notifications could not be loaded.");
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     const retry = [...host.querySelectorAll("button")].find((x) => x.textContent === "Try again");
@@ -157,7 +203,7 @@ describe("Task 8 notification recovery", () => {
       .mockResolvedValueOnce({ ok: true, json: async () => data })
       .mockResolvedValue({ ok: false, status: 403 });
     await render(<NotificationBell />);
-    await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+    await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
     expect(host.textContent).not.toContain("Recorded reply");
     expect(host.querySelector('button[aria-label="Notifications"]')).not.toBeNull();
   });
@@ -168,7 +214,7 @@ describe("Task 8 notification recovery", () => {
         <NotificationBell />
       </ToastProvider>,
     );
-    await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+    await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
     fetcher.mockResolvedValue({ ok: false, status: 403 });
     await click(
       [...host.querySelectorAll("button")].find((x) => x.textContent?.includes("Mark all read"))!,
@@ -187,7 +233,7 @@ describe("Task 8 notification recovery", () => {
 it("does not claim unread state when a failed mark response is followed by confirmed read state", async () => {
   fetcher.mockResolvedValue({ ok: true, json: async () => data });
   await render(<ToastProvider><NotificationBell /></ToastProvider>);
-  await click(host.querySelector('button[aria-label="Notifications (1 unread)"]'));
+  await click(host.querySelector('button[aria-label="Notifications, 1 unread"]'));
   fetcher.mockRejectedValueOnce(new Error("lost response")).mockResolvedValue({ ok: true, json: async () => ({ data: { items: data.data.items.map(n => ({ ...n, isRead: true })), unread: 0 } }) });
   await click([...host.querySelectorAll("button")].find(x => x.textContent?.includes("Mark all read"))!);
   expect(host.querySelector('button[aria-label="Notifications"]')).not.toBeNull();

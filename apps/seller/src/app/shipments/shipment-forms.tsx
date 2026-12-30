@@ -14,8 +14,10 @@ function FormMessage({ state }: { state: ShipmentFormState }) {
   return null;
 }
 
-export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "", isEdit = false, successHref }: {
+export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "", isEdit = false, successHref, lockRecorded = false }: {
   action: Action; carrier?: string; trackingNumber?: string; isEdit?: boolean; successHref?: string;
+  /** After pickup only a blank can be filled in. */
+  lockRecorded?: boolean;
 }) {
   const t = useTranslations("sellerOps.shipments.create");
   const [state, submit, pending] = useActionState(action, {});
@@ -27,10 +29,10 @@ export function ShipmentDetailsForm({ action, carrier = "", trackingNumber = "",
   return <form action={submit} className="mt-3">
     <div className="flex flex-wrap items-end gap-3">
       <label className="u-meta flex flex-col gap-1">{t("carrier")}
-        <input name="carrier" value={carrierValue} onChange={(event) => setCarrierValue(event.target.value)} maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
+        <input name="carrier" readOnly={lockRecorded && carrier !== ""} value={carrierValue} onChange={(event) => setCarrierValue(event.target.value)} maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
       </label>
       <label className="u-meta flex flex-col gap-1">{t("tracking")}
-        <input name="trackingNumber" value={trackingValue} onChange={(event) => setTrackingValue(event.target.value)} maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
+        <input name="trackingNumber" readOnly={lockRecorded && trackingNumber !== ""} value={trackingValue} onChange={(event) => setTrackingValue(event.target.value)} maxLength={100} className="rounded border border-border bg-transparent px-3 py-2 text-ink-1" />
       </label>
       <Button type="submit" variant="secondary" size="sm" disabled={pending || state.saved}>{pending || state.saved ? t("saving") : t(isEdit ? "save" : "submit")}</Button>
     </div>
