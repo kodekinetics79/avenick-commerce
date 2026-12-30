@@ -1015,7 +1015,7 @@
     "reports": {
       "eyebrow": "Reporting",
       "title": "Reports",
-      "description": "Seller-scoped sales, inventory, returns, invoice draft and payout records.",
+      "description": "Seller-scoped sales, inventory, returns, invoice and payout records.",
       "dateline": "Computed from this seller organization only · downloads are the rows available to this account",
       "kpi": {
         "sales": "Seller-line sales",
@@ -1034,8 +1034,8 @@
         "inventoryBody": "On-hand, reserved and available stock by warehouse.",
         "returns": "Returns report",
         "returnsBody": "Returns with refund values and current lifecycle state.",
-        "invoices": "Invoice draft report",
-        "invoicesBody": "Draft invoice records. E-invoicing is not connected; these are not tax invoices.",
+        "invoices": "Invoice report",
+        "invoicesBody": "Invoice records for your order lines. A draft is not a tax invoice; each record shows where it stands with the tax authority.",
         "payouts": "Payout report",
         "payoutsBody": "Settlement periods, gross, commission and net payout."
       },
@@ -1842,12 +1842,14 @@
       "contact": "Contact admin"
     },
     "invoices": {
-      "metaTitle": "Invoice drafts",
+      "metaTitle": "Invoices",
       "eyebrow": "Finance",
-      "title": "Invoice drafts",
-      "description": "Draft records of your order lines on paid orders.",
-      "notConnected": "E-invoicing is not connected. These records are drafts, not tax invoices.",
-      "issueYourself": "If you are VAT-registered, issue the tax invoice to your buyer from your own invoicing system.",
+      "title": "Invoices",
+      "description": "Invoice records of your order lines on paid orders: drafts, and the invoices issued from them.",
+      "notConnected": "No new tax invoice is being issued in your name: you have no active production signing unit. Draft records are not tax invoices.",
+      "issueYourself": "If you are VAT-registered, connect a unit under E-invoicing setup. Until then, issue the tax invoice to your buyer from your own invoicing system, and do not issue it a second time here.",
+      "paused": "Your production signing unit is not signing, so no new tax invoice is being issued in your name. Draft records are not tax invoices.",
+      "pausedAction": "Do not use another system to invoice orders paid since this unit was activated ({date}): those invoices are issued here once the unit signs again. The account owner resumes it, or connects it again with a new one-time code, under E-invoicing setup. If the VAT number has changed, connect it again with a new one-time code: resuming then only sends documents already signed, and those must be sent before the new code is accepted. Consumer invoices that you let the platform issue automatically then follow in the daily run. You issue the others from this page, and all of them if the VAT number has changed.",
       "einvoicing": "E-invoicing",
       "status": {
         "DRAFT": "Draft",
@@ -1861,7 +1863,7 @@
       "dateline": "Your legal-supplier slice only · totals are never converted · the hundred newest records",
       "accepted": "Accepted tax invoices",
       "acceptedNote": "{rows} invoices reported or cleared by ZATCA.",
-      "unpaid": "Draft records",
+      "unpaid": "Not yet accepted",
       "unpaidNote": "{count, plural, one {{n} record} other {{n} records}} not accepted by ZATCA.",
       "tableDateline": "Newest first · VAT and total are your lines only",
       "footer": "{count, plural, one {{n} record} other {{n} records}} · amounts are your lines on each order, in the order currency",
@@ -1877,8 +1879,8 @@
       "noFile": "No file",
       "fileFor": " for invoice {invoice}",
       "emptyEyebrow": "Nothing recorded",
-      "emptyHeadline": "No draft invoice has been recorded against your orders.",
-      "emptyBody": "The platform writes a draft record when an order with your lines is paid. A draft is not a tax invoice.",
+      "emptyHeadline": "No invoice has been recorded against your orders.",
+      "emptyBody": "The platform writes a draft record when an order with your lines is paid. A draft is not a tax invoice until it is issued.",
       "openOrders": "Open your orders",
       "currencyNote": "Each record carries the order currency. Where there is more than one, the figures above are listed per currency and never added together."
     },
@@ -2104,7 +2106,8 @@
         "compliance": "Compliance",
         "tickets": "Tickets",
         "contactAdmin": "Contact Admin",
-        "reports": "Reports"
+        "reports": "Reports",
+        "invoicing": "E-invoicing setup"
       }
     },
     "tier": {
@@ -2153,7 +2156,7 @@
     "notifications": {
       "loading": "Loading notifications…",
       "trigger": "Notifications",
-      "triggerUnread": "Notifications ({count} unread)",
+      "triggerUnread": "Notifications, {count} unread",
       "title": "Notifications",
       "markAllRead": "Mark all read",
       "markFailedTitle": "Couldn't mark these as read",
@@ -2515,6 +2518,30 @@
       "provenance": "Written from the text above · not checked against your catalogue, stock, prices or lead times",
       "copy": "Copy",
       "copied": "Copied"
+    }
+  },
+  "sellerInvoicing": {
+    "setup": {
+      "metaTitle": "E-invoicing setup",
+      "eyebrow": "Finance",
+      "title": "E-invoicing setup",
+      "description": "Your tax details, the settings printed on your invoices, and the signing unit that issues them.",
+      "unproven": "Unproven: this has not yet been used with the real ZATCA service. Treat every result as unconfirmed until your first invoices are accepted in production, and check them with your tax adviser.",
+      "testSigningOn": "Test units (sandbox and simulation) can sign on this server. Their invoices are test invoices, not tax invoices.",
+      "testSigningOff": "Test units (sandbox and simulation) can be connected, but they do not sign invoices on this server. Only a production unit does.",
+      "missingTitle": "What is still missing",
+      "nothingMissing": "Your tax profile is complete.",
+      "nextProfile": "Next: fill in the fields listed here and save the tax profile.",
+      "nextUnit": "Next: connect a signing unit below with a one-time code from the ZATCA portal (Fatoora).",
+      "nextNone": "Next: paid orders produce drafts under Invoices.",
+      "invoicesLink": "Open invoices"
+    },
+    "list": {
+      "held": "Held",
+      "open": "Open",
+      "platform": "Invoiced by the platform",
+      "setup": "E-invoicing setup",
+      "productionActive": "A production signing unit is active. Invoices are signed and sent to the tax authority. This is not yet proven against the real service, so check that each one shows Reported or Cleared."
     }
   }
 }

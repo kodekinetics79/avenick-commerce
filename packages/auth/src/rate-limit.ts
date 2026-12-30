@@ -177,6 +177,8 @@ export const RATE_LIMITS = {
   productCsvImport: { name: "product-csv-import", limit: 10, windowMs: 60 * 60_000 },
   /** Support ticket submissions per user: each one is a row an agent has to read, so a stuck retry loop or a script must not flood the queue. */
   supportTicket: { name: "support-ticket", limit: 10, windowMs: 60 * 60_000 },
+  /** E-invoicing unit connections per supplier: each one spends a one-time code and calls the tax authority. */
+  zatcaOnboarding: { name: "zatca-onboarding", limit: 10, windowMs: 60 * 60_000 },
 } satisfies Record<string, RateLimitRule>;
 
 function storeKey(rule: RateLimitRule, identifier: string) {

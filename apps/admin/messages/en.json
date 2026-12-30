@@ -600,8 +600,8 @@
         "emptyBody": "A month appears here once an order billed with VAT in that month reaches paid."
       },
       "invoices": {
-        "title": "Invoice drafts",
-        "notConnected": "E-invoicing is not connected. These records are drafts, not tax invoices.",
+        "title": "Invoice records",
+        "notConnected": "A draft is not a tax invoice. An issued invoice is signed and sent to ZATCA; the e-invoicing queue shows where it stands.",
         "draft": "Draft",
         "platformInvoice": "Legacy platform record",
         "notIssued": "Not issued",
@@ -614,7 +614,7 @@
           "REJECTED": "Rejected",
           "FAILED": "Failed"
         },
-        "dateline": "Draft records written when an order is paid · amounts in the currency of the order",
+        "dateline": "Records written when an order is paid · amounts in the currency of the order",
         "columns": {
           "invoiceNo": "Invoice #",
           "order": "Order",
@@ -626,13 +626,15 @@
           "vat": "VAT",
           "issued": "Issued"
         },
-        "emptyEyebrow": "Capability gap",
-        "emptyHeadline": "No draft invoice has been recorded.",
-        "emptyBody": "The platform writes a draft record when an order is paid. No e-invoicing connection exists, so none is issued as a tax invoice.",
-        "footer": "<n>{total}</n> {count, plural, one {invoice record} other {invoice records}} on file"
+        "emptyEyebrow": "Nothing recorded",
+        "emptyHeadline": "No invoice has been recorded.",
+        "emptyBody": "The platform writes a draft record when an order is paid. A draft becomes a tax invoice only when it is issued.",
+        "footer": "<n>{total}</n> {count, plural, one {invoice record} other {invoice records}} on file",
+        "deliveryInvoice": "Platform invoice"
       },
       "emptyEyebrow": "Nothing recorded",
-      "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in."
+      "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in.",
+      "zatcaLink": "E-invoicing"
     },
     "pricing": {
       "meta": {
@@ -2940,5 +2942,126 @@
     "Not_visible_to_any_supplier": "Not visible to any supplier. Only the platform team and the requester can read it.",
     "Every_transition_is_written_to_the_audit_stream_with_the_acting_administrator": "Every transition is written to the audit stream with the acting administrator.",
     "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited"
+  },
+  "adminZatca": {
+    "platform": {
+      "metaTitle": "Platform e-invoicing",
+      "eyebrow": "Tax",
+      "title": "Platform e-invoicing",
+      "description": "The platform's own tax details and signing unit. It signs delivery invoices, and invoices for sales it supplies in its own name.",
+      "unproven": "Unproven: this has not yet been used with the real ZATCA service. Treat every result as unconfirmed until the first invoices are accepted in production, and check them with a tax adviser.",
+      "testSigningOn": "Test units (sandbox and simulation) can sign on this server. Their invoices are test invoices, not tax invoices.",
+      "testSigningOff": "Test units (sandbox and simulation) can be connected, but they do not sign invoices on this server. Only a production unit does.",
+      "missingTitle": "What is still missing",
+      "nothingMissing": "The platform tax profile is complete.",
+      "backToVat": "VAT summary"
+    },
+    "nav": {
+      "label": "E-invoicing",
+      "platform": "Profile and signing unit",
+      "documents": "Submission queue",
+      "sellers": "Seller tax profiles",
+      "invoices": "Platform invoices"
+    },
+    "errors": {
+      "permission": "You do not have permission to do this."
+    },
+    "profile": {
+      "description": "These details are signed into every invoice the platform issues. Enter them exactly as on the VAT certificate and national address.",
+      "notRegisteredNote": "The platform cannot issue tax invoices unless it is registered for VAT.",
+      "nonResidentNote": "A supplier outside Saudi Arabia cannot be invoiced automatically yet.",
+      "agreementTitle": "Automatic issuing",
+      "autoIssueHint": "Needs an active signing unit. Invoices to companies are always issued by hand."
+    },
+    "unit": {
+      "description": "A unit holds the key and certificate that sign the platform's invoices. Connect it with a 6-digit one-time code from the Fatoora portal. The code is used once and is not kept.",
+      "notRegistered": "A signing unit is for a VAT registered supplier. Set the VAT registration above first.",
+      "completeFirst": "Complete the tax profile above before connecting a unit."
+    },
+    "invoice": {
+      "eyebrow": "Tax",
+      "back": "Platform invoices",
+      "checkAgainHint": "After the product's Arabic name or the platform tax profile is fixed, check again to draft this order afresh.",
+      "buyerHint": "Taken from the buyer's account. A delivery invoice to a company needs the buyer's address and a supply date."
+    },
+    "service": {
+      "noProfile": "There is no tax profile. Fill it in under Platform e-invoicing.",
+      "profileIncomplete": "The tax profile is incomplete.",
+      "noUnit": "There is no active signing unit. Connect one under Platform e-invoicing."
+    },
+    "documents": {
+      "metaTitle": "Submission queue",
+      "title": "Submission queue",
+      "description": "Signed documents of every supplier and where each one stands with ZATCA.",
+      "open": "Waiting or refused",
+      "all": "All documents",
+      "lateSummary": "Simplified documents still unsent: {over2} past 2 hours, {over12} past 12, {over20} past 20, {over24} past the 24 hour deadline.",
+      "lateNone": "No simplified document has been waiting for more than 2 hours.",
+      "awaitingInvoice": "{count, plural, one {# paid order has no invoice yet.} other {# paid orders have no invoice yet.}} The daily run tries again.",
+      "over2": "Unsent over 2 hours",
+      "over12": "Unsent over 12 hours",
+      "over20": "Unsent over 20 hours",
+      "over24": "Past the 24 hour deadline",
+      "platform": "Platform",
+      "unknownSupplier": "Unknown supplier",
+      "onBehalfOf": "Sale of {name}",
+      "number": "Number",
+      "supplier": "Supplier",
+      "type": "Type",
+      "status": "Status",
+      "issued": "Issued",
+      "attempts": "Attempts",
+      "total": "Total (SAR)",
+      "action": "Action",
+      "invoice388": "Invoice",
+      "credit381": "Credit note",
+      "debit383": "Debit note",
+      "standard": "Standard",
+      "simplified": "Simplified",
+      "nextAttempt": "Next try {date}",
+      "openInvoice": "Open invoice",
+      "empty": "Nothing is waiting or refused.",
+      "emptyAll": "No document has been signed yet.",
+      "footer": "{count, plural, one {# document} other {# documents}}"
+    },
+    "sellers": {
+      "metaTitle": "Seller tax profiles",
+      "title": "Seller tax profiles",
+      "description": "Check each seller's VAT status before the platform relies on it. A seller who is not registered is supplied by the platform only after this check.",
+      "seller": "Seller",
+      "vatStatus": "VAT status",
+      "vatNumber": "VAT number",
+      "agreement": "Platform invoicing",
+      "agreed": "Agreed",
+      "notAgreed": "Not agreed",
+      "checked": "Checked",
+      "checkedOn": "Checked on {date}",
+      "notChecked": "Not checked",
+      "missing": "{count} item(s) missing",
+      "verify": "Mark as checked",
+      "confirm": "I have checked these details",
+      "verifiedDone": "Marked as checked. The seller's drafts were drafted again.",
+      "empty": "No seller has saved a tax profile.",
+      "footer": "{count, plural, one {# profile} other {# profiles}}"
+    },
+    "invoices": {
+      "metaTitle": "Platform invoices",
+      "title": "Platform invoices",
+      "description": "Invoices the platform signs: delivery charges, and sales it supplies in its own name.",
+      "number": "Invoice",
+      "order": "Order",
+      "buyer": "Buyer",
+      "supplier": "Supplied for",
+      "platformSale": "Platform",
+      "total": "Total",
+      "status": "Status",
+      "issued": "Issued",
+      "draft": "Draft",
+      "notIssued": "Not issued",
+      "held": "Held",
+      "open": "Open",
+      "empty": "The platform has no invoice yet.",
+      "footer": "{count, plural, one {# invoice} other {# invoices}}"
+    }
   }
 }

@@ -9,7 +9,12 @@
     "./browser-upload-policy": "./src/browser-upload-policy.ts",
     "./portal-config": "./src/portal-config.ts",
     "./gcc-identifiers": "./src/gcc-identifiers.ts",
-    "./hijri": "./src/hijri.ts"
+    "./hijri": "./src/hijri.ts",
+    "./invoice-view": "./src/invoice-view.ts",
+    "./qr-matrix": "./src/qr-matrix.ts",
+    "./zatca-text": "./src/zatca-text.ts",
+    "./zatca-form": "./src/zatca-form.ts",
+    "./zatca-messages": "./src/zatca-messages/index.ts"
   },
   "scripts": {
     "test": "vitest run"

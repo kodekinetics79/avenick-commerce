@@ -16,6 +16,7 @@ import {
   Num,
   Dateline,
   StatusPill,
+  Button,
 } from "@avenick/ui";
 import { CountStat, MoneyStat } from "@/app/finance/money-figures";
 import { Pager } from "@/components/console/chrome";
@@ -63,6 +64,11 @@ export default async function VATPage(props: PageProps) {
           title={t("title")}
           description={t("description", { year: String(new Date().getFullYear()) })}
           dateline={t("dateline")}
+          actions={
+            <Button variant="secondary" size="sm" asChild>
+              <Link href="/vat/zatca">{t("zatcaLink")}</Link>
+            </Button>
+          }
         />
 
         {/* A filing number must not be a blend. VAT is levied at different rates
@@ -174,8 +180,7 @@ export default async function VATPage(props: PageProps) {
           />
         </div>
 
-        {/* Invoice drafts. Nothing signs or submits to ZATCA
-            (docs/zatca-einvoicing.md), so this is said before the register. */}
+        {/* A draft is not a tax invoice, so this is said before the register. */}
         <Surface tone="warning" className="p-4" role="note">
           <p className="u-ui max-w-prose text-ink-1">{t("invoices.notConnected")}</p>
         </Surface>
@@ -191,7 +196,7 @@ export default async function VATPage(props: PageProps) {
               key: "invoiceNo",
               label: t("invoices.columns.invoiceNo"),
               render: (inv) => (
-                <span className="u-mono text-meta font-medium text-ink-1">
+                <span className={`${inv.invoiceNo ? "u-mono " : ""}text-meta font-medium text-ink-1`}>
                   {inv.invoiceNo ?? t("invoices.draft")}
                 </span>
               ),
@@ -206,7 +211,12 @@ export default async function VATPage(props: PageProps) {
             {
               key: "supplier",
               label: t("invoices.columns.supplier"),
-              render: (inv) => inv.seller?.businessNameEn ?? t("invoices.platformInvoice"),
+              // The platform signs delivery invoices and late deemed-supplier ones; only a row with neither
+              // a key nor a seller predates supplier invoices.
+              render: (inv) =>
+                inv.supplierKey?.startsWith("PLATFORM")
+                  ? t("invoices.deliveryInvoice")
+                  : (inv.seller?.businessNameEn ?? t("invoices.platformInvoice")),
             },
             {
               key: "buyer",

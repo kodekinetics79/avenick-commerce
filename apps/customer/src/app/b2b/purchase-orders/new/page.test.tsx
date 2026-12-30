@@ -19,13 +19,21 @@ beforeEach(() => {
       deliverySites: [{ id: "site1", label: "Warehouse", line1: "Road", city: "Dubai" }] } }) });
 });
 const requests = () => mocks.fetch.mock.calls.filter(([, init]) => init?.method === "POST");
+// The button stays disabled until the saved draft is restored; typing earlier gets overwritten.
+async function ready() {
+  return waitFor(() => {
+    const button = screen.getByRole("button", { name: "newPo.submit" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    return button;
+  });
+}
 async function submit() {
-  fireEvent.click(await screen.findByRole("button", { name: "newPo.submit" }));
+  fireEvent.click(await ready());
   await screen.findByRole("alert");
 }
 it("reuses the same attempt after failure and reload, rotates for cart and delivery changes", async () => {
   const page = render(<NewPurchaseOrderPage />);
-  await screen.findByRole("button", { name: "newPo.submit" });
+  await ready();
   fireEvent.change(screen.getByLabelText("po.deliverySite"), { target: { value: "site1" } });
   fireEvent.change(screen.getByLabelText("newPo.field.notes"), { target: { value: "Use side entrance" } });
   fireEvent.change(screen.getByLabelText("newPo.field.requiredBy"), { target: { value: "2028-03-01" } });
@@ -34,7 +42,7 @@ it("reuses the same attempt after failure and reload, rotates for cart and deliv
   expect(key).toEqual(expect.any(String));
   await submit(); expect(requests()[1]![1].headers["Idempotency-Key"]).toBe(key);
   page.unmount(); const remounted = render(<NewPurchaseOrderPage />);
-  await screen.findByRole("button", { name: "newPo.submit" });
+  await ready();
   expect((screen.getByLabelText("newPo.field.notes") as HTMLTextAreaElement).value).toBe("Use side entrance");
   expect((screen.getByLabelText("newPo.field.requiredBy") as HTMLInputElement).value).toBe("2028-03-01");
   expect((screen.getByLabelText("po.deliverySite") as HTMLSelectElement).value).toBe("site1");

@@ -6,9 +6,9 @@
  *  1. THE MONEY. composeOrderTotals (packages/database) builds an order as
  *     goods − discount + VAT on goods + delivery + VAT on delivery, and the
  *     order row persists subtotal, discountAmount, shippingAmount, vatAmount
- *     and total. Two nullable columns for the goods/delivery split of the VAT
- *     now exist on Order (migration order_vat_component_split) and are
- *     preferred when written; until createOrder writes them they are null,
+ *     and total. createOrder also writes the goods/delivery split of the VAT to
+ *     two nullable columns on Order (migration order_vat_component_split), and
+ *     they are preferred when present. Orders placed before it did have null,
  *     and null means "not recorded", never zero. Then the split is recovered
  *     from persisted figures alone: each OrderItem row persists its own
  *     vatAmount, createOrder's goodsVatAmount is by construction the sum of
@@ -161,8 +161,8 @@ export interface PersistedOrder {
   total: number;
   /**
    * The two halves of the VAT as the order recorded them, or null: the
-   * columns are nullable and unwritten for every order placed before they
-   * existed, and null there means "not recorded" — never zero.
+   * columns are nullable and empty for an order placed before checkout wrote
+   * them, and null there means "not recorded" — never zero.
    */
   goodsVatAmount: number | null;
   shippingVatAmount: number | null;

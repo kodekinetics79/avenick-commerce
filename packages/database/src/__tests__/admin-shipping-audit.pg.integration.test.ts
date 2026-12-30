@@ -19,7 +19,9 @@ afterAll(async () => {
 });
 run("admin shipping evidence and buyer connectivity", () => {
   it("records administrator, before and after tariff evidence atomically", async () => {
-    const zone = await createShippingZone({ code: stamp, nameEn: stamp, nameAr: stamp, countries: ["ZZ"], fallbackPrice: 10, freeOverSubtotal: null, etaMinDays: 1, etaMaxDays: 3, isActive: true, sortOrder: 999 }, actorId);
+    // Inactive: suites running at the same time share this database, and one
+    // active zone makes their orders to every other country fail.
+    const zone = await createShippingZone({ code: stamp, nameEn: stamp, nameAr: stamp, countries: ["ZZ"], fallbackPrice: 10, freeOverSubtotal: null, etaMinDays: 1, etaMaxDays: 3, isActive: false, sortOrder: 999 }, actorId);
     zones.push(zone.id);
     const input = { zoneId: zone.id, currency: "AED" as const, minWeightKg: 0, maxWeightKg: null, price: 12, isActive: true };
     const rate = await upsertShippingRate(null, input, actorId);
@@ -30,8 +32,14 @@ run("admin shipping evidence and buyer connectivity", () => {
     expect(audit[2]?.after).toMatchObject({ price: 18 });
     const stored = await db.shippingRate.findUniqueOrThrow({ where: { id: rate.id } });
     expect(Number(stored.price)).toBe(18);
-    const buyerQuote = await quoteShipping({ country: "ZZ", currency: "AED", subtotal: 100, lines: [{ quantity: 1, weightKg: 2 }] });
-    expect(buyerQuote.price).toBe(18);
+    // Active only inside a transaction that is rolled back.
+    const rollback = new Error("rollback");
+    await expect(db.$transaction(async (tx) => {
+      await tx.shippingZone.update({ where: { id: zone.id }, data: { isActive: true } });
+      const buyerQuote = await quoteShipping({ country: "ZZ", currency: "AED", subtotal: 100, lines: [{ quantity: 1, weightKg: 2 }] }, tx);
+      expect(buyerQuote.price).toBe(18);
+      throw rollback;
+    })).rejects.toBe(rollback);
   });
   it("refuses a revoked administrator without a configuration or evidence write", async () => {
     await db.user.update({ where: { id: actorId }, data: { status: "SUSPENDED" } });
