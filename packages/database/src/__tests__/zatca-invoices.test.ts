@@ -141,6 +141,7 @@ function paidOrder() {
     sku: id,
     nameEn: "Cable",
     nameAr: "كابل",
+    product: { nameAr: "كابل" },
     quantity: 1,
     unitPrice: new Prisma.Decimal(net),
     vatRate: new Prisma.Decimal(15),
@@ -277,6 +278,7 @@ describe("per supplier item holds", () => {
   it("holds only the draft whose product has no usable Arabic name", async () => {
     const order = paidOrder();
     order.items[0]!.nameAr = "Cable";
+    order.items[0]!.product.nameAr = "Cable";
     const tx = transaction(order, [profile(), profile({ supplierKey: "seller-b", sellerId: "seller-b" }), platformProfile]);
     const drafts = (await ensureSellerInvoiceDrafts(tx as never, "order-1")) as Row[];
     const holds = Object.fromEntries(drafts.map((draft) => [draft.supplierKey, draft.holdReason]));

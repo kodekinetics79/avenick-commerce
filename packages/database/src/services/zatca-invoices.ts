@@ -1,7 +1,7 @@
 import { Prisma, type TaxInvoice, type ZatcaSubmissionStatus, type ZatcaTaxProfile } from "@prisma/client";
 import { db } from "../client";
 import { formatAmount, percentOf, toHalalas, type Halalas } from "../zatca/money";
-import { PLATFORM_SUPPLIER_KEY, hasArabic, profileIssues, resolveSupplier } from "./zatca-profile";
+import { PLATFORM_SUPPLIER_KEY, hasArabic, issuerKey, lateSupplyKey, profileIssues, resolveSupplier } from "./zatca-profile";
 
 type InvoiceTx = Pick<
   Prisma.TransactionClient,
@@ -84,9 +84,6 @@ export function itemHoldReasons(items: { nameAr: string; vatRate: Prisma.Decimal
 }
 
 export const SUPPLIED_BY_PLATFORM = "The seller is now supplied by the platform, not under its own name";
-/** The platform's invoice for the order is signed, so no more goods can join it. */
-export const PLATFORM_CLOSED =
-  "The platform has already issued its invoice for this order, so these goods cannot be added to it";
 
 /** Why this supplier cannot be named on a document now. Null means it can. */
 export function supplierHoldReason(supplierKey: string, profile: ZatcaTaxProfile | null): string | null {
@@ -183,6 +180,7 @@ function loadOrder(tx: InvoiceTx, orderId: string) {
           sku: true,
           nameEn: true,
           nameAr: true,
+          product: { select: { nameAr: true } },
           quantity: true,
           unitPrice: true,
           vatRate: true,
@@ -222,7 +220,7 @@ async function regroup(tx: InvoiceTx, order: DraftOrder, rows: DraftRow[]): Prom
   // Who supplies a sale is settled when it is made: lines the platform drafted stay with it.
   const platformLines = new Set(
     open
-      .filter((row) => rowKey(row) === PLATFORM_SUPPLIER_KEY)
+      .filter((row) => issuerKey(rowKey(row)) === PLATFORM_SUPPLIER_KEY)
       .flatMap((row) => snapshotOf(row).lines?.map((line) => line.orderItemId) ?? []),
   );
   const items = order.items.filter((item) => !covered.has(item.id));
@@ -259,15 +257,16 @@ async function regroup(tx: InvoiceTx, order: DraftOrder, rows: DraftRow[]): Prom
     const route = platformLines.has(item.id)
       ? resolveSupplier(PLATFORM_SUPPLIER_KEY, null)
       : resolveSupplier(item.sellerId, profiles.get(item.sellerId) ?? null);
-    const tooLate = platformClosed && route.supplierKey === PLATFORM_SUPPLIER_KEY && item.sellerId !== PLATFORM_SUPPLIER_KEY;
-    const target = group(tooLate ? item.sellerId : route.supplierKey);
-    if (tooLate) target.holds.add(PLATFORM_CLOSED);
+    // A signed platform invoice takes no more goods, so each later seller's go on a row of their own.
+    const late = platformClosed && route.supplierKey === PLATFORM_SUPPLIER_KEY && item.sellerId !== PLATFORM_SUPPLIER_KEY;
+    const target = group(late ? lateSupplyKey(item.sellerId) : route.supplierKey);
     if (route.holdReason) target.holds.add(route.holdReason);
     target.lines.push({
       orderItemId: item.id,
       sku: item.sku,
       nameEn: item.nameEn,
-      nameAr: item.nameAr,
+      // The checkout copy, unless it is not Arabic and the product's name now is.
+      nameAr: !hasArabic(item.nameAr) && hasArabic(item.product.nameAr) ? item.product.nameAr : item.nameAr,
       quantity: item.quantity,
       unitPrice: item.unitPrice.toFixed(2),
       vatRate: item.vatRate.toFixed(2),
@@ -302,7 +301,7 @@ async function regroup(tx: InvoiceTx, order: DraftOrder, rows: DraftRow[]): Prom
       };
 
   // Rows no longer needed go first, so their seller's place is free. What a
-  // person entered about the buyer moves with the lines.
+  // person entered on them moves with the lines.
   const stale = open.filter((row) => !groups.has(rowKey(row)));
   if (stale.length) await tx.taxInvoice.deleteMany({ where: { id: { in: stale.map((row) => row.id) } } });
 
@@ -310,12 +309,11 @@ async function regroup(tx: InvoiceTx, order: DraftOrder, rows: DraftRow[]): Prom
   const drafts: TaxInvoice[] = [];
   for (const [supplierKey, { lines, holds, delivery: fee }] of groups) {
     if (frozen.some((row) => rowKey(row) === supplierKey)) continue;
-    const platform = supplierKey === PLATFORM_SUPPLIER_KEY;
-    const profile = profiles.get(supplierKey) ?? null;
-    if (!holds.has(PLATFORM_CLOSED)) {
-      const reason = supplierHoldReason(supplierKey, profile);
-      if (reason) holds.add(reason);
-    }
+    const issuer = issuerKey(supplierKey);
+    const platform = issuer === PLATFORM_SUPPLIER_KEY;
+    const profile = profiles.get(issuer) ?? null;
+    const reason = supplierHoldReason(issuer, profile);
+    if (reason) holds.add(reason);
     for (const reason of itemHoldReasons(lines)) holds.add(reason);
     const seller = sellers.find((row) => row.id === supplierKey);
     const amounts = [...lines, ...(fee ? [fee] : [])];
@@ -344,8 +342,15 @@ async function regroup(tx: InvoiceTx, order: DraftOrder, rows: DraftRow[]): Prom
     };
 
     const row = open.find((candidate) => rowKey(candidate) === supplierKey);
+    const itemIds = new Set(lines.map((line) => line.orderItemId));
+    const sellersHere = new Set(items.filter((item) => itemIds.has(item.id)).map((item) => item.sellerId));
+    // Only a seller's own draft moves; these are the ones whose goods are now here.
+    const movedHere = stale.filter((old) => old.sellerId && sellersHere.has(old.sellerId));
     const carried = <K extends "buyerDetails" | "supplyDate" | "purchaseOrderRef">(field: K) =>
-      row?.[field] ?? stale.find((old) => old[field] != null)?.[field] ?? undefined;
+      row?.[field] ?? movedHere.find((old) => old[field] != null)?.[field] ?? undefined;
+    // Free text from several drafts is all kept; a person can edit what is too long.
+    const joined = (field: "notes" | "paymentTerms") =>
+      [...new Set([row, ...movedHere].flatMap((old) => old?.[field] ?? []))].join("\n") || undefined;
     const buyerDetails = carried("buyerDetails") as { vatNumber?: string } | undefined;
     const data = {
       sellerId: platform ? null : supplierKey,
@@ -360,6 +365,8 @@ async function regroup(tx: InvoiceTx, order: DraftOrder, rows: DraftRow[]): Prom
       buyerDetails: buyerDetails as Prisma.InputJsonValue | undefined,
       supplyDate: carried("supplyDate") as Date | undefined,
       purchaseOrderRef: carried("purchaseOrderRef") as string | undefined,
+      notes: joined("notes"),
+      paymentTerms: joined("paymentTerms"),
     };
     const create = { ...data, orderId: order.id, buyerSnapshot: buyerSnapshot as Prisma.InputJsonValue };
     drafts.push(

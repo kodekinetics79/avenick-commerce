@@ -8,10 +8,21 @@
 import { Prisma, type ZatcaTaxProfile } from "@prisma/client";
 import { db } from "../client";
 import { requireCurrentAdminActor } from "./checkout-invariants";
+import { reconcileSellerCreditNotes } from "./zatca-issuance";
 import { redraftSellerOrders, supplierHoldReason } from "./zatca-invoices";
 
 /** The platform's own supplier key; every other key is a seller id. */
 export const PLATFORM_SUPPLIER_KEY = "PLATFORM";
+
+/**
+ * The row for one seller's goods that the platform must invoice after its own
+ * invoice for the order is signed. Rows are keyed by this; the platform signs them.
+ */
+export const lateSupplyKey = (sellerId: string) => `${PLATFORM_SUPPLIER_KEY}:${sellerId}`;
+
+/** Whose profile, unit and chain serve a row with this supplier key. */
+export const issuerKey = (supplierKey: string) =>
+  supplierKey.startsWith(`${PLATFORM_SUPPLIER_KEY}:`) ? PLATFORM_SUPPLIER_KEY : supplierKey;
 
 export type Issue = { field: string; message: string };
 
@@ -105,7 +116,7 @@ const lockProfile = (tx: Pick<Prisma.TransactionClient, "$executeRaw">, supplier
   tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`zatca-profile:${supplierKey}`}))`);
 
 export function getTaxProfile(supplierKey: string): Promise<ZatcaTaxProfile | null> {
-  return db.zatcaTaxProfile.findUnique({ where: { supplierKey } });
+  return db.zatcaTaxProfile.findUnique({ where: { supplierKey: issuerKey(supplierKey) } });
 }
 
 export async function saveTaxProfile(
@@ -152,6 +163,10 @@ export async function saveTaxProfile(
   // A different answer can move a held draft to another supplier.
   if (sellerId && supplierHoldReason(supplierKey, before) !== supplierHoldReason(supplierKey, profile)) {
     await redraftSellerOrders(sellerId);
+  }
+  // Credit notes that waited for this consent can be signed now.
+  if (sellerId && !before?.thirdPartyAcceptedAt && profile.thirdPartyAcceptedAt) {
+    await reconcileSellerCreditNotes(sellerId);
   }
   return { profile, issues: profileIssues(profile) };
 }

@@ -39,12 +39,17 @@ designing who signs.
   for cancelled and refunded orders and correction of an issued invoice
   (services/zatca-issuance.ts). Simplified invoices are issued after payment,
   and credit notes after a refund, without blocking either. Nothing is signed
-  without a person in a seller's name until the seller accepts platform
-  invoicing, and an order paid before its unit was activated is left for a
-  person to issue.
+  in a seller's name, except by the seller's own user, until the seller accepts
+  platform invoicing; accepting makes the credit notes that were waiting. An
+  order paid before its unit was activated is left for a person to issue. A
+  credit note cannot be made by hand while a refund is still owed its own.
 - `redraftOrder` groups an order again, only for drafts with no document. It runs
   after a seller's VAT answer changes or is verified, and for drafts written
-  before supplier keys existed. Lines already on a platform draft stay there.
+  before supplier keys existed. Lines already on a platform draft stay there. A
+  line with no Arabic name at checkout takes the product's Arabic name.
+- Goods that fall to the platform after its invoice for the order is signed get a
+  platform row of their own, one per seller (`PLATFORM:<sellerId>`), signed with
+  the platform's unit. The delivery fee stays on the first platform row.
 - XML download routes, which serve only signed invoices that ZATCA accepted.
 
 Issuing needs a PRODUCTION unit. `ZATCA_ALLOW_TEST_ISSUING=1` also allows a

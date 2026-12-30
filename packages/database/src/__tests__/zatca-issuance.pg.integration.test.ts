@@ -22,7 +22,7 @@ import {
   reconcileCreditNotes,
   updateInvoiceDraft,
 } from "../services/zatca-issuance";
-import { redraftOrder } from "../services/zatca-invoices";
+import { ensureSellerInvoiceDrafts, redraftOrder } from "../services/zatca-invoices";
 import { PLATFORM_SUPPLIER_KEY, saveTaxProfile, verifyTaxProfile, type TaxProfileInput } from "../services/zatca-profile";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 import { FIRST_PREVIOUS_HASH } from "../zatca/model";
@@ -705,7 +705,7 @@ run("redrafting", () => {
       taxInvoiceId: (await invoiceOf(placed.id, who.id)).id,
       supplierKey: who.id,
       actorId: who.ownerId,
-      patch: { purchaseOrderRef: "PO-9" },
+      patch: { purchaseOrderRef: "PO-9", notes: "Leave at the gate", paymentTerms: "Paid online" },
     });
 
     const answers = { ...completeProfile, vatStatus: "NOT_REGISTERED" as const, vatNumber: null };
@@ -720,6 +720,8 @@ run("redrafting", () => {
       sellerId: null,
       holdReason: null,
       purchaseOrderRef: "PO-9",
+      notes: "Leave at the gate",
+      paymentTerms: "Paid online",
     });
     expect(moved!.totalAmount.toFixed(2)).toBe("138.00");
 
@@ -729,33 +731,29 @@ run("redrafting", () => {
     expect((await issuedDocument(placed.id)).totalAmount.toFixed(2)).toBe("138.00");
   });
 
-  it("keeps a seller's draft held when the platform has already issued its invoice", async () => {
-    allowTestUnits();
-    await unit(PLATFORM_SUPPLIER_KEY);
-    const first = await unregistered();
-    const late = await seller({ profile: null });
-    const placed = await order([{ seller: first, net: 100 }, { seller: late, net: 200 }], { shipping: 20 });
+  it("keeps what two sellers wrote when both their drafts move to the platform", async () => {
+    const sellers = [await seller({ profile: null }), await seller({ profile: null })];
+    const placed = await order(sellers.map((who) => ({ seller: who, net: 100 })), { shipping: 20 });
     await pay(placed.id);
-    const platform = await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY);
-    if (!platform.issuedAt) {
-      await issueInvoice({ taxInvoiceId: platform.id, supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId });
+    for (const [index, who] of sellers.entries()) {
+      await updateInvoiceDraft({
+        taxInvoiceId: (await invoiceOf(placed.id, who.id)).id,
+        supplierKey: who.id,
+        actorId: who.ownerId,
+        patch: { notes: `Note ${index}`, paymentTerms: "Paid online" },
+      });
     }
-
-    await saveTaxProfile(late.id, { ...completeProfile, vatStatus: "NOT_REGISTERED", vatNumber: null }, late.ownerId);
-    await verifyTaxProfile(late.id, adminId);
+    // Both answer before either is verified, so one redraft moves both.
+    for (const who of sellers) {
+      await saveTaxProfile(who.id, { ...completeProfile, vatStatus: "NOT_REGISTERED", vatNumber: null }, who.ownerId);
+      await setProfile(who.id, { verifiedAt: new Date(), verifiedById: adminId });
+    }
     await redraftOrder(placed.id);
 
-    expect(await invoicesOf(placed.id)).toHaveLength(2);
-    const held = await invoiceOf(placed.id, late.id);
-    expect(held.totalAmount.toFixed(2)).toBe("230.00");
-    expect(held.holdReason).toContain("platform has already issued");
-    expect((await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY)).totalAmount.toFixed(2)).toBe("138.00");
-    const request = { taxInvoiceId: held.id, supplierKey: late.id, actorId: late.ownerId };
-    await unit(late.id);
-    await expect(issueInvoice(request)).rejects.toMatchObject({
-      code: "NOT_READY",
-      message: expect.stringContaining("platform has already issued"),
-    });
+    const [moved, ...others] = await invoicesOf(placed.id);
+    expect(others).toEqual([]);
+    expect(moved!.notes!.split("\n").sort()).toEqual(["Note 0", "Note 1"]);
+    expect(moved!.paymentTerms).toBe("Paid online");
   });
 
   it("refreshes a held draft when a profile save changes what holds it", async () => {
@@ -844,6 +842,7 @@ run("holds by supplier", () => {
     await unit(bad.id);
     const placed = await order([{ seller: bad, net: 100 }, { seller: good, net: 100 }], { shipping: 20 });
     await db.orderItem.updateMany({ where: { orderId: placed.id, sellerId: bad.id }, data: { nameAr: "Cable" } });
+    await db.product.update({ where: { id: bad.productId }, data: { nameAr: "Cable" } });
     await pay(placed.id);
 
     expect((await invoiceOf(placed.id, bad.id)).holdReason).toContain("Arabic name");
@@ -883,7 +882,6 @@ run("issuing without a person", () => {
     expect((await invoiceOf(placed.id, who.id)).holdReason).toMatch(/credit note.*Accept platform invoicing/);
 
     await saveTaxProfile(who.id, { ...completeProfile, thirdPartyAccepted: true }, who.ownerId);
-    await reconcileCreditNotes(placed.id);
     expect((await documentsOf(placed.id)).map((document) => document.typeCode)).toEqual(["388", "381"]);
     expect((await invoiceOf(placed.id, who.id)).holdReason).toBeNull();
   });
@@ -1177,5 +1175,342 @@ run("credit note guards", () => {
     const row = await invoiceOf(placed.id, who.id);
     const document = await issueStored({ taxInvoiceId: row.id, supplierKey: who.id, actorId: who.ownerId });
     expect(document.totalAmount.toFixed(2)).toBe("0.24");
+  });
+});
+
+run("goods that join after the platform has invoiced", () => {
+  const unregisteredAnswers = { ...completeProfile, vatStatus: "NOT_REGISTERED" as const, vatNumber: null };
+  const verifyUnregistered = async (who: Seller) => {
+    await saveTaxProfile(who.id, unregisteredAnswers, who.ownerId);
+    await verifyTaxProfile(who.id, adminId);
+  };
+  const lateKey = (who: Seller) => `${PLATFORM_SUPPLIER_KEY}:${who.id}`;
+
+  /** A paid order whose platform invoice is signed while `late` sellers are still unknown. */
+  async function platformInvoiced(others: Line[], late: Line[]) {
+    allowTestUnits();
+    const platformUnit = await unit(PLATFORM_SUPPLIER_KEY);
+    const placed = await order([...others, ...late], { shipping: 20 });
+    await pay(placed.id);
+    const platform = await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY);
+    if (!platform.issuedAt) {
+      await issueInvoice({ taxInvoiceId: platform.id, supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId });
+    }
+    return { placed, platformUnit, platform: await invoiceOf(placed.id, PLATFORM_SUPPLIER_KEY) };
+  }
+
+  const rowsOf = async (orderId: string) =>
+    (await invoicesOf(orderId)).map((row) => [row.supplierKey, row.totalAmount.toFixed(2), row.id]).sort();
+
+  it("invoices them on a platform row of their own, signed and credited by the platform", async () => {
+    const first = await unregistered();
+    const late = await seller({ profile: null });
+    const { placed, platformUnit, platform } = await platformInvoiced(
+      [{ seller: first, net: 100 }],
+      [{ seller: late, net: 200, quantity: 2 }],
+    );
+    expect(platform.totalAmount.toFixed(2)).toBe("138.00");
+    await updateInvoiceDraft({
+      taxInvoiceId: (await invoiceOf(placed.id, late.id)).id,
+      supplierKey: late.id,
+      actorId: late.ownerId,
+      patch: { notes: "Leave at the gate", paymentTerms: "Paid online", purchaseOrderRef: "PO-7" },
+    });
+
+    await verifyUnregistered(late);
+
+    const rows = await rowsOf(placed.id);
+    expect(rows.map(([key, total]) => [key, total])).toEqual(
+      [
+        [PLATFORM_SUPPLIER_KEY, "138.00"],
+        [lateKey(late), "230.00"],
+      ].sort(),
+    );
+    const row = await invoiceOf(placed.id, lateKey(late));
+    expect(row).toMatchObject({
+      sellerId: null,
+      holdReason: null,
+      issuedAt: null,
+      notes: "Leave at the gate",
+      paymentTerms: "Paid online",
+      purchaseOrderRef: "PO-7",
+    });
+    // Replays and redrafts change nothing. Left to a person, so that a replay does not issue it.
+    const { autoIssueSimplified } = await profileOf(PLATFORM_SUPPLIER_KEY);
+    await setProfile(PLATFORM_SUPPLIER_KEY, { autoIssueSimplified: false });
+    await redraftOrder(placed.id);
+    await pay(placed.id);
+    await db.$transaction((tx) => ensureSellerInvoiceDrafts(tx, placed.id));
+    await redraftOrder(placed.id);
+    await setProfile(PLATFORM_SUPPLIER_KEY, { autoIssueSimplified });
+    expect(await rowsOf(placed.id)).toEqual(rows);
+
+    // The seller is not its supplier.
+    await expect(
+      issueInvoice({ taxInvoiceId: row.id, supplierKey: late.id, actorId: late.ownerId }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const document = await issueStored({ taxInvoiceId: row.id, supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId });
+    expect(document).toMatchObject({ supplierKey: PLATFORM_SUPPLIER_KEY, unitId: platformUnit.id });
+    expect(document.totalAmount.toFixed(2)).toBe("230.00");
+    expect(document.signedXml).toContain('name="0200000"');
+    expect(document.previousHash).not.toBe(FIRST_PREVIOUS_HASH);
+
+    const item = placed.items.find((line) => line.sellerId === late.id)!;
+    await refund(placed.id, late, item.id);
+    const note = await issuedDocument(placed.id);
+    expect(note).toMatchObject({ typeCode: "381", supplierKey: PLATFORM_SUPPLIER_KEY, originalDocumentId: document.id });
+    expect(note.totalAmount.toFixed(2)).toBe("115.00");
+
+    // A return that lists no items is still the late seller's.
+    const request = await db.returnRequest.create({
+      data: { returnNumber: next(), orderId: placed.id, sellerId: late.id, reason: "Damaged", status: "REFUNDED" },
+    });
+    await db.refund.create({
+      data: { orderId: placed.id, returnRequestId: request.id, amount: 11.5, netAmount: 10, vatAmount: 1.5, status: "COMPLETED" },
+    });
+    await reconcileCreditNotes(placed.id);
+    const last = await issuedDocument(placed.id);
+    expect([last.originalDocumentId, last.totalAmount.toFixed(2)]).toEqual([document.id, "11.50"]);
+  });
+
+  it("invoices a late seller when the signed platform invoice holds only the delivery fee", async () => {
+    const late = await seller({ profile: null });
+    const { placed, platform } = await platformInvoiced([], [{ seller: late, net: 100 }]);
+    expect(platform.totalAmount.toFixed(2)).toBe("23.00");
+
+    await verifyUnregistered(late);
+
+    const rows = await rowsOf(placed.id);
+    expect(rows.map(([key, total]) => [key, total])).toEqual(
+      [
+        [PLATFORM_SUPPLIER_KEY, "23.00"],
+        [lateKey(late), "115.00"],
+      ].sort(),
+    );
+    // The platform drafted these, so they stay with it when the seller registers later.
+    await saveTaxProfile(late.id, completeProfile, late.ownerId);
+    await redraftOrder(placed.id);
+    expect(await rowsOf(placed.id)).toEqual(rows);
+    const row = await invoiceOf(placed.id, lateKey(late));
+    // The row's own key works too: it stands for the platform.
+    const document = await issueStored({ taxInvoiceId: row.id, supplierKey: lateKey(late), actorId: adminId });
+    expect(document.supplierKey).toBe(PLATFORM_SUPPLIER_KEY);
+    expect(document.totalAmount.toFixed(2)).toBe("115.00");
+    await redraftOrder(placed.id);
+    await pay(placed.id);
+    expect(await autoIssueForOrder(placed.id)).toEqual([]);
+    expect(await rowsOf(placed.id)).toEqual(rows);
+  });
+
+  it("gives each late seller one row and never bills a line twice", async () => {
+    const second = await seller({ profile: null });
+    const third = await seller({ profile: null });
+    const { placed } = await platformInvoiced([], [{ seller: second, net: 100 }, { seller: third, net: 200 }]);
+    await verifyUnregistered(second);
+    const early = await invoiceOf(placed.id, lateKey(second));
+    await issueInvoice({ taxInvoiceId: early.id, supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId });
+
+    await verifyUnregistered(third);
+    await redraftOrder(placed.id);
+
+    expect((await rowsOf(placed.id)).map(([key, total]) => [key, total])).toEqual(
+      [
+        [PLATFORM_SUPPLIER_KEY, "23.00"],
+        [lateKey(second), "115.00"],
+        [lateKey(third), "230.00"],
+      ].sort(),
+    );
+  });
+
+  it("auto-issues a late row by the platform's settings when the payment is replayed", async () => {
+    const late = await seller({ profile: null });
+    const { placed } = await platformInvoiced([], [{ seller: late, net: 100 }]);
+    await verifyUnregistered(late);
+    await setProfile(PLATFORM_SUPPLIER_KEY, { autoIssueSimplified: false });
+    await unit(PLATFORM_SUPPLIER_KEY);
+    expect(await autoIssueForOrder(placed.id)).toEqual([]);
+    await setProfile(PLATFORM_SUPPLIER_KEY, { autoIssueSimplified: true });
+    // The unit was activated just now, after the sale was paid for.
+    expect(await autoIssueForOrder(placed.id)).toEqual([]);
+    expect((await invoiceOf(placed.id, lateKey(late))).holdReason).toContain("before the signing unit was activated");
+    await db.payment.updateMany({ where: { orderId: placed.id }, data: { paidAt: new Date() } });
+
+    expect(await autoIssueForOrder(placed.id)).toHaveLength(1);
+    expect((await invoiceOf(placed.id, lateKey(late))).issuedAt).not.toBeNull();
+  });
+});
+
+run("credit notes and the seller's consent", () => {
+  /** A seller who has not accepted platform invoicing, with an invoice they issued themselves. */
+  async function ownInvoice(options: { net?: number; quantity?: number } = {}) {
+    allowTestUnits();
+    const who = await seller({ profile: { thirdPartyAccepted: false } });
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: options.net ?? 200, quantity: options.quantity ?? 2 }]);
+    await pay(placed.id);
+    const invoice = await invoiceOf(placed.id, who.id);
+    const request = { taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId };
+    await issueInvoice(request);
+    const person = { supplierKey: who.id, actorId: who.ownerId };
+    const accept = () => saveTaxProfile(who.id, { ...completeProfile, thirdPartyAccepted: true }, who.ownerId);
+    const credited = async () =>
+      (await documentsOf(placed.id)).filter((document) => document.typeCode === "381").map((document) => document.totalAmount.toFixed(2));
+    return { who, order: placed, request, person, accept, credited };
+  }
+
+  it("lets the seller sign a refund's credit note from their own session, once", async () => {
+    const { who, order: placed, person, credited } = await ownInvoice();
+    await refund(placed.id, who, placed.items[0]!.id);
+    // The refund was recorded by an administrator, who may not sign for the seller.
+    expect(await credited()).toEqual([]);
+
+    const made = await reconcileCreditNotes(placed.id, person);
+    expect(made).toHaveLength(1);
+    expect(await reconcileCreditNotes(placed.id, person)).toEqual(made);
+    expect(await reconcileCreditNotes(placed.id)).toEqual(made);
+    expect(await credited()).toEqual(["115.00"]);
+    expect(await issuedDocument(placed.id)).toMatchObject({ issuedById: who.ownerId });
+    expect((await invoiceOf(placed.id, who.id)).holdReason).toBeNull();
+  });
+
+  it("signs only the seller's own invoices as that seller", async () => {
+    allowTestUnits();
+    const sellers = [
+      await seller({ profile: { thirdPartyAccepted: false } }),
+      await seller({ profile: { thirdPartyAccepted: false } }),
+    ];
+    for (const who of sellers) await unit(who.id);
+    const placed = await order(sellers.map((who) => ({ seller: who, net: 100 })));
+    await pay(placed.id);
+    for (const who of sellers) {
+      const invoice = await invoiceOf(placed.id, who.id);
+      await issueInvoice({ taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId });
+      await refund(placed.id, who, placed.items.find((line) => line.sellerId === who.id)!.id);
+    }
+
+    await reconcileCreditNotes(placed.id, { supplierKey: sellers[0]!.id, actorId: sellers[0]!.ownerId });
+
+    const notes = (await documentsOf(placed.id)).filter((document) => document.typeCode === "381");
+    expect(notes.map((document) => document.supplierKey)).toEqual([sellers[0]!.id]);
+    expect((await invoiceOf(placed.id, sellers[1]!.id)).holdReason).toContain("Accept platform invoicing");
+  });
+
+  it("credits a refund made before the invoice as the seller who issues it", async () => {
+    allowTestUnits();
+    const who = await seller({ profile: { thirdPartyAccepted: false } });
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: 200, quantity: 2 }]);
+    await pay(placed.id);
+    await refund(placed.id, who, placed.items[0]!.id);
+    const invoice = await invoiceOf(placed.id, who.id);
+
+    await issueInvoice({ taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId });
+
+    const documents = await documentsOf(placed.id);
+    expect(documents.map((document) => [document.typeCode, document.issuedById])).toEqual([
+      ["388", who.ownerId],
+      ["381", who.ownerId],
+    ]);
+  });
+
+  it("refuses a hand credit while a refund still has no credit note, then credits once on acceptance", async () => {
+    const { who, order: placed, request, accept, credited } = await ownInvoice();
+    const byHand = (sourceId: string, amount?: string) => issueCreditNote({ ...request, sourceId, amount, reason: "Agreed" });
+    const before = await byHand("before", "23.00");
+    await refund(placed.id, who, placed.items[0]!.id);
+
+    await expect(byHand("claim-1", "115.00")).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringContaining("refund"),
+    });
+    // A note already made by hand is still returned.
+    expect(await byHand("before", "23.00")).toEqual(before);
+
+    await accept();
+    expect(await credited()).toEqual(["23.00", "115.00"]);
+    await reconcileCreditNotes(placed.id);
+    expect(await credited()).toEqual(["23.00", "115.00"]);
+    await byHand("claim-1");
+    expect(await credited()).toEqual(["23.00", "115.00", "92.00"]);
+  });
+
+  it("saves the profile when the held credit note still cannot be signed", async () => {
+    const { who, order: placed, accept, credited } = await ownInvoice();
+    await refund(placed.id, who, placed.items[0]!.id);
+    await db.zatcaUnit.updateMany({ where: { supplierKey: who.id }, data: { status: "SUSPENDED" } });
+
+    await quietly(accept);
+
+    expect((await profileOf(who.id)).thirdPartyAcceptedAt).not.toBeNull();
+    expect(await credited()).toEqual([]);
+    expect((await invoiceOf(placed.id, who.id)).holdReason).toContain("no active signing unit");
+  });
+
+  it("makes a cancelled order's held credit note on acceptance", async () => {
+    const { order: placed, accept, credited } = await ownInvoice();
+    await db.order.update({ where: { id: placed.id }, data: { status: "CANCELLED" } });
+    await quietly(() => reconcileCreditNotes(placed.id));
+    expect(await credited()).toEqual([]);
+
+    await accept();
+    expect(await credited()).toEqual(["230.00"]);
+  });
+
+  it("lets a refund nothing can attribute be credited by hand", async () => {
+    allowTestUnits();
+    const first = await seller();
+    const second = await seller();
+    await unit(first.id);
+    const placed = await order([{ seller: first, net: 100 }, { seller: second, net: 100 }]);
+    await pay(placed.id);
+    const invoice = await invoiceOf(placed.id, first.id);
+    const request = { taxInvoiceId: invoice.id, supplierKey: first.id, actorId: first.ownerId };
+    await issueInvoice(request);
+    await db.refund.create({
+      data: { orderId: placed.id, amount: 11.5, netAmount: 10, vatAmount: 1.5, status: "COMPLETED" },
+    });
+
+    await expect(issueCreditNote({ ...request, sourceId: "claim-1", amount: "11.50", reason: "Refunded" })).resolves.toBeDefined();
+  });
+});
+
+run("a product's Arabic name", () => {
+  async function placedWith(lineName: string, productName: string) {
+    allowTestUnits();
+    const who = await seller();
+    await unit(who.id);
+    const placed = await order([{ seller: who, net: 100 }]);
+    await db.orderItem.updateMany({ where: { orderId: placed.id }, data: { nameAr: lineName } });
+    await db.product.update({ where: { id: who.productId }, data: { nameAr: productName } });
+    await pay(placed.id);
+    const request = async () => ({
+      taxInvoiceId: (await invoiceOf(placed.id, who.id)).id,
+      supplierKey: who.id,
+      actorId: who.ownerId,
+    });
+    return { who, order: placed, request };
+  }
+
+  it("is used when the order line has none, both to draft and to issue", async () => {
+    const { request } = await placedWith("Cable", "سلك كهربائي");
+    const document = await issueStored(await request());
+    expect(document.signedXml).toContain("سلك كهربائي");
+  });
+
+  it("frees a held draft once the product is fixed and the order is checked again", async () => {
+    const { who, order: placed, request } = await placedWith("Cable", "Cable");
+    expect((await invoiceOf(placed.id, who.id)).holdReason).toContain("Arabic name");
+    await db.product.update({ where: { id: who.productId }, data: { nameAr: "سلك كهربائي" } });
+    await redraftOrder(placed.id);
+    expect((await invoiceOf(placed.id, who.id)).holdReason).toBeNull();
+    expect((await issueStored(await request())).signedXml).toContain("سلك كهربائي");
+  });
+
+  it("does not replace an order line's own Arabic name", async () => {
+    const { order: placed, request } = await placedWith("كابل", "سلك كهربائي");
+    await redraftOrder(placed.id);
+    const xml = (await issueStored(await request())).signedXml;
+    expect(xml).toContain("كابل");
+    expect(xml).not.toContain("سلك كهربائي");
   });
 });
