@@ -30,6 +30,7 @@ import {
 import { ensureSellerInvoiceDrafts, redraftOrder } from "../services/zatca-invoices";
 import { submitDocument } from "../services/zatca-submission";
 import { PLATFORM_SUPPLIER_KEY, saveTaxProfile, verifyTaxProfile, type TaxProfileInput } from "../services/zatca-profile";
+import { countUnsentSimplified, listPlatformInvoices, listSellerTaxProfiles, listZatcaDocuments } from "../services/zatca-admin";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 import { FIRST_PREVIOUS_HASH } from "../zatca/model";
 import { parseCertificate } from "../zatca/cert";
@@ -2168,5 +2169,136 @@ run("what the seller can do with an invoice", () => {
     const facts = await detail();
     expect(facts).toMatchObject({ locked: false, correctionPending: true, canCreditByHand: false });
     expect(facts.documents.map((document) => document.id)).toContain(documentId);
+  });
+});
+
+run("the administrator's lists", () => {
+  const everything = { page: 1, limit: 100_000 };
+  const platformRows = async (orderId: string) =>
+    (await listPlatformInvoices(everything)).rows.filter((row) => row.order.id === orderId);
+
+  it("lists the platform's own invoices, late deemed-supplier rows included, and no seller's", async () => {
+    const who = await seller();
+    const deemed = await unregistered();
+    const placed = await order([{ seller: who, net: 100 }, { seller: deemed, net: 50 }], { shipping: 20, company: true });
+    await pay(placed.id);
+    expect((await platformRows(placed.id)).map((row) => row.supplierKey)).toEqual([PLATFORM_SUPPLIER_KEY]);
+
+    // A row the platform signs for a seller who stopped being able to after the order's platform row was signed.
+    await db.taxInvoice.create({
+      data: {
+        orderId: placed.id, supplierKey: `${PLATFORM_SUPPLIER_KEY}:${who.id}`, sellerId: null, totalAmount: 1, vatAmount: 0,
+        netAmount: 1, currency: "SAR", invoiceType: "STANDARD", buyerSnapshot: {}, sellerSnapshot: {},
+      },
+    });
+    const keys = (await platformRows(placed.id)).map((row) => row.supplierKey).sort();
+    expect(keys).toEqual([PLATFORM_SUPPLIER_KEY, `${PLATFORM_SUPPLIER_KEY}:${who.id}`]);
+    const [first] = (await listPlatformInvoices({ page: 1, limit: 1 })).rows;
+    expect(first).toBeDefined();
+  });
+
+  it("cannot issue, credit or correct a seller's invoice with the platform's key, before or after it is issued", async () => {
+    allowTestUnits();
+    const { order: placed, seller: who, invoice } = await draft();
+    const asPlatform = { taxInvoiceId: invoice.id, supplierKey: PLATFORM_SUPPLIER_KEY, actorId: adminId };
+    const refused = async () => {
+      const notFound = { code: "NOT_FOUND" };
+      await expect(issueInvoice(asPlatform)).rejects.toMatchObject(notFound);
+      await expect(updateInvoiceDraft({ ...asPlatform, patch: { notes: "x" } })).rejects.toMatchObject(notFound);
+      await expect(issueCreditNote({ ...asPlatform, sourceId: "s", reason: "r" })).rejects.toMatchObject(notFound);
+      await expect(correctInvoice({ ...asPlatform, reason: "r" })).rejects.toMatchObject(notFound);
+      await expect(getInvoiceDetail(invoice.id, { supplierKey: PLATFORM_SUPPLIER_KEY })).rejects.toMatchObject(notFound);
+    };
+    await refused();
+    await issueInvoice({ ...asPlatform, supplierKey: who.id, actorId: who.ownerId });
+    await refused();
+    expect(await documentsOf(placed.id)).toHaveLength(1);
+  });
+
+  it("lists what is waiting with its supplier's name, and leaves accepted documents to the full list", async () => {
+    allowTestUnits();
+    const { order: placed, seller: who, invoice } = await draft({ company: true });
+    await updateInvoiceDraft({
+      taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId,
+      patch: {
+        supplyDate: new Date("2026-12-01T09:00:00Z"),
+        buyerDetails: {
+          name: "شركة المشتري",
+          vatNumber: "399999999800003",
+          address: {
+            street: "شارع المثال", buildingNumber: "3456", plotIdentification: "7890", district: "حي المثال",
+            city: "جدة", postalZone: "23435", region: "مكة", countryCode: "SA",
+          },
+        },
+      },
+    });
+    await issueInvoice({ taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId });
+    const mine = async (view: "open" | "all") =>
+      (await listZatcaDocuments({ view, ...everything })).rows.filter((row) => row.orderNumber === placed.orderNumber);
+
+    const [waiting] = await mine("open");
+    expect(waiting).toMatchObject({
+      status: "PENDING", voided: false, isTest: true, errors: [], supplierKey: who.id, taxInvoiceId: invoice.id,
+      supplier: { nameEn: expect.any(String) },
+    });
+
+    await db.zatcaDocument.update({ where: { id: waiting!.id }, data: { status: "REPORTED" } });
+    expect(await mine("open")).toEqual([]);
+    expect(await mine("all")).toHaveLength(1);
+
+  });
+
+  it("shows why a document was refused, and tells a voided one from a refused one", async () => {
+    allowTestUnits();
+    const errors = [{ code: "BR-EXAMPLE", message: "Example refusal" }];
+    const answered = async (response: object) => {
+      const { order: placed, seller: who, invoice } = await draft();
+      await issueInvoice({ taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId });
+      await db.zatcaDocument.updateMany({ where: { taxInvoiceId: invoice.id }, data: { status: "REJECTED", response } });
+      return (await listZatcaDocuments({ view: "open", ...everything })).rows.filter((row) => row.orderNumber === placed.orderNumber);
+    };
+    expect(await answered({ errors })).toEqual([expect.objectContaining({ voided: false, errors })]);
+    expect(await answered({ voided: true })).toEqual([expect.objectContaining({ voided: true, errors: [] })]);
+  });
+
+  it("counts simplified documents still unsent after 2, 12 and 20 hours, and past the deadline", async () => {
+    const who = await seller();
+    await unit(who.id, { environment: "PRODUCTION" });
+    const placed = await order([{ seller: who, net: 100 }]);
+    await pay(placed.id);
+    const invoice = await invoiceOf(placed.id, who.id);
+    const issuedAt = new Date();
+    const later = (hours: number) => new Date(issuedAt.getTime() + hours * 3_600_000 + 60_000);
+    const hours = [1, 2, 12, 20, 24];
+    const before = await Promise.all(hours.map((after) => countUnsentSimplified(later(after))));
+    await issueInvoice({ taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId });
+    const after = await Promise.all(hours.map((n) => countUnsentSimplified(later(n))));
+    const added = after.map((count, index) => ({
+      over2: count.over2 - before[index]!.over2,
+      over12: count.over12 - before[index]!.over12,
+      over20: count.over20 - before[index]!.over20,
+      over24: count.over24 - before[index]!.over24,
+    }));
+    expect(added).toEqual([
+      { over2: 0, over12: 0, over20: 0, over24: 0 },
+      { over2: 1, over12: 0, over20: 0, over24: 0 },
+      { over2: 1, over12: 1, over20: 0, over24: 0 },
+      { over2: 1, over12: 1, over20: 1, over24: 0 },
+      { over2: 1, over12: 1, over20: 1, over24: 1 },
+    ]);
+    // Sent, it is no longer waiting.
+    await db.zatcaDocument.updateMany({ where: { taxInvoiceId: invoice.id }, data: { status: "REPORTED" } });
+    expect((await countUnsentSimplified(later(24))).over2).toBe(before[4]!.over2);
+  });
+
+  it("lists sellers' tax profiles, the unchecked ones first, and not the platform's", async () => {
+    const checked = await unregistered();
+    const waiting = await seller({ profile: { vatStatus: "NOT_REGISTERED", vatNumber: null } });
+    const { rows, total } = await listSellerTaxProfiles(everything);
+    expect(total).toBe(rows.length);
+    expect(rows.some((row) => row.profile.supplierKey === PLATFORM_SUPPLIER_KEY)).toBe(false);
+    const at = (id: string) => rows.findIndex((row) => row.profile.supplierKey === id);
+    expect(at(waiting.id)).toBeLessThan(at(checked.id));
+    expect(rows[at(waiting.id)]).toMatchObject({ issues: [], seller: { businessNameEn: expect.any(String) } });
   });
 });

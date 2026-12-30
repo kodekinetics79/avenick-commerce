@@ -2,14 +2,15 @@ import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { getOnboardingState, getTaxProfile, testIssuingAllowed } from "@avenick/database";
 import { PageHeader, SectionHeader, Surface } from "@avenick/ui";
+import { SigningUnitCard, TaxProfileForm, type ZatcaEnvironmentName } from "@avenick/ui/invoicing";
+import { zatcaIssueText, type ZatcaTranslator } from "@avenick/utils/zatca-text";
+import { ActionForm } from "@/components/invoicing/action-form";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { requireSellerPermission } from "@/lib/auth";
 import { formatCalendarDate } from "@/lib/localized-date";
-import { zatcaIssueText, type ZatcaTranslator } from "@/lib/zatca-text";
-import { ProfileForm } from "./profile-form";
-import { UnitCard, type Environment } from "./unit-card";
+import { connectUnitAction, disconnectUnitAction, resumeUnitAction, saveProfileAction } from "./actions";
 
-const ENVIRONMENTS: Environment[] = ["SANDBOX", "SIMULATION", "PRODUCTION"];
+const ENVIRONMENTS: ZatcaEnvironmentName[] = ["SANDBOX", "SIMULATION", "PRODUCTION"];
 
 // The shared heading clips overflow on one line, which cuts descenders off a box
 // trimmed to the capitals. These titles are short enough to wrap instead.
@@ -78,7 +79,13 @@ export default async function InvoicingPage() {
           {unregistered ? <p className="u-ui text-ink-1">{t("profile.notRegisteredNote")}</p> : null}
           {profile?.residency === "NON_RESIDENT" ? <p className="u-ui text-ink-1">{t("profile.nonResidentNote")}</p> : null}
           <Surface className="p-5">
-            <ProfileForm profile={profile} agreementDate={date(profile?.thirdPartyAcceptedAt)} t={t} />
+            <TaxProfileForm
+              profile={profile}
+              agreementDate={date(profile?.thirdPartyAcceptedAt)}
+              t={t}
+              Form={ActionForm}
+              action={saveProfileAction}
+            />
           </Surface>
         </section>
 
@@ -88,7 +95,7 @@ export default async function InvoicingPage() {
           {!unregistered && missing.length ? <p className="u-ui text-ink-1">{t("unit.completeFirst")}</p> : null}
           {isOwner ? null : <p className="u-ui text-ink-1">{t("unit.ownerOnly")}</p>}
           {ENVIRONMENTS.map((environment, index) => (
-            <UnitCard
+            <SigningUnitCard
               key={environment}
               environment={environment}
               state={states[index]!}
@@ -96,6 +103,8 @@ export default async function InvoicingPage() {
               canConnect={!unregistered && !missing.length}
               expires={date(states[index]!.unit?.certificateExpiresAt)}
               t={t}
+              Form={ActionForm}
+              actions={{ connect: connectUnitAction, resume: resumeUnitAction, disconnect: disconnectUnitAction }}
             />
           ))}
         </section>

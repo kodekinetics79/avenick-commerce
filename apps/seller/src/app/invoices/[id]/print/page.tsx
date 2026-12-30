@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { getInvoiceView } from "@avenick/database";
 import { InvoiceSheet } from "@avenick/ui";
 import { platformName } from "@avenick/utils/portal-config";
-import { PrintButton } from "@/components/invoicing/print-button";
+import { PrintButton } from "@avenick/ui/invoicing";
 import { requireSellerPermission } from "@/lib/auth";
 import { orNotFound } from "../load";
 

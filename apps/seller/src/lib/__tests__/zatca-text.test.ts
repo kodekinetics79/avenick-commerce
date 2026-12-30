@@ -5,15 +5,16 @@ import { describe, expect, it } from "vitest";
 import { itemHoldReasons, orderHoldReasons, profileIssues, supplierHoldReason } from "@avenick/database";
 import en from "../../../messages/en.json";
 import ar from "../../../messages/ar.json";
-import { zatcaCheckText, zatcaFieldLabel, zatcaIssueText, zatcaText } from "@/lib/zatca-text";
+import { withZatcaMessages } from "@avenick/utils/zatca-messages";
+import { zatcaCheckText, zatcaFieldLabel, zatcaIssueText, zatcaText } from "@avenick/utils/zatca-text";
 
-const translator = (messages: typeof en) => (key: string, values: Record<string, string | number> = {}) => {
-  const found = key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], messages.sellerInvoicing);
+const translator = (messages: object) => (key: string, values: Record<string, string | number> = {}) => {
+  const found = key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], messages);
   if (typeof found !== "string") throw new Error(`Missing message ${key}`);
   return found.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? `{${name}}`));
 };
-const english = translator(en);
-const arabic = translator(ar as typeof en);
+const english = translator(withZatcaMessages(en.sellerInvoicing, "en"));
+const arabic = translator(withZatcaMessages(ar.sellerInvoicing, "ar"));
 const latin = /[A-Za-z]{3,}/;
 
 const order = {
@@ -214,9 +215,6 @@ const NOT_SHOWN = new Set([
   "debit note",
   // Turned into the field's own message before it is shown.
   "notes is too long",
-  // The administrator's verification screen only.
-  "Tax profile not found",
-  "The tax profile is incomplete",
   // No seller screen sends a source id.
   "The credit note needs a source id of letters, digits, dots and dashes",
   'A source id may not start with "correction-" or "order-"',

@@ -2,6 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import shared from "../../../../../../packages/utils/src/zatca-messages/en.json";
 import en from "../../../../messages/en.json";
 import ar from "../../../../messages/ar.json";
 
@@ -37,7 +38,9 @@ vi.mock("next-intl/server", async () => {
   return {
     getLocale: async () => mocks.locale,
     getTranslations: async (namespace: "sellerRelations") => {
-      const messages = (await import(`../../../../messages/${mocks.locale}.json`)).default;
+      const { withZatcaMessages } = await import("@avenick/utils/zatca-messages");
+      const own = (await import(`../../../../messages/${mocks.locale}.json`)).default;
+      const messages = { ...own, sellerInvoicing: withZatcaMessages(own.sellerInvoicing, mocks.locale) as typeof own.sellerInvoicing };
       return createTranslator({ locale: mocks.locale, messages, namespace });
     },
   };
@@ -82,7 +85,8 @@ it("repeats it where the reports page lists the records", async () => {
   expect(html).not.toMatch(/Tax invoice report|submission states/);
 });
 
-const list = en.sellerInvoicing.list;
+// The "test" mark is one of the words shared with the admin portal.
+const list = { ...shared.list, ...en.sellerInvoicing.list };
 const accepted = {
   ...draft, id: "i2", invoiceNo: "INV-000001", submissionStatus: "CLEARED", signedXml: "<x/>", zatcaDocuments: [{ documentKey: "INVOICE:1", isTest: false }],
 };

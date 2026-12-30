@@ -2,8 +2,14 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InvoiceWorkbench } from "@avenick/ui/invoicing";
 import type { InvoiceView } from "@avenick/utils/invoice-view";
-import en from "../../../../messages/en.json";
+import { withZatcaMessages } from "@avenick/utils/zatca-messages";
+import shared from "../../../../../../packages/utils/src/zatca-messages/en.json";
+import own from "../../../../messages/en.json";
+
+/** The portal's words with the shared invoicing ones, as i18n/request.ts serves them. */
+const en = { ...own, sellerInvoicing: withZatcaMessages(own.sellerInvoicing, "en") as typeof own.sellerInvoicing & typeof shared };
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -42,7 +48,9 @@ vi.mock("@/components/layout/seller-layout", () => ({
 }));
 vi.mock("next-intl/server", async () => {
   const { createTranslator } = await import("next-intl");
-  const messages = (await import("../../../../messages/en.json")).default;
+  const { withZatcaMessages } = await import("@avenick/utils/zatca-messages");
+  const own = (await import("../../../../messages/en.json")).default;
+  const messages = { ...own, sellerInvoicing: withZatcaMessages(own.sellerInvoicing, "en") as typeof own.sellerInvoicing };
   return {
     getLocale: async () => "en",
     getTranslations: async (namespace: "sellerInvoicing") => createTranslator({ locale: "en", messages, namespace }),
@@ -141,6 +149,8 @@ const page = async () => render(await InvoicePage({ params }));
 function formFor(node: React.ReactNode, action: unknown): Record<string, unknown> | undefined {
   if (Array.isArray(node)) return node.map((child) => formFor(child, action)).find(Boolean);
   if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+  // The shared workbench has no state of its own: what it draws is what the page posts.
+  if (node.type === InvoiceWorkbench) return formFor(InvoiceWorkbench(node.props as Parameters<typeof InvoiceWorkbench>[0]), action);
   return node.props.action === action ? node.props : formFor(node.props.children as React.ReactNode, action);
 }
 

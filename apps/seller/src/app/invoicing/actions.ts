@@ -7,38 +7,10 @@ import { checkRateLimit, RATE_LIMITS } from "@avenick/auth/rate-limit";
 import { disconnectUnit, resumeOnboarding, saveTaxProfile, startOnboarding, submitDocument } from "@avenick/database";
 import { invoicingActor, type InvoicingActor } from "@/lib/invoicing-access";
 import { failureState, field, type InvoicingState } from "@/lib/invoicing-failure";
-import { zatcaText, type ZatcaTranslator } from "@/lib/zatca-text";
+import { taxProfileFields } from "@avenick/utils/zatca-form";
+import { zatcaText, type ZatcaTranslator } from "@avenick/utils/zatca-text";
 
 const translator = async () => (await getTranslations("sellerInvoicing")) as unknown as ZatcaTranslator;
-
-const text = z.string().max(2000);
-/** The columns the form edits. The logo is left out: the repository has no upload path for it. */
-const profileSchema = z.object({
-  vatStatus: z.enum(["UNKNOWN", "REGISTERED", "NOT_REGISTERED"]),
-  residency: z.enum(["UNKNOWN", "KSA", "NON_RESIDENT"]),
-  vatNumber: text,
-  idScheme: text,
-  idNumber: text,
-  legalNameEn: text,
-  legalNameAr: text,
-  streetEn: text,
-  streetAr: text,
-  buildingNumber: text,
-  plotIdentification: text,
-  additionalStreet: text,
-  districtEn: text,
-  districtAr: text,
-  cityEn: text,
-  cityAr: text,
-  postalZone: text,
-  region: text,
-  countryCode: text,
-  businessCategory: text,
-  branchName: text,
-  paymentTerms: text,
-  bankDetails: text,
-  footerNote: text,
-});
 
 function refresh() {
   revalidatePath("/invoicing");
@@ -49,18 +21,12 @@ export async function saveProfileAction(_: InvoicingState, formData: FormData): 
   const t = await translator();
   const actor = await invoicingActor();
   if ("refused" in actor) return { error: t("errors.permission") };
-  const parsed = profileSchema.safeParse(
-    Object.fromEntries(Object.keys(profileSchema.shape).map((name) => [name, field(formData, name)])),
-  );
-  if (!parsed.success) return { error: t("errors.invalid") };
+  const fields = taxProfileFields(formData);
+  if (!fields) return { error: t("errors.invalid") };
   try {
     const { issues, noteIds } = await saveTaxProfile(
       actor.supplierKey,
-      {
-        ...parsed.data,
-        autoIssueSimplified: formData.get("autoIssueSimplified") === "on",
-        thirdPartyAccepted: formData.get("thirdPartyAccepted") === "on",
-      },
+      { ...fields, thirdPartyAccepted: formData.get("thirdPartyAccepted") === "on" },
       actor.actorId,
     );
     // Credit notes that the consent released. One that cannot be sent stays queued.

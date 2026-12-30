@@ -1,27 +1,39 @@
-import type { OnboardingState } from "@avenick/database";
-import { Input, StatusPill, Surface } from "@avenick/ui";
-import { ActionForm } from "@/components/invoicing/action-form";
-import { CheckField } from "@/components/invoicing/fields";
-import { zatcaCheckText, zatcaText, type ZatcaTranslator } from "@/lib/zatca-text";
-import { connectUnitAction, disconnectUnitAction, resumeUnitAction } from "./actions";
+import type * as React from "react";
+import { zatcaCheckText, zatcaText, type ZatcaTranslator } from "@avenick/utils/zatca-text";
+import { Input } from "../input";
+import { StatusPill } from "../status-pill";
+import { Surface } from "../surface";
+import type { ActionFormProps } from "./action-form";
+import { CheckField } from "./fields";
 
-export type Environment = "SANDBOX" | "SIMULATION" | "PRODUCTION";
+export type ZatcaEnvironmentName = "SANDBOX" | "SIMULATION" | "PRODUCTION";
 
-/** One signing unit: where it stands, why it stopped, and what its owner can do next. */
-export function UnitCard({
+export type SigningUnitState = {
+  status: "NOT_STARTED" | "PROFILE_COMPLETE" | "KEY_CREATED" | "COMPLIANCE_ISSUED" | "COMPLIANCE_PASSED" | "ACTIVE" | "RENEWAL_DUE" | "SUSPENDED" | "REVOKED";
+  unit: { lastError?: string | null } | null;
+  renewal?: { unsent: number } | null;
+  checks: { code: string; message: string }[];
+};
+
+/** One signing unit: where it stands, why it stopped, and what may be done next. */
+export function SigningUnitCard({
   environment,
   state,
   isOwner,
   canConnect,
   expires,
   t,
+  Form,
+  actions,
 }: {
-  environment: Environment;
-  state: OnboardingState;
+  environment: ZatcaEnvironmentName;
+  state: SigningUnitState;
   isOwner: boolean;
   canConnect: boolean;
   expires: string | null;
   t: ZatcaTranslator;
+  Form: React.ComponentType<ActionFormProps>;
+  actions: Record<"connect" | "resume" | "disconnect", ActionFormProps["action"]>;
 }) {
   const key = environment.toLowerCase();
   const { status, unit, renewal, checks } = state;
@@ -61,14 +73,14 @@ export function UnitCard({
           <p className="u-ui font-medium text-ink-1">{t("unit.renewalTitle")}</p>
           {renewal.unsent ? <p className="u-ui text-ink-2">{t("unit.renewalUnsent", { count: renewal.unsent })}</p> : null}
           <p className="u-ui text-ink-2">{t("unit.renewalStopped")}</p>
-          {isOwner ? <ActionForm action={resumeUnitAction} hidden={hidden} submitLabel={t("unit.resume")} /> : null}
+          {isOwner ? <Form action={actions.resume} hidden={hidden} submitLabel={t("unit.resume")} /> : null}
         </Surface>
       ) : stopped && isOwner ? (
-        <ActionForm action={resumeUnitAction} hidden={hidden} submitLabel={t("unit.resume")} />
+        <Form action={actions.resume} hidden={hidden} submitLabel={t("unit.resume")} />
       ) : null}
 
       {isOwner && canConnect ? (
-        <ActionForm action={connectUnitAction} hidden={hidden} submitLabel={t("unit.connect")} variant="secondary" clearOnSubmit>
+        <Form action={actions.connect} hidden={hidden} submitLabel={t("unit.connect")} variant="secondary" clearOnSubmit>
           <p className="u-ui font-medium text-ink-1">{t(active ? "unit.replaceTitle" : "unit.connectTitle")}</p>
           <div className="max-w-xs">
             <Input
@@ -90,16 +102,16 @@ export function UnitCard({
               <CheckField name="replaceActive" required>{t("unit.replaceConfirm")}</CheckField>
             </>
           ) : null}
-        </ActionForm>
+        </Form>
       ) : null}
 
       {isOwner && unit && status !== "REVOKED" ? (
         <details>
           <summary className="u-ui cursor-pointer text-ink-2">{t("unit.disconnectTitle")}</summary>
-          <ActionForm action={disconnectUnitAction} hidden={hidden} submitLabel={t("unit.disconnect")} variant="danger" className="mt-2 space-y-2">
+          <Form action={actions.disconnect} hidden={hidden} submitLabel={t("unit.disconnect")} variant="danger" className="mt-2 space-y-2">
             <p className="u-meta text-ink-3">{t("unit.disconnectHint")}</p>
             <CheckField required>{t("unit.disconnectConfirm")}</CheckField>
-          </ActionForm>
+          </Form>
         </details>
       ) : null}
     </Surface>

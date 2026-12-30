@@ -1,6 +1,5 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import {
@@ -14,9 +13,10 @@ import {
   submitDocument,
   updateInvoiceDraft,
 } from "@avenick/database";
+import { buyerPatch, creditSourceId, supplyDay } from "@avenick/utils/zatca-form";
 import { invoicingActor, type InvoicingActor } from "@/lib/invoicing-access";
 import { failureState, field, type InvoicingState } from "@/lib/invoicing-failure";
-import { zatcaText, type ZatcaTranslator } from "@/lib/zatca-text";
+import { zatcaText, type ZatcaTranslator } from "@avenick/utils/zatca-text";
 
 /**
  * Every action acts as the session's own supplier. A form names only an invoice;
@@ -68,10 +68,8 @@ export async function creditNoteAction(_: InvoicingState, formData: FormData): P
   return run(formData, "creditNote", async (t, { supplierKey, actorId }, taxInvoiceId) => {
     const reason = field(formData, "reason");
     const amount = field(formData, "amount") || undefined;
-    // The same form sent twice makes one note; `seen` moves on once the page shows it.
-    const seen = field(formData, "seen").match(/^\d{1,4}$/)?.[0] ?? "0";
-    const digest = createHash("sha256").update(JSON.stringify([amount ?? "", reason])).digest("hex").slice(0, 16);
-    const { documentId } = await issueCreditNote({ taxInvoiceId, supplierKey, actorId, reason, amount, sourceId: `ui-${seen}-${digest}` });
+    const sourceId = creditSourceId(field(formData, "seen"), amount, reason);
+    const { documentId } = await issueCreditNote({ taxInvoiceId, supplierKey, actorId, reason, amount, sourceId });
     return send(t, [documentId]);
   });
 }
@@ -113,64 +111,17 @@ export async function sendAction(_: InvoicingState, formData: FormData): Promise
   });
 }
 
-const BUYER_FIELDS = [
-  "name", "vatNumber", "idScheme", "idValue", "street", "additionalStreet", "buildingNumber",
-  "plotIdentification", "district", "city", "postalZone", "region", "countryCode",
-] as const;
-const ADDRESS_FIELDS = [
-  "street", "additionalStreet", "buildingNumber", "plotIdentification", "district", "city", "postalZone", "region",
-] as const;
-type Buyer = Record<(typeof BUYER_FIELDS)[number], string>;
-
-/** What the form showed, by input name. A buyer the seller did not touch is not saved over the account's details. */
-function shownBuyer(value: string): Record<string, string | undefined> {
-  try {
-    return (JSON.parse(value || "{}") ?? {}) as Record<string, string | undefined>;
-  } catch {
-    return {};
-  }
-}
-
-type BuyerPatch = Parameters<typeof updateInvoiceDraft>[0]["patch"]["buyerDetails"];
-
-function buyerPatch(formData: FormData): BuyerPatch {
-  const entered = Object.fromEntries(BUYER_FIELDS.map((name) => [name, field(formData, `buyer.${name}`)])) as Buyer;
-  const shown = shownBuyer(field(formData, "buyerBefore"));
-  if (BUYER_FIELDS.every((name) => entered[name] === (shown[`buyer.${name}`] ?? ""))) return undefined;
-  if (BUYER_FIELDS.every((name) => name === "idScheme" || name === "countryCode" || !entered[name])) return null;
-  const { name, vatNumber, idScheme, idValue } = entered;
-  return {
-    name,
-    vatNumber,
-    id: idValue ? { scheme: (idScheme || "OTH") as NonNullable<NonNullable<BuyerPatch>["id"]>["scheme"], value: idValue } : undefined,
-    address: ADDRESS_FIELDS.some((part) => entered[part])
-      ? {
-          ...(Object.fromEntries(ADDRESS_FIELDS.map((part) => [part, entered[part]])) as Record<(typeof ADDRESS_FIELDS)[number], string>),
-          countryCode: entered.countryCode,
-        }
-      : undefined,
-  };
-}
-
-/** A date field's day, as noon in Riyadh so that no zone moves it. */
-function supplyDay(value: string): Date | null {
-  if (!value) return null;
-  const date = new Date(`${value}T12:00:00+03:00`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime()) || !date.toISOString().startsWith(value)) {
-    throw new ZatcaError("INVALID", "The supply date is not a date");
-  }
-  return date;
-}
-
 export async function updateDraftAction(_: InvoicingState, formData: FormData): Promise<InvoicingState> {
   return run(formData, "updateDraft", async (t, { supplierKey, actorId }, taxInvoiceId) => {
     const buyerDetails = buyerPatch(formData);
+    const supplyDate = supplyDay(field(formData, "supplyDate"));
+    if (supplyDate === undefined) throw new ZatcaError("INVALID", "The supply date is not a date");
     await updateInvoiceDraft({
       taxInvoiceId,
       supplierKey,
       actorId,
       patch: {
-        supplyDate: supplyDay(field(formData, "supplyDate")),
+        supplyDate,
         purchaseOrderRef: field(formData, "purchaseOrderRef") || null,
         paymentTerms: field(formData, "paymentTerms") || null,
         notes: field(formData, "notes") || null,

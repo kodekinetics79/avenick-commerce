@@ -2,7 +2,12 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import en from "../../../messages/en.json";
+import { withZatcaMessages } from "@avenick/utils/zatca-messages";
+import shared from "../../../../../packages/utils/src/zatca-messages/en.json";
+import own from "../../../messages/en.json";
+
+/** The portal's words with the shared invoicing ones, as i18n/request.ts serves them. */
+const en = { ...own, sellerInvoicing: withZatcaMessages(own.sellerInvoicing, "en") as typeof own.sellerInvoicing & typeof shared };
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), user: vi.fn(), owner: vi.fn(), membership: vi.fn(), profile: vi.fn(), state: vi.fn() }));
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
@@ -32,7 +37,9 @@ vi.mock("@/components/layout/seller-layout", () => ({
 }));
 vi.mock("next-intl/server", async () => {
   const { createTranslator } = await import("next-intl");
-  const messages = (await import("../../../messages/en.json")).default;
+  const { withZatcaMessages } = await import("@avenick/utils/zatca-messages");
+  const own = (await import("../../../messages/en.json")).default;
+  const messages = { ...own, sellerInvoicing: withZatcaMessages(own.sellerInvoicing, "en") as typeof own.sellerInvoicing };
   return {
     getLocale: async () => "en",
     getTranslations: async (namespace: "sellerInvoicing") => createTranslator({ locale: "en", messages, namespace }),

@@ -41,7 +41,7 @@ const render = async () => renderToStaticMarkup(
 
 beforeEach(() => { mocks.locale = "en"; });
 
-it.each(["en", "ar"] as const)("says in %s that e-invoicing is not connected and the records are drafts", async (locale) => {
+it.each(["en", "ar"] as const)("says in %s that a draft is not a tax invoice", async (locale) => {
   mocks.locale = locale;
   mocks.invoices.mockResolvedValue({ invoices: [draft], total: 1 });
   const copy = messages[locale].adminCommerce.vat.invoices;
@@ -51,6 +51,24 @@ it.each(["en", "ar"] as const)("says in %s that e-invoicing is not connected and
   expect(html).toContain(copy.status.DRAFT);
   expect(html).not.toContain(">draft<");
   expect(html).not.toMatch(/Tax invoices issued|الفواتير الضريبية الصادرة/);
+});
+
+it.each(["en", "ar"] as const)("names the platform as supplier in %s, and calls only a keyless record legacy", async (locale) => {
+  mocks.locale = locale;
+  const row = (id: string, supplierKey: string | null, seller: { businessNameEn: string; vatNumber: null } | null) => ({ ...draft, id, supplierKey, seller });
+  mocks.invoices.mockResolvedValue({
+    invoices: [row("delivery", "PLATFORM", null), row("deemed", "PLATFORM:s1", { businessNameEn: "Deemed Seller", vatNumber: null })],
+    total: 2,
+  });
+  const copy = messages[locale].adminCommerce.vat;
+  const html = await render();
+  expect(html.split(copy.invoices.deliveryInvoice).length - 1).toBeGreaterThanOrEqual(2);
+  expect(html).not.toContain(copy.invoices.platformInvoice);
+  expect(html).not.toContain("Deemed Seller");
+  expect(html).toContain('href="/vat/zatca"');
+
+  mocks.invoices.mockResolvedValue({ invoices: [row("old", null, null)], total: 1 });
+  expect(await render()).toContain(copy.invoices.platformInvoice);
 });
 
 it("does not claim the platform creates no invoice records", async () => {

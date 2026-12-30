@@ -808,6 +808,7 @@ export async function getTaxInvoices(filters: { page: number; limit: number; sea
         vatAmount: true,
         currency: true,
         submissionStatus: true,
+        supplierKey: true,
         seller: { select: { businessNameEn: true, vatNumber: true } },
         order: {
           select: {

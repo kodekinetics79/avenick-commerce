@@ -2,10 +2,13 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import en from "../../../../messages/en.json";
+import { withZatcaMessages } from "@avenick/utils/zatca-messages";
+import own from "../../../../messages/en.json";
 import { ActionForm } from "../action-form";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
+const en = { ...own, sellerInvoicing: withZatcaMessages(own.sellerInvoicing, "en") };
 
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => vi.unstubAllGlobals());

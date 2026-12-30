@@ -1,8 +1,7 @@
-import type { ZatcaTaxProfile } from "@avenick/database";
-import { ActionForm } from "@/components/invoicing/action-form";
-import { AreaField, CheckField, SelectField, TextField } from "@/components/invoicing/fields";
-import type { ZatcaTranslator } from "@/lib/zatca-text";
-import { saveProfileAction } from "./actions";
+import type * as React from "react";
+import type { ZatcaTranslator } from "@avenick/utils/zatca-text";
+import type { ActionFormProps } from "./action-form";
+import { AreaField, CheckField, SelectField, TextField } from "./fields";
 
 const ID_SCHEMES = ["CRN", "MOM", "MLS", "SAG", "OTH", "700"];
 
@@ -11,15 +10,29 @@ type TextColumn =
   | "plotIdentification" | "additionalStreet" | "districtEn" | "districtAr" | "cityEn" | "cityAr" | "postalZone"
   | "region" | "businessCategory" | "branchName";
 
-/** The supplier's tax details and what is printed on its invoices. */
-export function ProfileForm({
+export type TaxProfileValues = Partial<Record<TextColumn | "idScheme" | "countryCode" | "paymentTerms" | "bankDetails" | "footerNote", string | null>> & {
+  vatStatus?: string;
+  residency?: string;
+  thirdPartyAcceptedAt?: Date | null;
+  autoIssueSimplified?: boolean;
+};
+
+/** A supplier's tax details and what is printed on its invoices. */
+export function TaxProfileForm({
   profile,
   agreementDate,
+  ownSupplier = false,
   t,
+  Form,
+  action,
 }: {
-  profile: ZatcaTaxProfile | null;
+  profile: TaxProfileValues | null;
   agreementDate: string | null;
+  /** The platform itself: it signs its own invoices, so there is no agreement to give. */
+  ownSupplier?: boolean;
   t: ZatcaTranslator;
+  Form: React.ComponentType<ActionFormProps>;
+  action: ActionFormProps["action"];
 }) {
   const field = (name: TextColumn, extra: { hint?: string; dir?: "ltr" | "rtl"; maxLength?: number } = {}) => (
     <TextField name={name} label={t(`profile.${name}`)} value={profile?.[name]} maxLength={127} {...extra} />
@@ -28,7 +41,7 @@ export function ProfileForm({
   const grid = "grid grid-cols-1 gap-4 md:grid-cols-2";
 
   return (
-    <ActionForm action={saveProfileAction} submitLabel={t("profile.save")} className="space-y-6">
+    <Form action={action} submitLabel={t("profile.save")} className="space-y-6">
       <fieldset className="space-y-3">
         {heading("identity")}
         <div className={grid}>
@@ -90,10 +103,14 @@ export function ProfileForm({
 
       <fieldset className="space-y-2">
         {heading("agreementTitle")}
-        <CheckField name="thirdPartyAccepted" checked={!!profile?.thirdPartyAcceptedAt}>{t("profile.agreement")}</CheckField>
-        <p className="u-meta text-ink-2">
-          {agreementDate ? t("profile.agreementAccepted", { date: agreementDate }) : t("profile.agreementMissing")}
-        </p>
+        {ownSupplier ? null : (
+          <>
+            <CheckField name="thirdPartyAccepted" checked={!!profile?.thirdPartyAcceptedAt}>{t("profile.agreement")}</CheckField>
+            <p className="u-meta text-ink-2">
+              {agreementDate ? t("profile.agreementAccepted", { date: agreementDate }) : t("profile.agreementMissing")}
+            </p>
+          </>
+        )}
         <CheckField name="autoIssueSimplified" checked={profile?.autoIssueSimplified ?? true}>{t("profile.autoIssue")}</CheckField>
         <p className="u-meta text-ink-3">{t("profile.autoIssueHint")}</p>
       </fieldset>
@@ -104,6 +121,6 @@ export function ProfileForm({
         <AreaField name="bankDetails" label={t("profile.bankDetails")} value={profile?.bankDetails} maxLength={1000} />
         <AreaField name="footerNote" label={t("profile.footerNote")} value={profile?.footerNote} maxLength={1000} />
       </fieldset>
-    </ActionForm>
+    </Form>
   );
 }

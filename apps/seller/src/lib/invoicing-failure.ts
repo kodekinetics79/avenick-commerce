@@ -1,6 +1,6 @@
 import { ZatcaError } from "@avenick/database";
 import { log } from "@avenick/observability";
-import { zatcaIssueText, zatcaText, type ZatcaTranslator } from "@/lib/zatca-text";
+import { zatcaIssueText, zatcaText, type ZatcaTranslator } from "@avenick/utils/zatca-text";
 
 export type InvoicingState = { ok?: string; error?: string };
 

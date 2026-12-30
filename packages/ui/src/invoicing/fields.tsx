@@ -1,6 +1,7 @@
-/** The few form controls the invoicing pages repeat, on the portal's own primitives. */
-import type { ReactNode } from "react";
-import { Input, Textarea } from "@avenick/ui";
+/** The few form controls the invoicing pages repeat, on the shared primitives. */
+import type * as React from "react";
+import { Input } from "../input";
+import { Textarea } from "../textarea";
 
 type InputProps = React.ComponentProps<typeof Input>;
 
@@ -33,7 +34,7 @@ export function AreaField({ name, label, value, maxLength }: { name: string; lab
   );
 }
 
-export function CheckField({ name, children, checked, required }: { name?: string; children: ReactNode; checked?: boolean; required?: boolean }) {
+export function CheckField({ name, children, checked, required }: { name?: string; children: React.ReactNode; checked?: boolean; required?: boolean }) {
   return (
     <label className="u-ui flex min-h-11 items-center gap-2 text-ink-2">
       <input type="checkbox" name={name} defaultChecked={checked} required={required} className="u-focus h-4 w-4 shrink-0" />

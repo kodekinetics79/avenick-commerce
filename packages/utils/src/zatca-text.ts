@@ -1,12 +1,14 @@
 /**
  * The invoicing services write their reasons in English. This says them in the
- * seller's language. A reason it does not know is shown as written, so that
+ * reader's language, for the seller and admin portals. A reason it does not know is shown as written, so that
  * nothing is ever hidden or guessed.
  */
 export type ZatcaTranslator = (key: string, values?: Record<string, string | number>) => string;
 
 const SERVICE: Record<string, string> = {
   "Invoice not found": "invoiceNotFound",
+  "Tax profile not found": "profileNotFound",
+  "The tax profile is incomplete": "taxProfileIncomplete",
   "Document not found": "documentNotFound",
   "The invoice has already been issued": "alreadyIssued",
   "A cancelled order is not invoiced": "cancelled",

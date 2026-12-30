@@ -226,7 +226,7 @@
         },
         "/invoices/[id]": {
           "availability": "limited",
-          "limitation": "Draft editing, issue, credit notes and sending are connected; not proven against the real ZATCA service, and no scheduled retry sends queued documents yet."
+          "limitation": "Draft editing, issue, credit notes and sending are connected; not proven against the real ZATCA service, and queued documents are retried by a once-a-day scheduled run."
         },
         "/invoices/[id]/print": {
           "availability": "limited",
@@ -410,6 +410,30 @@
         "/vat": {
           "availability": "read_only",
           "limitation": "Tax ledger only; downloadable statutory document delivery is unavailable."
+        },
+        "/vat/zatca": {
+          "availability": "limited",
+          "limitation": "The platform's tax profile and signing-unit connection; not proven against the real ZATCA service, and no logo upload is offered."
+        },
+        "/vat/zatca/documents": {
+          "availability": "limited",
+          "limitation": "Submission queue with manual send and a daily scheduled run; not proven against the real ZATCA service, and no alert is pushed to anyone."
+        },
+        "/vat/zatca/sellers": {
+          "availability": "limited",
+          "limitation": "Seller tax profiles and the administrator's check, made from the details entered; nothing is verified with an external register."
+        },
+        "/vat/zatca/invoices": {
+          "availability": "limited",
+          "limitation": "Register of platform-signed invoices; not proven against the real ZATCA service."
+        },
+        "/vat/zatca/invoices/[id]": {
+          "availability": "limited",
+          "limitation": "Draft editing, issue, correction, credit notes and sending for platform invoices; not proven against the real ZATCA service, and no XML download."
+        },
+        "/vat/zatca/invoices/[id]/print": {
+          "availability": "limited",
+          "limitation": "Browser print of the bilingual invoice sheet with its QR code; PDFs come from the browser's print dialog, and e-invoicing has not been proven against the real ZATCA service."
         },
         "/support": {
           "availability": "operational",

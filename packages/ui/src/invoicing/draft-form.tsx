@@ -1,23 +1,49 @@
-import type { InvoiceDetail } from "@avenick/database";
+import type * as React from "react";
 import type { InvoiceViewParty } from "@avenick/utils/invoice-view";
-import { ActionForm } from "@/components/invoicing/action-form";
-import { AreaField, SelectField, TextField } from "@/components/invoicing/fields";
-import type { ZatcaTranslator } from "@/lib/zatca-text";
-import { updateDraftAction } from "../actions";
+import type { ZatcaTranslator } from "@avenick/utils/zatca-text";
+import type { ActionFormProps } from "./action-form";
+import { AreaField, SelectField, TextField } from "./fields";
 
 const ID_SCHEMES = ["CRN", "MOM", "MLS", "SAG", "OTH", "700", "NAT", "TIN", "IQA", "PAS", "GCC"];
 
-/** What a draft lets the seller change. Money and quantities come from the order. */
-export function DraftForm({
+export type InvoiceDraft = {
+  supplyDate: string | null;
+  purchaseOrderRef: string | null;
+  paymentTerms: string | null;
+  notes: string | null;
+  buyerDetails: {
+    name: string;
+    vatNumber?: string;
+    id?: { scheme: string; value: string };
+    address?: {
+      street?: string;
+      additionalStreet?: string;
+      buildingNumber?: string;
+      plotIdentification?: string;
+      district?: string;
+      city?: string;
+      postalZone?: string;
+      region?: string;
+      countryCode?: string;
+    };
+  } | null;
+};
+
+/** What a draft lets its supplier change. Money and quantities come from the order. */
+export function InvoiceDraftForm({
   taxInvoiceId,
   draft,
   buyer,
   t,
+  Form,
+  action,
 }: {
   taxInvoiceId: string;
-  draft: InvoiceDetail["draft"];
+  draft: InvoiceDraft;
   buyer: InvoiceViewParty | null;
   t: ZatcaTranslator;
+  Form: React.ComponentType<ActionFormProps>;
+  action: ActionFormProps["action"];
 }) {
   // Saved corrections first, then what the account says and the preview shows.
   const saved = draft.buyerDetails;
@@ -43,8 +69,8 @@ export function DraftForm({
   );
 
   return (
-    <ActionForm
-      action={updateDraftAction}
+    <Form
+      action={action}
       hidden={{ taxInvoiceId, buyerBefore: JSON.stringify(Object.fromEntries(Object.entries(shown).map(([name, value]) => [`buyer.${name}`, value]))) }}
       submitLabel={t("invoice.saveDraft")}
       variant="secondary"
@@ -75,6 +101,6 @@ export function DraftForm({
           {input("countryCode", "countryCode")}
         </div>
       </fieldset>
-    </ActionForm>
+    </Form>
   );
 }

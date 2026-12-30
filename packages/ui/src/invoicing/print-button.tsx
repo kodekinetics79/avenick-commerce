@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@avenick/ui";
+import { Button } from "../button";
 
 export function PrintButton({ label }: { label: string }) {
   return (
