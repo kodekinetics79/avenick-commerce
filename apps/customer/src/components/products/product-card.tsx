@@ -375,14 +375,7 @@ export function ProductCard({
       data-clips-focus=""
       className="u-drawn-host group relative flex h-full flex-col overflow-hidden transition-[transform,box-shadow] duration-hover ease-standard hover:shadow-elev-4 motion-safe:hover:-translate-y-1"
     >
-      {/* The wishlist control stays OUTSIDE this anchor. It is a second action on
-          the same card, and an interactive element nested inside a link is
-          unreachable by keyboard and ambiguous to a screen reader. */}
-      <Link
-        href={productHref}
-        className="block rounded-[inherit] outline-none"
-        aria-label={tc("viewProduct", { name })}
-      >
+      <div className="relative rounded-[inherit]">
         {/*
          * ImageFrame, not aspect-square + object-cover.
          *
@@ -636,7 +629,15 @@ export function ProductCard({
             </div>
           </div>
         </div>
-      </Link>
+        {/* The product link lies OVER the image and record instead of wrapping
+            them: wrapped, its name ("View …") replaced everything on the tile
+            (WCAG 2.5.3). The wishlist control stays outside it. */}
+        <Link
+          href={productHref}
+          className="absolute inset-0 rounded-[inherit] outline-none"
+          aria-label={tc("viewProduct", { name })}
+        ></Link>
+      </div>
 
       {/* THE BADGE SLOT, FILLED WITH SOMETHING TRUE.
 

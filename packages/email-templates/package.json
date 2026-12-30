@@ -7,11 +7,11 @@
   },
   "dependencies": {
     "@react-email/components": "^1.0.12",
-    "react": "19.2.8"
+    "react": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
-    "@types/react": "19.2.18",
+    "@types/react": "19.3.4",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   },

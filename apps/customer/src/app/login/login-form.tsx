@@ -221,7 +221,6 @@ function AccountModeChooser({
       icon: UserRound,
       title: t.individualTitle,
       body: t.individualBody,
-      action: t.individualAction,
     },
     {
       mode: "company" as const,
@@ -229,7 +228,6 @@ function AccountModeChooser({
       icon: Building2,
       title: t.companyTitle,
       body: t.companyBody,
-      action: t.companyAction,
     },
   ] as const;
 
@@ -244,7 +242,6 @@ function AccountModeChooser({
               key={choice.mode}
               type="button"
               aria-pressed={choice.selected}
-              aria-label={`${choice.action}. ${choice.body}`}
               onClick={() => onChange(choice.mode)}
               className={cn(
                 "u-focus rounded-card group relative min-h-32 border p-4 text-start transition-colors",

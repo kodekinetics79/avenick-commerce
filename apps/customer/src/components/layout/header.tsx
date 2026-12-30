@@ -873,7 +873,7 @@ export function Header() {
               href={`/cart?channel=${activeCartChannel}`}
               aria-label={
                 itemCount > 0
-                  ? t("cartWithCount", { count: itemCount, n: String(itemCount) })
+                  ? t("cartWithCount", { count: itemCount, n: itemCount > 99 ? "99+" : String(itemCount) })
                   : t("cart")
               }
               className={cn(
