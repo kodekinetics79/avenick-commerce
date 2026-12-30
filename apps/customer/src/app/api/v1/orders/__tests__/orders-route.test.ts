@@ -19,11 +19,11 @@ import {
  *     membership is current. Another owner is never read — not
  *     read-then-rejected — and revocation blocks company scope before query.
  *
- *  2. THE VAT SPLIT. `Order.goodsVatAmount` / `shippingVatAmount` exist as
- *     nullable columns and NOTHING WRITES THEM — `services/orders.ts` still
- *     drops the two components on the floor. Null is the honest answer, and a
- *     derived one (`goodsVatAmount = vatAmount`) would be wrong by exactly the
- *     freight's VAT, which is the defect PR #21 fixed.
+ *  2. THE VAT SPLIT. `Order.goodsVatAmount` / `shippingVatAmount` are
+ *     nullable columns that checkout writes; an order placed before it did has
+ *     neither. Null is the honest answer there, and a derived one
+ *     (`goodsVatAmount = vatAmount`) would be wrong by exactly the freight's
+ *     VAT, which is the defect PR #21 fixed.
  */
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -414,7 +414,7 @@ describe("the order detail", () => {
   });
 
   it("reports the VAT components as NULL rather than deriving them", async () => {
-    // Nothing writes these columns yet. `goodsVatAmount = vatAmount` would be
+    // An order with no recorded split. `goodsVatAmount = vatAmount` would be
     // wrong by the freight's VAT and indistinguishable from a measured figure.
     const { data } = OrderDetailResponseSchema.parse(await (await read()).json());
     expect(data.totals.goodsVatAmount).toBeNull();
@@ -422,7 +422,7 @@ describe("the order detail", () => {
     expect(data.totals.vatAmount).toBe(11.25);
   });
 
-  it("carries the components through once the write path records them", async () => {
+  it("carries through the components an order recorded", async () => {
     mocks.findFirstOrder.mockResolvedValue({
       ...DETAIL_ROW,
       goodsVatAmount: dec("10.00"),

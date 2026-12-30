@@ -586,7 +586,7 @@ const en = {
   "billing.title": "Billing & Invoices",
   "billing.description": "Credit terms, exposure and invoices for {company}.",
   "billing.einvoicing.notConnected":
-    "E-invoicing is not connected. Records on this platform are not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket.",
+    "No tax invoice for your company is listed here yet. One appears on this page once it has been issued and accepted by the tax authority. Until then, records on this platform are not tax invoices: ask the supplier of your order for the tax invoice, or open a support ticket.",
   "billing.credit.eyebrow": "Credit line · NET {terms}",
   "billing.credit.none":
     "No credit limit is recorded for {company}. There is no self-service credit application; an account manager sets one.",
@@ -634,7 +634,7 @@ const en = {
   "billing.invoices.empty.eyebrow": "Nothing recorded",
   "billing.invoices.empty.headline": "No invoice is recorded for this company.",
   "billing.invoices.empty.body":
-    "E-invoicing is not connected, so the platform issues no tax invoices. Ask the supplier for your tax invoice, or open a support ticket.",
+    "An invoice appears here once it has been issued and accepted by the tax authority. Until then, ask the supplier for your tax invoice, or open a support ticket.",
   "billing.invoices.empty.action": "See purchase orders",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -1703,7 +1703,7 @@ const ar: Record<B2BKey, string> = {
   "billing.title": "الفوترة والفواتير",
   "billing.description": "الشروط الائتمانية والمكشوف والفواتير لـ {company}.",
   "billing.einvoicing.notConnected":
-    "الفوترة الإلكترونية غير مربوطة. السجلات على هذه المنصة ليست فواتير ضريبية. اطلب الفاتورة الضريبية من مورّد طلبك، أو افتح تذكرة دعم.",
+    "لا توجد هنا بعد أي فاتورة ضريبية لشركتك. تظهر الفاتورة في هذه الصفحة بعد إصدارها وقبولها من الهيئة. وإلى ذلك الحين، السجلات على هذه المنصة ليست فواتير ضريبية: اطلب الفاتورة الضريبية من مورّد طلبك، أو افتح تذكرة دعم.",
   "billing.credit.eyebrow": "الخط الائتماني · صافي {terms} يومًا",
   "billing.credit.none":
     "لا يوجد حد ائتماني مسجَّل لـ {company}. لا يوجد طلب ائتمان ذاتي الخدمة؛ يحدده مدير الحساب.",
@@ -1751,7 +1751,7 @@ const ar: Record<B2BKey, string> = {
   "billing.invoices.empty.eyebrow": "لا يوجد مسجَّل",
   "billing.invoices.empty.headline": "لا توجد فاتورة مسجَّلة لهذه الشركة.",
   "billing.invoices.empty.body":
-    "الفوترة الإلكترونية غير مربوطة، لذا لا تصدر المنصة فواتير ضريبية. اطلب فاتورتك الضريبية من المورّد، أو افتح تذكرة دعم.",
+    "تظهر الفاتورة هنا بعد إصدارها وقبولها من الهيئة. وإلى ذلك الحين، اطلب فاتورتك الضريبية من المورّد، أو افتح تذكرة دعم.",
   "billing.invoices.empty.action": "عرض أوامر الشراء",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */

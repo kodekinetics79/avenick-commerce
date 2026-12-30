@@ -25,6 +25,18 @@ afterEach(() => {
 });
 
 describe("portal middleware — anonymous access", () => {
+  it("lets the admin's scheduled ZATCA run reach its own secret check, and nothing beside it", async () => {
+    const admin = createMiddleware("admin", anon);
+    const through = await admin(req("/api/cron/zatca"));
+    expect(through!.status).toBe(200);
+    expect(through!.headers.get("location")).toBeNull();
+    for (const path of ["/api/cron", "/api/cron/zatca/more", "/api/cron/zatca2", "/api/cron/other"]) {
+      expect((await admin(req(path)))!.status).toBe(401);
+    }
+    for (const portal of ["customer", "seller"] as const) {
+      expect((await createMiddleware(portal, anon)(req("/api/cron/zatca")))!.status).toBe(401);
+    }
+  });
   it("opens sourcing guides only on the customer portal without weakening private prefixes", async () => {
     const customer = createMiddleware("customer", anon);
     for (const path of ["/guides", "/guides/industrial-rfq-checklist", "/guides/feed.xml"]) {

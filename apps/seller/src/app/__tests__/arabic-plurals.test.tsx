@@ -19,6 +19,8 @@ vi.mock("next-intl/server", async () => {
 });
 vi.mock("@avenick/database", () => ({
   SELLER_SALES_LINE_WHERE: () => ({}),
+  // The records here are drafts: none has a signed document.
+  invoiceDocuments: () => [],
   getSellerRefundedByLine: async () => new Map(),
   getSellerReportTotals: async () => ({
     salesByCurrency: [], salesLineCount: state.salesLines, refundsByCurrency: [], returnCount: 0,
@@ -27,10 +29,11 @@ vi.mock("@avenick/database", () => ({
   db: {
     orderItem: { findMany: async () => [] },
     inventoryStock: { findMany: async () => [], count: async () => 0 },
+    zatcaUnit: { findFirst: async () => null },
     taxInvoice: {
       findMany: async () => Array.from({ length: state.records }, (_, i) => ({
         id: `i${i}`, invoiceNo: null, currency: "SAR", totalAmount: 115, vatAmount: 15, issuedAt: null, signedXml: null,
-        submissionStatus: "DRAFT", order: { orderNumber: `ORD-${i}`, user: { firstName: "A", lastName: "B" }, company: null },
+        submissionStatus: "DRAFT", zatcaDocuments: [], order: { orderNumber: `ORD-${i}`, user: { firstName: "A", lastName: "B" }, company: null },
       })),
     },
   },
