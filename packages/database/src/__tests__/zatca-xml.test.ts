@@ -353,6 +353,17 @@ describe("validateModel", () => {
     expect(fields(model)).toContain(field);
   });
 
+  it("caps the seller name at 360 UTF-8 bytes, so that it fits the QR", () => {
+    for (const name of ["A".repeat(360), "ش".repeat(180)]) expect(validateModel(withSeller({ name }))).toEqual([]);
+    for (const name of ["A".repeat(361), "ش".repeat(181)]) expect(fields(withSeller({ name }))).toEqual(["seller.name"]);
+  });
+
+  it("takes a total that fills the amount field with VAT and refuses one halala more", () => {
+    expect(validateModel(withLine({ quantity: 1, unitPrice: 8_695_652_173_912 }))).toEqual([]);
+    expect(fields(withLine({ quantity: 1, unitPrice: 8_695_652_173_913 }))).toEqual(["lines"]);
+    expect(fields(withLine({ quantity: 999_999_999, unitPrice: 9_999_999_999_999 }))).toEqual(["lines"]);
+  });
+
   it("accepts a charged total at the rounding bound and a later hash in the chain", () => {
     expect(validateModel(standard({ chargedTotal: 23002 }))).toEqual([]);
     expect(validateModel(standard({ chargedTotal: 22998 }))).toEqual([]);

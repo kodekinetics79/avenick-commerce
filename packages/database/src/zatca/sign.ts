@@ -180,6 +180,10 @@ function assemble(
  * Checks a document this module signed: everything outside the hash is rebuilt
  * from the rest and compared byte for byte, then the signature is verified with
  * the certificate's key. A document laid out differently does not pass.
+ *
+ * This proves that the document is consistent with the certificate inside it, not
+ * that the certificate is trusted: its issuer, validity and revocation are not
+ * checked, so a document signed with anyone's own key passes too.
  */
 export function verifySignedXml(xml: string): { ok: boolean; hash: string } {
   const unsigned = xml
@@ -225,6 +229,10 @@ export function signInvoice(
 ): { xml: string; hash: string; qr: string; totals: ZatcaTotals } {
   const unsigned = buildInvoiceXml(model);
   const hash = invoiceHash(unsigned);
+  const { notBefore, notAfter } = parseCertificate(material.certificate);
+  if (signedAt < notBefore || signedAt > notAfter) {
+    throw new Error("The signing certificate is not valid at the signing time");
+  }
   const { xml, qr } = assemble(unsigned, {
     certificate: material.certificate,
     signature: material.signSha256(Buffer.from(hash, "base64")).toString("base64"),

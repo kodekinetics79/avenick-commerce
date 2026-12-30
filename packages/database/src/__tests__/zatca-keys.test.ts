@@ -109,6 +109,16 @@ describe("sealed signing keys", () => {
     }
   });
 
+  it.each([
+    ["empty", ""],
+    ["blank", "  "],
+    ["missing", undefined as unknown as string],
+  ])("refuses a supplier key that is %s", (_, supplierKey) => {
+    expect(() => createSealedKey({ ...context, supplierKey })).toThrow(/supplier key is required/);
+    const { sealed } = createSealedKey(context);
+    expect(() => openSigner(sealed, { ...context, supplierKey })).toThrow(/supplier key is required/);
+  });
+
   it("fails closed when encryption is not configured", async () => {
     const { sealed } = createSealedKey(context);
     const saved = process.env.PII_ENCRYPTION_KEYS;

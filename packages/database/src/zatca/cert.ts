@@ -30,6 +30,8 @@ export function parseCertificate(certificate: string): {
   } catch {
     throw new Error(NOT_A_CERTIFICATE);
   }
+  // OpenSSL ignores whatever follows the certificate.
+  if (!x509.raw.equals(der)) throw new Error(NOT_A_CERTIFICATE);
   // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signature BIT STRING }
   const bits = derRead(derRead(der)[0]!.content)[2]!.content;
   return {

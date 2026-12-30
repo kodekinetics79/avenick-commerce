@@ -67,6 +67,10 @@ function check(input: CsrInput): void {
   for (const [name, value] of Object.entries(texts)) {
     if (!value?.trim() || /\p{Cc}/u.test(value)) throw new Error(`CSR ${name} is missing or has control characters`);
   }
+  // X.520 bounds these names; ZATCA's CA refuses longer ones.
+  for (const name of ["commonName", "organizationName", "organizationUnit"] as const) {
+    if ([...input[name]].length > 64) throw new Error(`CSR ${name} is longer than 64 characters`);
+  }
   for (const name of ["solution", "version", "uuid"] as const) {
     if (texts[name]!.includes("|")) throw new Error(`CSR serial number ${name} cannot contain "|"`);
   }
@@ -116,9 +120,10 @@ export function buildCsrPem(
   key: { publicKeySpki: Buffer; signSha256(data: Buffer): Buffer },
 ): string {
   check(input);
+  const publicKey = createPublicKey({ key: key.publicKeySpki, format: "der", type: "spki" });
+  if (publicKey.asymmetricKeyDetails?.namedCurve !== "secp256k1") throw new Error("CSR key must be on secp256k1");
   const info = requestInfo(input, key.publicKeySpki);
   const signature = key.signSha256(info);
-  const publicKey = createPublicKey({ key: key.publicKeySpki, format: "der", type: "spki" });
   if (!verify("sha256", info, { key: publicKey, dsaEncoding: "der" }, signature)) {
     throw new Error("The CSR signature does not match the public key");
   }

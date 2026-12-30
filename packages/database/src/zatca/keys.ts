@@ -28,6 +28,11 @@ const TAG_BYTES = 16;
 const associatedData = ({ supplierKey, environment }: KeyContext): Buffer =>
   Buffer.from(`zatca|${supplierKey}|${environment}`, "utf8");
 
+/** A blank supplier would bind a key to no one in particular. */
+function requireSupplier({ supplierKey }: KeyContext): void {
+  if (!supplierKey?.trim()) throw new Error("A supplier key is required for a signing key");
+}
+
 function requireEncryption(): void {
   if (!isEncryptionConfigured()) {
     throw new Error("Encryption is not configured; a signing key cannot be sealed or opened");
@@ -35,6 +40,7 @@ function requireEncryption(): void {
 }
 
 export function createSealedKey(context: KeyContext): { sealed: string; publicKeySpki: Buffer } {
+  requireSupplier(context);
   requireEncryption();
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "secp256k1" });
   const dataKey = randomBytes(32);
@@ -83,6 +89,7 @@ export function openSigner(
   sealed: string,
   context: KeyContext,
 ): { publicKeySpki: Buffer; signSha256(data: Buffer): Buffer } {
+  requireSupplier(context);
   requireEncryption();
   // Copied, so a caller changing its object later cannot change what is opened.
   const bound = { ...context };

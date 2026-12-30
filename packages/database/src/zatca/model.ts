@@ -75,6 +75,8 @@ export const VAT_RATE = 15;
 const QUANTITY_SCALE = 1_000_000n;
 /** ZATCA limits an amount field to 14 characters: 99999999999.99. */
 const MAX_AMOUNT = 9_999_999_999_999;
+/** With a longer seller name the QR passes its 1000-character limit. */
+const MAX_SELLER_NAME_BYTES = 360;
 
 const scaledQuantity = (quantity: number): bigint => parseScaled(quantity, 6);
 
@@ -210,7 +212,10 @@ function checkAddress(report: Report, field: string, address: ZatcaAddress): voi
 }
 
 function checkSeller(report: Report, seller: ZatcaDocumentModel["seller"]): void {
-  checkText(report, "seller.name", seller.name, 1000);
+  if (!seller.name?.trim()) report("seller.name", "Required");
+  else if (Buffer.byteLength(seller.name, "utf8") > MAX_SELLER_NAME_BYTES) {
+    report("seller.name", `Must be at most ${MAX_SELLER_NAME_BYTES} bytes in UTF-8`);
+  }
   if (!VAT_NUMBER.test(seller.vatNumber ?? "")) report("seller.vatNumber", "Must be 15 digits, starting and ending with 3");
   if (seller.id) checkId(report, "seller.id", seller.id, SELLER_SCHEMES);
   else report("seller.id", "Required");
@@ -245,7 +250,7 @@ function checkLines(report: Report, lines: ZatcaLine[]): boolean {
     return false;
   }
   let usable = true;
-  let total = 0;
+  let total = 0n;
   lines.forEach((line, index) => {
     const field = `lines.${index}`;
     const fail = (name: string, message: string) => {
@@ -265,10 +270,10 @@ function checkLines(report: Report, lines: ZatcaLine[]): boolean {
     if (!usable) return;
     const gross = scaledQuantity(line.quantity) * BigInt(line.unitPrice);
     if (BigInt(line.discount) * QUANTITY_SCALE > gross) fail("discount", "Cannot exceed quantity times unit price");
-    total += Number(gross / QUANTITY_SCALE);
+    total += gross / QUANTITY_SCALE;
   });
   // With VAT on top, the total must still fit the amount field.
-  if (usable && total * 1.15 > MAX_AMOUNT) {
+  if (usable && total + divideHalfUp(total * BigInt(VAT_RATE), 100n) > BigInt(MAX_AMOUNT)) {
     report("lines", "The total is too large");
     return false;
   }

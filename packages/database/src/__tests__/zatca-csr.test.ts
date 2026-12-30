@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -164,6 +164,32 @@ describe("buildCsrPem", () => {
     ["an unknown environment", { environment: "TEST" as ZatcaEnvironmentName }, /environment/],
   ])("refuses %s", (_, change, message) => {
     expect(() => buildCsrPem({ ...input, ...change }, signer())).toThrow(message);
+  });
+
+  it.each(["commonName", "organizationName", "organizationUnit"] as const)(
+    "takes 64 characters of %s and refuses 65",
+    (field) => {
+      const csr = buildCsrPem({ ...input, [field]: "ش".repeat(64) }, signer());
+      expect(openssl(["req", "-noout", "-verify"], csr)).toMatch(/verify OK/i);
+      expect(() => buildCsrPem({ ...input, [field]: "A".repeat(65) }, signer())).toThrow(
+        new RegExp(`${field} is longer than 64 characters`),
+      );
+    },
+  );
+
+  it("refuses a key on another curve, before signing with it", () => {
+    const other = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    let used = false;
+    expect(() =>
+      buildCsrPem(input, {
+        publicKeySpki: other.publicKey.export({ type: "spki", format: "der" }),
+        signSha256: (data) => {
+          used = true;
+          return sign("sha256", data, { key: other.privateKey, dsaEncoding: "der" });
+        },
+      }),
+    ).toThrow(/secp256k1/);
+    expect(used).toBe(false);
   });
 
   it("accepts a VAT group member named by TIN", () => {

@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -61,7 +61,6 @@ function standard(overrides: Partial<ZatcaDocumentModel> = {}): ZatcaDocumentMod
 const simplified = (overrides: Partial<ZatcaDocumentModel> = {}) =>
   standard({ profile: "SIMPLIFIED", buyer: undefined, supplyDate: undefined, paymentMeansCode: "48", ...overrides });
 
-const SIGNED_AT = new Date("2026-12-01T10:45:05.123Z");
 const DS = "http://www.w3.org/2000/09/xmldsig#";
 
 const base64Hex = (text: string): string =>
@@ -74,6 +73,8 @@ let privateKey: KeyObject;
 let publicKeySpki: Buffer;
 let certificate: string;
 let material: SigningMaterial;
+/** An hour into the certificate's validity, with milliseconds the signing time drops. */
+let SIGNED_AT: Date;
 
 const signWith = (key: KeyObject) => (data: Buffer) => sign("sha256", data, { key, dsaEncoding: "der" });
 
@@ -102,6 +103,7 @@ beforeAll(() => {
   certificate = made.certificate;
   publicKeySpki = createPublicKey(privateKey).export({ type: "spki", format: "der" });
   material = { certificate, signSha256: signWith(privateKey) };
+  SIGNED_AT = new Date(parseCertificate(certificate).notBefore.getTime() + 3_600_123);
 });
 
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
@@ -237,6 +239,27 @@ describe("invoiceHash", () => {
   });
 });
 
+// C14N 1.1 as libxml2 does it, an implementation independent of this one.
+const hasXmllint = spawnSync("xmllint", ["--version"]).status === 0;
+
+describe("canonical form", () => {
+  it.skipIf(!hasXmllint)("is what xmllint --c14n11 makes of the unsigned XML", () => {
+    const awkward = "شركة المثال <A & B> \"double\" 'single' next\u0085line\u2028separator\ttab";
+    const unsigned = buildInvoiceXml(
+      standard({
+        note: awkward,
+        seller: { ...seller, name: awkward },
+        lines: [{ name: awkward, quantity: 1.5, unitPrice: 333, discount: 1, vatRate: 15 }],
+      }),
+    );
+    const path = join(directory, "unsigned.xml");
+    writeFileSync(path, unsigned);
+    const result = spawnSync("xmllint", ["--nonet", "--c14n11", path]);
+    expect(result.status).toBe(0);
+    expect(result.stdout.toString("utf8")).toBe(unsigned);
+  });
+});
+
 describe("parseCertificate", () => {
   it("reads what the signature block and the QR need", () => {
     const parsed = parseCertificate(certificate);
@@ -252,6 +275,15 @@ describe("parseCertificate", () => {
     expect(der.subarray(der.length - parsed.signature.length).equals(parsed.signature)).toBe(true);
     expect(parsed.notBefore.getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
     expect(parsed.notAfter.getTime() - parsed.notBefore.getTime()).toBe(2 * 86_400_000);
+  });
+
+  it.each([
+    ["one zero byte", [0x00]],
+    ["another DER value", [0x05, 0x00]],
+    ["a cut value", [0x00, 0x05, 0x01]],
+  ])("refuses a certificate followed by %s", (_, extra) => {
+    const longer = Buffer.concat([Buffer.from(certificate, "base64"), Buffer.from(extra)]).toString("base64");
+    expect(() => parseCertificate(longer)).toThrow(/base64 DER of an X\.509 certificate/);
   });
 
   it("refuses anything that is not the base64 of a certificate, without repeating it", () => {
@@ -349,7 +381,7 @@ describe("signInvoice", () => {
       INVOICE_HASH: signed.hash,
       CERT_DIGEST: base64Hex(certificate),
       CERTIFICATE_BASE64: certificate,
-      SIGNING_TIME: "2026-12-01T10:45:05Z",
+      SIGNING_TIME: `${SIGNED_AT.toISOString().slice(0, 19)}Z`,
       ISSUER: "CN=Test Issuing CA, DC=example, DC=local",
       SERIAL: BigInt(`0x${SERIAL_HEX}`).toString(10),
     });
@@ -412,6 +444,39 @@ describe("signInvoice", () => {
     expect(() => signInvoice(standard(), { certificate, signSha256: signWith(other.key) }, SIGNED_AT)).toThrow(
       /does not match the certificate/,
     );
+  });
+
+  it("signs at the first and last second of the certificate's validity, and now", () => {
+    const { notBefore, notAfter } = parseCertificate(certificate);
+    for (const at of [notBefore, notAfter]) expect(() => signInvoice(standard(), material, at)).not.toThrow();
+    expect(() => signInvoice(standard(), material)).not.toThrow();
+  });
+
+  it.each([
+    ["not yet valid", "notBefore", -1000],
+    ["expired", "notAfter", 1000],
+  ] as const)("does not sign with a certificate that is %s", (_, edge, offset) => {
+    const at = new Date(parseCertificate(certificate)[edge].getTime() + offset);
+    let used = false;
+    const signSha256 = (data: Buffer) => {
+      used = true;
+      return signWith(privateKey)(data);
+    };
+    expect(() => signInvoice(standard(), { certificate, signSha256 }, at)).toThrow(/not valid at the signing time/);
+    expect(used).toBe(false);
+  });
+
+  it("fits the longest seller name and the largest amounts into the QR", () => {
+    const signed = signInvoice(
+      simplified({
+        seller: { ...seller, name: "ش".repeat(180) },
+        lines: [{ name: "Example product", quantity: 1, unitPrice: 8_695_652_173_912, discount: 0, vatRate: 15 }],
+      }),
+      material,
+      SIGNED_AT,
+    );
+    expect(signed.totals.taxInclusive).toBe(9_999_999_999_999);
+    expect(signed.qr.length).toBeLessThanOrEqual(1000);
   });
 
   it("refuses an invalid model", () => {
