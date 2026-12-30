@@ -42,8 +42,10 @@ describe("B2B market truth", () => {
     expect(rendered).not.toContain(">Pay now<");
     expect(rendered).not.toMatch(/Download statement|Export statement/);
     expect(rendered).toMatch(/submissionStatus: \{ in: \["REPORTED", "CLEARED"\] \}/);
-    expect(rendered).toMatch(/inv\.signedXml \?/);
-    expect(rendered).toMatch(/href=\{`\/api\/invoices\/\$\{inv\.id\}\/xml`\}/);
+    // The link is built only for a file the route serves; page.test.tsx proves which rows get one.
+    expect(rendered).toMatch(/return href \? \(/);
+    expect(rendered).toMatch(/`\/api\/invoices\/\$\{inv\.id\}\/xml`/);
+    expect(rendered).toMatch(/acceptedBeforeDocuments\(inv, inv\._count\.zatcaDocuments\)/);
     expect(rendered).not.toMatch(/href=\{inv\.fileUrl\}/);
     // The fallback is translated now, so match the key OR the old literals —
     // what must hold is that the guarded branch has an else, not its wording.

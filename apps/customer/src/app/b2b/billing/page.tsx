@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { B2BShell } from "@/components/b2b/b2b-shell";
+import { InvoiceDocuments } from "@/components/invoicing/invoice-documents";
 import { Money, CurrencyLedger } from "@/components/b2b/money";
 import {
   Button,
@@ -13,7 +14,8 @@ import {
   type PillTone,
 } from "@avenick/ui";
 import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
-import { db, Prisma, type Currency } from "@avenick/database";
+import { db, listBuyerDocuments, Prisma, type Currency } from "@avenick/database";
+import { acceptedBeforeDocuments } from "@avenick/database/accepted-before-documents";
 import { getB2BContext } from "@/lib/b2b";
 import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import type { B2BKey } from "@/components/b2b/messages";
@@ -56,7 +58,7 @@ const BUCKET_INK: Record<Bucket, string> = {
 };
 
 export default async function BillingPage() {
-  const { t, f } = await getB2B();
+  const { t, f, locale } = await getB2B();
   const ctx = await getB2BContext();
   if (!ctx) {
     return (
@@ -89,9 +91,17 @@ export default async function BillingPage() {
       submissionStatus: { in: ["REPORTED", "CLEARED"] },
       issuedAt: { not: null },
     },
-    include: { order: { include: { purchaseOrder: { select: { poNumber: true } } } } },
+    include: {
+      order: { include: { purchaseOrder: { select: { poNumber: true } } } },
+      _count: { select: { zatcaDocuments: true } },
+    },
     orderBy: { issuedAt: "desc" },
   });
+
+  // Each invoice and credit note this member may be given, newest first.
+  const documents = (
+    await listBuyerDocuments({ userId: ctx.userId, companyId: ctx.companyId }, { companyId: ctx.companyId })
+  ).reverse();
 
   const now = new Date();
   const rows = invoices.map((inv) => {
@@ -160,11 +170,13 @@ export default async function BillingPage() {
       title={t("billing.title")}
       description={t("billing.description", { company: ctx.company.nameEn })}
     >
-      {/* Nothing signs or submits to ZATCA (docs/zatca-einvoicing.md). Said before
-          the credit figures, which are computed from accepted invoices only. */}
-      <Surface rung={2} tone="warning" className="mb-4 p-4" role="note">
-        <p className="u-ui max-w-prose text-ink-1">{t("billing.einvoicing.notConnected")}</p>
-      </Surface>
+      {/* Until a real document exists, say so before the credit figures, which
+          are computed from accepted invoices only. */}
+      {!documents.some((document) => !document.isTest) && (
+        <Surface rung={2} tone="warning" className="mb-4 p-4" role="note">
+          <p className="u-ui max-w-prose text-ink-1">{t("billing.einvoicing.notConnected")}</p>
+        </Surface>
+      )}
 
       {/* No statement export exists yet; a "Download statement" button that did nothing has been removed. */}
       {/* ══ THE CREDIT LINE ═══════════════════════════════════════════════════
@@ -352,6 +364,12 @@ export default async function BillingPage() {
         }
       />
 
+      {documents.length > 0 && (
+        <div className="mb-block">
+          <InvoiceDocuments locale={locale} documents={documents} />
+        </div>
+      )}
+
       {/* Invoices */}
       <LedgerTable
         title={t("billing.invoices.title")}
@@ -431,10 +449,15 @@ export default async function BillingPage() {
             key: "file",
             label: t("billing.col.file"),
             align: "end",
-            render: ({ inv }) =>
-              inv.signedXml ? (
+            render: ({ inv }) => {
+              // Linked only where the route serves it: this invoice's listed document, or a row from before documents.
+              const listed = documents.find((d) => d.taxInvoiceId === inv.id && d.number === inv.invoiceNo);
+              const href = listed
+                ? `/api/invoices/${inv.id}/xml?document=${listed.id}`
+                : acceptedBeforeDocuments(inv, inv._count.zatcaDocuments) && `/api/invoices/${inv.id}/xml`;
+              return href ? (
                 <a
-                  href={`/api/invoices/${inv.id}/xml`}
+                  href={href}
                   className="u-focus u-meta inline-flex items-center gap-1 rounded-nested font-medium text-primary-ink hover:underline"
                   aria-label={`Download signed XML for invoice ${inv.invoiceNo ?? ""}`}
                 >
@@ -442,7 +465,8 @@ export default async function BillingPage() {
                 </a>
               ) : (
                 <span className="u-meta text-ink-3">{t("billing.noFile")}</span>
-              ),
+              );
+            },
           },
         ]}
         // The one certificate on this page: the invoice book is its subject.

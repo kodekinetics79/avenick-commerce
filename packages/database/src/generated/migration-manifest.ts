@@ -64,4 +64,5 @@ export const EXPECTED_MIGRATIONS: readonly string[] = [
   "20261229100000_payout_receivable_deducted",
   "20261229130000_audit_view_action",
   "20261229150000_return_resaleable",
+  "20261229170000_zatca_self_onboarding",
 ];

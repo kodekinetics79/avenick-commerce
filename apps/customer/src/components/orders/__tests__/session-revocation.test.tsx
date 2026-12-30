@@ -10,7 +10,7 @@ vi.mock("@/lib/b2b-server", () => ({ getServerB2BContext: async () => null }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: mocks.locale() }) }) }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("LOGIN_REDIRECT"); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
 vi.mock("next-intl/server", () => ({ getLocale: async () => "en", getTranslations: async () => Object.assign((key: string) => key, { has: () => false }) }));
-vi.mock("@avenick/database", () => ({ db: { user: { findUnique: mocks.user }, order: { findMany: mocks.orders, findFirst: mocks.order } } }));
+vi.mock("@avenick/database", () => ({ db: { user: { findUnique: mocks.user }, order: { findMany: mocks.orders, findFirst: mocks.order } }, listBuyerDocuments: async () => [] }));
 import { OrderHistoryPage } from "../order-history-page";
 import OrderDetailPage from "@/app/orders/[id]/page";
 beforeEach(() => {

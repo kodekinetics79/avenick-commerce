@@ -490,7 +490,7 @@ export function buildOpenApiDocument() {
     tags: ["orders"],
     summary: "One order, in full",
     description:
-      "totals.goodsVatAmount and totals.shippingVatAmount are nullable here, unlike on a quote: the Order table stores a single collapsed vatAmount and the two components are not persisted.",
+      "totals.goodsVatAmount and totals.shippingVatAmount are nullable here, unlike on a quote: an order placed before checkout saved the two components has neither.",
     security,
     request: { params: OrderPathParamsSchema },
     responses: { 200: ok(OrderDetail, "The full order."), ...errorResponses([401, 403, 404, 429]) },
