@@ -1403,6 +1403,41 @@ run("credit notes and the seller's consent", () => {
     expect((await invoiceOf(placed.id, who.id)).holdReason).toBeNull();
   });
 
+  it.each(["CANCELLED", "REFUNDED"] as const)(
+    "says a %s order still owes its credit note, so that the seller can sign it",
+    async (status) => {
+      const { who, order: placed, request, person, credited } = await ownInvoice();
+      const owed = async () => (await getInvoiceDetail(request.taxInvoiceId, { supplierKey: who.id })).cancellationOwed;
+      expect(await owed()).toBe(false);
+      await db.order.update({ where: { id: placed.id }, data: { status } });
+      // Whoever cancelled it may not sign for this seller.
+      await quietly(() => reconcileCreditNotes(placed.id));
+      expect(await credited()).toEqual([]);
+      expect(await owed()).toBe(true);
+
+      await reconcileCreditNotes(placed.id, person);
+
+      expect(await credited()).toEqual(["230.00"]);
+      expect(await issuedDocument(placed.id)).toMatchObject({ issuedById: who.ownerId });
+      expect(await owed()).toBe(false);
+    },
+  );
+
+  it("waits for a pending credit note before asking for the rest of a cancelled invoice", async () => {
+    const { who, order: placed, request, person, credited } = await ownInvoice();
+    const owed = async () => (await getInvoiceDetail(request.taxInvoiceId, { supplierKey: who.id })).cancellationOwed;
+    const byHand = await issueCreditNote({ ...request, sourceId: "part-1", amount: "23.00", reason: "Agreed" });
+    await db.order.update({ where: { id: placed.id }, data: { status: "CANCELLED" } });
+    expect(await owed()).toBe(false);
+
+    await db.zatcaDocument.update({ where: { id: byHand.documentId }, data: { status: "REPORTED" } });
+    expect(await owed()).toBe(true);
+    await reconcileCreditNotes(placed.id, person);
+
+    expect(await credited()).toEqual(["23.00", "207.00"]);
+    expect(await owed()).toBe(false);
+  });
+
   it("signs only the seller's own invoices as that seller", async () => {
     allowTestUnits();
     const sellers = [

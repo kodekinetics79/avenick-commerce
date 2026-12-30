@@ -51,7 +51,9 @@ function warnings(invoice: InvoiceView): Words[] {
   const list: Words[] = [];
   if (invoice.status === "DRAFT") list.push(["Draft: not a tax invoice", "مسودة وليست فاتورة ضريبية"]);
   if (invoice.isTest) list.push(["Test document: not a tax invoice", "مستند اختبار وليس فاتورة ضريبية"]);
-  if (invoice.status === "REJECTED") {
+  if (invoice.voided) {
+    list.push(["Voided and never sent to the tax authority: not a tax document", "ملغى ولم يُرسل إلى الهيئة، وليس مستنداً ضريبياً"]);
+  } else if (invoice.status === "REJECTED") {
     list.push(["Refused by the tax authority: not a tax invoice", "مرفوض من الهيئة وليس فاتورة ضريبية"]);
   } else if (invoice.profile === "STANDARD" && (invoice.status === "PENDING" || invoice.status === "SUBMITTING")) {
     list.push([

@@ -57,7 +57,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           ))}
         </Surface>
 
-        {detail.holdReason || detail.refundOwed || detail.correctionPending ? (
+        {detail.holdReason || detail.refundOwed || detail.cancellationOwed || detail.correctionPending ? (
           <Surface tone="warning" className="space-y-3 p-4">
             {detail.holdReason ? (
               <div>
@@ -66,13 +66,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               </div>
             ) : null}
             {detail.refundOwed ? <p className="u-ui text-ink-1">{t("invoice.refundOwed")}</p> : null}
+            {detail.cancellationOwed ? <p className="u-ui text-ink-1">{t("invoice.cancelledOwed")}</p> : null}
             {detail.correctionPending ? <p className="u-ui text-ink-1">{t("invoice.correctionPending")}</p> : null}
             {canManage && open && (detail.holdReason || detail.legacy) ? (
               <ActionForm action={checkAgainAction} hidden={hidden} submitLabel={t("invoice.checkAgain")} variant="secondary">
                 <p className="u-meta text-ink-3">{t("invoice.checkAgainHint")}</p>
               </ActionForm>
             ) : null}
-            {canManage && detail.refundOwed ? (
+            {canManage && (detail.refundOwed || detail.cancellationOwed) ? (
               <ActionForm action={retryCreditAction} hidden={hidden} submitLabel={t("invoice.retryCredit")} />
             ) : null}
           </Surface>
@@ -145,6 +146,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   action={creditNoteAction}
                   hidden={{ ...hidden, seen: String(detail.documents.length) }}
                   submitLabel={t("invoice.makeCredit")}
+                  // Left filled, one more click would issue the same note again, and a note cannot be taken back.
+                  clearOnSubmit
                 >
                   <p className="u-meta text-ink-3">{t("invoice.creditHint", { remaining: detail.remaining ?? "" })}</p>
                   <TextField name="reason" label={t("invoice.reason")} required maxLength={127} />

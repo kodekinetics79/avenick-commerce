@@ -33,6 +33,10 @@ export function ActionForm({
   const t = useTranslations("sellerInvoicing");
   const [state, setState] = React.useState<InvoicingState>({});
   const [pending, startTransition] = React.useTransition();
+  // Before this runs, the browser would submit the form itself and put the fields, a one-time code among
+  // them, in the address. So the button waits for it, and the form posts if it is submitted anyway.
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,13 +55,13 @@ export function ActionForm({
   }
 
   return (
-    <form onSubmit={submit} className={className}>
+    <form method="post" onSubmit={submit} className={className}>
       {Object.entries(hidden ?? {}).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
       {children}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" size="sm" variant={variant} loading={pending}>
+        <Button type="submit" size="sm" variant={variant} loading={pending} disabled={!mounted}>
           {submitLabel}
         </Button>
         {state.error ? (

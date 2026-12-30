@@ -2669,6 +2669,7 @@
       "checkAgainHint": "After you fix a product's Arabic name or your tax profile, check again to draft this order afresh.",
       "checkedAgain": "Checked again. Anything still wrong is listed above.",
       "refundOwed": "A completed refund on this invoice has no credit note yet. The system makes that note itself, so do not credit it by hand. Use retry.",
+      "cancelledOwed": "The order was cancelled and its invoice is not yet fully credited. Use retry to make the credit note.",
       "retryCredit": "Retry credit note",
       "retried": "The credit note was made.",
       "stillOwed": "The credit note could not be made yet.",
@@ -2793,7 +2794,16 @@
       "idNumber": "Identifier number",
       "otp": "One-time code",
       "total": "Total",
-      "lines": "Lines"
+      "lines": "Lines",
+      "kind": "Document type",
+      "paymentMeansCode": "Payment method",
+      "uuid": "Unique identifier",
+      "issueTime": "Issue time",
+      "icv": "Invoice counter",
+      "previousHash": "Previous invoice hash",
+      "chargedTotal": "Amount charged",
+      "seller": "Seller",
+      "reference": "Original invoice"
     },
     "rules": {
       "required": "is missing",
@@ -2816,7 +2826,28 @@
       "maxBytes": "is too long (more than {max} bytes)",
       "maxCharacters": "must be at most {max} characters",
       "between": "must be {min} to {max} characters",
-      "oneOf": "must be one of {list}"
+      "oneOf": "must be one of {list}",
+      "nationalId": "A national ID is 10 digits starting with 1",
+      "iqama": "An Iqama number is 10 digits starting with 2",
+      "tin": "A TIN is 10 digits starting with 3",
+      "linesRequired": "At least one line is required",
+      "quantityRange": "Must be above zero, below a billion, with at most 6 decimals",
+      "halalas": "Must be a whole, non-negative number of halalas",
+      "discountTooLarge": "Cannot exceed quantity times unit price",
+      "totalTooLarge": "The total is too large",
+      "documentKind": "Must be 388, 381 or 383",
+      "invoiceProfile": "Must be STANDARD or SIMPLIFIED",
+      "paymentMeans": "Must be 10, 30, 42, 48 or 1",
+      "uuid": "Must be a version 4 UUID",
+      "date": "Must be a date, yyyy-MM-dd",
+      "future": "Cannot be in the future",
+      "time": "Must be HH:mm:ss",
+      "counter": "Must be a whole number from 1",
+      "previousHash": "Must be the first previous hash or a 44-character base64 hash",
+      "noteReference": "A credit or debit note must name the original invoice",
+      "noteDate": "Cannot be after the issue date of the note",
+      "chargedTotal": "Differs from the invoice total by more than rounding",
+      "unitVat": "Differs from the signing unit's VAT number"
     },
     "service": {
       "invoiceNotFound": "Invoice not found.",
@@ -2895,7 +2926,12 @@
       "stepStandardDebit": "Standard debit note check",
       "stepSimplifiedInvoice": "Simplified invoice check",
       "stepSimplifiedCredit": "Simplified credit note check",
-      "stepSimplifiedDebit": "Simplified debit note check"
+      "stepSimplifiedDebit": "Simplified debit note check",
+      "certificateMismatch": "The certificate issued cannot be used with this unit's key",
+      "noReason": "no reason given",
+      "unknownError": "Unknown error",
+      "credentialsRefused": "The tax authority refused this unit's credentials (HTTP {status})",
+      "couldNotSign": "{step}: the document could not be signed ({why})"
     }
   }
 }

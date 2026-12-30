@@ -1,4 +1,4 @@
-import { db } from "@avenick/database";
+import { db, invoiceDocuments } from "@avenick/database";
 import { getServerSellerContext, sellerHasPermission } from "@/lib/seller-server";
 
 export const dynamic = "force-dynamic";
@@ -20,16 +20,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     select: { invoiceNo: true, signedXml: true, _count: { select: { zatcaDocuments: true } } },
   });
   if (!invoice) return notFound();
-  const document = await db.zatcaDocument.findFirst({
-    where: {
-      taxInvoiceId: id,
-      supplierKey: ctx.seller.id,
-      status: { in: ACCEPTED },
-      ...(documentId ? { id: documentId } : { documentKey: { startsWith: "INVOICE:" } }),
-    },
-    orderBy: { icv: "desc" },
-    select: { number: true, status: true, signedXml: true, clearedXml: true },
-  });
+  const where = { taxInvoiceId: id, supplierKey: ctx.seller.id, status: { in: ACCEPTED } };
+  const select = { documentKey: true, number: true, status: true, signedXml: true, clearedXml: true } as const;
+  const document = documentId
+    ? await db.zatcaDocument.findFirst({ where: { ...where, id: documentId }, select })
+    : invoiceDocuments({
+        zatcaDocuments: await db.zatcaDocument.findMany({
+          where: { ...where, documentKey: { startsWith: "INVOICE:" } },
+          select,
+        }),
+      }).at(-1);
   // A cleared invoice is the authority's copy and nothing else. A record from
   // before signed documents has only what the invoice row holds.
   const xml = document

@@ -52,6 +52,7 @@ vi.mock("next-intl/server", async () => {
 import { ZatcaError } from "@avenick/database";
 import InvoicePage from "../[id]/page";
 import PrintPage from "../[id]/print/page";
+import { creditNoteAction } from "../actions";
 
 const copy = en.sellerInvoicing.invoice;
 const seller = { id: "seller-1", userId: "owner-1", status: "ACTIVE", deletedAt: null, businessNameEn: "Example Supplier", tier: "STANDARD" };
@@ -112,6 +113,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
   draft: { supplyDate: null, purchaseOrderRef: null, paymentTerms: null, notes: null, buyerDetails: null },
   documents: [],
   refundOwed: false,
+  cancellationOwed: false,
   canCreditByHand: false,
   remaining: null,
   ...over,
@@ -134,6 +136,13 @@ async function render(node: React.ReactNode) {
   );
 }
 const page = async () => render(await InvoicePage({ params }));
+
+/** The element of the page that posts to this action, with the props it was given. */
+function formFor(node: React.ReactNode, action: unknown): Record<string, unknown> | undefined {
+  if (Array.isArray(node)) return node.map((child) => formFor(child, action)).find(Boolean);
+  if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+  return node.props.action === action ? node.props : formFor(node.props.children as React.ReactNode, action);
+}
 
 beforeEach(() => {
   vi.stubGlobal("React", React);
@@ -224,6 +233,35 @@ describe("an issued invoice", () => {
     expect(owed).not.toContain(copy.makeCredit);
     expect(owed).toContain(copy.refundOwed);
     expect(owed).toContain(copy.retryCredit);
+  });
+
+  it("empties the credit note form once it is sent, so that another click cannot repeat it", async () => {
+    issued();
+    expect(formFor(await InvoicePage({ params }), creditNoteAction)).toMatchObject({ clearOnSubmit: true });
+  });
+
+  it("offers the retry for a cancelled order whose note a seller without the agreement must sign", async () => {
+    issued();
+    const owed = { locked: true, cancelled: true, cancellationOwed: true, documents: [document()], remaining: "115.00" };
+    const holdReason = "A credit note could not be issued: Accept platform invoicing in the tax settings so this credit note can be issued";
+    for (const over of [{ holdReason }, {}]) {
+      mocks.detail.mockResolvedValue(detail({ ...owed, ...over }));
+      const html = await page();
+      expect(html).toContain(copy.cancelledOwed);
+      expect(html).toContain(`>${copy.retryCredit}<`);
+      expect(html).not.toContain(copy.makeCredit);
+    }
+
+    signIn(["finance.view"]);
+    expect(await page()).not.toContain(copy.retryCredit);
+  });
+
+  it("offers no retry for a cancelled order that is already credited or has its note pending", async () => {
+    issued();
+    mocks.detail.mockResolvedValue(detail({ locked: true, cancelled: true, documents: [document()], remaining: "0.00" }));
+    const html = await page();
+    expect(html).not.toContain(copy.retryCredit);
+    expect(html).not.toContain(copy.cancelledOwed);
   });
 
   it("shows a set-aside document as voided, not as refused by the authority", async () => {

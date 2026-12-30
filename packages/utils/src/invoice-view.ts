@@ -60,6 +60,8 @@ export type InvoiceView = {
   kind: "INVOICE" | "CREDIT_NOTE";
   profile: "STANDARD" | "SIMPLIFIED";
   status: InvoiceViewStatus;
+  /** A note set aside with a refused invoice. It is REJECTED here but was never sent. */
+  voided?: boolean;
   /** Issued: nothing on it can change. */
   locked: boolean;
   /** Signed by a unit outside production, so it is not a tax invoice. */

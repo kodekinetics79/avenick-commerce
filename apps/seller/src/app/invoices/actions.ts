@@ -99,7 +99,7 @@ export async function retryCreditAction(_: InvoicingState, formData: FormData): 
     // Only this invoice's notes: the order may also carry the platform's.
     const mine = made.filter((id) => after.documents.some((document) => document.id === id));
     if (mine.length) return send(t, mine);
-    if (!after.refundOwed) return { ok: t("invoice.retried") };
+    if (!after.refundOwed && !after.cancellationOwed) return { ok: t("invoice.retried") };
     return { error: [t("invoice.stillOwed"), after.holdReason && zatcaText(t, after.holdReason)].filter(Boolean).join(" ") };
   });
 }

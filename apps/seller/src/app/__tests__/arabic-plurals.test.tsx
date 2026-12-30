@@ -19,6 +19,8 @@ vi.mock("next-intl/server", async () => {
 });
 vi.mock("@avenick/database", () => ({
   SELLER_SALES_LINE_WHERE: () => ({}),
+  // The records here are drafts: none has a signed document.
+  invoiceDocuments: () => [],
   getSellerRefundedByLine: async () => new Map(),
   getSellerReportTotals: async () => ({
     salesByCurrency: [], salesLineCount: state.salesLines, refundsByCurrency: [], returnCount: 0,

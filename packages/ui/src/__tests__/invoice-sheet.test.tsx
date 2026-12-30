@@ -1,3 +1,4 @@
+// @ts-expect-error This package has no react-dom types; the portals that render the sheet do.
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { InvoiceView } from "@avenick/utils/invoice-view";
@@ -110,6 +111,16 @@ describe("InvoiceSheet", () => {
     expect(render({ profile: "STANDARD", status: "CLEARED" })).not.toContain(warning);
     expect(render({ status: "PENDING" })).not.toContain(warning);
     expect(render({ status: "REJECTED" })).toContain("Refused by the tax authority");
+  });
+
+  it("says a voided note was never sent, not that the authority refused it", () => {
+    for (const profile of ["SIMPLIFIED", "STANDARD"] as const) {
+      const html = render({ kind: "CREDIT_NOTE", profile, status: "REJECTED", voided: true });
+      expect(html).toContain("Voided and never sent to the tax authority: not a tax document");
+      expect(html).toContain("ملغى ولم يُرسل إلى الهيئة، وليس مستنداً ضريبياً");
+      expect(html).not.toContain("Refused by the tax authority");
+      expect(html).not.toContain("مرفوض من الهيئة");
+    }
   });
 
   it("states that the platform issued it on the supplier's behalf", () => {

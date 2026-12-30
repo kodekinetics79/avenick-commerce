@@ -1,8 +1,11 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { itemHoldReasons, orderHoldReasons, profileIssues, supplierHoldReason } from "@avenick/database";
 import en from "../../../messages/en.json";
 import ar from "../../../messages/ar.json";
-import { zatcaIssueText, zatcaText } from "@/lib/zatca-text";
+import { zatcaCheckText, zatcaFieldLabel, zatcaIssueText, zatcaText } from "@/lib/zatca-text";
 
 const translator = (messages: typeof en) => (key: string, values: Record<string, string | number> = {}) => {
   const found = key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], messages.sellerInvoicing);
@@ -123,5 +126,175 @@ describe("service messages in the seller's language", () => {
     expect(zatcaText(english, "The one-time code was not accepted: the tax authority refused it (X1 No; X2 Nope)")).toContain(
       "(X1 No; X2 Nope)",
     );
+  });
+});
+
+const services = fileURLToPath(new URL("../../../../../packages/database/src", import.meta.url));
+
+/** What stands for each blank of a message when it is tried out. Anything else is a number. */
+const BLANKS: Record<string, string> = {
+  why: "X1",
+  outcome: "it could not be drafted again",
+  summary: "supplyDate: Required on a tax invoice",
+  field: "notes",
+  label: "Standard invoice",
+  noun: "invoice",
+  names: "SIM-CRN-000002",
+  "note.number": "SIM-CRN-000002",
+  refundId: "cref0001",
+  'schemes.join(", ")': "CRN, TIN",
+  'ID_SCHEMES.join(", ")': "CRN, TIN",
+};
+
+/** The value a name was given, when it is a constant in reach and not a parameter. */
+function given(name: ts.Identifier): ts.Expression | undefined {
+  for (let at: ts.Node | undefined = name; at; at = at.parent) {
+    if (ts.isFunctionLike(at) && at.parameters.some((parameter) => parameter.name.getText() === name.text)) return undefined;
+    if (!ts.isBlock(at) && !ts.isSourceFile(at)) continue;
+    for (const statement of at.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      const found = statement.declarationList.declarations.find((declaration) => declaration.name.getText() === name.text);
+      if (found) return found.initializer;
+    }
+  }
+  return undefined;
+}
+
+function filled(node: ts.Expression): string {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isTemplateExpression(node)) {
+    return node.head.text + node.templateSpans.map((span) => filled(span.expression) + span.literal.text).join("");
+  }
+  // The other branch and the fallback are the ones that carry words.
+  if (ts.isConditionalExpression(node)) return filled(node.whenFalse);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.BarBarToken) return filled(node.right);
+  const value = ts.isIdentifier(node) ? given(node) : undefined;
+  return value ? filled(value) : (BLANKS[node.getText()] ?? "7");
+}
+
+/** Every sentence written in the invoicing services and the document checks, but for logs and thrown bugs. */
+function written(): string[] {
+  const found = new Set<string>();
+  const files = readdirSync(`${services}/services`)
+    .filter((name) => /^zatca-.*\.ts$/.test(name))
+    .map((name) => `services/${name}`);
+  for (const file of [...files, "zatca/model.ts"]) {
+    const visit = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
+      if (ts.isTaggedTemplateExpression(node)) return;
+      if (ts.isCallExpression(node) && node.expression.getText().startsWith("console.")) return;
+      if (ts.isNewExpression(node) && node.expression.getText() === "Error") return;
+      if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
+        // A template that only joins other values has no words of its own, and one word alone is a key.
+        const own = ts.isTemplateExpression(node)
+          ? [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join("|")
+          : node.text;
+        const message = filled(node);
+        if (message.includes(" ") && /[A-Za-z]{3,}/.test(own)) found.add(message);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile(file, readFileSync(`${services}/${file}`, "utf8"), ts.ScriptTarget.Latest, true));
+  }
+  return [...found];
+}
+
+/** Written by the services and never put in front of a seller as it stands. */
+const NOT_SHOWN = new Set([
+  // Line names and reasons that are part of a signed document.
+  "Delivery / التوصيل",
+  "Refund / استرداد مبلغ",
+  "Order cancelled",
+  "Goods returned and refunded",
+  // Parts of longer messages, which are tried whole.
+  "the tax authority rejected credit note",
+  "A credit note made by hand was voided with the rejected invoice",
+  "7 document(s) signed with the current one have not been sent",
+  "credit note",
+  "debit note",
+  // Turned into the field's own message before it is shown.
+  "notes is too long",
+  // The administrator's verification screen only.
+  "Tax profile not found",
+  "The tax profile is incomplete",
+  // No seller screen sends a source id.
+  "The credit note needs a source id of letters, digits, dots and dashes",
+  'A source id may not start with "correction-" or "order-"',
+  // Names of the retry sweeps in the server log.
+  "missed invoices",
+  "missed credit notes",
+  "waiting certificates",
+]);
+/** What the authority's answer is reported against; never shown without the answer. */
+const STEP_NAMES = new Set(["The one-time code was not accepted", "The production certificate was not issued"]);
+const COMPLIANCE_STEPS = ["Standard", "Simplified"].flatMap((profile) =>
+  ["invoice", "credit note", "debit note"].map((noun) => `${profile} ${noun}`),
+);
+
+const latinLeft = (translated: string) =>
+  translated.replace(/SIM-CRN-\d+|cref\d+|base64|HTTP|TIN|CRN|UTF|XML|UUID|HH:mm:ss|yyyy-MM-dd|STANDARD|SIMPLIFIED/g, "");
+/** As a held draft, a unit's last error or a missing detail would show it. */
+const shown = (message: string) => zatcaIssueText(arabic, { field: "supplyDate", message });
+
+describe("every message the services can write", () => {
+  const messages = written();
+
+  it("is found in the services", () => {
+    expect(messages.length).toBeGreaterThan(100);
+    expect(messages).toContain("The tax authority refused this unit's credentials (HTTP 7)");
+  });
+
+  it("has Arabic words", () => {
+    const untranslated = messages
+      .filter((message) => !NOT_SHOWN.has(message))
+      .map((message) => (STEP_NAMES.has(message) ? `${message}: the tax authority refused it` : message))
+      .filter((message) => latin.test(latinLeft(shown(message))));
+    expect(untranslated).toEqual([]);
+  });
+
+  it.each(COMPLIANCE_STEPS)("names the %s of a compliance run", (step) => {
+    for (const message of [`${step}: the answer could not be read`, `${step} could not be signed: Unknown error`]) {
+      expect(latinLeft(zatcaText(arabic, message))).not.toMatch(latin);
+    }
+    const check = zatcaCheckText(arabic, `${step}: Example words of the authority`);
+    expect(latinLeft(check.replace("Example words of the authority", ""))).not.toMatch(latin);
+    expect(check).toContain("Example words of the authority");
+    expect(zatcaCheckText(english, `${step}: X1`)).toContain(": X1");
+  });
+
+  it("leaves a check it did not prefix as written", () => {
+    expect(zatcaCheckText(arabic, "Example: words")).toBe("Example: words");
+    expect(zatcaCheckText(arabic, "Example words")).toBe("Example words");
+  });
+
+  it("labels every field a document check can name", () => {
+    const fields = [
+      "kind", "profile", "paymentMeansCode", "number", "uuid", "issueDate", "issueTime", "icv", "previousHash",
+      "seller", "seller.name", "seller.vatNumber", "seller.id", "seller.id.scheme", "seller.id.value", "seller.address",
+      "seller.address.plotIdentification", "buyer.name", "buyer.id", "buyer.address", "buyer.address.region",
+      "supplyDate", "note", "orderReference", "reference", "reference.number", "reference.issueDate",
+      "reference.reason", "lines", "lines.0.name", "lines.0.vatRate", "lines.0.quantity", "lines.0.unitPrice",
+      "lines.0.discount", "chargedTotal",
+    ];
+    for (const field of fields) expect(zatcaFieldLabel(arabic, field), field).not.toMatch(latin);
+  });
+
+  const unmatched = "A credit note could not be issued: refund cref0001 could not be matched to an invoice; credit it by hand";
+  const voided = "A credit note made by hand was voided with the rejected invoice: SIM-CRN-000002; make it again if it is still owed";
+
+  it.each([
+    `Rejected by the tax authority: no reason given; ${voided}`,
+    `Rejected by the tax authority: no reason given; ${unmatched}`,
+    `A credit note could not be issued: the tax authority rejected credit note SIM-CRN-000003: no reason given; ${unmatched}`,
+    `The document is missing details. supplyDate: Required on a tax invoice; ${unmatched}`,
+  ])("translates a refusal with what was added after it: %s", (message) => {
+    expect(latinLeft(zatcaText(arabic, message))).not.toMatch(latin);
+    if (message.includes("cref0001")) expect(zatcaText(english, message)).toContain("cref0001");
+  });
+
+  it("keeps the authority's words before what was added after them", () => {
+    const said = zatcaText(arabic, `Rejected by the tax authority: BR-CO-15 Total; BR-KSA-98 Bad value; ${voided}`);
+    expect(said).toContain("BR-CO-15 Total; BR-KSA-98 Bad value");
+    expect(said).not.toContain("make it again");
   });
 });

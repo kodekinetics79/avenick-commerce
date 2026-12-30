@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireSellerPermission } from "@/lib/auth";
 import { SellerLayout } from "@/components/layout/seller-layout";
-import { db } from "@avenick/database";
+import { db, invoiceDocuments } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency } from "@avenick/utils";
 import { getLocale, getTranslations } from "next-intl/server";
 import { platformName } from "@avenick/utils/portal-config";
@@ -55,9 +55,7 @@ export default async function InvoicesPage() {
       // Whether the invoice itself was signed by a test unit.
       zatcaDocuments: {
         where: { documentKey: { startsWith: "INVOICE:" } },
-        orderBy: { icv: "desc" },
-        take: 1,
-        select: { isTest: true },
+        select: { documentKey: true, isTest: true },
       },
       order: {
         select: {
@@ -93,7 +91,7 @@ export default async function InvoicesPage() {
     status: inv.submissionStatus,
     // The platform's invoice for this seller's goods is read, not managed, here.
     own: (inv.supplierKey ?? inv.sellerId) === seller.id,
-    test: inv.zatcaDocuments[0]?.isTest ?? false,
+    test: invoiceDocuments(inv).at(-1)?.isTest ?? false,
     held: inv.submissionStatus === "DRAFT" && !!inv.holdReason,
   }));
 

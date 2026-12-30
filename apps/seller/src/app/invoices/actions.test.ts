@@ -163,8 +163,8 @@ describe("credit notes and corrections", () => {
     expect(mocks.submit.mock.calls).toEqual([["doc-note"]]);
   });
 
-  it("says why when a retry still made nothing", async () => {
-    mocks.detail.mockResolvedValue({ ...detail(), refundOwed: true, holdReason: "A credit note could not be issued" });
+  it.each(["refundOwed", "cancellationOwed"])("says why when a retry still made nothing (%s)", async (owed) => {
+    mocks.detail.mockResolvedValue({ ...detail(), [owed]: true, holdReason: "A credit note could not be issued" });
     expect((await retryCreditAction({}, form(id))).error).toBeTruthy();
     expect(mocks.submit).not.toHaveBeenCalled();
   });

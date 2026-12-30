@@ -2,7 +2,7 @@ import type { OnboardingState } from "@avenick/database";
 import { Input, StatusPill, Surface } from "@avenick/ui";
 import { ActionForm } from "@/components/invoicing/action-form";
 import { CheckField } from "@/components/invoicing/fields";
-import { zatcaText, type ZatcaTranslator } from "@/lib/zatca-text";
+import { zatcaCheckText, zatcaText, type ZatcaTranslator } from "@/lib/zatca-text";
 import { connectUnitAction, disconnectUnitAction, resumeUnitAction } from "./actions";
 
 export type Environment = "SANDBOX" | "SIMULATION" | "PRODUCTION";
@@ -50,7 +50,7 @@ export function UnitCard({
           <p className="u-ui font-medium text-ink-1">{t("unit.checks")}</p>
           <ul className="u-meta list-disc ps-5 text-ink-2">
             {checks.map((check, index) => (
-              <li key={index} dir="auto">{[check.code, check.message].filter(Boolean).join(" ")}</li>
+              <li key={index} dir="auto">{[check.code, zatcaCheckText(t, check.message)].filter(Boolean).join(" ")}</li>
             ))}
           </ul>
         </div>

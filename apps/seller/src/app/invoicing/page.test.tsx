@@ -107,6 +107,14 @@ describe("e-invoicing setup", () => {
     expect(staff).toContain(copy.unit.ownerOnly);
   });
 
+  it("names the step of a failed compliance check in the reader's words, and keeps the authority's", async () => {
+    const checks = [{ code: "X-1", message: "Standard invoice: Example words of the authority" }];
+    mocks.state.mockImplementation(async (_: string, environment: string) =>
+      environment === "PRODUCTION" ? state({ checks }) : state(),
+    );
+    expect(await render()).toContain(`X-1 ${copy.service.stepStandardInvoice}: Example words of the authority`);
+  });
+
   it("shows a stopped renewal with its unsent documents and a way to resume it", async () => {
     mocks.state.mockImplementation(async (_: string, environment: string) =>
       environment === "PRODUCTION"

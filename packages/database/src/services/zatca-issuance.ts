@@ -107,7 +107,11 @@ async function lockInvoice(tx: Tx, taxInvoiceId: string, supplierKey: string): P
   return invoice;
 }
 
-const invoiceDocuments = <D extends { documentKey: string }>(invoice: { zatcaDocuments: D[] }) =>
+/**
+ * The documents that are the invoice itself, oldest issue first. Ordered by the key and not by the
+ * counter, which belongs to one unit: a later issue signed by another unit starts lower.
+ */
+export const invoiceDocuments = <D extends { documentKey: string }>(invoice: { zatcaDocuments: D[] }) =>
   invoice.zatcaDocuments
     .filter((document) => document.documentKey.startsWith("INVOICE:"))
     .sort((a, b) => Number(a.documentKey.slice(8)) - Number(b.documentKey.slice(8)));
@@ -1114,6 +1118,7 @@ function signedView(invoice: ReadInvoice, document: ReadDocument, profile: Zatca
     kind: document.typeCode === "388" ? "INVOICE" : "CREDIT_NOTE",
     profile: document.profile,
     status: document.status,
+    voided: !!(document.response as { voided?: boolean } | null)?.voided,
     locked: true,
     isTest: document.isTest,
     environment: document.unit.environment,
@@ -1259,6 +1264,11 @@ export type InvoiceDetail = {
   }[];
   /** A refund on this invoice still has no credit note; the system makes that one. */
   refundOwed: boolean;
+  /**
+   * The order was cancelled or refunded, part of the invoice is still not credited and no note is on
+   * its way: the supplier can have the system make the note as themselves.
+   */
+  cancellationOwed: boolean;
   /** False whenever a note made by hand could credit what the system credits itself. */
   canCreditByHand: boolean;
   /** What the standing invoice has left to credit. */
@@ -1322,6 +1332,8 @@ export async function getInvoiceDetail(taxInvoiceId: string, scope: InvoiceViewS
         };
       }),
     refundOwed: owed,
+    cancellationOwed:
+      cancelled && !!remaining && remaining > 0 && !live.some((d) => d.status === "PENDING" || d.status === "SUBMITTING"),
     canCreditByHand: !!remaining && remaining > 0 && !cancelled && !owed && !openReturns,
     remaining: remaining === null ? null : formatAmount(remaining),
   };

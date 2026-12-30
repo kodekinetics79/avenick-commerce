@@ -15,7 +15,8 @@ vi.mock("@/lib/auth", () => ({
   }),
 }));
 vi.mock("@/components/layout/seller-layout", () => ({ SellerLayout: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock("@avenick/database", () => ({
+vi.mock("@avenick/database", async () => ({
+  invoiceDocuments: (await vi.importActual<typeof import("@avenick/database")>("@avenick/database")).invoiceDocuments,
   Prisma: { Decimal: class {} },
   getSellerReportTotals: async () => ({
     salesByCurrency: [], salesLineCount: 0, refundsByCurrency: [], returnCount: 0, commissionByCurrency: [],
@@ -83,7 +84,7 @@ it("repeats it where the reports page lists the records", async () => {
 
 const list = en.sellerInvoicing.list;
 const accepted = {
-  ...draft, id: "i2", invoiceNo: "INV-000001", submissionStatus: "CLEARED", signedXml: "<x/>", zatcaDocuments: [{ isTest: false }],
+  ...draft, id: "i2", invoiceNo: "INV-000001", submissionStatus: "CLEARED", signedXml: "<x/>", zatcaDocuments: [{ documentKey: "INVOICE:1", isTest: false }],
 };
 const page = async () => render(await InvoicesPage());
 
@@ -107,13 +108,23 @@ it("says a production unit is signing once one is active, asking only about this
 
 it("marks test and held records, and never counts a test invoice as accepted", async () => {
   mocks.invoices.mockResolvedValue([
-    { ...accepted, invoiceNo: "SIM-000001", zatcaDocuments: [{ isTest: true }] },
+    { ...accepted, invoiceNo: "SIM-000001", zatcaDocuments: [{ documentKey: "INVOICE:1", isTest: true }] },
     { ...draft, holdReason: "The supplier has no tax profile" },
   ]);
   const html = await page();
   expect(html).toContain(`>${list.test}<`);
   expect(html).toContain(`>${list.held}<`);
   expect(html).not.toContain(en.sellerRelations.invoices.accepted);
+});
+
+it.each([
+  { latest: false, older: true },
+  { latest: true, older: false },
+])("flags a record by its latest issue, not by the counter of a unit (test: $latest)", async ({ latest, older }) => {
+  // As the database returns them by counter: the earlier issue's unit is far ahead.
+  const zatcaDocuments = [{ documentKey: "INVOICE:1", isTest: older }, { documentKey: "INVOICE:2", isTest: latest }];
+  mocks.invoices.mockResolvedValue([{ ...accepted, zatcaDocuments }]);
+  expect((await page()).includes(`>${list.test}<`)).toBe(latest);
 });
 
 it("links to the setup page only for someone who manages settings", async () => {

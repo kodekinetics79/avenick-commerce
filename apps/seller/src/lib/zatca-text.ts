@@ -66,6 +66,9 @@ const SERVICE: Record<string, string> = {
   "the tax authority did not accept it": "authNotAccepted",
   "the tax authority refused it": "authRefusedIt",
   "the answer could not be read": "authUnread",
+  "The certificate issued cannot be used with this unit's key": "certificateMismatch",
+  "no reason given": "noReason",
+  "Unknown error": "unknownError",
 };
 
 /** What a compliance run or a certificate request says it was doing. */
@@ -83,21 +86,32 @@ const STEPS: Record<string, string> = {
 type Rest = (text: string) => string;
 type Pattern = [RegExp, (match: RegExpMatchArray, t: ZatcaTranslator, rest: Rest) => string];
 
+/** A hold added after another one: "; A credit note ..." says why a note is missing or was voided. */
+const ADDED = "(; A credit note .+)?$";
+const added = (tail: string | undefined, rest: Rest) => (tail ? `; ${rest(tail.slice(2))}` : "");
+/** The authority's words stay as written; only the services' own stand-in for them is translated. */
+const reason = (why: string, rest: Rest) => (why === "no reason given" ? rest(why) : why);
+
 const PATTERNS: Pattern[] = [
   [/^A credit note could not be issued(?:: (.+))?$/s, (m, t, rest) =>
     m[1] ? t("service.creditHoldBecause", { why: rest(m[1]) }) : t("service.creditHold")],
-  [/^the tax authority rejected credit note (\S+): (.+)$/s, (m, t) => t("service.noteRejected", { number: m[1]!, why: m[2]! })],
+  [new RegExp(`^the tax authority rejected credit note (\\S+): (.+?)${ADDED}`, "s"), (m, t, rest) =>
+    t("service.noteRejected", { number: m[1]!, why: reason(m[2]!, rest) }) + added(m[3], rest)],
   [/^refund (\S+) could not be matched to an invoice; credit it by hand$/, (m, t) => t("service.refundUnmatched", { id: m[1]! })],
   [/^A credit note made by hand was voided with the rejected invoice: (.+); make it again if it is still owed$/s, (m, t) =>
     t("service.voidedNote", { names: m[1]! })],
-  [/^The document is missing details\. (.+)$/s, (m, t) => {
+  [new RegExp(`^The document is missing details\\. (.+?)${ADDED}`, "s"), (m, t, rest) => {
     const issues = m[1]!.split("; ").map((part) => {
       const [field, ...message] = part.split(": ");
       return message.length ? zatcaIssueText(t, { field: field!, message: message.join(": ") }) : part;
     });
-    return t("service.missingDetails", { details: issues.join("; ") });
+    return t("service.missingDetails", { details: issues.join("; ") }) + added(m[2], rest);
   }],
-  [/^Rejected by the tax authority: (.+)$/s, (m, t) => t("service.rejected", { why: m[1]! })],
+  [new RegExp(`^Rejected by the tax authority: (.+?)${ADDED}`, "s"), (m, t, rest) =>
+    t("service.rejected", { why: reason(m[1]!, rest) }) + added(m[2], rest)],
+  [/^The tax authority refused this unit's credentials \(HTTP (\d+)\)$/, (m, t) => t("service.credentialsRefused", { status: m[1]! })],
+  [/^([A-Za-z ]+?) could not be signed: (.+)$/s, (m, t, rest) =>
+    STEPS[m[1]!] ? t("service.couldNotSign", { step: t(`service.${STEPS[m[1]!]}`), why: rest(m[2]!) }) : m[0]],
   [/^Send the (\d+) waiting document\(s\) of this unit first$/, (m, t) => t("service.sendFirst", { count: m[1]! })],
   [/^The new certificate is waiting: (\d+) document\(s\) signed with the current one have not been sent\. Send them, then resume$/, (m, t) =>
     t("service.certificateWaiting", { count: m[1]! })],
@@ -142,6 +156,7 @@ const FIELDS = new Set([
   "unitPrice", "discount", "issueDate", "number", "profile", "vatStatus", "residency", "legalNameEn", "legalNameAr",
   "streetEn", "streetAr", "districtEn", "districtAr", "cityEn", "cityAr", "businessCategory", "branchName",
   "idScheme", "idNumber", "otp", "total", "lines",
+  "kind", "paymentMeansCode", "uuid", "issueTime", "icv", "previousHash", "chargedTotal", "seller", "reference",
 ]);
 const GROUPS: Record<string, string> = { seller: "seller", buyer: "buyer", buyerDetails: "buyer", lines: "line", reference: "reference" };
 
@@ -172,6 +187,27 @@ const RULES: Record<string, string> = {
   "Not a date": "notDate",
   "Only the standard rate of 15% is supported": "standardRate",
   "6 digits": "sixDigits",
+  "A national ID is 10 digits starting with 1": "nationalId",
+  "An Iqama number is 10 digits starting with 2": "iqama",
+  "A TIN is 10 digits starting with 3": "tin",
+  "At least one line is required": "linesRequired",
+  "Must be above zero, below a billion, with at most 6 decimals": "quantityRange",
+  "Must be a whole, non-negative number of halalas": "halalas",
+  "Cannot exceed quantity times unit price": "discountTooLarge",
+  "The total is too large": "totalTooLarge",
+  "Must be 388, 381 or 383": "documentKind",
+  "Must be STANDARD or SIMPLIFIED": "invoiceProfile",
+  "Must be 10, 30, 42, 48 or 1": "paymentMeans",
+  "Must be a version 4 UUID": "uuid",
+  "Must be a date, yyyy-MM-dd": "date",
+  "Cannot be in the future": "future",
+  "Must be HH:mm:ss": "time",
+  "Must be a whole number from 1": "counter",
+  "Must be the first previous hash or a 44-character base64 hash": "previousHash",
+  "A credit or debit note must name the original invoice": "noteReference",
+  "Cannot be after the issue date of the note": "noteDate",
+  "Differs from the invoice total by more than rounding": "chargedTotal",
+  "Differs from the signing unit's VAT number": "unitVat",
 };
 
 function rule(t: ZatcaTranslator, message: string): string {
@@ -182,7 +218,7 @@ function rule(t: ZatcaTranslator, message: string): string {
   if (bytes) return t("rules.maxBytes", { max: bytes[1]! });
   const characters = message.match(/^Must be at most (\d+) characters$/);
   if (characters) return t("rules.maxCharacters", { max: characters[1]! });
-  const between = message.match(/^Must be (\d+) to (\d+) characters$/);
+  const between = message.match(/^(?:Must be )?(\d+) to (\d+) characters$/);
   if (between) return t("rules.between", { min: between[1]!, max: between[2]! });
   const oneOf = message.match(/^(?:Scheme must|Must) be one of (.+)$/);
   if (oneOf) return t("rules.oneOf", { list: oneOf[1]! });
@@ -191,3 +227,10 @@ function rule(t: ZatcaTranslator, message: string): string {
 
 export const zatcaIssueText = (t: ZatcaTranslator, issue: { field: string; message: string }): string =>
   `${zatcaFieldLabel(t, issue.field)}: ${rule(t, issue.message)}`;
+
+/** One result of a compliance run: the service names the step, the rest is the authority's words. */
+export function zatcaCheckText(t: ZatcaTranslator, message: string): string {
+  const at = message.indexOf(": ");
+  const step = STEPS[message.slice(0, at)];
+  return step ? `${t(`service.${step}`)}${message.slice(at)}` : message;
+}

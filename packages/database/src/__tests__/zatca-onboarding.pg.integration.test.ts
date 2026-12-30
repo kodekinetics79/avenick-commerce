@@ -15,6 +15,7 @@ import { db } from "../index";
 import { finalizeInternalOrderPayment } from "../services/payments";
 import { setReturnStatus } from "../services/workflow";
 import {
+  getInvoiceView,
   correctInvoice,
   issueCreditNote,
   issueInvoice,
@@ -1057,6 +1058,10 @@ run("notes voided with a rejected invoice", () => {
     const note = await documentOf(documentId);
     expect(await send(sold.documentId, fakeZatca(() => rejection("BR-01")))).toBe("REJECTED");
     expect((await invoiceOf(sold.order.id)).holdReason).toContain(note.number);
+    // Printed, the note was never refused: it was set aside and never sent.
+    const printed = (id: string) => getInvoiceView(sold.invoice.id, { supplierKey: who.id }, id);
+    expect(await printed(documentId)).toMatchObject({ status: "REJECTED", voided: true });
+    expect(await printed(sold.documentId)).toMatchObject({ status: "REJECTED", voided: false });
 
     // Issuing again does not bring the note back, so it is still said.
     await issueInvoice(request(who, sold.invoice.id));
