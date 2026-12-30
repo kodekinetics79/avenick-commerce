@@ -16,9 +16,11 @@ import { ZatcaClient, type ZatcaCredential, type ZatcaVerdict } from "../zatca/a
 import type { ZatcaDocumentModel } from "../zatca/model";
 import {
   CREDIT_HOLD,
+  NO_UNIT,
   PAID_BEFORE_UNIT,
   REFUSED_NOTE,
   autoIssueForOrder,
+  autoIssueSuppliers,
   reconcileCreditNotes,
   voidedNoteHold,
 } from "./zatca-issuance";
@@ -173,7 +175,8 @@ export async function promoteRenewal(unitId: string, actorId: string | null): Pr
 
 /**
  * The scheduled run: issues what automatic issuing missed, makes the credit notes
- * still owed, then sends what is due, oldest first. `supplierKeys` narrows it.
+ * still owed, then sends what is due: what was never tried first, then the most
+ * overdue. `supplierKeys` narrows it.
  */
 export async function submitDueDocuments(
   limit: number,
@@ -202,7 +205,8 @@ export async function submitDueDocuments(
           { OR: [{ originalDocumentId: null }, { originalDocument: { status: { in: SETTLED } } }] },
         ],
       },
-      orderBy: [{ issuedAt: "asc" }, { icv: "asc" }],
+      // Ones that only ever retry are rescheduled each time, so they cannot keep others out.
+      orderBy: [{ nextAttemptAt: { sort: "asc", nulls: "first" } }, { issuedAt: "asc" }, { icv: "asc" }],
       take: room,
       select: { id: true },
     });
@@ -211,15 +215,21 @@ export async function submitDueDocuments(
       try {
         const { status, tried } = await attempt(id, deps);
         if (tried) result[isAccepted(status) ? "submitted" : "failed"] += 1;
+        else await endTurn(id);
       } catch (error) {
         console.error(`[zatca] document ${id} was not sent:`, error);
         result.failed += 1;
+        await endTurn(id);
       }
     }
   }
   await sweep("waiting certificates", () => promoteWaiting(scope));
   return result;
 }
+
+/** A document the run could not even send goes behind those still waiting for their turn. */
+const endTurn = (id: string) =>
+  db.zatcaDocument.updateMany({ where: { id, status: { in: OPEN } }, data: { nextAttemptAt: new Date() } });
 
 /** Replacements that were only waiting for the queue to empty. */
 async function promoteWaiting(scope?: string[]) {
@@ -238,17 +248,15 @@ async function sweep(what: string, run: () => Promise<void>) {
   }
 }
 
-/** Paid simplified drafts that automatic issuing never finished. */
+/**
+ * Paid simplified drafts that automatic issuing never finished. Only suppliers who can be
+ * issued for share the limit. Half of it goes to drafts with no reason of their own to be
+ * held, newest first, so that one just missed does not queue behind those that stay held;
+ * the rest goes by turns, longest untouched first, so that every draft is reached.
+ */
 async function issueMissed(limit: number, scope?: string[]) {
-  const [units, turnedOff] = await Promise.all([
-    db.zatcaUnit.findMany({
-      where: { status: "ACTIVE", ...(scope ? { supplierKey: { in: scope } } : {}) },
-      select: { supplierKey: true },
-    }),
-    db.zatcaTaxProfile.findMany({ where: { autoIssueSimplified: false }, select: { supplierKey: true } }),
-  ]);
-  const off = new Set(turnedOff.map((profile) => profile.supplierKey));
-  const keys = [...new Set(units.map((unit) => unit.supplierKey))].filter((key) => !off.has(key));
+  if (limit <= 0) return;
+  const keys = await autoIssueSuppliers(scope);
   if (!keys.length) return;
   const suppliers: Prisma.TaxInvoiceWhereInput[] = [
     { supplierKey: { in: keys } },
@@ -257,21 +265,31 @@ async function issueMissed(limit: number, scope?: string[]) {
   if (keys.includes(PLATFORM_SUPPLIER_KEY)) {
     suppliers.push({ supplierKey: { startsWith: `${PLATFORM_SUPPLIER_KEY}:` } }, { supplierKey: null, sellerId: null });
   }
-  const drafts = await db.taxInvoice.findMany({
-    where: {
-      issuedAt: null,
-      invoiceType: "SIMPLIFIED",
-      zatcaDocuments: { none: {} },
-      AND: [{ OR: suppliers }, { OR: [{ holdReason: null }, { holdReason: { not: PAID_BEFORE_UNIT } }] }],
-      order: { status: { notIn: ["CANCELLED", "REFUNDED"] }, payments: { some: { paidAt: { not: null } } } },
-    },
-    // Longest untouched first, and each one tried goes to the back: drafts that stay held keep no other one out.
-    orderBy: { updatedAt: "asc" },
-    distinct: ["orderId"],
-    take: limit,
-    select: { orderId: true },
-  });
-  for (const { orderId } of drafts) {
+  const pick = (
+    narrowed: Prisma.TaxInvoiceWhereInput,
+    orderBy: Prisma.TaxInvoiceOrderByWithRelationInput,
+    take: number,
+  ) =>
+    db.taxInvoice.findMany({
+      where: {
+        issuedAt: null,
+        invoiceType: "SIMPLIFIED",
+        zatcaDocuments: { none: {} },
+        AND: [{ OR: suppliers }, { OR: [{ holdReason: null }, { holdReason: { not: PAID_BEFORE_UNIT } }] }, narrowed],
+        order: { status: { notIn: ["CANCELLED", "REFUNDED"] }, payments: { some: { paidAt: { not: null } } } },
+      },
+      orderBy,
+      distinct: ["orderId"],
+      take,
+      select: { orderId: true },
+    });
+  const fresh = await pick({ OR: [{ holdReason: null }, { holdReason: NO_UNIT }] }, { createdAt: "desc" }, Math.ceil(limit / 2));
+  const inTurn = await pick(
+    { orderId: { notIn: fresh.map((draft) => draft.orderId) } },
+    { updatedAt: "asc" },
+    Math.max(limit - fresh.length, 1),
+  );
+  for (const { orderId } of [...fresh, ...inTurn]) {
     // Not every attempt writes to the draft, so its turn is recorded here.
     await db.taxInvoice.updateMany({ where: { orderId, issuedAt: null }, data: { updatedAt: new Date() } });
     await autoIssueForOrder(orderId);

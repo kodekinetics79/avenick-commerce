@@ -1090,3 +1090,114 @@ run("the sweep's queue", () => {
     expect(await documentsOf(missed.id)).toHaveLength(1);
   });
 });
+
+/** A seller whose paid simplified orders are issued by themselves, with an active unit. */
+async function automatic(profile: Partial<TaxProfileInput> = {}) {
+  const who = await seller({ autoIssueSimplified: true, ...profile });
+  await connect(who);
+  const setStatus = (status: "ACTIVE" | "SUSPENDED") =>
+    db.zatcaUnit.update({ where: { supplierKey_environment: { supplierKey: who.id, environment: "SIMULATION" } }, data: { status } });
+  /** Paid while the unit could not sign, so nothing was issued at payment. */
+  const missed = async () => {
+    await setStatus("SUSPENDED");
+    const order = await paidOrder(who);
+    await setStatus("ACTIVE");
+    return order;
+  };
+  /** Held for its own address. */
+  const held = () => paidOrder(who, { country: "AE" });
+  return { ...who, missed, held };
+}
+
+const daily = (limit: number, ...sellers: Seller[]) =>
+  submitDueDocuments(limit, { fetcher: fakeZatca().fetcher, supplierKeys: sellers.map((who) => who.id) });
+const touched = async (orderIds: string[]) =>
+  (await db.taxInvoice.findMany({ where: { orderId: { in: orderIds } }, orderBy: { id: "asc" } })).map((row) => row.updatedAt);
+
+run("the sweep's share of the limit", () => {
+  it("issues a newly missed draft on the next run, with more held drafts than the limit", async () => {
+    const who = await automatic();
+    for (let n = 0; n < 5; n++) await who.held();
+    const missed = await who.missed();
+    for (let n = 0; n < 3; n++) await who.held();
+
+    await daily(2, who);
+    expect(await documentsOf(missed.id)).toHaveLength(1);
+  });
+
+  it("still reaches an old draft that failed for a passing reason, however many newer ones are held", async () => {
+    const who = await automatic();
+    const missed = await who.missed();
+    await db.taxInvoice.updateMany({ where: { orderId: missed.id }, data: { holdReason: "A passing fault" } });
+    for (let n = 0; n < 4; n++) await who.held();
+
+    for (let day = 0; day < 4; day++) await daily(2, who);
+    expect(await documentsOf(missed.id)).toHaveLength(1);
+  });
+
+  it("gives none of the limit to a seller who has not accepted platform invoicing", async () => {
+    const refusing = await automatic({ thirdPartyAccepted: false });
+    const waiting = [(await refusing.missed()).id, (await refusing.missed()).id];
+    const before = await touched(waiting);
+    const who = await automatic();
+    const missed = await who.missed();
+
+    await daily(1, refusing, who);
+    expect(await documentsOf(missed.id)).toHaveLength(1);
+    expect(await touched(waiting)).toEqual(before);
+  });
+
+  it("gives none of the limit to a seller with no unit that can sign here", async () => {
+    const who = await automatic();
+    const waiting = [(await who.missed()).id];
+    const before = await touched(waiting);
+    delete process.env.ZATCA_ALLOW_TEST_ISSUING;
+    try {
+      await daily(2, who);
+    } finally {
+      process.env.ZATCA_ALLOW_TEST_ISSUING = "1";
+    }
+    expect(await touched(waiting)).toEqual(before);
+  });
+});
+
+run("the queue of documents due", () => {
+  /** An authority that only ever answers "try later" for these documents. */
+  const stuckOn = (documentIds: string[]) => async () => {
+    const uuids = new Set((await db.zatcaDocument.findMany({ where: { id: { in: documentIds } } })).map((row) => row.uuid));
+    return fakeZatca((call) => (uuids.has(call.body.uuid!) ? { status: 500, body: "" } : undefined));
+  };
+  const due = (documentIds: string[]) =>
+    db.zatcaDocument.updateMany({ where: { id: { in: documentIds } }, data: { nextAttemptAt: new Date(Date.now() - 60_000) } });
+
+  it("sends an invoice and a credit note never tried, although older documents only ever retry", async () => {
+    const who = await connected();
+    const sold = await issued(who);
+    expect(await send(sold.documentId)).toBe("REPORTED");
+    const stuck = [(await issued(who)).documentId, (await issued(who)).documentId];
+    const zatca = await stuckOn(stuck)();
+    for (const id of stuck) expect(await send(id, zatca)).toBe("PENDING");
+
+    await due(stuck);
+    const fresh = await issued(who);
+    await submitDueDocuments(2, { fetcher: zatca.fetcher, supplierKeys: [who.id] });
+    expect((await documentOf(fresh.documentId)).status).toBe("REPORTED");
+
+    await due(stuck);
+    const note = await issueCreditNote({ ...request(who, sold.invoice.id), reason: "Goodwill", amount: "23.00", sourceId: "goodwill" });
+    await submitDueDocuments(2, { fetcher: zatca.fetcher, supplierKeys: [who.id] });
+    expect((await documentOf(note.documentId)).status).toBe("REPORTED");
+  });
+
+  it("does not let documents that cannot be sent at all hold their places", async () => {
+    const broken = await connected();
+    await issued(broken);
+    await issued(broken);
+    await db.zatcaUnit.updateMany({ where: { supplierKey: broken.id }, data: { token: "enc:v1:malformed" } });
+    const fine = await connected();
+    const sold = await issued(fine);
+
+    for (let day = 0; day < 2; day++) await quietly(() => daily(2, broken, fine));
+    expect((await documentOf(sold.documentId)).status).toBe("REPORTED");
+  });
+});

@@ -147,16 +147,44 @@ async function lockUnit(tx: Tx, unitId: string): Promise<ZatcaUnit & { certifica
 
 const testIssuingAllowed = () => process.env.ZATCA_ALLOW_TEST_ISSUING === "1";
 
+export const NO_UNIT = "The supplier has no active signing unit";
+
 function noUnit() {
-  const message = "The supplier has no active signing unit";
+  const message = NO_UNIT;
   return new ZatcaError("NOT_READY", message, [{ field: "unit", message }]);
 }
 
 /** The unit that would sign for this supplier now. */
 async function signingUnit(client: Pick<Tx, "zatcaUnit">, supplierKey: string) {
-  const units = await client.zatcaUnit.findMany({ where: { supplierKey, status: "ACTIVE" } });
+  return preferred(await client.zatcaUnit.findMany({ where: { supplierKey, status: "ACTIVE" } }));
+}
+
+/** Of one supplier's active units, the one that signs here. */
+function preferred<T extends { environment: string }>(units: T[]): T | undefined {
   const environments = testIssuingAllowed() ? ["PRODUCTION", "SIMULATION", "SANDBOX"] : ["PRODUCTION"];
   return environments.map((name) => units.find((row) => row.environment === name)).find(Boolean);
+}
+
+/** The suppliers whose paid simplified drafts could be issued without a person, as things stand. */
+export async function autoIssueSuppliers(scope?: string[]): Promise<string[]> {
+  const units = await db.zatcaUnit.findMany({
+    where: { status: "ACTIVE", certificate: { not: null }, ...(scope ? { supplierKey: { in: scope } } : {}) },
+    select: { supplierKey: true, environment: true, vatNumber: true },
+  });
+  const profiles = await db.zatcaTaxProfile.findMany({
+    where: { supplierKey: { in: units.map((unit) => unit.supplierKey) }, autoIssueSimplified: true },
+  });
+  return profiles
+    .filter((profile) => {
+      const { supplierKey } = profile;
+      const unit = preferred(units.filter((row) => row.supplierKey === supplierKey));
+      return (
+        unit?.vatNumber === profile.vatNumber &&
+        !supplierHoldReason(supplierKey, profile) &&
+        (supplierKey === PLATFORM_SUPPLIER_KEY || !!profile.thirdPartyAcceptedAt)
+      );
+    })
+    .map((profile) => profile.supplierKey);
 }
 
 async function issuingUnit(tx: Tx, supplierKey: string) {
