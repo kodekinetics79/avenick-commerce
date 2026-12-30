@@ -69,8 +69,14 @@ export default async function InvoicesPage() {
     orderBy: { createdAt: "desc" },
     take: 100,
   });
-  const producing =
-    (await db.zatcaUnit.count({ where: { supplierKey: seller.id, environment: "PRODUCTION", status: "ACTIVE" } })) > 0;
+  const unit = await db.zatcaUnit.findFirst({
+    where: { supplierKey: seller.id, environment: "PRODUCTION" },
+    select: { status: true, activatedAt: true },
+  });
+  const producing = unit?.status === "ACTIVE";
+  // The activation date survives a suspension and a reconnection, and the daily run issues
+  // what was paid since it. Issuing those elsewhere meanwhile would invoice a sale twice.
+  const pausedSince = producing ? null : (unit?.activatedAt ?? null);
   const canManage = membership.permissions.includes("*") || membership.permissions.includes("settings.manage");
   // A cleared record downloads ZATCA's cleared copy, and the sandbox returns none.
   const withoutCopy = new Set(
@@ -145,8 +151,12 @@ export default async function InvoicesPage() {
           </Surface>
         ) : (
           <Surface tone="warning" className="space-y-1 p-4" role="note">
-            <p className="u-ui max-w-prose font-medium text-ink-1">{t("notConnected")}</p>
-            <p className="u-ui max-w-prose text-ink-2">{t("issueYourself")}</p>
+            <p className="u-ui max-w-prose font-medium text-ink-1">{t(pausedSince ? "paused" : "notConnected")}</p>
+            <p className="u-ui max-w-prose text-ink-2">
+              {pausedSince
+                ? t("pausedAction", { date: formatCalendarDate(pausedSince, locale) })
+                : t("issueYourself")}
+            </p>
           </Surface>
         )}
 

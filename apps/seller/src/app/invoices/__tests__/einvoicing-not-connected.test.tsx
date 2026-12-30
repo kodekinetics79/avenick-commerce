@@ -7,7 +7,7 @@ import en from "../../../../messages/en.json";
 import ar from "../../../../messages/ar.json";
 
 const mocks = vi.hoisted(() => ({
-  locale: "en", invoices: vi.fn(), units: vi.fn(), permissions: ["*"] as string[], empty: vi.fn(async () => []),
+  locale: "en", invoices: vi.fn(), unit: vi.fn(), permissions: ["*"] as string[], empty: vi.fn(async () => []),
 }));
 vi.mock("@/lib/auth", () => ({
   requireSellerPermission: async () => ({
@@ -28,7 +28,7 @@ vi.mock("@avenick/database", async () => ({
   db: {
     taxInvoice: { findMany: mocks.invoices },
     zatcaDocument: { findMany: mocks.empty },
-    zatcaUnit: { count: mocks.units },
+    zatcaUnit: { findFirst: mocks.unit },
     orderItem: { findMany: mocks.empty }, inventoryStock: { findMany: mocks.empty, count: async () => 0 },
     returnRequest: { findMany: mocks.empty }, sellerPayout: { findMany: mocks.empty },
     commission: { findMany: mocks.empty },
@@ -46,6 +46,7 @@ vi.mock("next-intl/server", async () => {
     },
   };
 });
+import { formatCalendarDate } from "@/lib/localized-date";
 import InvoicesPage from "../page";
 import ReportsPage from "../../reports/page";
 
@@ -64,7 +65,7 @@ beforeEach(() => {
   mocks.locale = "en";
   mocks.permissions = ["*"];
   mocks.invoices.mockResolvedValue([draft]);
-  mocks.units.mockResolvedValue(0);
+  mocks.unit.mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -119,10 +120,41 @@ it("offers no XML for a cleared record with no cleared copy, as in the sandbox",
   expect(html).not.toContain('href="/api/invoices/i2/xml"');
 });
 
-it("says a production unit is signing once one is active, asking only about this supplier", async () => {
-  mocks.units.mockResolvedValue(1);
+const activatedAt = new Date("2026-11-03T09:00:00Z");
+
+// The daily run issues what was paid since activation once the unit signs again, so
+// sending the seller elsewhere meanwhile would invoice the same sale twice.
+it.each([
+  ["en", "SUSPENDED"],
+  ["ar", "SUSPENDED"],
+  // Connected again with a new code, but the run stopped before the certificate.
+  ["en", "COMPLIANCE_ISSUED"],
+])("tells a seller in %s whose activated unit is %s to wait for it, not to issue elsewhere", async (locale, status) => {
+  mocks.locale = locale;
+  mocks.unit.mockResolvedValue({ status, activatedAt });
+  const copy = messages[locale as "en" | "ar"].sellerRelations.invoices;
   const html = await page();
-  expect(mocks.units).toHaveBeenCalledWith({ where: { supplierKey: "seller", environment: "PRODUCTION", status: "ACTIVE" } });
+  expect(copy.paused).toBeTruthy();
+  expect(html).toContain(copy.paused);
+  expect(html).toContain(copy.pausedAction.replace("{date}", formatCalendarDate(activatedAt, locale)));
+  expect(html).not.toContain(copy.issueYourself);
+  expect(html).not.toContain(copy.notConnected);
+});
+
+it("keeps the not-connected advice for a unit that never finished its first connection", async () => {
+  mocks.unit.mockResolvedValue({ status: "COMPLIANCE_ISSUED", activatedAt: null });
+  const html = await page();
+  expect(html).toContain(en.sellerRelations.invoices.issueYourself);
+  expect(html).not.toContain(en.sellerRelations.invoices.paused);
+});
+
+it("says a production unit is signing once one is active, asking only about this supplier", async () => {
+  mocks.unit.mockResolvedValue({ status: "ACTIVE", activatedAt });
+  const html = await page();
+  expect(mocks.unit).toHaveBeenCalledWith({
+    where: { supplierKey: "seller", environment: "PRODUCTION" },
+    select: { status: true, activatedAt: true },
+  });
   expect(html).toContain(list.productionActive);
   expect(html).not.toContain(en.sellerRelations.invoices.notConnected);
 });

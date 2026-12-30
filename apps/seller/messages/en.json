@@ -1848,6 +1848,8 @@
       "description": "Invoice records of your order lines on paid orders: drafts, and the invoices issued from them.",
       "notConnected": "No new tax invoice is being issued in your name: you have no active production signing unit. Draft records are not tax invoices.",
       "issueYourself": "If you are VAT-registered, connect a unit under E-invoicing setup. Until then, issue the tax invoice to your buyer from your own invoicing system, and do not issue it a second time here.",
+      "paused": "Your production signing unit is not signing, so no new tax invoice is being issued in your name. Draft records are not tax invoices.",
+      "pausedAction": "Do not use another system to invoice orders paid since this unit was activated ({date}): those invoices are issued here once the unit signs again. The account owner resumes it, or connects it again with a new one-time code, under E-invoicing setup. Consumer invoices that you let the platform issue automatically then follow in the daily run. You issue the others from this page, and all of them if the VAT number has changed.",
       "einvoicing": "E-invoicing",
       "status": {
         "DRAFT": "Draft",

@@ -34,7 +34,9 @@ it.each(["en", "ar"] as const)("tells a company buyer in %s that no tax invoice 
   expect(b2bT(locale)("billing.invoices.empty.body")).not.toMatch(STALE);
 });
 
-it.each([["en", "are not tax invoices"], ["ar", "ليست فواتير ضريبية"]] as const)(
+// A row accepted outside the platform may well be a real invoice elsewhere: say only what
+// these numbers are, with no inference from there being nothing to view here.
+it.each([["en", "are references, not tax invoices"], ["ar", "مراجع وليست فواتير ضريبية"]] as const)(
   "does not present an order's invoice reference in %s as a tax invoice",
   (locale, notice) => {
     const html = renderToStaticMarkup(<TaxInvoiceReferences locale={locale} numbers={["INV-1"]} />);
@@ -42,6 +44,7 @@ it.each([["en", "are not tax invoices"], ["ar", "ليست فواتير ضريب�
     expect(html).toContain(notice);
     expect(html).toContain(TICKET[locale]);
     expect(html).not.toContain("Tax invoice references");
+    expect(html).not.toMatch(/ so they are not |فهي ليست/);
     expect(html).not.toMatch(STALE);
   },
 );

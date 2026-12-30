@@ -9,7 +9,7 @@ vi.mock("@/components/layout/seller-layout", () => ({
   SellerLayout: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@avenick/database", () => ({
-  db: { taxInvoice: { findMany: mocks.invoices }, zatcaUnit: { count: async () => 0 } },
+  db: { taxInvoice: { findMany: mocks.invoices }, zatcaUnit: { findFirst: async () => null } },
   Prisma: { Decimal: class {} },
 }));
 vi.mock("next-intl/server", async () => {
