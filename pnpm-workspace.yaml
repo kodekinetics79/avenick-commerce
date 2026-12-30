@@ -59,3 +59,9 @@ overrides:
   'tinypool@1': 2.1.2
   'vite@5': 6.4.6
   'ws@8': 8.23.0
+
+# Next 15.5.29 vendors a React build that can throw hydration error #418 when a
+# streamed child arrives mid-hydration (facebook/react#35210). The patch is the
+# upstream fix, facebook/react#35494. Drop it once Next ships that fix.
+patchedDependencies:
+  next@15.5.29: patches/next@15.5.29.patch

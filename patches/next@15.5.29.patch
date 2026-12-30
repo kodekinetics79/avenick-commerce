@@ -1,0 +1,38 @@
+diff --git a/dist/compiled/react-dom/cjs/react-dom-client.development.js b/dist/compiled/react-dom/cjs/react-dom-client.development.js
+--- a/dist/compiled/react-dom/cjs/react-dom-client.development.js
++++ b/dist/compiled/react-dom/cjs/react-dom-client.development.js
+@@ -15776,6 +15776,15 @@
+           break;
+         case 5:
+           resetHooksOnUnwind(unitOfWork);
++          // Backport of facebook/react#35494 (fixes #35210): a host element whose lazy
++          // child suspends while hydrating has already moved the hydration cursor inside
++          // itself. Put the cursor back on its own node before it is claimed again.
++          if (unitOfWork === hydrationParentFiber) {
++            popToNextHostParent(unitOfWork);
++            if (!isHydrating) isHydrating = !0;
++            else if (null != unitOfWork.stateNode)
++              nextHydratableInstance = unitOfWork.stateNode;
++          }
+         default:
+           unwindInterruptedWork(current, unitOfWork),
+             (unitOfWork = workInProgress =
+diff --git a/dist/compiled/react-dom/cjs/react-dom-client.production.js b/dist/compiled/react-dom/cjs/react-dom-client.production.js
+--- a/dist/compiled/react-dom/cjs/react-dom-client.production.js
++++ b/dist/compiled/react-dom/cjs/react-dom-client.production.js
+@@ -11210,6 +11210,15 @@
+       break;
+     case 5:
+       resetHooksOnUnwind(next);
++      // Backport of facebook/react#35494 (fixes #35210): a host element whose lazy
++      // child suspends while hydrating has already moved the hydration cursor inside
++      // itself. Put the cursor back on its own node before it is claimed again.
++      if (next === hydrationParentFiber) {
++        popToNextHostParent(next);
++        if (!isHydrating) isHydrating = !0;
++        else if (null != next.stateNode)
++          nextHydratableInstance = next.stateNode;
++      }
+     default:
+       unwindInterruptedWork(current, next),
+         (next = workInProgress =
