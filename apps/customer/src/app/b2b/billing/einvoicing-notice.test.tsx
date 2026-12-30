@@ -44,6 +44,7 @@ it("lists the company's invoices and credit notes, newest first, and drops the n
   const document = {
     id: "document-1", taxInvoiceId: "invoice-1", number: "INV-000001", kind: "INVOICE",
     total: "115.00", currency: "SAR", issuedAt: new Date("2026-12-01"), isTest: false,
+    supplierNameEn: "Example Supplier", supplierNameAr: "المورد التجريبي",
   };
   mocks.documents.mockResolvedValue([document, { ...document, id: "document-2", number: "CRN-000001", kind: "CREDIT_NOTE" }]);
 

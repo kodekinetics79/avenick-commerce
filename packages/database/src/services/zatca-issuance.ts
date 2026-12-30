@@ -26,6 +26,7 @@ import {
 } from "../zatca/model";
 import { divideHalfUp, formatAmount, toHalalas, type Halalas } from "../zatca/money";
 import { qrFromXml, signInvoice } from "../zatca/sign";
+import { acceptedBeforeDocuments } from "./accepted-before-documents";
 import { readableOrderScope } from "./order-scope";
 import {
   itemHoldReasons,
@@ -1040,11 +1041,14 @@ const invoiceNotFound = () => new ZatcaError("NOT_FOUND", "Invoice not found");
 /**
  * What a buyer may be given: a standard document once ZATCA has cleared it and
  * the cleared XML is held, a simplified one once issued, and never a rejected or
- * voided one.
+ * voided one. A standard document is REPORTED only when clearance answered 303,
+ * switched off (see `send` in zatca-submission): it is then accepted as it is,
+ * with our XML and QR.
  */
 const BUYER_DOCUMENTS = {
   OR: [
     { profile: "STANDARD", status: "CLEARED", clearedXml: { not: null } },
+    { profile: "STANDARD", status: "REPORTED", isTest: false },
     { profile: "SIMPLIFIED", status: { not: "REJECTED" } },
   ],
 } satisfies Prisma.ZatcaDocumentWhereInput;
@@ -1064,31 +1068,38 @@ async function readForBuyer(taxInvoiceId: string, buyer: InvoiceBuyer, documentI
   });
   if (!invoice) return null;
   const wanted = documentId ?? standingDocument(invoice)?.id;
-  const visible =
-    wanted && (await db.zatcaDocument.findFirst({ where: { id: wanted, taxInvoiceId, ...BUYER_DOCUMENTS }, select: { id: true } }));
-  return { invoice, document: visible ? invoice.zatcaDocuments.find((row) => row.id === wanted) : undefined };
+  // The row served is the one the rule passed: a clearance recorded since the
+  // invoice was read must not leave the XML and QR from before it.
+  const document = wanted
+    ? await db.zatcaDocument.findFirst({
+        where: { id: wanted, taxInvoiceId, ...BUYER_DOCUMENTS },
+        include: viewInclude.zatcaDocuments.include,
+      })
+    : null;
+  return { invoice, document: document ?? undefined };
 }
 
 /**
- * The XML a buyer downloads: ZATCA's cleared XML for a standard document, ours
- * for a simplified one. Null when they may not have it.
+ * The XML a buyer downloads: ZATCA's cleared XML where it cleared the document,
+ * ours where it was reported or is still on its way. Null when they may not have it.
  */
 export async function getBuyerInvoiceXml(
   taxInvoiceId: string,
   buyer: InvoiceBuyer,
   documentId?: string,
-): Promise<{ number: string; xml: string } | null> {
+): Promise<{ number: string; supplierVatNumber?: string; xml: string } | null> {
   const found = await readForBuyer(taxInvoiceId, buyer, documentId);
   if (!found) return null;
   const { invoice, document } = found;
   if (document) {
-    return { number: document.number, xml: document.status === "CLEARED" ? document.clearedXml! : document.signedXml };
+    return {
+      number: document.number,
+      supplierVatNumber: (document.model as unknown as StoredModel).seller.vatNumber,
+      xml: document.status === "CLEARED" ? document.clearedXml! : document.signedXml,
+    };
   }
-  // A row accepted before documents existed keeps its download.
-  const accepted =
-    invoice.submissionStatus === "CLEARED" || (invoice.submissionStatus === "REPORTED" && invoice.invoiceType === "SIMPLIFIED");
-  if (documentId || invoice.zatcaDocuments.length || !accepted || !invoice.signedXml) return null;
-  return { number: invoice.invoiceNo ?? invoice.id, xml: invoice.signedXml };
+  if (documentId || !acceptedBeforeDocuments(invoice, invoice.zatcaDocuments.length)) return null;
+  return { number: invoice.invoiceNo ?? invoice.id, xml: invoice.signedXml! };
 }
 
 export type BuyerDocument = {
@@ -1100,6 +1111,9 @@ export type BuyerDocument = {
   currency: string;
   issuedAt: Date;
   isTest: boolean;
+  /** Numbers repeat between suppliers, so each document says whose it is. */
+  supplierNameEn: string;
+  supplierNameAr: string;
 };
 
 /** Every invoice and credit note the buyer may see on the orders matched, oldest first. */
@@ -1114,16 +1128,22 @@ export async function listBuyerDocuments(buyer: InvoiceBuyer, orders: Prisma.Ord
       totalAmount: true,
       issuedAt: true,
       isTest: true,
+      model: true,
       taxInvoice: { select: { currency: true } },
     },
     orderBy: [{ issuedAt: "asc" }, { icv: "asc" }],
   });
-  return rows.map(({ typeCode, totalAmount, taxInvoice, ...row }) => ({
-    ...row,
-    kind: typeCode === "388" ? ("INVOICE" as const) : ("CREDIT_NOTE" as const),
-    total: totalAmount.toFixed(2),
-    currency: taxInvoice.currency,
-  }));
+  return rows.map(({ typeCode, totalAmount, taxInvoice, model, ...row }) => {
+    const { seller, print } = model as unknown as StoredModel;
+    return {
+      ...row,
+      kind: typeCode === "388" ? ("INVOICE" as const) : ("CREDIT_NOTE" as const),
+      total: totalAmount.toFixed(2),
+      currency: taxInvoice.currency,
+      supplierNameEn: print?.sellerNameEn ?? seller.name,
+      supplierNameAr: seller.name,
+    };
+  });
 }
 
 async function readInvoice(taxInvoiceId: string, scope: InvoiceViewScope): Promise<ReadInvoice> {

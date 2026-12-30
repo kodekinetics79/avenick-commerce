@@ -38,9 +38,10 @@ export interface B2BFormats {
 
 const toDate = (value: Date | string) => (value instanceof Date ? value : new Date(value));
 
-export function b2bFormats(locale: string | undefined): B2BFormats {
+/** `timeZone` is for a date a document already states in its own zone; without it, the server's applies. */
+export function b2bFormats(locale: string | undefined, timeZone?: string): B2BFormats {
   const l = tag(locale);
-  const date = new Intl.DateTimeFormat(l, { day: "numeric", month: "short", year: "numeric" });
+  const date = new Intl.DateTimeFormat(l, { day: "numeric", month: "short", year: "numeric", timeZone });
   const dateShort = new Intl.DateTimeFormat(l, { day: "numeric", month: "short" });
   const dateTime = new Intl.DateTimeFormat(l, {
     day: "numeric",

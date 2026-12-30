@@ -47,14 +47,14 @@ describe("invoice XML account boundary", () => {
   });
 
   it("serves the XML the database gives this buyer, as an attachment nobody caches", async () => {
-    mocks.xml.mockResolvedValue({ number: "SBX/INV 100", xml: "<Invoice cleared />" });
+    mocks.xml.mockResolvedValue({ number: "SBX/INV 100", supplierVatNumber: "399999999900003", xml: "<Invoice cleared />" });
 
     const response = await get("?document=document-2");
 
     expect(response.status).toBe(200);
     await expect(response.text()).resolves.toBe("<Invoice cleared />");
     expect(mocks.xml).toHaveBeenCalledWith("invoice-1", { userId: "former-member", companyId: null }, "document-2");
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="SBX_INV_100.xml"');
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="SBX_INV_100-399999999900003.xml"');
     expect(response.headers.get("content-type")).toBe("application/xml; charset=utf-8");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");

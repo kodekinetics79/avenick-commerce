@@ -1,4 +1,5 @@
 import React from "react";
+import { formatCurrency } from "@avenick/utils";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTranslator } from "next-intl";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -40,6 +41,7 @@ beforeEach(() => {
 const document = {
   id: "document-1", taxInvoiceId: "invoice-1", number: "SBX-INV-000001", kind: "INVOICE",
   total: "115.00", currency: "SAR", issuedAt: new Date(), isTest: true,
+  supplierNameEn: "Example Supplier", supplierNameAr: "المورد التجريبي",
 };
 const note = { ...document, id: "document-2", number: "SBX-CRN-000001", kind: "CREDIT_NOTE", total: "23.00" };
 
@@ -94,4 +96,45 @@ it("keeps saying e-invoicing is not connected until a real document is listed", 
   const live = await render("en");
   expect(live).not.toContain(en.einvoicing.notConnected);
   expect(live).not.toContain(en.einvoicing.test);
+});
+
+// Every supplier counts its own numbers, so two of them share one.
+it("names the supplier of each document, in the rows and in the link labels", async () => {
+  const other = { ...document, id: "document-3", taxInvoiceId: "invoice-3", supplierNameEn: "Second Supplier", supplierNameAr: "المورد الثاني" };
+  mocks.documents.mockResolvedValue([document, other]);
+
+  const html = await render("en");
+
+  for (const name of ["Example Supplier", "Second Supplier"]) {
+    expect(html).toContain(`>${name}</`);
+    expect(html).toContain(`aria-label="View and print SBX-INV-000001 from ${name}"`);
+    expect(html).toContain(`aria-label="Download the XML of SBX-INV-000001 from ${name}"`);
+  }
+  const arabic = await render("ar");
+  expect(arabic).toContain(">المورد الثاني</");
+  expect(arabic).toContain('aria-label="عرض وطباعة SBX-INV-000001 من المورد الثاني"');
+});
+
+it("keeps another supplier's unlisted record that shares a listed number", async () => {
+  mocks.order.mockResolvedValue({
+    ...order,
+    taxInvoices: [{ id: "invoice-1", invoiceNo: "SBX-INV-000001" }, { id: "other-seller", invoiceNo: "SBX-INV-000001" }],
+  });
+  mocks.documents.mockResolvedValue([document]);
+
+  const html = await render("en");
+
+  expect(html.split("SBX-INV-000001</").length - 1).toBe(2);
+});
+
+it("writes a listed amount in the reader's language and its date as the invoice has it, in Riyadh", async () => {
+  vi.stubEnv("TZ", "UTC");
+  // 01:00 on 2 December in Riyadh.
+  mocks.documents.mockResolvedValue([{ ...document, issuedAt: new Date("2026-12-01T22:00:00Z") }]);
+  try {
+    expect(await render("en")).toContain(`Dec 2, 2026 · ${formatCurrency(115, "SAR", "en")}`);
+    expect(await render("ar")).toContain(formatCurrency(115, "SAR", "ar"));
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

@@ -146,6 +146,13 @@ describe("InvoiceSheet", () => {
     expect(render({ status: "REJECTED" })).toContain("Refused by the tax authority");
   });
 
+  // Clearance switched off: the invoice was reported instead, and is accepted.
+  it("says nothing about waiting for clearance on a reported standard invoice", () => {
+    const html = render({ profile: "STANDARD", status: "REPORTED" });
+    expect(html).not.toContain("Not yet cleared");
+    expect(html).not.toContain('role="note"');
+  });
+
   it("says a voided note was never sent, not that the authority refused it", () => {
     for (const profile of ["SIMPLIFIED", "STANDARD"] as const) {
       const html = render({ kind: "CREDIT_NOTE", profile, status: "REJECTED", voided: true });

@@ -28,6 +28,7 @@ import {
   updateInvoiceDraft,
 } from "../services/zatca-issuance";
 import { ensureSellerInvoiceDrafts, redraftOrder } from "../services/zatca-invoices";
+import { submitDocument } from "../services/zatca-submission";
 import { PLATFORM_SUPPLIER_KEY, saveTaxProfile, verifyTaxProfile, type TaxProfileInput } from "../services/zatca-profile";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 import { FIRST_PREVIOUS_HASH } from "../zatca/model";
@@ -1752,10 +1753,10 @@ run("what the buyer may see and download", () => {
   type Buyer = Parameters<typeof listBuyerDocuments>[0];
 
   /** A paid order from a seller with its own unit; the draft is not issued yet. */
-  async function bought(options: OrderOptions = {}) {
+  async function bought(options: OrderOptions = {}, environment: "SANDBOX" | "PRODUCTION" = "SANDBOX") {
     allowTestUnits();
     const who = await seller();
-    await unit(who.id);
+    await unit(who.id, { environment });
     const placed = await order([{ seller: who, net: 100 }], options);
     await pay(placed.id);
     const invoice = await invoiceOf(placed.id, who.id);
@@ -1764,8 +1765,8 @@ run("what the buyer may see and download", () => {
   }
 
   /** A company order with what a standard invoice needs, issued but not yet cleared. */
-  async function companyIssued() {
-    const made = await bought({ company: true });
+  async function companyIssued(environment?: "SANDBOX" | "PRODUCTION") {
+    const made = await bought({ company: true }, environment);
     await updateInvoiceDraft({
       ...made.request,
       patch: {
@@ -1789,6 +1790,14 @@ run("what the buyer may see and download", () => {
     const clearedXml = document.signedXml.replace(document.qrCode, "Q0xFQVJFRA==");
     return db.zatcaDocument.update({ where: { id: document.id }, data: { status: "CLEARED", clearedXml } });
   };
+
+  /** The authority with clearance switched off: 303 from clearance, accepted by reporting. */
+  const clearanceOff = (async (url: unknown) =>
+    String(url).endsWith("/invoices/clearance/single")
+      ? new Response("", { status: 303 })
+      : new Response(JSON.stringify({ validationResults: { status: "PASS", errorMessages: [] }, reportingStatus: "REPORTED" }), {
+          status: 200,
+        })) as typeof fetch;
 
   /** Nothing of this invoice is viewable, downloadable or listed for this buyer. */
   async function expectHidden(invoiceId: string, buyer: Buyer, documentId?: string) {
@@ -1870,7 +1879,11 @@ run("what the buyer may see and download", () => {
       isTest: true,
       qr: "Q0xFQVJFRA==",
     });
-    expect(await getBuyerInvoiceXml(invoice.id, colleague())).toEqual({ number: document.number, xml: cleared.clearedXml });
+    expect(await getBuyerInvoiceXml(invoice.id, colleague())).toEqual({
+      number: document.number,
+      supplierVatNumber: VAT_NUMBER,
+      xml: cleared.clearedXml,
+    });
     expect(await listBuyerDocuments(colleague(), { id: invoice.orderId })).toEqual([
       {
         id: document.id,
@@ -1881,6 +1894,8 @@ run("what the buyer may see and download", () => {
         currency: "SAR",
         issuedAt: document.issuedAt,
         isTest: true,
+        supplierNameEn: "Example Supplier Trading",
+        supplierNameAr: "شركة المورد التجريبية",
       },
     ]);
   });
@@ -1898,7 +1913,11 @@ run("what the buyer may see and download", () => {
     const document = await issueStored(request);
 
     expect((await getInvoiceView(invoice.id, { buyer: owner() })).status).toBe("PENDING");
-    expect(await getBuyerInvoiceXml(invoice.id, owner())).toEqual({ number: document.number, xml: document.signedXml });
+    expect(await getBuyerInvoiceXml(invoice.id, owner())).toEqual({
+      number: document.number,
+      supplierVatNumber: VAT_NUMBER,
+      xml: document.signedXml,
+    });
 
     await db.zatcaDocument.update({ where: { id: document.id }, data: { status: "REPORTED" } });
     expect((await getInvoiceView(invoice.id, { buyer: owner() })).status).toBe("REPORTED");
@@ -1935,6 +1954,89 @@ run("what the buyer may see and download", () => {
     expect((await getInvoiceView(invoice.id, { buyer: owner() }, note.documentId)).kind).toBe("CREDIT_NOTE");
     expect((await getInvoiceView(invoice.id, { buyer: owner() })).documentId).toBe(original.id);
     expect((await getBuyerInvoiceXml(invoice.id, owner(), note.documentId))?.number).toMatch(/^SBX-CRN-/);
+  });
+
+  // A 303 from clearance means the authority has switched it off: the document is reported and counts as accepted.
+  it("gives a standard invoice and note reported because clearance is off, with our XML and QR", async () => {
+    const { who, invoice, request, document } = await companyIssued("PRODUCTION");
+    await db.zatcaUnit.updateMany({ where: { supplierKey: who.id }, data: { token: encrypt("token"), secret: encrypt("secret") } });
+    await expectHidden(invoice.id, colleague());
+
+    vi.stubGlobal("fetch", clearanceOff);
+    try {
+      expect(await submitDocument(document.id, { fetcher: clearanceOff })).toBe("REPORTED");
+      const accepted = { status: "REPORTED", profile: "STANDARD", isTest: false, documentId: document.id, qr: document.qrCode };
+      expect(await getInvoiceView(invoice.id, { buyer: colleague() })).toMatchObject(accepted);
+      expect(await getInvoiceView(invoice.id, { supplierKey: who.id })).toMatchObject(accepted);
+      expect(await getBuyerInvoiceXml(invoice.id, colleague())).toEqual({
+        number: document.number,
+        supplierVatNumber: VAT_NUMBER,
+        xml: document.signedXml,
+      });
+
+      const note = await issueCreditNote({ ...request, sourceId: "clearance-off", reason: "Price agreed", amount: "23.00" });
+      await expectHidden(invoice.id, colleague(), note.documentId);
+      expect(await submitDocument(note.documentId, { fetcher: clearanceOff })).toBe("REPORTED");
+      expect((await getInvoiceView(invoice.id, { buyer: colleague() }, note.documentId)).status).toBe("REPORTED");
+      expect((await listBuyerDocuments(colleague(), { id: invoice.orderId })).map((row) => row.id)).toEqual([
+        document.id,
+        note.documentId,
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a test standard invoice reported that way from the buyer", async () => {
+    const { invoice, document } = await companyIssued();
+    await db.zatcaDocument.update({ where: { id: document.id }, data: { status: "REPORTED" } });
+
+    await expectHidden(invoice.id, colleague());
+    await expectHidden(invoice.id, colleague(), document.id);
+  });
+
+  it("serves ZATCA's XML when the clearance is recorded while the buyer is reading", async () => {
+    const { invoice, document } = await companyIssued();
+    await db.zatcaDocument.update({ where: { id: document.id }, data: { status: "SUBMITTING" } });
+    // Assigned by hand: restoring a spy leaves the client without the method.
+    const delegate = db.taxInvoice;
+    const read = delegate.findFirst;
+    let clearedXml: string | null = null;
+    delegate.findFirst = (async (args: Parameters<typeof read>[0]) => {
+      delegate.findFirst = read;
+      const row = await read(args);
+      clearedXml = (await clear(document)).clearedXml;
+      return row;
+    }) as never;
+
+    const file = await getBuyerInvoiceXml(invoice.id, colleague());
+    delegate.findFirst = read;
+
+    expect(clearedXml).not.toBeNull();
+    expect(file?.xml).toBe(clearedXml);
+  });
+
+  // Every supplier counts its own numbers, so two suppliers on one order share them.
+  it("says whose document each one is", async () => {
+    allowTestUnits();
+    const first = await seller({ profile: { legalNameEn: "Example First Supplier", legalNameAr: "المورد الأول التجريبي" } });
+    const second = await seller({ profile: { legalNameEn: "Example Second Supplier", legalNameAr: "المورد الثاني التجريبي" } });
+    await unit(first.id);
+    await unit(second.id);
+    const placed = await order([{ seller: first, net: 100 }, { seller: second, net: 50 }]);
+    await pay(placed.id);
+    for (const who of [first, second]) {
+      const invoice = await invoiceOf(placed.id, who.id);
+      await issueStored({ taxInvoiceId: invoice.id, supplierKey: who.id, actorId: who.ownerId });
+    }
+
+    const listed = await listBuyerDocuments(owner(), { id: placed.id });
+
+    expect(listed.map((row) => row.number)).toEqual(["SBX-INV-000001", "SBX-INV-000001"]);
+    expect(listed.map((row) => [row.supplierNameEn, row.supplierNameAr]).sort()).toEqual([
+      ["Example First Supplier", "المورد الأول التجريبي"],
+      ["Example Second Supplier", "المورد الثاني التجريبي"],
+    ]);
   });
 
   /** A row accepted before documents existed: its XML was always downloadable. */

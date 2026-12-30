@@ -12,7 +12,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const file = await getBuyerInvoiceXml(id, buyer, documentId);
   // Do not reveal whether another buyer or company owns the identifier.
   if (!file) return Response.json({ error: "Invoice not found" }, { status: 404 });
-  const filename = file.number.replace(/[^A-Za-z0-9._-]/g, "_");
+  // Suppliers share numbers, so the file also carries whose it is.
+  const filename = [file.number, file.supplierVatNumber].filter(Boolean).join("-").replace(/[^A-Za-z0-9._-]/g, "_");
   return new Response(file.xml, {
     headers: {
       "Content-Type": "application/xml; charset=utf-8",

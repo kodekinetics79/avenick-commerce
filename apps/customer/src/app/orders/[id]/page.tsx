@@ -242,11 +242,12 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   if (!order) notFound();
   const documents = await listBuyerDocuments({ userId, companyId: company?.companyId ?? null }, { id: order.id });
   // Until a real document is listed, say that the recorded numbers are not tax invoices.
+  // Matched on the invoice, not the number: suppliers share numbers.
   const references = documents.some((document) => !document.isTest)
     ? []
     : order.taxInvoices
-        .flatMap((invoice) => invoice.invoiceNo ?? [])
-        .filter((number) => !documents.some((document) => document.number === number));
+        .filter((invoice) => !documents.some((document) => document.taxInvoiceId === invoice.id))
+        .flatMap((invoice) => invoice.invoiceNo ?? []);
 
   // getTranslations / getLocale, not the client hooks: this page is and stays a
   // Server Component. Nothing here ever gets a "use client" directive to reach

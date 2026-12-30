@@ -15,6 +15,7 @@ import {
 } from "@avenick/ui";
 import { formatCurrency, type SupportedCurrency } from "@avenick/utils";
 import { db, listBuyerDocuments, Prisma, type Currency } from "@avenick/database";
+import { acceptedBeforeDocuments } from "@avenick/database/accepted-before-documents";
 import { getB2BContext } from "@/lib/b2b";
 import { getB2B, b2bMetadata } from "@/components/b2b/i18n";
 import type { B2BKey } from "@/components/b2b/messages";
@@ -90,7 +91,10 @@ export default async function BillingPage() {
       submissionStatus: { in: ["REPORTED", "CLEARED"] },
       issuedAt: { not: null },
     },
-    include: { order: { include: { purchaseOrder: { select: { poNumber: true } } } } },
+    include: {
+      order: { include: { purchaseOrder: { select: { poNumber: true } } } },
+      _count: { select: { zatcaDocuments: true } },
+    },
     orderBy: { issuedAt: "desc" },
   });
 
@@ -445,10 +449,15 @@ export default async function BillingPage() {
             key: "file",
             label: t("billing.col.file"),
             align: "end",
-            render: ({ inv }) =>
-              inv.signedXml ? (
+            render: ({ inv }) => {
+              // Linked only where the route serves it: this invoice's listed document, or a row from before documents.
+              const listed = documents.find((d) => d.taxInvoiceId === inv.id && d.number === inv.invoiceNo);
+              const href = listed
+                ? `/api/invoices/${inv.id}/xml?document=${listed.id}`
+                : acceptedBeforeDocuments(inv, inv._count.zatcaDocuments) && `/api/invoices/${inv.id}/xml`;
+              return href ? (
                 <a
-                  href={`/api/invoices/${inv.id}/xml`}
+                  href={href}
                   className="u-focus u-meta inline-flex items-center gap-1 rounded-nested font-medium text-primary-ink hover:underline"
                   aria-label={`Download signed XML for invoice ${inv.invoiceNo ?? ""}`}
                 >
@@ -456,7 +465,8 @@ export default async function BillingPage() {
                 </a>
               ) : (
                 <span className="u-meta text-ink-3">{t("billing.noFile")}</span>
-              ),
+              );
+            },
           },
         ]}
         // The one certificate on this page: the invoice book is its subject.
