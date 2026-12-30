@@ -109,7 +109,7 @@ it("names the supplier of each document, in the rows and in the link labels", as
   for (const name of ["Example Supplier", "Second Supplier"]) {
     expect(html).toContain(`>${name}</`);
     expect(html).toContain(`aria-label="View and print SBX-INV-000001 from ${name}"`);
-    expect(html).toContain(`aria-label="Download the XML of SBX-INV-000001 from ${name}"`);
+    expect(html).toContain(`aria-label="Download XML of SBX-INV-000001 from ${name}"`);
   }
   const arabic = await render("ar");
   expect(arabic).toContain(">المورد الثاني</");

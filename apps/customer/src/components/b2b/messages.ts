@@ -35,7 +35,7 @@ const en = {
   "shell.workspace": "Buyer workspace",
   "shell.forBusiness": "{platform} for Business",
   "shell.newRfq": "New RFQ",
-  "shell.newRfqFull": "Raise a request for quotation",
+  "shell.newRfqFull": "New RFQ: raise a request for quotation",
   "shell.nav": "Business portal",
 
   /* ── Tab titles ─────────────────────────────────────────────────────────────
@@ -870,7 +870,7 @@ const en = {
   "lists.addToList": "Add this SKU to {name}",
   "lists.basis": "Repriced from the current catalogue when reordered",
   "lists.reorder": "Reorder",
-  "lists.reorder.enabled": "Add every catalogue item on this list to the cart",
+  "lists.reorder.enabled": "Reorder: add every catalogue item on this list to the cart",
   "lists.reorder.disabled":
     "Nothing to reorder — no item on this list is linked to a catalogue product",
   "lists.reorder.failed": "This list could not be repriced.",
@@ -1970,9 +1970,9 @@ const ar: Record<B2BKey, string> = {
   "lists.addToList": "إضافة هذا الرمز إلى {name}",
   "lists.basis": "يُعاد التسعير من الكتالوج الحالي عند إعادة الطلب",
   "lists.reorder": "إعادة الطلب",
-  "lists.reorder.enabled": "إضافة كل بنود الكتالوج في هذه القائمة إلى السلة",
+  "lists.reorder.enabled": "إعادة الطلب: إضافة كل بنود الكتالوج في هذه القائمة إلى السلة",
   "lists.reorder.disabled":
-    "لا شيء لإعادة طلبه — لا يوجد بند في هذه القائمة مرتبط بمنتج في الكتالوج",
+    "إعادة الطلب: لا شيء لإعادة طلبه — لا يوجد بند في هذه القائمة مرتبط بمنتج في الكتالوج",
   "lists.reorder.failed": "تعذّر إعادة تسعير هذه القائمة.",
   "lists.reorder.incomplete": "كانت استجابة التسعير ناقصة، فلم يُضَف شيء إلى السلة.",
   "lists.empty.eyebrow": "لا يوجد مسجَّل",
