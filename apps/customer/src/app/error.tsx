@@ -59,7 +59,7 @@ export default function Error({
   }, [error]);
 
   return (
-    <div className="mx-auto flex min-h-[70vh] max-w-shell flex-col items-center justify-center gap-8 px-gutter py-16">
+    <div data-error-boundary="" className="mx-auto flex min-h-[70vh] max-w-shell flex-col items-center justify-center gap-8 px-gutter py-16">
       <BrandMark name={platformName()} size={48} />
 
       {/* The lead is this screen's title, so it is its h1: EmptyState's default

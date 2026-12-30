@@ -4,7 +4,12 @@ import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { RATE_LIMITS, checkRateLimit } from "@avenick/auth/rate-limit";
-import { SELLER_DOCUMENT_TYPES, recordSellerDocument, type DocumentType } from "@avenick/database";
+import {
+  SELLER_DOCUMENT_TYPES,
+  documentExpiryRequired,
+  recordSellerDocument,
+  type DocumentType,
+} from "@avenick/database";
 import { log } from "@avenick/observability";
 import {
   UPLOAD_POLICIES,
@@ -98,6 +103,10 @@ export async function recordSellerDocumentAction(raw: unknown): Promise<RecordSe
   }
   if (input.fileSize > DOCUMENT_POLICY.maxBytes) {
     return { ok: false, error: t("documentErrors.tooLarge") };
+  }
+
+  if (documentExpiryRequired(input.type) && !input.expiryDate) {
+    return { ok: false, error: t("documentErrors.expiryRequired") };
   }
 
   let expiryDate: Date | null = null;

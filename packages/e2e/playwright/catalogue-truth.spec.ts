@@ -1,6 +1,6 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { url } from "../targets.mjs";
-import { ERROR_SURFACE_PATTERN } from "./lib/page-health";
+import { ERROR_BOUNDARY_SELECTOR, ERROR_SURFACE_PATTERN } from "./lib/page-health";
 
 /**
  * Does the catalogue say what the data says?
@@ -44,6 +44,7 @@ async function expectCategoryPage(page: Page, node: CategoryNode, depth: string)
   expect(named, `${path} (${depth}): tab title "${title}" does not name the category (${node.nameEn})`).toBe(true);
 
   const text = await page.locator("body").innerText();
+  expect(await page.locator(ERROR_BOUNDARY_SELECTOR).count(), `${path} (${depth}) rendered the error boundary`).toBe(0);
   expect(text.match(ERROR_SURFACE_PATTERN)?.[0] ?? null, `${path} (${depth}) rendered an error surface`).toBeNull();
 
   const heading = (await page.locator("h1").first().innerText()).trim();
@@ -79,6 +80,7 @@ test.describe("catalogue filters", () => {
     // Either products render, or a truthful empty state does. Both are valid;
     // an error surface or a blank page is not.
     const text = await page.locator("body").innerText();
+    expect(await page.locator(ERROR_BOUNDARY_SELECTOR).count(), `${path} rendered the error boundary`).toBe(0);
     expect(text.match(ERROR_SURFACE_PATTERN)?.[0] ?? null, `${path} rendered an error surface`).toBeNull();
     expect(text.trim().length, `${path} rendered no text at all`).toBeGreaterThan(0);
   });

@@ -251,7 +251,7 @@ run("multi-supplier RFQ commercial foundation", () => {
     expect(detail).toMatchObject({ status: "QUOTED", quoteVersion: 3 });
     expect(detail!.supplierQuotes.map((quote) => quote.id).sort()).toEqual([revised.id, other.id].sort());
     expect(Number(detail!.totalQuoted)).toBe(Number(other.total));
-    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, decision: "ACCEPTED", expectedQuoteVersion: 3 })).rejects.toThrow(/explicit supplier/);
+    await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, decision: "ACCEPTED", expectedQuoteVersion: 3 })).rejects.toThrow(/more than one supplier/);
     const accept = (quote = revised, buyerId = buyerAId) => acceptPersonalSupplierQuote({
       rfqId: rfq.id, quoteId: quote.id, buyerId, expectedFingerprint: quote.commercialFingerprint,
     });

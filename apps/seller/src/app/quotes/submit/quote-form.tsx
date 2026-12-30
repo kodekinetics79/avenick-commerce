@@ -35,6 +35,8 @@ interface ProductOption {
   sku: string;
   nameEn: string;
   variants: Array<{ id: string; sku: string; nameEn: string }>;
+  /** Statutory VAT rate for this product in the RFQ currency, when known. */
+  vatRate?: number | null;
 }
 
 interface LatestQuoteInput {
@@ -54,7 +56,8 @@ interface LatestQuoteInput {
   }>;
 }
 
-type LineDraft = { productId: string; variantId: string; unitPrice: string; vatRate: string };
+/** vatRate is null until the seller types one; until then it follows the product. */
+type LineDraft = { productId: string; variantId: string; unitPrice: string; vatRate: string | null };
 type QuoteFieldErrors = Record<string, string>;
 
 const MAX_AMOUNT = 999_999_999_999.99;
@@ -79,6 +82,7 @@ export function QuoteForm({
   products,
   latestQuote,
   defaultValidUntil,
+  defaultVatRate = null,
 }: {
   rfqId: string;
   items: RFQItemView[];
@@ -86,6 +90,8 @@ export function QuoteForm({
   products: ProductOption[];
   latestQuote: LatestQuoteInput | null;
   defaultValidUntil: string;
+  /** The RFQ currency's home VAT rate, used until a product is chosen. */
+  defaultVatRate?: number | null;
 }) {
   const t = useTranslations("sellerRelations");
   const priorByLine = new Map(latestQuote?.items.map((item) => [item.rfqItemId, item]) ?? []);
@@ -99,7 +105,7 @@ export function QuoteForm({
             productId: prior?.productId ?? "",
             variantId: prior?.variantId ?? "",
             unitPrice: prior ? String(prior.unitPrice) : "",
-            vatRate: prior ? String(prior.vatRate) : "0",
+            vatRate: prior ? String(prior.vatRate) : null,
           },
         ];
       }),
@@ -108,8 +114,8 @@ export function QuoteForm({
   const [freightAmount, setFreightAmount] = useState(
     latestQuote ? String(latestQuote.freightAmount) : "0",
   );
-  const [freightVatRate, setFreightVatRate] = useState(
-    latestQuote ? String(latestQuote.freightVatRate) : "0",
+  const [freightVatEntry, setFreightVatRate] = useState<string | null>(
+    latestQuote ? String(latestQuote.freightVatRate) : null,
   );
   const [validUntil, setValidUntil] = useState(
     latestQuote ? dateInputValue(latestQuote.validUntil) : defaultValidUntil,
@@ -129,11 +135,23 @@ export function QuoteForm({
 
   const selectedProduct = (line: LineDraft) =>
     products.find((product) => product.id === line.productId);
+  const lineVatRate = (line: LineDraft) =>
+    line.vatRate ?? String(selectedProduct(line)?.vatRate ?? defaultVatRate ?? "");
+  // Freight follows the highest rate among the chosen goods.
+  const productVatRates = Object.values(lines).flatMap((line) => {
+    const rate = selectedProduct(line)?.vatRate;
+    return rate == null ? [] : [rate];
+  });
+  const freightVatRate =
+    freightVatEntry ??
+    String(productVatRates.length ? Math.max(...productVatRates) : (defaultVatRate ?? ""));
+  // An empty field is not a zero rate.
+  const vatValue = (text: string) => (text.trim() === "" ? Number.NaN : Number(text));
   const validLines = items.flatMap((item) => {
     const line = lines[item.id];
     if (!line) return [];
     const unitPrice = Number(line.unitPrice);
-    const rate = Number(line.vatRate);
+    const rate = vatValue(lineVatRate(line));
     const product = selectedProduct(line);
     if (
       !line.productId ||
@@ -186,7 +204,7 @@ export function QuoteForm({
       const line = lines[item.id]!;
       const product = selectedProduct(line);
       const unitPrice = Number(line.unitPrice);
-      const rate = Number(line.vatRate);
+      const rate = vatValue(lineVatRate(line));
       if (!line.productId)
         errors[`${item.id}.productId`] = t("quoteForm.validation.productRequired");
       if (product?.variants.length && !line.variantId)
@@ -200,7 +218,7 @@ export function QuoteForm({
     }
 
     const freight = Number(freightAmount);
-    const freightVat = Number(freightVatRate);
+    const freightVat = vatValue(freightVatRate);
     const leadTime = Number(leadTimeDays);
     const paymentTerms = Number(paymentTermsDays);
     const validityTimestamp = Date.parse(`${validUntil}T23:59:59.999Z`);
@@ -235,7 +253,7 @@ export function QuoteForm({
           productId: line.productId,
           variantId: line.variantId || undefined,
           unitPrice: Number(line.unitPrice),
-          vatRate: Number(line.vatRate),
+          vatRate: Number(lineVatRate(line)),
         };
       }),
       freightAmount: freight,
@@ -284,7 +302,7 @@ export function QuoteForm({
           const line = lines[item.id]!;
           const product = selectedProduct(line);
           const unitPrice = Number(line.unitPrice);
-          const rate = Number(line.vatRate);
+          const rate = vatValue(lineVatRate(line));
           const lineTotal =
             Number.isFinite(unitPrice) && unitPrice > 0 && Number.isFinite(rate)
               ? item.quantity * unitPrice * (1 + rate / 100)
@@ -395,7 +413,7 @@ export function QuoteForm({
                       min="0"
                       max="100"
                       step="0.01"
-                      value={line.vatRate}
+                      value={lineVatRate(line)}
                       onChange={(event) => updateLine(item.id, { vatRate: event.target.value })}
                     />
                   )}

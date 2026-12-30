@@ -108,9 +108,9 @@ export async function POST(req: NextRequest) {
     // No token, address or password is logged: the first is a credential and
     // the second is the recipient. The user id is already an internal handle.
     log.info("invite.redeem: invitation accepted", { path: PATH, userId: result.userId, role: result.role });
-    // Company members are customer-portal accounts; the seller portal is a
-    // separate deployment and no invitation can reach it (see INVITABLE_ROLES).
-    return NextResponse.json({ success: true, portal: "customer" });
+    // Company members are customer-portal accounts; a supplier's staff sign in
+    // to the seller portal, a separate deployment.
+    return NextResponse.json({ success: true, portal: result.role === "SELLER_STAFF" ? "seller" : "customer" });
   } catch (e) {
     log.error("invite.redeem failed", e, { path: PATH });
     return NextResponse.json({ success: false, error: "Accepting the invitation failed" }, { status: 500 });

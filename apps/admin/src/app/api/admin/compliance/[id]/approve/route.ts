@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/auth";
-import { DocumentNotPendingError, reviewDocument } from "@avenick/database";
+import { DocumentExpiryRequiredError, DocumentNotPendingError, reviewDocument } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { isRecordId } from "@avenick/utils";
 
@@ -24,6 +24,9 @@ export async function PUT(_req: NextRequest, props: { params: Promise<{ id: stri
         { success: false, error: ALREADY_DECIDED, currentStatus: error.currentStatus },
         { status: 409 },
       );
+    }
+    if (error instanceof DocumentExpiryRequiredError) {
+      return NextResponse.json({ success: false, error: error.message, code: "EXPIRY_REQUIRED" }, { status: 422 });
     }
     // The service reports a missing row by message; it is the caller's stale
     // reference, not a platform failure.

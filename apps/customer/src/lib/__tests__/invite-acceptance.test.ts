@@ -26,6 +26,12 @@ vi.mock("@avenick/database", () => ({
     ACTIVE: "ACTIVE",
     SUSPENDED: "SUSPENDED",
   },
+  SellerStatus: {
+    PENDING_REVIEW: "PENDING_REVIEW",
+    ACTIVE: "ACTIVE",
+    SUSPENDED: "SUSPENDED",
+    REJECTED: "REJECTED",
+  },
   AuditAction: { CREATE: "CREATE", UPDATE: "UPDATE", DELETE: "DELETE" },
 }));
 vi.mock("bcryptjs", () => ({ default: { hash: mocks.hash }, hash: mocks.hash }));
@@ -34,6 +40,7 @@ vi.mock("@avenick/observability", () => ({
 }));
 
 import { acceptInvite, inviteAcceptUrl } from "../invite-acceptance";
+import { previewInvite } from "../../app/auth/accept-invite/invite-preflight";
 import { mintInviteToken } from "../invite-token";
 import { passwordHashFingerprint } from "../password-reset";
 
@@ -275,5 +282,71 @@ describe("minting the link that goes in the invitation mail", () => {
     expect(
       await inviteAcceptUrl({ email: "colleague@example.test", origin: "https://shop.example" }),
     ).toBeNull();
+  });
+});
+
+/** The row a seller owner's staff invitation leaves behind. */
+function sellerInvitee(
+  seatOverrides: Record<string, unknown> = {},
+  sellerOverrides: Record<string, unknown> = {},
+) {
+  return {
+    ...invitee({ role: "SELLER_STAFF" }),
+    companyMember: null,
+    sellerMemberships: [
+      {
+        id: "cseat000000001",
+        sellerId: "cseller0000001",
+        isActive: true,
+        seller: {
+          status: "ACTIVE",
+          deletedAt: null,
+          businessNameEn: "Acme Industrial",
+          businessNameAr: "أكمي الصناعية",
+          ...sellerOverrides,
+        },
+        ...seatOverrides,
+      },
+    ],
+  };
+}
+
+describe("accepting a seller staff invitation", () => {
+  it("activates the staff account for the inviting supplier", async () => {
+    mocks.findUnique.mockResolvedValue(sellerInvitee());
+    expect(await accept(goodToken())).toEqual({
+      ok: true,
+      userId: UID,
+      role: "SELLER_STAFF",
+      sellerId: "cseller0000001",
+    });
+    expect(written()?.data.status).toBe("ACTIVE");
+    expect(written()?.data.role).toBeUndefined();
+  });
+
+  it("names the supplier before asking for a password", async () => {
+    mocks.findUnique.mockResolvedValue(sellerInvitee());
+    const token = mintInviteToken({ uid: UID, passwordHash: null });
+    expect(await previewInvite(token, "en")).toMatchObject({
+      ok: true,
+      companyName: "Acme Industrial",
+      role: "SELLER_STAFF",
+    });
+    expect(await previewInvite(token, "ar")).toMatchObject({ companyName: "أكمي الصناعية" });
+  });
+
+  it.each([
+    ["the seat was removed", sellerInvitee({ isActive: false })],
+    ["the supplier was rejected", sellerInvitee({}, { status: "REJECTED" })],
+    ["the supplier was suspended", sellerInvitee({}, { status: "SUSPENDED" })],
+    ["the supplier was deleted", sellerInvitee({}, { deletedAt: new Date(NOW) })],
+  ])("refuses once %s", async (_reason, row) => {
+    mocks.findUnique.mockResolvedValue(row);
+    expect(await accept(goodToken())).toEqual({ ok: false, reason: "invalid" });
+    expect(await previewInvite(mintInviteToken({ uid: UID, passwordHash: null }), "en")).toEqual({
+      ok: false,
+      reason: "dead",
+    });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
   });
 });

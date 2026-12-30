@@ -117,10 +117,13 @@ export type InviteTokenVerification =
  */
 export class InviteTokenSecretMissingError extends Error {
   constructor() {
-    super("Invite signing secret is not configured (AUTH_SECRET or NEXTAUTH_SECRET)");
+    super("Invite signing secret is not configured (INVITE_TOKEN_SECRET, AUTH_SECRET or NEXTAUTH_SECRET)");
     this.name = "InviteTokenSecretMissingError";
   }
 }
+
+/** Shared by the portals that mint invitations and the one that accepts them. */
+const resolveInviteSecret = () => process.env.INVITE_TOKEN_SECRET?.trim() || resolvePasswordResetSecret();
 
 /**
  * The invite signing key: the app secret run once through HMAC with a fixed
@@ -145,7 +148,7 @@ export function mintInviteToken(
   input: { uid: string; passwordHash: string | null | undefined },
   nowMs: number = Date.now(),
 ): string {
-  const secret = resolvePasswordResetSecret();
+  const secret = resolveInviteSecret();
   if (!secret) throw new InviteTokenSecretMissingError();
 
   const payload: InvitePayload = {
@@ -170,7 +173,7 @@ export function mintInviteToken(
  * makes a stateless token revocable.
  */
 export function verifyInviteToken(token: string, nowMs: number = Date.now()): InviteTokenVerification {
-  const secret = resolvePasswordResetSecret();
+  const secret = resolveInviteSecret();
   if (!secret) return { ok: false, reason: "no-secret" };
 
   if (typeof token !== "string" || token.length > 4096) return { ok: false, reason: "malformed" };

@@ -9,6 +9,7 @@ import {
   quoteShipping,
   resolveTaxJurisdiction,
 } from "@avenick/database";
+import { TRADING_SELLER_SELECT } from "@avenick/database/seller-visibility";
 import type { Logger } from "@avenick/observability";
 
 import { conflict, forbidden, notFound, unauthenticated, validationFailed } from "../../_lib/errors";
@@ -51,7 +52,7 @@ import {
 export const QUOTE_TTL_MS = 15 * 60_000;
 
 const PRODUCT_SELECTION = {
-  seller: { select: { status: true, deletedAt: true } },
+  seller: { select: TRADING_SELLER_SELECT },
   prices: true,
   variants: { include: { prices: true } },
 } as const;

@@ -25,6 +25,10 @@
  *    safely (with its own proof and its own token). The `passwordHash: null`
  *    clause is checked before the transaction AND carried inside the CAS.
  *
+ * A seller owner's staff invitation comes through the same door: there the
+ * invitation record is the SellerMembership row, and the account was created
+ * as SELLER_STAFF by inviteSellerStaff.
+ *
  * 2. THE WORKSPACE ROLE COMES FROM THE INVITE, NEVER FROM THE REQUEST. There is
  *    no role input anywhere in this module. User.role describes the global
  *    identity class; CompanyMember.role is the company's scoped authority. An
@@ -33,7 +37,7 @@
  * Node-runtime only — bcrypt and, through lib/invite-token, node:crypto.
  */
 import bcrypt from "bcryptjs";
-import { AuditAction, CompanyStatus, db, UserRole, UserStatus } from "@avenick/database";
+import { AuditAction, CompanyStatus, db, SellerStatus, UserRole, UserStatus } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { fingerprintMatches } from "./password-reset";
 import { TERMS_VERSION } from "@avenick/types/schemas";
@@ -74,6 +78,9 @@ const INVITEE_SELECT = {
       company: { select: { id: true, status: true, deletedAt: true } },
     },
   },
+  sellerMemberships: {
+    select: { id: true, sellerId: true, isActive: true, seller: { select: { status: true, deletedAt: true } } },
+  },
 } as const;
 
 type Invitee = {
@@ -91,7 +98,17 @@ type Invitee = {
     companyId: string;
     company: { id: string; status: CompanyStatus; deletedAt: Date | null } | null;
   } | null;
+  sellerMemberships?: Array<{
+    id: string;
+    sellerId: string;
+    isActive: boolean;
+    seller: { status: SellerStatus; deletedAt: Date | null } | null;
+  }>;
 };
+
+type Invitation =
+  | { kind: "company"; member: NonNullable<Invitee["companyMember"]> }
+  | { kind: "seller"; seat: NonNullable<Invitee["sellerMemberships"]>[number] };
 
 /**
  * Is this row still an invitation someone may accept?
@@ -106,12 +123,18 @@ type Invitee = {
  * `isDurableB2BMember` still holds the B2B surfaces shut — which is a far
  * better place to stand than a dead link with nobody to ask.
  */
-function openInvitation(user: Invitee | null): NonNullable<Invitee["companyMember"]> | null {
+function openInvitation(user: Invitee | null): Invitation | null {
   if (!user || user.deletedAt) return null;
   if (user.status !== UserStatus.PENDING) return null;
   // The credential test, not just the status test: an account that already has
   // a password is somebody's working account, whatever its status says.
   if (user.passwordHash !== null) return null;
+  if (user.role === UserRole.SELLER_STAFF) {
+    const seat = user.sellerMemberships?.[0];
+    if (!seat?.isActive || !seat.seller || seat.seller.deletedAt) return null;
+    if (seat.seller.status === SellerStatus.SUSPENDED || seat.seller.status === SellerStatus.REJECTED) return null;
+    return { kind: "seller", seat };
+  }
   // New invitations keep the identity a CONSUMER. Legacy invitations may still
   // carry a company role on User until those rows are migrated.
   if (
@@ -129,7 +152,7 @@ function openInvitation(user: Invitee | null): NonNullable<Invitee["companyMembe
   const company = member.company;
   if (!company || company.deletedAt || company.status === CompanyStatus.SUSPENDED) return null;
 
-  return member;
+  return { kind: "company", member };
 }
 
 /**
@@ -173,7 +196,7 @@ export async function inviteAcceptUrl(input: {
 }
 
 export type InviteAcceptResult =
-  | { ok: true; userId: string; role: UserRole; companyId: string }
+  | { ok: true; userId: string; role: UserRole; companyId?: string; sellerId?: string }
   /** The deployment lost its signing key; nobody's token can be judged. */
   | { ok: false; reason: "no-secret" }
   /** Every other failure, deliberately indistinguishable. */
@@ -215,8 +238,12 @@ export async function acceptInvite(input: {
   })) as Invitee | null;
   // Re-read and re-decide: the token states what was true when it was minted,
   // and status, membership and company can all change during its seven days.
-  const member = openInvitation(user);
-  if (!user || !member) return { ok: false, reason: "invalid" };
+  const invitation = openInvitation(user);
+  if (!user || !invitation) return { ok: false, reason: "invalid" };
+  const joined =
+    invitation.kind === "company"
+      ? { role: invitation.member.role, scope: { companyId: invitation.member.companyId } }
+      : { role: UserRole.SELLER_STAFF, scope: { sellerId: invitation.seat.sellerId } };
 
   // Single use, without a "redeemed" column: the fingerprint was taken from the
   // hash at mint time — the literal "none" for an invitee — so once acceptance
@@ -247,17 +274,19 @@ export async function acceptInvite(input: {
     await tx.auditLog.create({
       data: {
         // The invitee is the actor: this is the one thing in the flow they do
-        // themselves. The admin's half is already recorded against the
-        // CompanyMember row by inviteMember.
+        // themselves. The inviter's half is already recorded against the
+        // membership row.
         actorId: user.id,
         entityType: "User",
         entityId: user.id,
         action: AuditAction.UPDATE,
         after: {
           inviteAccepted: true,
-          companyId: member.companyId,
-          companyMemberId: member.id,
-          role: member.role,
+          ...joined.scope,
+          ...(invitation.kind === "company"
+            ? { companyMemberId: invitation.member.id }
+            : { sellerMembershipId: invitation.seat.id }),
+          role: joined.role,
           status: UserStatus.ACTIVE,
         },
         ipAddress: input.ipAddress ?? null,
@@ -267,5 +296,5 @@ export async function acceptInvite(input: {
   });
   if (!accepted) return { ok: false, reason: "invalid" };
 
-  return { ok: true, userId: user.id, role: member.role, companyId: member.companyId };
+  return { ok: true, userId: user.id, role: joined.role, ...joined.scope };
 }

@@ -189,6 +189,9 @@ export default async function TicketsPage(props: {
                                 {ticket.ticketNumber}
                               </span>
                               <p className="u-ui font-medium text-ink-1">{ticket.subject}</p>
+                              {ticket.fromBuyer && (
+                                <p className="u-meta text-ink-3">{t("buyerTicket")}</p>
+                              )}
                             </div>
                             <StatusPill tone={view.tone} className="shrink-0">
                               <StatusIcon className="h-3 w-3" aria-hidden="true" />

@@ -23,7 +23,7 @@ describe("seller hardening batch 2", () => {
 
     expect(page).toContain("listSellerSupportTickets(seller.id");
     expect(page).not.toContain("where: { userId }");
-    expect(service).toContain("where: { sellerId }");
+    expect(service).toContain("const where = { sellerId, id: { notIn: await listWithheldSupportTicketIds({ sellerId }) } };");
     expect(service).toContain('requireCurrentSellerActor(tx, input.actorId, input.sellerId, "support.manage")');
     expect(service).toContain("items: { some: { sellerId: input.sellerId } }");
   });

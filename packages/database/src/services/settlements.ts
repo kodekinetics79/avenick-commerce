@@ -11,6 +11,7 @@
 import { db, AuditAction, Prisma, type Currency, type PayoutStatus } from "../index";
 import { requireCurrentAdminActor } from "./checkout-invariants";
 import { isPayoutBeneficiarySnapshot } from "./finance";
+import { committedReceivableWhere } from "./seller-receivables";
 import { isValidIban, parseSellerBankDetails } from "./seller-settings";
 
 const ZERO = new Prisma.Decimal(0);
@@ -141,11 +142,13 @@ const fixed = (value: Prisma.Decimal) => value.toFixed(2);
  *
  * Refunds completed BEFORE an order is claimed are folded into its line here,
  * by the same rule workflow.setReturnStatus() applies when the payout exists
- * first: gross less the refunded amount, commission less its reversal. The
- * OPEN SellerFinancialAdjustment that refund booked (refund − reversal) is
- * exactly the value this fold withholds, so it is marked APPLIED in the same
- * transaction. Without this an order refunded before its settlement run was
- * paid out in full and its receivable stayed open forever.
+ * first: gross less the refunded amount, commission less its reversal.
+ *
+ * Refunds completed AFTER an order's money was committed are debts (OPEN
+ * SellerFinancialAdjustment). Every debt in a currency is deducted from the
+ * seller's next payout in that currency and marked APPLIED in the same
+ * transaction. A debt at least as large as the accrual pays nothing: the debt
+ * stays OPEN, the accrual stays claimable and both roll into a later run.
  */
 export async function generateSellerPayouts(
   input: GenerateSellerPayoutsInput,
@@ -231,6 +234,8 @@ export async function generateSellerPayouts(
       createdAt: { gte: periodFrom, lte: periodTo },
       ...(sellerId ? { sellerId } : {}),
       OR: [{ order: { paymentStatus: { not: "PAID" } } }, { order: { status: "CANCELLED" } }],
+      // A returned order is not held: its accrual is cancelled by its reversal.
+      NOT: { order: { paymentStatus: "REFUNDED", status: "RETURNED" } },
     },
   });
 
@@ -254,7 +259,7 @@ interface OrderLine {
   /** Commission charged less any reversal already booked for those refunds. */
   commission: Prisma.Decimal;
   net: Prisma.Decimal;
-  /** OPEN receivables this line absorbs; marked APPLIED when the payout is written. */
+  /** Receivables booked on this unsettled order that the line already withholds. */
   adjustmentIds: string[];
 }
 
@@ -350,13 +355,11 @@ async function settleSeller(
       .reduce((sum, row) => sum.add(row.amount.abs()), ZERO);
     const receivable = order.financialAdjustments.reduce((sum, row) => sum.add(row.amount.abs()), ZERO);
 
-    // workflow.setReturnStatus() books each refund's receivable as
-    // (refund − reversal) when no unpaid payout item exists — and none can
-    // have existed for an order that is only now being claimed. So the open
-    // receivables on this order must equal refunds less reversals; if the
-    // ledger disagrees with itself, no number here is trustworthy.
-    const expectedReceivable = refunded.sub(reversed);
-    if (!receivable.equals(expectedReceivable)) {
+    // Refunds on an order not yet committed to a payout book no receivable;
+    // older rows booked (refund − reversal), which this fold withholds. More
+    // than that means the ledger disagrees with itself, and no number here is
+    // trustworthy.
+    if (receivable.gt(refunded.sub(reversed))) {
       throw new SettlementHoldError(
         `Order ${order.id}: open refund receivable ${fixed(receivable)} ${order.currency} does not reconcile with ${fixed(refunded)} refunded less ${fixed(reversed)} commission reversed`,
       );
@@ -385,6 +388,14 @@ async function settleSeller(
     });
   }
 
+  // Debts from orders already paid out. Read under the fence; orders claimed
+  // by this run are excluded because their refunds are folded into the lines.
+  const debts = await tx.sellerFinancialAdjustment.findMany({
+    where: { ...committedReceivableWhere(seller.id), orderId: { notIn: claimedOrderIds } },
+    orderBy: { id: "asc" },
+    select: { id: true, amount: true, currency: true },
+  });
+
   const created: GeneratedPayout[] = [];
   const now = new Date();
   for (const currency of [...byCurrency.keys()].sort()) {
@@ -396,19 +407,24 @@ async function settleSeller(
     // full. A zero payout would look like a settlement on both the admin board
     // and the seller's payouts page while moving no money, so the accrual
     // stays claimable and rides along with the next payout that does pay.
-    if (net.lte(ZERO)) continue;
+    const currencyDebts = debts.filter((debt) => debt.currency === currency);
+    const debt = currencyDebts.reduce((sum, row) => sum.add(row.amount.abs()), ZERO);
+    // Also when the debt takes it all: a payout is never zero or negative.
+    if (net.lte(debt)) continue;
+    const payable = net.sub(debt);
 
     const orderIds = items.map((item) => item.orderId);
-    const adjustmentIds = items.flatMap((item) => item.adjustmentIds);
+    const adjustmentIds = [...items.flatMap((item) => item.adjustmentIds), ...currencyDebts.map((row) => row.id)];
     const payout = await tx.sellerPayout.create({
       data: {
         sellerId: seller.id,
-        amount: net,
+        amount: payable,
+        receivableDeducted: debt,
         currency,
         status: "PENDING",
         periodFrom,
         periodTo,
-        notes: `Settlement run ${periodFrom.toISOString().slice(0, 10)} → ${periodTo.toISOString().slice(0, 10)}: ${items.length} order(s), gross ${fixed(gross)} ${currency} less ${fixed(commission)} commission${adjustmentIds.length ? `; ${adjustmentIds.length} refund receivable(s) applied` : ""}`,
+        notes: `Settlement run ${periodFrom.toISOString().slice(0, 10)} → ${periodTo.toISOString().slice(0, 10)}: ${items.length} order(s), gross ${fixed(gross)} ${currency} less ${fixed(commission)} commission${debt.gt(ZERO) ? ` less ${fixed(debt)} refund receivable` : ""}${adjustmentIds.length ? `; ${adjustmentIds.length} refund receivable(s) applied` : ""}`,
         items: {
           create: items.map((item) => ({
             orderId: item.orderId,
@@ -464,7 +480,8 @@ async function settleSeller(
           // JSON number would round it.
           gross: fixed(gross),
           commission: fixed(commission),
-          net: fixed(net),
+          net: fixed(payable),
+          receivableDeducted: fixed(debt),
           periodFrom: periodFrom.toISOString(),
           periodTo: periodTo.toISOString(),
           orderIds,
@@ -480,7 +497,7 @@ async function settleSeller(
       currency,
       gross,
       commission,
-      net,
+      net: payable,
       orderCount: items.length,
       adjustmentsApplied: adjustmentIds.length,
     });
@@ -569,6 +586,80 @@ function hasValidPayoutBeneficiary(value: unknown): boolean {
   }
 }
 
+/** A payout account changed this recently is worth confirming with the seller before paying it. */
+const RECENT_BANK_CHANGE_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * When the payout account was last changed, for whoever is about to send money.
+ * Only the date leaves here, never the account. A paid payout keeps the date
+ * captured when its transfer began; an open one reads the live account, and says
+ * so when that changed after the transfer was started.
+ */
+function payoutAccountChange(payout: {
+  status: PayoutStatus;
+  beneficiarySnapshot: unknown;
+  seller: { bankDetails: unknown };
+}) {
+  const snapshot = isPayoutBeneficiarySnapshot(payout.beneficiarySnapshot) ? payout.beneficiarySnapshot : null;
+  let changedAt: string | null = null;
+  if (payout.status === "PAID") {
+    changedAt = snapshot?.bankDetailsUpdatedAt ?? null;
+  } else {
+    try {
+      changedAt = parseSellerBankDetails(payout.seller.bankDetails)?.updatedAt || null;
+    } catch {
+      // Unreadable details already hold the payout (beneficiaryReady).
+    }
+  }
+  return {
+    bankDetailsChangedAt: changedAt,
+    bankDetailsChangedRecently: changedAt !== null && Date.now() - Date.parse(changedAt) < RECENT_BANK_CHANGE_MS,
+    bankDetailsChangedSinceTransferStarted:
+      payout.status === "PROCESSING" && snapshot !== null && changedAt !== snapshot.bankDetailsUpdatedAt,
+  };
+}
+
+/**
+ * The refund debt that starting each waiting payout would take off it now: the
+ * population deductReceivablesFromPayout() nets, up to the payout's amount.
+ * `debtShared` marks a debt that another waiting payout of the same seller and
+ * currency draws on too: it comes off once, from whichever is started first.
+ */
+async function debtAtStartByPayout(
+  payouts: Array<{ id: string; sellerId: string; currency: Currency; status: PayoutStatus; amount: Prisma.Decimal }>,
+) {
+  const result = new Map<string, { debtAtStart: Prisma.Decimal; debtShared: boolean }>();
+  const open: PayoutStatus[] = ["PENDING", "FAILED"];
+  const waiting = payouts.filter((payout) => open.includes(payout.status) && payout.amount.gt(0));
+  if (waiting.length === 0) return result;
+
+  const sellerIds = [...new Set(waiting.map((payout) => payout.sellerId))];
+  const [debts, counts] = await Promise.all([
+    db.sellerFinancialAdjustment.groupBy({
+      by: ["sellerId", "currency"],
+      where: { OR: sellerIds.map((sellerId) => committedReceivableWhere(sellerId)) },
+      _sum: { amount: true },
+    }),
+    // Every waiting payout, not only the listed ones: the others may be on another page.
+    db.sellerPayout.groupBy({
+      by: ["sellerId", "currency"],
+      where: { sellerId: { in: sellerIds }, status: { in: open }, amount: { gt: 0 } },
+      _count: { _all: true },
+    }),
+  ]);
+  for (const payout of waiting) {
+    const same = (row: { sellerId: string; currency: Currency }) =>
+      row.sellerId === payout.sellerId && row.currency === payout.currency;
+    const owed = debts.find(same)?._sum.amount?.abs() ?? ZERO;
+    if (owed.lte(0)) continue;
+    result.set(payout.id, {
+      debtAtStart: Prisma.Decimal.min(owed, payout.amount),
+      debtShared: (counts.find(same)?._count._all ?? 0) > 1,
+    });
+  }
+  return result;
+}
+
 /**
  * Everything the settlements screen renders: the real payout rows with their
  * lines, per-currency status totals (never a cross-currency sum), and the
@@ -652,6 +743,8 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
     ]),
   );
 
+  const debtByPayout = await debtAtStartByPayout(payouts);
+
   const bySeller: ClaimableAccrualBySeller[] = bySellerRows
     .slice(0, CLAIMABLE_SELLER_LIMIT)
     .map((row) => ({
@@ -677,6 +770,7 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
         id: payout.id,
         sellerId: payout.sellerId,
         amount: payout.amount,
+        receivableDeducted: payout.receivableDeducted,
         currency: payout.currency,
         status: payout.status,
         reference: payout.reference,
@@ -691,6 +785,9 @@ export async function getSettlementBoard(filters: SettlementBoardFilters) {
         beneficiaryReady: payout.status === "PENDING" || payout.status === "FAILED"
           ? hasValidPayoutBeneficiary(bankDetails)
           : isPayoutBeneficiarySnapshot(payout.beneficiarySnapshot),
+        ...payoutAccountChange(payout),
+        /** What starting the transfer would take off `amount`; zero once it is under way. */
+        ...(debtByPayout.get(payout.id) ?? { debtAtStart: ZERO, debtShared: false }),
         /** Sum of every line on this payout, not just the previewed ones. */
         lineTotals: totalsByPayout.get(payout.id) ?? { gross: ZERO, commission: ZERO, net: ZERO },
         previewLimit: PAYOUT_LINE_PREVIEW,

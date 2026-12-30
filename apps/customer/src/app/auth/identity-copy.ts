@@ -196,6 +196,9 @@ interface IdentityDictionary {
     readonly companyLabel: string;
     readonly roleLabel: string;
     readonly roleSetByAdmin: string;
+    readonly subtitleSeller: (supplier: string) => string;
+    readonly supplierLabel: string;
+    readonly roleSetByOwner: string;
     readonly rulesTitle: string;
     readonly ruleLength: string;
     readonly ruleUpper: string;
@@ -398,6 +401,10 @@ const EN: IdentityDictionary = {
     roleLabel: "Role",
     roleSetByAdmin:
       "Your role and any spend limit were set by the administrator who invited you, and are not changed here.",
+    subtitleSeller: (supplier) =>
+      `You have been invited to work on behalf of the supplier ${supplier}. Choose a password to finish joining.`,
+    supplierLabel: "Supplier",
+    roleSetByOwner: "Your permissions were set by the supplier account owner who invited you, and are not changed here.",
     // The rule is stated BEFORE the boxes, not after a rejection. It is also the
     // rule the server enforces, verbatim — see the note in accept-form.tsx.
     rulesTitle: "Your password must:",
@@ -441,11 +448,13 @@ const EN: IdentityDictionary = {
       COMPANY_ADMIN: "Company administrator",
       COMPANY_APPROVER: "Approver",
       COMPANY_BUYER: "Buyer",
+      SELLER_STAFF: "Supplier staff",
     },
     roleDescriptions: {
       COMPANY_ADMIN: "Full access — manages the team, billing, approvals and ordering.",
       COMPANY_APPROVER: "Reviews and approves purchase orders above a buyer's spend limit.",
       COMPANY_BUYER: "Raises requests and orders within an assigned spend limit.",
+      SELLER_STAFF: "Works in the seller portal with the permissions the owner granted.",
     },
     roleUnknown: "Company member",
   },
@@ -621,6 +630,9 @@ const AR: IdentityDictionary = {
     companyLabel: "الشركة",
     roleLabel: "الدور",
     roleSetByAdmin: "حدّد المديرُ الذي دعاك دورَك وحدَّ الإنفاق الخاص بك، ولا يُغيَّران من هنا.",
+    subtitleSeller: (supplier) => `تمت دعوتك للعمل نيابة عن المورّد ${supplier}. اختر كلمة مرور لإتمام الانضمام.`,
+    supplierLabel: "المورّد",
+    roleSetByOwner: "حدّد مالكُ حساب المورّد الذي دعاك صلاحياتِك، ولا تُغيَّر من هنا.",
     rulesTitle: "يجب أن تكون كلمة المرور:",
     ruleLength: "من 8 إلى 128 حرفاً",
     ruleUpper: "تحتوي حرفاً لاتينياً كبيراً واحداً على الأقل",
@@ -650,11 +662,13 @@ const AR: IdentityDictionary = {
       COMPANY_ADMIN: "مدير الشركة",
       COMPANY_APPROVER: "معتمِد",
       COMPANY_BUYER: "مشترٍ",
+      SELLER_STAFF: "موظف لدى المورّد",
     },
     roleDescriptions: {
       COMPANY_ADMIN: "صلاحية كاملة — يدير الفريق والفوترة والاعتمادات والطلبات.",
       COMPANY_APPROVER: "يراجع ويعتمد أوامر الشراء التي تتجاوز حد إنفاق المشتري.",
       COMPANY_BUYER: "يصدر الطلبات وأوامر الشراء ضمن حد إنفاق مُسنَد إليه.",
+      SELLER_STAFF: "يعمل في بوابة البائع بالصلاحيات التي منحها المالك.",
     },
     roleUnknown: "عضو في الشركة",
   },

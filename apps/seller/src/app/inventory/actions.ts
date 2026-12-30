@@ -10,7 +10,8 @@ const AdjustmentSchema = z.object({
   // Large historical rows must remain correctable; the requested quantity and
   // the resulting absolute quantity are bounded separately below.
   expectedQty: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  quantity: z.coerce.number().int().min(0).max(10_000_000),
+  // Number("") is 0, which would set the stock to nothing.
+  quantity: z.string().trim().min(1).transform(Number).pipe(z.number().int().min(0).max(10_000_000)),
   type: z.enum(["IN", "OUT", "ADJUSTMENT"]),
   reference: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional(),

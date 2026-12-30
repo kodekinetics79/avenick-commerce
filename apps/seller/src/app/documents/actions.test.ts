@@ -7,6 +7,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@avenick/database", () => ({
   SELLER_DOCUMENT_TYPES: ["TRADE_LICENSE", "OTHER"],
+  documentExpiryRequired: (type: string) => type === "TRADE_LICENSE",
   recordSellerDocument: mocks.record,
 }));
 vi.mock("@avenick/auth/rate-limit", () => ({
@@ -54,6 +55,13 @@ describe("seller document validation", () => {
   ])("refuses invalid upload metadata %j", async (input, error) => {
     expect(await recordSellerDocumentAction({ ...validInput, ...input })).toEqual({ ok: false, error: `documentErrors.${error}` });
     expect(mocks.record).not.toHaveBeenCalled();
+  });
+  it.each([null, undefined])("refuses a trade licence with no expiry date (%s)", async (expiryDate) => {
+    expect(await recordSellerDocumentAction({ ...validInput, expiryDate })).toEqual({ ok: false, error: "documentErrors.expiryRequired" });
+    expect(mocks.record).not.toHaveBeenCalled();
+  });
+  it("accepts another document type with no expiry date", async () => {
+    expect(await recordSellerDocumentAction({ ...validInput, type: "OTHER", expiryDate: null })).toMatchObject({ ok: true });
   });
   it("fails closed without storage", async () => {
     vi.stubEnv("S3_SECRET_KEY", "");

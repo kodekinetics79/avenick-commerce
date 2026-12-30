@@ -10,6 +10,7 @@ const STATUSES = ["REQUESTED", "APPROVED", "REJECTED", "IN_TRANSIT", "RECEIVED",
 const PUBLIC_WORKFLOW_ERRORS = new Set([
   "Return request not found",
   "Current return-management authority is required",
+  "Only a platform administrator can confirm a refund",
   "Completed refunds require a gateway or bank refund reference",
   "A positive refund amount is required to refund a return",
   "Refund amount cannot exceed the selected return quantity",
@@ -53,6 +54,7 @@ export async function setReturnStatus(id: string, status: (typeof STATUSES)[numb
       returnId: id,
       status,
       actorId: userId,
+      ...(status === "RECEIVED" ? { resaleable: formData?.get("resaleable") === "on" } : {}),
       ...(typeof refundReference === "string" && refundReference.trim() ? { refundReference: refundReference.trim() } : {}),
       ...(typeof resolution === "string" && resolution.trim() ? { resolution: resolution.trim() } : {}),
     });

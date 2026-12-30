@@ -24,7 +24,7 @@ export type InviteTokenVerification =
 
 export class InviteTokenSecretMissingError extends Error {
   constructor() {
-    super("Invite signing secret is not configured (AUTH_SECRET or NEXTAUTH_SECRET)");
+    super("Invite signing secret is not configured (INVITE_TOKEN_SECRET, AUTH_SECRET or NEXTAUTH_SECRET)");
     this.name = "InviteTokenSecretMissingError";
   }
 }
@@ -44,6 +44,9 @@ function passwordHashFingerprint(passwordHash: string | null | undefined): strin
     .slice(0, FINGERPRINT_HEX_CHARS);
 }
 
+/** Shared by the portals that mint invitations and the one that accepts them. */
+const resolveInviteSecret = () => process.env.INVITE_TOKEN_SECRET?.trim() || resolveAppSecret();
+
 function inviteSigningKey(secret: string): Buffer {
   return createHmac("sha256", secret).update(KEY_DOMAIN, "utf8").digest();
 }
@@ -56,7 +59,7 @@ export function mintInviteToken(
   input: { uid: string; passwordHash: string | null | undefined },
   nowMs: number = Date.now(),
 ): string {
-  const secret = resolveAppSecret();
+  const secret = resolveInviteSecret();
   if (!secret) throw new InviteTokenSecretMissingError();
 
   const payload: InvitePayload = {
@@ -71,7 +74,7 @@ export function mintInviteToken(
 }
 
 export function verifyInviteToken(token: string, nowMs: number = Date.now()): InviteTokenVerification {
-  const secret = resolveAppSecret();
+  const secret = resolveInviteSecret();
   if (!secret) return { ok: false, reason: "no-secret" };
   if (typeof token !== "string" || token.length > 4096) return { ok: false, reason: "malformed" };
 

@@ -63,6 +63,13 @@ describe("inventory adjustment boundary", () => {
     expect(mocks.adjust).not.toHaveBeenCalled();
   });
 
+  it.each(["", "   "])("refuses an empty quantity (%j) instead of reading it as zero", async (quantity) => {
+    await expect(
+      adjustSellerStockAction(stockId, null, form({ expectedQty: "10", quantity, type: "ADJUSTMENT" })),
+    ).resolves.toEqual({ error: "invalid" });
+    expect(mocks.adjust).not.toHaveBeenCalled();
+  });
+
   it("redacts unexpected persistence diagnostics and preserves current-seller refusals", async () => {
     mocks.adjust.mockRejectedValue(new Error("Prisma failed at private-db.internal with secret"));
     await expect(

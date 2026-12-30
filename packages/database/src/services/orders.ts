@@ -1,3 +1,4 @@
+import { TRADING_SELLER_SELECT, isSellerTrading } from "./seller-visibility";
 import { db } from "../index";
 import { write } from "../resilient-ops";
 import { enforcePromotionRedemptionCapacity, evaluateCommercePromotions } from "./promotions";
@@ -279,7 +280,7 @@ export async function createOrder(input: CreateOrderInput) {
         const products = await tx.product.findMany({
           where: { id: { in: productIds }, deletedAt: null },
           include: {
-            seller: { select: { status: true, deletedAt: true } },
+            seller: { select: TRADING_SELLER_SELECT },
             prices: true,
             variants: { include: { prices: true } },
           },
@@ -288,7 +289,7 @@ export async function createOrder(input: CreateOrderInput) {
         const pricedLines = input.items.map((item, index) => {
           const product = productMap.get(item.productId);
           if (!product || product.status !== "ACTIVE") throw new Error(`Product ${item.productId} is unavailable`);
-          if (product.seller.status !== "ACTIVE" || product.seller.deletedAt) {
+          if (!isSellerTrading(product.seller)) {
             throw new Error(`Seller for "${product.nameEn}" is unavailable`);
           }
           if (input.type === "B2B" && !product.isB2BEnabled) {

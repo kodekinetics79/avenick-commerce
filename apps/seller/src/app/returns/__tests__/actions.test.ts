@@ -24,6 +24,11 @@ describe("return action failure privacy", () => {
     mocks.apply.mockRejectedValue(new Error(reason));
     await expect(setReturnStatus("return-a", "REFUNDED")).rejects.toThrow(`/returns?returnError=${encodeURIComponent(reason)}`);
   });
+  it("tells the seller why it cannot confirm a refund", async () => {
+    const reason = "Only a platform administrator can confirm a refund";
+    mocks.apply.mockRejectedValue(new Error(reason));
+    await expect(setReturnStatus("return-a", "REFUNDED")).rejects.toThrow(`/returns?returnError=${encodeURIComponent(reason)}`);
+  });
   it("denies view-only staff before reading or mutating a return", async () => {
     mocks.authorize.mockRejectedValue(new Error("Seller permission required: returns.manage"));
     await expect(setReturnStatus("return-a", "APPROVED")).rejects.toThrow("Seller permission required");
@@ -34,5 +39,23 @@ describe("return action failure privacy", () => {
     mocks.findUnique.mockResolvedValue({ id: "return-b", sellerId: "seller-b" });
     await expect(setReturnStatus("return-b", "APPROVED")).rejects.toThrow("returns.action.notOnAccount");
     expect(mocks.apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("goods received", () => {
+  const form = (ticked: boolean) => {
+    const data = new FormData();
+    if (ticked) data.set("resaleable", "on");
+    return data;
+  };
+  it.each([true, false])("passes on whether the goods can be sold again (%s)", async (ticked) => {
+    mocks.apply.mockResolvedValue({});
+    await expect(setReturnStatus("return-a", "RECEIVED", form(ticked))).rejects.toThrow("returnDone");
+    expect(mocks.apply).toHaveBeenCalledWith(expect.objectContaining({ status: "RECEIVED", resaleable: ticked }));
+  });
+  it("sends no sellable mark with any other decision", async () => {
+    mocks.apply.mockResolvedValue({});
+    await expect(setReturnStatus("return-a", "IN_TRANSIT", form(true))).rejects.toThrow("returnDone");
+    expect(mocks.apply.mock.calls[0]![0]).not.toHaveProperty("resaleable");
   });
 });

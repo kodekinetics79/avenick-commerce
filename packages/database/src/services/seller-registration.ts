@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { db, AuditAction, type Country, type Language, type SellerStatus, type SellerTier, type SellerType } from "../index";
 import { lockSellerCommercialRows, lockUserCommerceRows, requireCurrentAdminActor } from "./checkout-invariants";
+import { releaseUnacceptedInvite } from "./unaccepted-invite";
 
 /**
  * Seller self-registration.
@@ -154,6 +155,10 @@ export async function registerSeller(input: SellerRegistrationInput): Promise<Se
         const existingPhone = await tx.user.findUnique({ where: { phone }, select: { id: true } });
         if (existingPhone) throw new SellerRegistrationConflictError("phone");
       }
+
+      // After the two checks above, so the answer to them never depends on the
+      // address. An unaccepted invitation does not hold it.
+      if (!(await releaseUnacceptedInvite(tx, email))) throw new SellerRegistrationConflictError("email");
 
       const user = await tx.user.create({
         data: {

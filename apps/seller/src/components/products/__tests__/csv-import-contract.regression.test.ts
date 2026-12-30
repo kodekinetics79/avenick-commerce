@@ -123,3 +123,16 @@ describe("seller catalogue create-or-update CSV", () => {
     expect(cell).toBe('"Name\r=1+1"');
     expect(parseCsv(`sku,nameEn\nSKU-100,${cell}`)[1]).toEqual(["SKU-100", "Name\r=1+1"]);
   });
+
+  it("round-trips text the export guarded against formulas, unchanged", () => {
+    const originals = ["- stainless body", "=1+1", "+966", "@vendor", "  -5", "\tindented", "\rreturned", "'=literal quote", "'plain quote'", "Product name"];
+    const csv = [PRODUCT_CSV_HEADERS.join(","), ...originals.map((text) => [text, text, "", text].map(csvCell).join(","))].join("\n");
+    const parsed = toImportRows(parseCsv(csv));
+
+    expect("rows" in parsed).toBe(true);
+    if (!("rows" in parsed)) return;
+    expect(parsed.rows.map((row) => row.descriptionEn)).toEqual(originals);
+    expect(parsed.rows.map((row) => row.sku)).toEqual(originals);
+    expect(spreadsheetSafeCell("\tindented")).toBe("'\tindented");
+    expect(spreadsheetSafeCell("\rreturned")).toBe("'\rreturned");
+  });

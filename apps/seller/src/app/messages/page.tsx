@@ -27,7 +27,7 @@ import {
 } from "@avenick/ui";
 import { format } from "date-fns";
 import { getTranslations } from "next-intl/server";
-import { AlertCircle, ChevronRight, Clock, FileText, Inbox, Lock, MessageSquare } from "lucide-react";
+import { AlertCircle, ChevronRight, Clock, FileText, Inbox, Lock } from "lucide-react";
 import Link from "next/link";
 import { AiAssist } from "@/components/ai-assist";
 
@@ -278,7 +278,7 @@ export default async function MessagesPage() {
   const threadsCapped = threads.length >= THREAD_INBOX_LIMIT;
 
   return (
-    <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} unreadMessages={unreadCount} permissions={membership.permissions}>
+    <SellerLayout sellerName={seller.businessNameEn} tier={seller.tier} permissions={membership.permissions}>
       <div className="space-y-block">
         <PageHeader
           eyebrow={t("inbox.eyebrow")}
@@ -438,34 +438,26 @@ export default async function MessagesPage() {
           )}
         </section>
 
-        <section aria-label={t("inbox.threadsSectionLabel")} className="space-y-4">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <Eyebrow as="h2">{t("inbox.threadsHeading", { n: String(threads.length) })}</Eyebrow>
-            {unreadCount > 0 && (
-              <StatusPill tone="primary" dot>
-                {t("inbox.unreadCount", { count: unreadCount, n: String(unreadCount) })}
-              </StatusPill>
+        {threads.length === 0 ? (
+          // No thread can be opened from anywhere yet, so this is a statement
+          // of that, not an inbox waiting to fill.
+          <Dateline>{t("inbox.noDirectMessages")}</Dateline>
+        ) : (
+          <section aria-label={t("inbox.threadsSectionLabel")} className="space-y-4">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <Eyebrow as="h2">{t("inbox.threadsHeading", { n: String(threads.length) })}</Eyebrow>
+              {unreadCount > 0 && (
+                <StatusPill tone="primary" dot>
+                  {t("inbox.unreadCount", { count: unreadCount, n: String(unreadCount) })}
+                </StatusPill>
+              )}
+            </div>
+            {threadsCapped && (
+              <Dateline>
+                {t("inbox.threadsCapped", { limit: String(THREAD_INBOX_LIMIT) })}
+              </Dateline>
             )}
-          </div>
-          {threadsCapped && (
-            <Dateline>
-              {t("inbox.threadsCapped", { limit: String(THREAD_INBOX_LIMIT) })}
-            </Dateline>
-          )}
 
-          {threads.length === 0 ? (
-            // The plain editorial blank, not a second certificate: the budget is
-            // one composed plate per empty REGION, and two of them stacked on one
-            // page is two objects competing to be the thing you look at.
-            <Surface rung={1}>
-              <EmptyState
-                eyebrow={t("common.nothingRecorded")}
-                headline={t("inbox.threadsEmpty.headline")}
-                body={t("inbox.threadsEmpty.body")}
-                icon={<MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />}
-              />
-            </Surface>
-          ) : (
             <Surface rung={1} className="overflow-hidden">
               <ul className="divide-y divide-hairline">
                 {threads.map((thread) => {
@@ -516,8 +508,8 @@ export default async function MessagesPage() {
                 })}
               </ul>
             </Surface>
-          )}
-        </section>
+          </section>
+        )}
       </div>
     </SellerLayout>
   );

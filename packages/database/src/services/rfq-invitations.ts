@@ -1,3 +1,4 @@
+import { PUBLIC_CATALOG_SELLER, TRADING_SELLER_WHERE } from "./seller-visibility";
 import { AuditAction, Prisma, type Currency } from "@prisma/client";
 import { db } from "../index";
 import { lockCompanyApprovalRows, requireCurrentCompanyActor } from "./checkout-invariants";
@@ -132,7 +133,7 @@ export async function createInvitedRFQ(input: CreateInvitedRFQInput) {
     }
 
     const sellers = await tx.sellerProfile.findMany({
-      where: { id: { in: sellerIds }, status: "ACTIVE", deletedAt: null },
+      where: { ...TRADING_SELLER_WHERE, id: { in: sellerIds } },
       select: { id: true, userId: true },
     });
     if (sellers.length !== sellerIds.length) throw new Error("Every invited supplier must be active");
@@ -140,7 +141,7 @@ export async function createInvitedRFQ(input: CreateInvitedRFQInput) {
     const productIds = [...new Set(input.items.flatMap((item) => item.productId ? [item.productId] : []))];
     if (productIds.length) {
       const availableProducts = await tx.product.count({
-        where: { id: { in: productIds }, status: "ACTIVE", deletedAt: null, isB2BEnabled: true },
+        where: { id: { in: productIds }, status: "ACTIVE", deletedAt: null, isB2BEnabled: true, seller: PUBLIC_CATALOG_SELLER },
       });
       if (availableProducts !== productIds.length) throw new Error("Referenced RFQ products must be active for business purchasing");
     }

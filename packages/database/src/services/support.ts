@@ -10,27 +10,64 @@ function ticketNumber() {
 }
 
 /**
+ * A buyer's order ticket may be read by the supplier of that order. When the
+ * order has lines from more than one supplier it is for the platform team only.
+ * Returns the attached tickets that fall under that rule. Applied when reading,
+ * so tickets attached before the rule existed are covered too. A ticket a
+ * supplier filed itself (it opens with the requester's SELLER message) is not a
+ * buyer ticket.
+ */
+export async function listWithheldSupportTicketIds(
+  scope: { sellerId: string } | { ticketIds: string[] },
+  client: Pick<Prisma.TransactionClient, "$queryRaw"> = db,
+): Promise<string[]> {
+  if ("ticketIds" in scope && scope.ticketIds.length === 0) return [];
+  const match = "sellerId" in scope
+    ? Prisma.sql`t."sellerId" = ${scope.sellerId}`
+    : Prisma.sql`t."sellerId" IS NOT NULL AND t."id" IN (${Prisma.join(scope.ticketIds)})`;
+  const rows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT t."id" FROM "SupportTicket" t
+    JOIN "Order" o ON o."orderNumber" = t."orderRef"
+    JOIN "OrderItem" i ON i."orderId" = o."id"
+    WHERE ${match}
+      AND NOT EXISTS (SELECT 1 FROM "SupportMessage" m
+        WHERE m."ticketId" = t."id" AND m."authorId" = t."userId" AND m."authorRole" = 'SELLER')
+    GROUP BY t."id"
+    HAVING COUNT(DISTINCT i."sellerId") > 1`);
+  return rows.map((row) => row.id);
+}
+
+/**
  * The seller portal's support boundary. Every ticket belongs to the seller
- * organization; an employee's identity is the actor, not the tenant.
+ * organization; an employee's identity is the actor, not the tenant. No user
+ * record is joined: a buyer's name, email and phone never reach the seller.
  */
 export async function listSellerSupportTickets(sellerId: string, limit = 50) {
+  const where = { sellerId, id: { notIn: await listWithheldSupportTicketIds({ sellerId }) } };
   const [tickets, total, open] = await Promise.all([
     db.supportTicket.findMany({
-      where: { sellerId },
+      where,
       orderBy: { updatedAt: "desc" },
       take: Math.min(Math.max(limit, 1), 100),
       include: {
-        user: { select: { firstName: true, lastName: true, email: true } },
-        replies: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20, include: { author: { select: { firstName: true, lastName: true, role: true } } } },
+        replies: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20, select: { id: true, authorRole: true, body: true, createdAt: true } },
         _count: { select: { replies: true } },
       },
     }),
-    db.supportTicket.count({ where: { sellerId } }),
-    db.supportTicket.count({ where: { sellerId, status: { in: OPEN } } }),
+    db.supportTicket.count({ where }),
+    db.supportTicket.count({ where: { ...where, status: { in: OPEN } } }),
   ]);
+  const sellerMessages = await db.supportMessage.findMany({
+    where: { ticketId: { in: tickets.map((ticket) => ticket.id) }, authorRole: "SELLER" },
+    select: { ticketId: true, authorId: true },
+  });
+  const filedBySeller = new Set(sellerMessages.map((m) => `${m.ticketId}:${m.authorId}`));
   return {
     tickets: tickets.map(({ _count, replies, ...ticket }) => ({
-      ...ticket, replies: replies.reverse(), replyTotal: _count.replies,
+      ...ticket,
+      replies: replies.reverse(),
+      replyTotal: _count.replies,
+      fromBuyer: !filedBySeller.has(`${ticket.id}:${ticket.userId}`),
     })),
     total, open,
   };
@@ -107,7 +144,8 @@ export async function replyToSellerSupportTicket(input: {
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupportTicket"
       WHERE "id" = ${input.ticketId} AND "sellerId" = ${input.sellerId} FOR UPDATE`);
     const ticket = await tx.supportTicket.findFirst({ where: { id: input.ticketId, sellerId: input.sellerId } });
-    if (!ticket) throw new Error("Support ticket not found");
+    const withheld = await listWithheldSupportTicketIds({ ticketIds: [input.ticketId] }, tx);
+    if (!ticket || withheld.length > 0) throw new Error("Support ticket not found");
     if (ticket.status === "CLOSED") throw new Error("Closed tickets cannot receive replies");
     const message = await tx.supportMessage.create({
       data: { ticketId: ticket.id, authorId: input.actorId, authorRole: "SELLER", body },

@@ -73,9 +73,21 @@ export interface ProductCsvSource {
  * when the CSV quotes them. Prefixing an apostrophe keeps the exported value
  * inert while displaying the seller's original text.
  */
+/**
+ * Cells a spreadsheet could read as a formula. Text that already starts with
+ * apostrophes before one is matched too, so the guard can always be removed
+ * without eating an apostrophe the seller typed.
+ */
+const FORMULA_LIKE = /^'*(?:[\t\r]|\s*[=+\-@])/;
+
 export function spreadsheetSafeCell(value: unknown): string {
   const text = String(value ?? "");
-  return /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
+  return FORMULA_LIKE.test(text) ? `'${text}` : text;
+}
+
+/** The inverse of spreadsheetSafeCell, for reading an exported file back. */
+function unguardedCell(text: string): string {
+  return text.startsWith("'") && FORMULA_LIKE.test(text.slice(1)) ? text.slice(1) : text;
 }
 
 export function csvCell(value: unknown) {
@@ -199,7 +211,10 @@ export function toImportRows(grid: string[][]): { rows: ImportRow[] } | { error:
     stock: indexOf("stock"),
     imageUrl: indexOf("imageurl"),
   };
-  const cell = (row: string[], index: number) => index >= 0 ? row[index] : undefined;
+  const cell = (row: string[], index: number) => {
+    const value = index >= 0 ? row[index] : undefined;
+    return value === undefined ? undefined : unguardedCell(value);
+  };
 
   const rows: ImportRow[] = [];
   for (let index = 1; index < grid.length; index++) {
@@ -223,7 +238,7 @@ export function toImportRows(grid: string[][]): { rows: ImportRow[] } | { error:
     }
     if (currency && !/^[A-Z]{3}$/.test(currency)) return invalid("currency", "must be a three-letter currency code");
     rows.push({
-      sku: row[skuIndex] ?? "",
+      sku: cell(row, skuIndex) ?? "",
       nameEn: cell(row, cols.nameEn),
       nameAr: cell(row, cols.nameAr),
       descriptionEn: cell(row, cols.descriptionEn),
