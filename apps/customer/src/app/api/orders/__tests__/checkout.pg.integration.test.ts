@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { db } from "@avenick/database";
+import { db, type Prisma } from "@avenick/database";
 import { integrationDbEnabled, integrationSuite } from "@avenick/database/testing";
 import { POST } from "../route";
 const identity = vi.hoisted(() => ({ id: "" }));
@@ -240,15 +240,27 @@ run("customer order route through real PostgreSQL", () => {
   });
   it("unserved shipping is a recoverable business refusal without reserving stock", async () => {
     const p = await product();
-    const zone = await db.shippingZone.create({
-      data: {
-        code: stamp,
-        nameEn: "Audit delivery",
-        nameAr: "توصيل",
-        countries: ["AE"],
-        fallbackPrice: 10,
-      },
-    });
+    // The AE-only zone exists only inside the order's own transaction. Committed,
+    // it would fail the orders of suites sharing this database.
+    const transaction = db.$transaction.bind(db);
+    const spy = vi.spyOn(db, "$transaction").mockImplementation(((
+      work: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      options?: { isolationLevel?: Prisma.TransactionIsolationLevel },
+    ) =>
+      transaction(async (tx) => {
+        const zone = await tx.shippingZone.create({
+          data: {
+            code: stamp,
+            nameEn: "Audit delivery",
+            nameAr: "توصيل",
+            countries: ["AE"],
+            fallbackPrice: 10,
+          },
+        });
+        const result = await work(tx);
+        await tx.shippingZone.delete({ where: { id: zone.id } });
+        return result;
+      }, options)) as never);
     try {
       expect(
         (await submit(p.id, `${p.id}-shipping`, { shippingAddress: { ...address, country: "SA" } }))
@@ -258,7 +270,7 @@ run("customer order route through real PostgreSQL", () => {
         (await db.inventoryStock.findFirstOrThrow({ where: { productId: p.id } })).reservedQty,
       ).toBe(0);
     } finally {
-      await db.shippingZone.delete({ where: { id: zone.id } });
+      spy.mockRestore();
     }
   });
   it("scopes an identical attempt key to the authenticated buyer", async () => {
