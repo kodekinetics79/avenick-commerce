@@ -123,32 +123,6 @@ export default async function HomePage() {
     verifiedMedia: rails.verifiedMedia.map(toCard),
   };
 
-  const hotPromoItems = (() => {
-    const seen = new Set<string>();
-    const add = (rows: Array<Record<string, any>>, label: string, limit = 1) => {
-      let added = 0;
-      for (const item of rows) {
-        const name = locale === "ar" ? item.nameAr || item.nameEn : item.nameEn;
-        if (!name || seen.has(name) || added >= limit) continue;
-        seen.add(name);
-        added += 1;
-        hotPromo.push({
-          id: `${label.toLowerCase()}:${item.id}`,
-          slug: item.slug,
-          name,
-          detail: [item.category, item.sku].filter(Boolean).join(" · ") || null,
-          imageUrl: item.imageUrl ?? null,
-          label,
-        });
-      }
-    };
-    const hotPromo: Array<Record<string, any>> = [];
-    add(railFor.trending, t("marketPulseTrending"));
-    add(railFor.bestSellers, t("marketPulseOrdered"));
-    if (hotPromo.length < 3) add(railFor.newArrivals, t("marketPulseNew"), 3 - hotPromo.length);
-    return hotPromo;
-  })();
-
   // One moving commercial signal, grounded in three catalogue facts. The
   // labels deliberately stop short of "deal", "sale" or "hot": no promotion
   // or discount feed exists yet, so urgency comes from real activity, paid
@@ -255,7 +229,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <ProcurementFlow hotPromoItems={hotPromoItems} />
+      <ProcurementFlow />
 
       {rails.brands.length > 0 && <MarketplaceBrandStrip brands={rails.brands} locale={locale} />}
 
@@ -664,11 +638,7 @@ function OperationsShelf({
   );
 }
 
-async function ProcurementFlow({
-  hotPromoItems,
-}: {
-  hotPromoItems: Array<Record<string, any>>;
-}) {
+async function ProcurementFlow() {
   const t = await getTranslations("home");
   const steps = [
     { icon: FileText, title: t("flowSpecifyTitle"), body: t("flowSpecifyBody") },
@@ -684,7 +654,6 @@ async function ProcurementFlow({
         title={t("flowTitle")}
         description=""
         steps={steps.map(({ title, body }) => ({ title, body }))}
-        adItems={hotPromoItems as any}
       />
     </div>
   );

@@ -399,6 +399,7 @@ enum SupportPriority {
 enum SupportMessageRole {
   SELLER
   PLATFORM
+  CUSTOMER
 }
 
 enum ShipmentStatus {
@@ -794,6 +795,11 @@ model SellerProfile {
   zatcaConfiguration   SellerZatcaConfiguration?
   zatcaTaxProfiles     ZatcaTaxProfile[]
   zatcaUnits           ZatcaUnit[]
+
+  // A live seller's new trading name waits here until an admin approves it.
+  pendingBusinessNameEn String?
+  pendingBusinessNameAr String?
+  nameChangeRequestedAt DateTime?
 
   @@index([status])
   @@index([country])
@@ -1984,6 +1990,10 @@ model ProductReview {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id])
 
+  hiddenAt     DateTime?
+  hiddenReason String?
+  hiddenById   String?
+
   @@unique([productId, userId])
   @@index([productId])
   @@index([userId])
@@ -2852,4 +2862,25 @@ model DeviceToken {
 
   /// The fan-out: every live push target for one user.
   @@index([userId, revokedAt])
+}
+
+/// A paid video spot on the storefront. Sold offline; the admin books the
+/// advertiser, the hosted video and the days it runs.
+model AdCampaign {
+  id             String   @id @default(cuid())
+  advertiserName String
+  videoUrl       String
+  clickUrl       String?
+  headlineEn     String
+  headlineAr     String
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean  @default(true)
+  viewCount      Int      @default(0)
+  clickCount     Int      @default(0)
+  createdById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([isActive, startsAt, endsAt])
 }

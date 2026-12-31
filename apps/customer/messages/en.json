@@ -73,7 +73,10 @@
     "allBrands": "All brands",
     "themeToDark": "Switch to dark mode",
     "themeToLight": "Switch to light mode",
-    "registerCompany": "Register a company"
+    "registerCompany": "Register a company",
+    "notifications": "Notifications",
+    "messages": "Messages",
+    "notificationsWithCount": "Notifications, {count, plural, one {# unread} other {# unread}}"
   },
   "auth": {
     "welcomeBack": "Welcome back",
@@ -366,7 +369,8 @@
       "viewOrder": "View this order",
       "viewOrders": "My orders",
       "goodsVatRecorded": "As recorded on the order",
-      "deliveryVatRecorded": "As recorded on the order"
+      "deliveryVatRecorded": "As recorded on the order",
+      "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released."
     }
   },
   "orders": {
@@ -421,7 +425,9 @@
         "FAILED": "Delivery failed",
         "RETURNED": "Returned"
       }
-    }
+    },
+    "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.",
+    "askSeller": "Ask the seller"
   },
   "deals": {
     "title": "Featured products",
@@ -876,7 +882,8 @@
     "meta": {
       "description": "{name}, SKU {sku}",
       "descriptionBrand": "{name} by {brand}, SKU {sku}"
-    }
+    },
+    "askSeller": "Ask the seller"
   },
   "catalogue": {
     "eyebrow": "Catalogue",
@@ -1178,5 +1185,57 @@
     "backToOrder": "Back to the order",
     "referencesTitle": "Invoice references",
     "notConnected": "These are references, not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket."
+  },
+  "inbox": {
+    "notifications": {
+      "title": "Notifications",
+      "unread": "{count, plural, =0 {Nothing unread.} one {# unread.} other {# unread.}}",
+      "markAll": "Mark all as read",
+      "markRead": "Mark as read",
+      "open": "Open",
+      "new": "Unread",
+      "empty": "No notifications yet.",
+      "emptyBody": "Updates about your orders, quotes, messages and tickets appear here.",
+      "pages": "Notification pages",
+      "newer": "Newer",
+      "older": "Older"
+    },
+    "messages": {
+      "title": "Messages",
+      "description": "Your conversations with sellers.",
+      "back": "All messages",
+      "empty": "No messages yet.",
+      "emptyBody": "Use “Ask the seller” on a product or an order to start a conversation.",
+      "unread": "{count, plural, one {# unread} other {# unread}}",
+      "general": "General enquiry",
+      "you": "You",
+      "replyLabel": "Your reply",
+      "messageLabel": "Your message",
+      "send": "Send",
+      "sent": "Sent.",
+      "closed": "This conversation is closed.",
+      "newTitle": "Ask the seller",
+      "unavailable": "This seller cannot be messaged.",
+      "unavailableBody": "Open a product or one of your orders and choose “Ask the seller” there."
+    },
+    "ticket": {
+      "title": "Support ticket",
+      "back": "Help centre",
+      "seller": "Seller",
+      "platform": "Platform",
+      "reopens": "Replying reopens this ticket.",
+      "closed": "This ticket is closed. Open a new ticket if you still need help.",
+      "storeRecord": "This ticket belongs to your store. Reply from the seller portal.",
+      "status": {
+        "OPEN": "Open",
+        "IN_PROGRESS": "In progress",
+        "RESOLVED": "Resolved",
+        "CLOSED": "Closed"
+      }
+    },
+    "errors": {
+      "rateLimited": "Too many messages. Try again later.",
+      "failed": "That could not be sent. Try again."
+    }
   }
 }

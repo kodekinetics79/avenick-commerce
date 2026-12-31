@@ -26,6 +26,7 @@ describe("customer public API paths", () => {
     "/api/signals",
     "/api/cart",
     "/api/auth/invite/redeem",
+    "/api/ads",
   ])("%s is reachable without a session", (path) => {
     expect(
       block,

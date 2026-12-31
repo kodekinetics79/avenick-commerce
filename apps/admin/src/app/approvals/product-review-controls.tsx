@@ -19,6 +19,8 @@ export type ReviewKind = "approve" | "reject";
 
 interface Props {
   productId: string;
+  /** The listing's updatedAt as rendered; approval is refused if it has moved. */
+  updatedAt: string;
   /**
    * Lets the surrounding queue drive the row commit — the inline-start rule,
    * the wash and the drain. Presentation only: the decision has already been
@@ -42,7 +44,7 @@ interface Props {
  * A refusal is never shown as red micro-text in a corner. It is the
  * compare-and-swap notice, because when it appears nothing was written.
  */
-export function ProductReviewControls({ productId, onOutcome }: Props) {
+export function ProductReviewControls({ productId, updatedAt, onOutcome }: Props) {
   const t = useTranslations("adminReview");
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -59,7 +61,7 @@ export function ProductReviewControls({ productId, onOutcome }: Props) {
     setRefusal(null);
     onOutcome?.("pending", "approve");
     startTransition(async () => {
-      const result = await approvePendingProduct({ productId });
+      const result = await approvePendingProduct({ productId, updatedAt });
       if (!result.ok) {
         setRefusal(result.error);
         onOutcome?.("failed", "approve");

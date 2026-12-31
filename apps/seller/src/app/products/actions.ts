@@ -849,7 +849,7 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
       const intentStatus = resolveUpdateStatus(current.status, parsedIntent.data);
       const reviewDecision = parsedIntent.data === "SAVE"
         ? statusAfterSellerEdit({ status: current.status, publishedAt: current.publishedAt }, materialChanges)
-        : { status: intentStatus, reviewRequired: false };
+        : { status: intentStatus, reviewRequired: false, approvalWithdrawn: false };
       const nextStatus = reviewDecision.status;
       await assertCatalogReferences(tx, data.categoryId, data.brandId);
 
@@ -892,7 +892,7 @@ export async function updateProduct(productId: unknown, input: unknown, intent: 
           origin: data.origin,
           moq: data.moq,
           tags: data.tags,
-          ...(reviewDecision.reviewRequired
+          ...(reviewDecision.approvalWithdrawn
             ? { publishedAt: null, isPubliclyDiscoverable: false }
             : {}),
           // slug is deliberately not rewritten — it is a public URL identity
@@ -1698,9 +1698,11 @@ export async function importProductsCsv(rows: ImportRow[], options: {
         );
         if (reviewDecision.reviewRequired) {
           // A status cell cannot turn an approved material edit into a pause
-          // that can later be resumed without review. The review decision wins
-          // and removes the listing from every public discovery path.
+          // that can later be resumed without review. The review decision wins.
           data.status = reviewDecision.status;
+        }
+        if (reviewDecision.approvalWithdrawn) {
+          // Removes the listing from every public discovery path.
           data.publishedAt = null;
           data.isPubliclyDiscoverable = false;
         }

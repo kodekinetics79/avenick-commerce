@@ -207,9 +207,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Hash before the existence check, not after, so the two branches below
-    // cost the same (see the consumer route).
-    const passwordHash = await bcrypt.hash(password, 12);
+    // The one sender of the link, for a new application and a repeated one.
+    const postConfirmation = async (userId: string, recipientFirstName: string) => {
+      const token = mintEmailVerificationToken(userId);
+      const verifyUrl = `${origin}${VERIFY_PAGE_PATH}?token=${encodeURIComponent(token)}`;
+      const outcome = await sendJoinVerificationEmail({
+        to: normalisedEmail,
+        companyName: company.nameEn,
+        verifyUrl,
+        firstName: recipientFirstName,
+      });
+      // Configuration was proven at the top, so a miss here is the provider
+      // refusing, and the mail layer has already logged which. The row exists
+      // either way and applying again with the same password posts another
+      // link; what must not happen is a different SHAPE of answer, which would
+      // reopen the oracle the neutral branch below exists to close.
+      if (!outcome.sent) {
+        log.error(
+          "register.join: application waiting but confirmation mail was not sent",
+          undefined,
+          { path: PATH, userId, reason: outcome.reason },
+        );
+      }
+    };
 
     // An address that already has an account is NOT confirmed here. The 409
     // this route could return would be a free membership oracle for anyone who
@@ -218,8 +238,49 @@ export async function POST(req: NextRequest) {
     // owner is told out of band instead, which also tells them somebody tried.
     const existingUser = await db.user.findUnique({
       where: { email: normalisedEmail },
-      select: { id: true },
+      select: {
+        id: true,
+        passwordHash: true,
+        status: true,
+        deletedAt: true,
+        firstName: true,
+        companyJoinRequest: { select: { companyId: true, status: true } },
+      },
     });
+
+    // Exactly one bcrypt operation on every path, so the branches below cost
+    // the same (see the consumer route).
+    let passwordHash = "";
+    let passwordMatches = false;
+    if (existingUser?.passwordHash) {
+      passwordMatches = await bcrypt.compare(password, existingUser.passwordHash);
+    } else {
+      passwordHash = await bcrypt.hash(password, 12);
+    }
+
+    // A row with no password may be an invitation nobody accepted; the
+    // transaction below decides that. A row with one is a real account.
+    if (existingUser?.passwordHash) {
+      // A lost or expired confirmation mail would otherwise strand the address.
+      // Post the link again, but only to an application for THIS company that is
+      // still waiting on it, and only for someone who knows its password. The
+      // account itself is never written: this route is public, and storing the
+      // submitted password would hand the account to whoever typed it.
+      const awaitingConfirmation =
+        passwordMatches &&
+        !existingUser.deletedAt &&
+        existingUser.status === "PENDING" &&
+        existingUser.companyJoinRequest?.status === "PENDING_EMAIL_VERIFICATION" &&
+        existingUser.companyJoinRequest.companyId === company.id;
+      if (awaitingConfirmation) {
+        await postConfirmation(existingUser.id, existingUser.firstName);
+      } else {
+        log.info("register.join: address already registered", { path: PATH });
+        await sendAlreadyRegisteredNotice({ to: normalisedEmail, source: "business" });
+      }
+      return NextResponse.json(NEUTRAL_OUTCOME);
+    }
+
     // The user and the application are created together and neither is a
     // membership. The account is PENDING and holds no CompanyMember row, so
     // getB2BContext returns null for it and sign-in refuses it outright: until
@@ -269,31 +330,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(NEUTRAL_OUTCOME);
     }
 
-    const token = mintEmailVerificationToken(created.id);
-    const verifyUrl = `${origin}${VERIFY_PAGE_PATH}?token=${encodeURIComponent(token)}`;
-    const outcome = await sendJoinVerificationEmail({
-      to: normalisedEmail,
-      companyName: company.nameEn,
-      verifyUrl,
-      firstName,
-    });
-    // Configuration was proven at the top, so a miss here is the provider
-    // refusing, and the mail layer has already logged which. The row exists
-    // either way and the applicant can re-apply once the request is cleaned up;
-    // what must not happen is a different SHAPE of answer, which would reopen
-    // the oracle the neutral branch above exists to close.
-    if (!outcome.sent) {
-      log.error(
-        "register.join: application created but confirmation mail was not sent",
-        undefined,
-        {
-          path: PATH,
-          userId: created.id,
-          reason: outcome.reason,
-        },
-      );
-    }
-
+    await postConfirmation(created.id, firstName);
     return NextResponse.json(NEUTRAL_OUTCOME);
   } catch (e) {
     // Two applications for the same new address racing past the existence check

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { requireAdminSession } from "@/lib/auth";
-import { ProductNotPendingError, approveProduct, db, describeAdminFailure, rejectProduct } from "@avenick/database";
+import { ProductChangedError, ProductNotPendingError, approveProduct, db, describeAdminFailure, rejectProduct } from "@avenick/database";
 import { log } from "@avenick/observability";
 import { RECORD_ID } from "@avenick/utils";
 
@@ -60,19 +60,26 @@ function decisionFailure(t: Translator, error: unknown, scope: string, id: strin
     revalidateProductSurfaces();
     return { ok: false, error: t("actions.alreadyDecided") };
   }
+  if (error instanceof ProductChangedError) {
+    // Re-render the row so the next decision is made on what the seller wrote.
+    revalidateProductSurfaces();
+    return { ok: false, error: t("actions.listingChanged") };
+  }
   log.error(`admin ${scope} product failed`, error, { scope: `approvals.${scope}`, productId: id });
   return { ok: false, error: describeAdminFailure(error, fallback) };
 }
 
-export async function approvePendingProduct(input: { productId: string }): Promise<ActionResult> {
+export async function approvePendingProduct(input: { productId: string; updatedAt: string }): Promise<ActionResult> {
   const { userId } = await requireAdminSession();
   const t = (await getTranslations("adminReview")) as Translator;
   const parsed = productIdSchema(t).safeParse(input.productId);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? t("actions.invalidProduct") };
+  const shownAt = z.string().datetime().safeParse(input.updatedAt);
+  if (!shownAt.success) return { ok: false, error: t("actions.invalidInput") };
   try {
     const refusal = await stillPendingReview(t, parsed.data);
     if (refusal) return { ok: false, error: refusal };
-    await approveProduct(parsed.data, userId);
+    await approveProduct(parsed.data, userId, new Date(shownAt.data));
   } catch (error) {
     return decisionFailure(t, error, "approve", parsed.data, t("actions.approveFallback"));
   }

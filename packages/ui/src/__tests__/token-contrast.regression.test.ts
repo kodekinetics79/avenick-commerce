@@ -107,22 +107,6 @@ describe("colour token contrast", () => {
     it.each(pairs)("--%s on --%s", (text, surface) => {
       expect(contrast(text, surface, theme)).toBeGreaterThanOrEqual(AA_TEXT);
     });
-
-    // The sort chevron is the only sign that a column sorts, so it is held to
-    // the 3:1 floor for graphics — with its opacity composited, which is what
-    // the eye receives. The header it sits on is bg-muted/50 over a card.
-    it("keeps the DataTable sort icon visible", () => {
-      const source = readFileSync(fileURLToPath(new URL("../data-table.tsx", import.meta.url)), "utf8");
-      const classes = source.match(/<span className="([^"]*)">\s*\{header\.column\.getIsSorted\(\)/)?.[1];
-      const alpha = classes?.match(/text-muted-foreground(?:\/(\d+))?/);
-      expect(alpha, "sort icon colour not found").toBeTruthy();
-      const mix = (a: number[], b: number[], t: number) =>
-        a.map((v, i) => v * t + b[i]! * (1 - t)) as [number, number, number];
-      const header = mix(toRgb(token("surface-1", theme)), toRgb(token("surface-2", theme)), 0.5);
-      const icon = mix(toRgb(token("ink-3", theme)), header, Number(alpha![1] ?? 100) / 100);
-      const [hi, lo] = [luminance(icon), luminance(header)].sort((a, b) => b - a) as [number, number];
-      expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(3);
-    });
   });
 
   /**

@@ -53,8 +53,10 @@ function StatusLine({
   state,
   savedLabel,
   nothingChangedLabel,
+  pendingLabel,
 }: {
   state: SettingsActionState;
+  pendingLabel?: string;
   savedLabel: string;
   nothingChangedLabel: string;
 }) {
@@ -72,7 +74,7 @@ function StatusLine({
     return (
       <p role="status" className="u-ui flex items-center gap-1.5 text-success-ink">
         <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />{" "}
-        {changed.length > 0 ? savedLabel : nothingChangedLabel}
+        {state.pendingApproval ? pendingLabel : changed.length > 0 ? savedLabel : nothingChangedLabel}
       </p>
     );
   }
@@ -156,6 +158,7 @@ export function BusinessProfileForm({ initial }: BusinessProfileFormProps) {
           state={state}
           savedLabel={t("settings.profile.saved")}
           nothingChangedLabel={t("settings.profile.nothingChanged")}
+          pendingLabel={t("settings.profile.savedPendingApproval")}
         />
         <Button type="submit" loading={pending} size="sm">
           <Save className="h-4 w-4" /> {t("settings.profile.save")}

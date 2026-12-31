@@ -32,6 +32,16 @@ export class ProductNotPendingError extends Error {
   }
 }
 
+/** The listing is still queued, but not as the reviewer saw it: the seller edited it after the page was loaded. */
+export class ProductChangedError extends Error {
+  readonly productId: string;
+  constructor(productId: string) {
+    super("This listing changed since you loaded it; reload and review it again");
+    this.name = "ProductChangedError";
+    this.productId = productId;
+  }
+}
+
 /** Document sibling of ProductNotPendingError: the row was already decided or replaced by a newer upload. */
 export class DocumentNotPendingError extends Error {
   readonly documentId: string;
@@ -429,7 +439,12 @@ export async function setUserStatus(opts: {
           select: { id: true, approvalVersion: true },
         })
       : [];
-    const user = await tx.user.update({ where: { id: opts.userId }, data: { status: opts.status } });
+    // Any status change ends the account's existing sessions and refresh tokens,
+    // so a reactivation cannot bring back what predates the suspension.
+    const user = await tx.user.update({
+      where: { id: opts.userId },
+      data: { status: opts.status, ...(current.status !== opts.status ? { sessionsValidAfter: new Date() } : {}) },
+    });
     if (affected.length) {
       await tx.purchaseOrder.updateMany({
         where: { id: { in: affected.map(({ id }) => id) }, status: "APPROVED" },
@@ -908,7 +923,8 @@ async function decidePendingProduct(
   return { current, product };
 }
 
-export async function approveProduct(productId: string, actorId: string) {
+/** `expectedUpdatedAt` is the listing's updatedAt as the reviewer was shown it. */
+export async function approveProduct(productId: string, actorId: string, expectedUpdatedAt: Date) {
   return db.$transaction(async (tx) => {
     const subject = await tx.product.findFirst({
       where: { id: productId, deletedAt: null },
@@ -924,6 +940,8 @@ export async function approveProduct(productId: string, actorId: string) {
       select: {
         status: true,
         sellerId: true,
+        updatedAt: true,
+        categoryId: true,
         seller: { select: { status: true, deletedAt: true } },
         images: { where: { isPrimary: true }, select: { id: true } },
         prices: { where: { isActive: true }, select: { id: true, price: true } },
@@ -945,6 +963,7 @@ export async function approveProduct(productId: string, actorId: string) {
     if (!current) throw new Error("Product not found");
     if (current.status !== "PENDING_REVIEW")
       throw new ProductNotPendingError(productId, current.status);
+    if (current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) throw new ProductChangedError(productId);
     const activePrices = [
       ...current.prices,
       ...current.variants.flatMap((variant) => variant.prices),
@@ -957,16 +976,28 @@ export async function approveProduct(productId: string, actorId: string) {
       blockingIssues: current.issues,
       compliance: current.compliance,
     });
+    // A category cannot be deactivated while active products live under it, so
+    // a listing must not become active under an inactive one either.
+    for (let categoryId: string | null = current.categoryId; categoryId; ) {
+      const category: { isActive: boolean; parentId: string | null } | null = await tx.category.findUnique({
+        where: { id: categoryId }, select: { isActive: true, parentId: true },
+      });
+      if (!category?.isActive) {
+        evidence.problems.push("The product's category is inactive");
+        break;
+      }
+      categoryId = category.parentId;
+    }
     if (evidence.problems.length) throw new ProductApprovalEvidenceError(evidence.problems);
     const decided = await tx.product.updateMany({
-      where: { id: productId, deletedAt: null, status: "PENDING_REVIEW" },
+      where: { id: productId, deletedAt: null, status: "PENDING_REVIEW", updatedAt: expectedUpdatedAt },
       data: {
       status: "ACTIVE",
       publishedAt: new Date(),
       isPubliclyDiscoverable: true,
       },
     });
-    if (decided.count !== 1) throw new ProductNotPendingError(productId, current.status);
+    if (decided.count !== 1) throw new ProductChangedError(productId);
     const product = await tx.product.findUniqueOrThrow({ where: { id: productId } });
     await tx.auditLog.create({ data: {
       actorId,

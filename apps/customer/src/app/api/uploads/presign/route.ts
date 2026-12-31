@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { auth } from "@/lib/auth-instance";
 import { BUYER_ROLES, checkRateLimit, guarded, jsonErr, jsonOk } from "@avenick/auth";
+import { findCompanyDocumentAccount } from "@avenick/database";
 import { readJsonBodyResult } from "@avenick/auth/rate-limit";
 import {
   UPLOAD_PRESIGN_RATE_LIMIT,
   browserDirectUploadsEnabled,
   createPresignedUpload,
+  type UploadPrincipal,
 } from "@avenick/utils/browser-upload-policy";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +25,7 @@ export const dynamic = "force-dynamic";
  * session cannot obtain a key under `…/sellers/…` from here or anywhere else.
  */
 const PresignSchema = z.object({
-  purpose: z.enum(["message-attachment", "avatar"]),
+  purpose: z.enum(["message-attachment", "avatar", "company-document"]),
   filename: z.string().min(1).max(255),
   contentType: z.string().min(1).max(128),
   /** Exact byte length. It is signed into the URL, so it must be the truth. */
@@ -52,10 +54,19 @@ export const POST = guarded({ auth, roles: BUYER_ROLES }, async ({ req, userId, 
   if (!bodyResult.ok) return jsonErr(bodyResult.error, bodyResult.status, requestId);
   const body = PresignSchema.parse(bodyResult.data);
 
+  // Company evidence is filed under the company the caller administers, read
+  // from their membership row; the body cannot name a company.
+  let principal: UploadPrincipal = { kind: "buyer", userId };
+  if (body.purpose === "company-document") {
+    const account = await findCompanyDocumentAccount(userId);
+    if (!account) return jsonErr("Only your company's administrator can upload company documents", 403, requestId);
+    principal = { kind: "company", companyId: account.companyId };
+  }
+
   const decision = createPresignedUpload({
-    // The namespace is derived from the authenticated session id alone. Nothing
+    // The namespace is derived from the authenticated session alone. Nothing
     // in the request body reaches the object key.
-    principal: { kind: "buyer", userId },
+    principal,
     purpose: body.purpose,
     filename: body.filename,
     contentType: body.contentType,

@@ -8,6 +8,7 @@ import {
   AlertCircle,
   ArrowLeft,
   MapPin,
+  MessageSquare,
   RotateCcw,
   Clock,
 } from "lucide-react";
@@ -27,7 +28,7 @@ import {
 } from "@avenick/ui";
 import { auth } from "@/lib/auth-instance";
 import { hasDurableCustomerSession } from "@/lib/durable-session";
-import { db, listBuyerDocuments } from "@avenick/database";
+import { bankTransferDeadline, db, listBuyerDocuments } from "@avenick/database";
 import { cn, formatCurrency, isRecordId } from "@avenick/utils";
 import { copyFrom, MoneyRow, Receipt } from "../../cart/_money-path";
 import { TaxInvoiceReferences } from "./tax-invoice-references";
@@ -249,6 +250,14 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
         .filter((invoice) => !documents.some((document) => document.taxInvoiceId === invoice.id))
         .flatMap((invoice) => invoice.invoiceNo ?? []);
 
+  const sellerIds = [...new Set(order.items.map((item) => item.sellerId).filter(Boolean))];
+  const sellers = sellerIds.length
+    ? await db.sellerProfile.findMany({
+        where: { id: { in: sellerIds } },
+        select: { id: true, businessNameEn: true, businessNameAr: true },
+      })
+    : [];
+
   // getTranslations / getLocale, not the client hooks: this page is and stays a
   // Server Component. Nothing here ever gets a "use client" directive to reach
   // a string or an animation.
@@ -320,6 +329,21 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               return c("orders.placedOn", `Placed on ${placed}`, { date: placed });
             })()}
           </Dateline>
+          {order.status === "PENDING_PAYMENT" && order.paymentStatus === "UNPAID" && order.paymentMethod === "BANK_TRANSFER" && (
+            <p className="u-body mt-2 max-w-desc text-ink-2">
+              {(() => {
+                const date = bankTransferDeadline(order.createdAt, order.company?.paymentTerms ?? 0).toLocaleDateString(
+                  dateLocale(locale),
+                  { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" },
+                );
+                return c(
+                  "orders.payBy",
+                  `Pay by ${date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.`,
+                  { date },
+                );
+              })()}
+            </p>
+          )}
         </header>
 
         {/* The same shape as the cart and the checkout: the record on the inline
@@ -641,6 +665,15 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
                   </Link>
                 </Button>
               )}
+              {sellers.map((seller) => (
+                <Button asChild variant="secondary" key={seller.id}>
+                  <Link href={`/account/messages/new?sellerId=${seller.id}&orderId=${order.id}`}>
+                    <MessageSquare className="h-4 w-4" aria-hidden="true" />{" "}
+                    {c("orders.askSeller", "Ask the seller")}:{" "}
+                    {locale === "ar" ? seller.businessNameAr || seller.businessNameEn : seller.businessNameEn}
+                  </Link>
+                </Button>
+              ))}
               <Button asChild variant="secondary">
                 <Link href="/support">
                   <AlertCircle className="h-4 w-4" aria-hidden="true" />{" "}

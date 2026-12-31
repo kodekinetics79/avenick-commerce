@@ -185,7 +185,11 @@
       "reasonLabel": "Reason (shown to the customer)",
       "confirmCancellation": "Confirm cancellation",
       "noteLabel": "Internal note (staff only; the customer never sees it)",
-      "saveNote": "Save note"
+      "saveNote": "Save note",
+      "cancelAndRefund": "Cancel and refund",
+      "refundWarning": "Send {amount} back to the buyer first, then record the bank or gateway reference here. This cancels the order, releases unshipped stock and reverses seller earnings. It cannot be undone.",
+      "refundReferenceLabel": "Refund reference",
+      "confirmRefund": "Cancel and record refund"
     },
     "orderActions": {
       "invalidOrderRef": "Invalid order reference",
@@ -203,7 +207,11 @@
       "advanced": "Order is now {status}",
       "cancelledWithRelease": "Order cancelled; {count, plural, one {{value} reserved unit released} other {{value} reserved units released}}",
       "cancelled": "Order cancelled",
-      "noteSaved": "Note saved"
+      "noteSaved": "Note saved",
+      "refundReferenceRequired": "Enter the bank or gateway refund reference",
+      "refundReferenceTooLong": "Keep the refund reference under {max} characters",
+      "refundFailed": "Could not cancel and refund the order; reload and retry",
+      "cancelledAndRefunded": "Order cancelled and refund of {amount} {currency} recorded"
     },
     "orderDetail": {
       "meta": {
@@ -369,7 +377,13 @@
         "action": "Show every payment"
       },
       "footer": "<n>{total}</n> {count, plural, one {payment} other {payments}} in the current filter",
-      "note": "Confirming a transfer records the bank reference, the amount credited, the value date and the confirming administrator against the payment, and derives the order's payment status from the sum of confirmed receipts. A short credit leaves the order partially paid and opens a fresh instruction for the balance."
+      "note": "Confirming a transfer records the bank reference, the amount credited, the value date and the confirming administrator against the payment, and derives the order's payment status from the sum of confirmed receipts. A short credit leaves the order partially paid and opens a fresh instruction for the balance.",
+      "expiry": {
+        "help": "Cancels bank-transfer orders that are still completely unpaid after {days} days (or the company's payment terms, if longer), releases their stock and tells the buyer. This also runs daily.",
+        "button": "Expire overdue bank transfers",
+        "done": "{count, plural, =0 {No order was past its payment deadline.} one {{value} unpaid order cancelled and its stock released.} other {{value} unpaid orders cancelled and their stock released.}}",
+        "failed": "These orders could not be expired and are unchanged: {orders}"
+      }
     },
     "paymentActions": {
       "paymentRequired": "A payment must be selected",
@@ -466,7 +480,8 @@
           "net": "Net"
         },
         "total": "Total",
-        "truncated": "First {shown} of {total} lines shown; the totals cover every line."
+        "truncated": "First {shown} of {total} lines shown; the totals cover every line.",
+        "deduction": "Recovered for a refund on order {order}"
       },
       "lineMismatch": "lines total {amount}",
       "receivableDeducted": "{amount} refund debt deducted",
@@ -502,7 +517,8 @@
         "bodyNone": "Commission accrues when an order containing a seller's items is paid; a payout is written when a run claims it.",
         "action": "Show every payout"
       },
-      "footer": "<n>{total}</n> {count, plural, one {payout} other {payouts}} in the current filter"
+      "footer": "<n>{total}</n> {count, plural, one {payout} other {payouts}} in the current filter",
+      "deducted": "after {amount} refund recovery"
     },
     "settlementActions": {
       "periodRequired": "A settlement run needs a start and an end date",
@@ -1855,7 +1871,9 @@
         "body": "Supplier accounts appear here as soon as a business registers.",
         "showAll": "Show every supplier"
       },
-      "addSeller": "Add seller"
+      "addSeller": "Add seller",
+      "nameChanges": "Name changes ({count})",
+      "nameChangeWaiting": "Name change requested"
     },
     "pendingSellers": {
       "eyebrow": "Onboarding",
@@ -2005,6 +2023,15 @@
         "reasonRequired": "A reason is required.",
         "approvalNotRecorded": "Approval was not recorded.",
         "rejectionNotRecorded": "Rejection was not recorded."
+      },
+      "nameChange": {
+        "title": "Business name change requested",
+        "current": "Shown to buyers now",
+        "requested": "Requested",
+        "reasonLabel": "Reason (required to reject)",
+        "reasonHint": "Sent to the store owner and recorded in the audit trail.",
+        "approve": "Approve new name",
+        "reject": "Reject"
       }
     },
     "actions": {
@@ -2039,7 +2066,8 @@
         "updateFallback": "Could not save the category; reload and retry",
         "created": "Category created",
         "saved": "Category saved"
-      }
+      },
+      "listingChanged": "This listing changed since you loaded it. Review it again before approving."
     },
     "newSeller": {
       "metaTitle": "Add a seller",
@@ -2212,7 +2240,8 @@
         "integrations": "Integrations",
         "auditTrail": "Audit Trail",
         "settings": "Settings",
-        "shippingZones": "Shipping zones"
+        "shippingZones": "Shipping zones",
+        "reviews": "Reviews"
       },
       "shippingZones": "Shipping zones",
       "themeToDark": "Switch to dark mode",
@@ -2941,7 +2970,8 @@
     "Visible_to_supplier": "Visible to {supplier}. The supplier sees the subject, the messages and your replies, but never a buyer's email or phone.",
     "Not_visible_to_any_supplier": "Not visible to any supplier. Only the platform team and the requester can read it.",
     "Every_transition_is_written_to_the_audit_stream_with_the_acting_administrator": "Every transition is written to the audit stream with the acting administrator.",
-    "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited"
+    "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited",
+    "Customer": "Customer"
   },
   "adminZatca": {
     "platform": {
@@ -3062,6 +3092,92 @@
       "open": "Open",
       "empty": "The platform has no invoice yet.",
       "footer": "{count, plural, one {# invoice} other {# invoices}}"
+    }
+  },
+  "adminCompanyDocuments": {
+    "title": "Company verification",
+    "back": "Back to buyer companies",
+    "description": "Approve the Commercial Registration, and the VAT certificate when a VAT number is recorded, before verifying the company. Every decision is written to the audit stream.",
+    "cr": "Commercial registration",
+    "vat": "VAT number",
+    "companyStatus": "Company status",
+    "notRecorded": "Not recorded",
+    "documents": "Documents",
+    "none": "This company has not uploaded any documents.",
+    "missing": "Still to be uploaded: {types}",
+    "uploadedOn": "Uploaded {date}",
+    "expiresOn": "Expires {date}",
+    "reviewedBy": "Reviewed by {name} on {date}",
+    "reason": "Reason: {reason}",
+    "view": "View",
+    "viewFile": "View {name} (opens in a new tab)",
+    "approve": "Approve",
+    "reject": "Reject",
+    "confirmReject": "Confirm rejection",
+    "cancel": "Cancel",
+    "reasonLabel": "Reason for rejecting {name}",
+    "type": {
+      "COMMERCIAL_REGISTRATION": "Commercial Registration (CR)",
+      "VAT_CERTIFICATE": "VAT certificate",
+      "TRADE_LICENSE": "Trade licence",
+      "SASO_CERTIFICATE": "SASO certificate",
+      "SFDA_APPROVAL": "SFDA approval",
+      "HALAL_CERTIFICATE": "Halal certificate",
+      "ESMA_CERTIFICATE": "ESMA certificate",
+      "ISO_CERTIFICATE": "ISO certificate",
+      "DATASHEET": "Product data sheet",
+      "OTHER": "Other document"
+    },
+    "status": {
+      "PENDING_REVIEW": "Waiting for review",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "EXPIRED": "Expired",
+      "REPLACED": "Replaced"
+    },
+    "errors": {
+      "invalid": "That decision is not valid. Reload the page.",
+      "reasonRequired": "Enter the reason the company will see.",
+      "alreadyDecided": "This document was already decided or replaced. Reload to see its current state.",
+      "failed": "The decision was not recorded. Try again.",
+      "unopenable": "This document's file reference cannot be opened.",
+      "storageUnavailable": "File storage is not configured in this environment, so this document cannot be opened."
+    }
+  },
+  "adminReviewModeration": {
+    "eyebrow": "Commerce",
+    "title": "Product reviews",
+    "description": "Hiding a review removes it from every public list and rating. Each decision is written to the audit trail.",
+    "filterVisibility": "Filter reviews by visibility",
+    "filterRating": "Filter reviews by rating",
+    "visibility": {
+      "all": "All",
+      "visible": "Visible",
+      "hidden": "Hidden"
+    },
+    "anyRating": "Any rating",
+    "stars": "{rating} / 5",
+    "searchLabel": "Search reviews",
+    "searchPlaceholder": "Product or review text",
+    "verified": "Verified purchase",
+    "hiddenOn": "Hidden on {date}. Reason: {reason}",
+    "subject": "review by {author} of {product}",
+    "reasonLabel": "Reason for hiding",
+    "reasonHint": "Recorded in the audit trail. Up to 500 characters.",
+    "hide": "Hide review",
+    "restore": "Restore review",
+    "count": "{count, plural, one {# review} other {# reviews}}",
+    "empty": {
+      "eyebrow": "Nothing to show",
+      "headline": "No review matches these filters",
+      "body": "Clear the filters to see every review."
+    },
+    "errors": {
+      "forbidden": "You do not have permission to moderate reviews.",
+      "reasonRequired": "Enter a reason.",
+      "reasonTooLong": "Keep the reason to 500 characters.",
+      "changed": "This review was already changed. Reload the page.",
+      "failed": "The change was not saved. Try again."
     }
   }
 }

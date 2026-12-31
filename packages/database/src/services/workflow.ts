@@ -11,6 +11,7 @@ import {
   lockSellerCommercialRows,
   lockUserCommerceRows,
 } from "./checkout-invariants";
+import { recoverSellerRefund } from "./refund-recovery";
 import { sellerCommittedOrderWhere } from "./seller-receivables";
 import { reconcileCreditNotes } from "./zatca-issuance";
 import { sendIssued } from "./zatca-submission";
@@ -402,6 +403,11 @@ export async function setReturnStatus(opts: {
       },
     });
     if (opts.status === "REFUNDED") {
+      // Order money first, then seller money: two sellers' returns on one order
+      // must see each other's refunds before deciding the order is refunded.
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`order-payment:${target.orderId}`}))`,
+      );
       await tx.$executeRaw(
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-finance:${target.sellerId}`}))`,
       );
@@ -441,9 +447,19 @@ export async function setReturnStatus(opts: {
       const commercialRatio = target.items.length > 0
         ? (sellerNet > 0 ? refundNetAmount / sellerNet : 0)
         : (sellerMaximum > 0 ? refundAmount / sellerMaximum : 0);
-      const reversal = Number(Math.min(
-        Math.max(0, positiveCommission - reversedCommission),
-        positiveCommission * commercialRatio,
+      // The refund that takes back the last of this seller's merchandise takes
+      // back all the commission left. Pro-rata slices rounded one by one can
+      // fall a cent short, and settlement then holds the seller on a negative
+      // line.
+      const refundedToDate = await tx.refund.aggregate({
+        where: { orderId: target.orderId, status: "COMPLETED", returnRequest: { sellerId: target.sellerId } },
+        _sum: { amount: true },
+      });
+      const fullyRefunded = Math.round(Number(refundedToDate._sum.amount ?? 0) * 100) >= Math.round(sellerMaximum * 100);
+      const commissionLeft = Math.max(0, positiveCommission - reversedCommission);
+      const reversal = Number((fullyRefunded
+        ? commissionLeft
+        : Math.min(commissionLeft, positiveCommission * commercialRatio)
       ).toFixed(2));
       if (reversal > 0) await tx.commission.create({ data: {
         orderId: target.orderId,
@@ -453,59 +469,15 @@ export async function setReturnStatus(opts: {
         currency: target.order.currency,
       } });
 
-      const payoutItems = await tx.sellerPayoutItem.findMany({
-        where: {
-          orderId: target.orderId,
-          // FAILED payouts are retried for their stored amount, so they give back too.
-          // A PROCESSING amount is already with the bank: its share becomes a debt.
-          payout: { sellerId: target.sellerId, status: { in: ["PENDING", "FAILED"] } },
-        },
-        include: { payout: { select: { id: true, amount: true } } },
-        orderBy: { id: "asc" },
+      await recoverSellerRefund(tx, {
+        sellerId: target.sellerId,
+        orderId: target.orderId,
+        refundId: refund.id,
+        refundGross: refundAmount,
+        commissionReversal: reversal,
+        currency: target.order.currency,
+        refundReference: refundReference!,
       });
-      // A payout can be smaller than its lines (receivables netted out of it),
-      // so what it can still give back is its own amount, not the line's.
-      const payoutLeft = new Map(payoutItems.map((item) => [item.payout.id, Number(item.payout.amount)]));
-      let remainingGross = refundAmount;
-      let remainingCommission = reversal;
-      let nettedFromUnpaidPayouts = 0;
-      for (const item of payoutItems) {
-        if (remainingGross <= 0) break;
-        const grossReduction = Math.min(remainingGross, Number(item.amount));
-        const commissionReduction = Math.min(remainingCommission, Number(item.commission));
-        const payoutReduction = Number(Math.max(0, grossReduction - commissionReduction).toFixed(2));
-        await tx.sellerPayoutItem.update({ where: { id: item.id }, data: {
-          amount: Number((Number(item.amount) - grossReduction).toFixed(2)),
-          commission: Number((Number(item.commission) - commissionReduction).toFixed(2)),
-          net: Number(Math.max(0, Number(item.net) - payoutReduction).toFixed(2)),
-        } });
-        const left = payoutLeft.get(item.payout.id)!;
-        const recovered = Math.min(left, payoutReduction);
-        payoutLeft.set(item.payout.id, Number((left - recovered).toFixed(2)));
-        await tx.sellerPayout.update({ where: { id: item.payout.id }, data: {
-          amount: { decrement: recovered },
-        } });
-        remainingGross = Number((remainingGross - grossReduction).toFixed(2));
-        remainingCommission = Number((remainingCommission - commissionReduction).toFixed(2));
-        nettedFromUnpaidPayouts = Number((nettedFromUnpaidPayouts + recovered).toFixed(2));
-      }
-      const sellerClawback = Number(Math.max(0, refundAmount - reversal - nettedFromUnpaidPayouts).toFixed(2));
-      // An order whose money was never committed owes nothing back: settlement
-      // nets this refund in the order's own line.
-      const committed = sellerClawback > 0 && await tx.order.count({
-        where: { id: target.orderId, ...sellerCommittedOrderWhere(target.sellerId) },
-      }) > 0;
-      if (committed) {
-        await tx.sellerFinancialAdjustment.create({ data: {
-          sellerId: target.sellerId,
-          orderId: target.orderId,
-          refundId: refund.id,
-          amount: -sellerClawback,
-          currency: target.order.currency,
-          status: "OPEN",
-          reason: `Completed refund ${refundReference} was not recoverable from an unpaid payout`,
-        } });
-      }
       await applyReturnToOrder(tx, {
         returnId: target.id,
         returnNumber: ret.returnNumber,

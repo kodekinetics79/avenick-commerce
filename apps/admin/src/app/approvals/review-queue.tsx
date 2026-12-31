@@ -19,6 +19,8 @@ export interface QueueListing {
   seller: string;
   category: string;
   submitted: string;
+  /** ISO updatedAt of the row as rendered, sent back with an approval. */
+  updatedAt: string;
 }
 
 interface Props {
@@ -198,7 +200,7 @@ function QueueEntry({
       </div>
 
       <div className="ms-auto shrink-0">
-        <ProductReviewControls productId={listing.id} onOutcome={report} />
+        <ProductReviewControls productId={listing.id} updatedAt={listing.updatedAt} onOutcome={report} />
       </div>
     </CommitRow>
   );

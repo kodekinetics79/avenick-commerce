@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import { db, createSellerSupportTicket } from "@avenick/database";
 import { integrationSuite } from "@avenick/database/testing";
 const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
-import { GET } from "./route";
+import { GET, POST } from "./route";
 
 const run = integrationSuite();
 const stamp = `task9-support-${Date.now()}`;
@@ -95,5 +96,65 @@ run("customer portal access to Seller support conversations", () => {
   it("requires authentication", async () => {
     mocks.auth.mockResolvedValue(null);
     expect((await GET()).status).toBe(401);
+  });
+});
+
+run("customer order ticket routing", () => {
+  const tag = `ticket-routing-${Date.now()}`;
+  let userId = "", categoryId = "";
+  let sellerIds: string[] = [], productIds: string[] = [], userIds: string[] = [];
+
+  async function fileAgainst(lineSellers: number[]) {
+    const orderNumber = `${tag}-${lineSellers.join("")}`;
+    await db.order.create({ data: {
+      userId, orderNumber, type: "B2C", status: "DELIVERED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {},
+      items: { create: lineSellers.map((index) => ({
+        productId: productIds[index]!, sellerId: sellerIds[index]!, sku: tag, nameEn: tag, nameAr: tag,
+        quantity: 1, unitPrice: 50, vatAmount: 2.5, total: 52.5,
+      })) },
+    } });
+    const response = await POST(new NextRequest("http://localhost/api/support", {
+      method: "POST", body: JSON.stringify({ subject: "Delivery issue", description: "Where is it", orderRef: orderNumber }),
+    }));
+    expect(response.status).toBe(200);
+    return (await db.supportTicket.findFirstOrThrow({ where: { userId, orderRef: orderNumber } })).sellerId;
+  }
+
+  beforeAll(async () => {
+    const users = await Promise.all(["buyer", "a", "b"].map((name) => db.user.create({ data: {
+      email: `${tag}-${name}@example.test`, firstName: name, lastName: "Routing",
+      status: "ACTIVE", role: name === "buyer" ? "CONSUMER" : "SELLER_OWNER",
+    } })));
+    userIds = users.map((user) => user.id);
+    userId = userIds[0]!;
+    categoryId = (await db.category.create({ data: { nameEn: tag, nameAr: tag, slug: tag } })).id;
+    for (const [i, ownerUserId] of userIds.slice(1).entries()) {
+      const seller = await db.sellerProfile.create({ data: {
+        userId: ownerUserId, businessNameEn: `${tag}-${i}`, crNumber: `${tag}-${i}`, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE",
+      } });
+      sellerIds.push(seller.id);
+      productIds.push((await db.product.create({ data: {
+        sellerId: seller.id, categoryId, sku: `${tag}-${i}`, slug: `${tag}-${i}`, nameEn: tag, nameAr: tag,
+      } })).id);
+    }
+  });
+  beforeEach(() => mocks.auth.mockResolvedValue({ user: { id: userId, role: "CONSUMER" } }));
+  afterAll(async () => {
+    await db.supportTicket.deleteMany({ where: { userId } });
+    await db.order.deleteMany({ where: { userId } });
+    await db.product.deleteMany({ where: { id: { in: productIds } } });
+    await db.category.deleteMany({ where: { id: categoryId } });
+    await db.sellerProfile.deleteMany({ where: { id: { in: sellerIds } } });
+    await db.user.deleteMany({ where: { id: { in: userIds } } });
+  });
+
+  it("routes to the seller when every line of the order is theirs", async () => {
+    expect(await fileAgainst([0, 0])).toBe(sellerIds[0]);
+  });
+  it("routes to no seller when the order has lines from two sellers", async () => {
+    expect(await fileAgainst([0, 1])).toBeNull();
+  });
+  it("sees a second seller even after two lines from the first", async () => {
+    expect(await fileAgainst([0, 0, 1])).toBeNull();
   });
 });

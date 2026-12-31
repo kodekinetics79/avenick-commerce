@@ -15,7 +15,7 @@ import {
   FileText,
   Users,
 } from "lucide-react";
-import { db } from "@avenick/database";
+import { db, missingCompanyDocumentTypes } from "@avenick/database";
 import type { CompanySize, Country, Industry, Language } from "@avenick/database";
 import {
   COMPANY_SIZE_VALUES,
@@ -612,6 +612,18 @@ export default async function B2BRegisterPage(props: {
     }
 
     if (pending) {
+      // Only the company administrator can file documents, so only they are
+      // told whether something is still waiting on them.
+      const isAdmin = member.role === "COMPANY_ADMIN" && member.isActive;
+      const documentsNeeded =
+        isAdmin &&
+        missingCompanyDocumentTypes(
+          company.vatNumber,
+          await db.companyDocument.findMany({
+            where: { companyId: company.id },
+            select: { type: true, status: true, expiresOn: true },
+          }),
+        ).length > 0;
       const countryKey = COUNTRY_LABELS[company.country];
       const record: Array<{ label: string; value: string }> = [
         { label: t("status.filed.submitted"), value: f.date(company.createdAt) },
@@ -690,7 +702,15 @@ export default async function B2BRegisterPage(props: {
                 />
                 <div className="u-body space-y-2 text-ink-2">
                   <h2 className="u-h3 text-ink-1">{t("status.next")}</h2>
-                  <p>{t("status.next.nothingToDo")}</p>
+                  <p>
+                    {t(
+                      !isAdmin
+                        ? "status.next.adminUploads"
+                        : documentsNeeded
+                          ? "status.next.documentsNeeded"
+                          : "status.next.nothingToDo",
+                    )}
+                  </p>
                   <p>{t("status.next.noEta")}</p>
                   <p>{t("status.next.returning")}</p>
                 </div>
@@ -698,6 +718,13 @@ export default async function B2BRegisterPage(props: {
             </Surface>
 
             <div className="flex flex-wrap gap-2">
+              {isAdmin && (
+                <Button asChild variant={documentsNeeded ? "primary" : "secondary"}>
+                  <Link href="/b2b/company/documents">
+                    {t(documentsNeeded ? "status.next.uploadDocuments" : "companyDocs.title")}
+                  </Link>
+                </Button>
+              )}
               <Button asChild variant="secondary">
                 <Link href="/products">{t("common.browseCatalogue")}</Link>
               </Button>
@@ -734,6 +761,13 @@ export default async function B2BRegisterPage(props: {
           )}
 
           <div className="flex flex-wrap gap-2">
+            {/* Reactivation needs approved, in-date documents, so a suspended
+                company's administrator must still be able to renew them. */}
+            {company.status === "SUSPENDED" && !company.deletedAt && member.role === "COMPANY_ADMIN" && (
+              <Button asChild variant="primary">
+                <Link href="/b2b/company/documents">{t("companyDocs.title")}</Link>
+              </Button>
+            )}
             <Button asChild variant="secondary">
               <Link href="/products">{t("common.browseCatalogue")}</Link>
             </Button>

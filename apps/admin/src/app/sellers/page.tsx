@@ -55,6 +55,7 @@ type SellerRow = {
   tier: string;
   status: string;
   createdAt: Date;
+  nameChangeRequestedAt: Date | null;
   user: { email: string };
   documents: { status: string }[];
   _count: { products: number };
@@ -110,7 +111,7 @@ function isSellerStatus(value: unknown): value is SellerStatus {
 }
 
 export default async function SellersPage(props: {
-  searchParams: Promise<{ status?: string; page?: string }>;
+  searchParams: Promise<{ status?: string; page?: string; nameChange?: string }>;
 }) {
   const searchParams = normalizeSearchParams(await props.searchParams);
   await requireAdminSession();
@@ -119,14 +120,20 @@ export default async function SellersPage(props: {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
   const numberLocale = locale === "ar" ? "ar-u-nu-latn" : "en-AE";
   const status = isSellerStatus(searchParams.status) ? searchParams.status : undefined;
-  const where = { ...(status ? { status } : {}), deletedAt: null } as const;
-  const [statusGroups, total] = await Promise.all([
+  // Live stores waiting on a rename stay ACTIVE, so no status tab would single them out.
+  const renameWaiting = { nameChangeRequestedAt: { not: null }, deletedAt: null };
+  const where = {
+    ...(status ? { status } : {}),
+    ...(searchParams.nameChange === "pending" ? renameWaiting : { deletedAt: null }),
+  };
+  const [statusGroups, total, renameCount] = await Promise.all([
     db.sellerProfile.groupBy({
       by: ["status"],
       where: { deletedAt: null },
       _count: { _all: true },
     }),
     db.sellerProfile.count({ where }),
+    db.sellerProfile.count({ where: renameWaiting }),
   ]);
   const statusCounts = Object.fromEntries(
     statusGroups.map((group) => [group.status, group._count._all]),
@@ -185,6 +192,11 @@ export default async function SellersPage(props: {
                   <Plus className="h-4 w-4" aria-hidden="true" /> Add seller
                 </Link>
               </Button>
+              {renameCount > 0 && <Button size="sm" variant="secondary" asChild>
+                <Link href="/sellers?nameChange=pending">
+                  {t("sellers.nameChanges", { count: renameCount })}
+                </Link>
+              </Button>}
               {pendingCount > 0 && <Button size="sm" asChild>
                 <Link href="/sellers/pending">
                   {t("sellers.filters.PENDING_REVIEW")}
@@ -250,7 +262,7 @@ export default async function SellersPage(props: {
               {STATUS_FILTERS.map((filter) => (
                 <NavItem
                   key={filter.value ?? "all"}
-                  href={href({ status: filter.value })}
+                  href={href({ status: filter.value, nameChange: undefined })}
                   label={t(`sellers.filters.${filter.key}`)}
                   badge={filter.value ? (statusCounts[filter.value] ?? 0) : allCount}
                   orientation="horizontal"
@@ -269,6 +281,9 @@ export default async function SellersPage(props: {
                 <div className="min-w-0">
                   <p className="font-medium text-ink-1">{seller.businessNameEn}</p>
                   <p className="u-meta truncate text-ink-3">{seller.user.email}</p>
+                  {seller.nameChangeRequestedAt && (
+                    <StatusPill tone="warning">{t("sellers.nameChangeWaiting")}</StatusPill>
+                  )}
                 </div>
               ),
             },

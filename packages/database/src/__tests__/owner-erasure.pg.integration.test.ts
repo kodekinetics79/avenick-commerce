@@ -83,4 +83,32 @@ run("erasing an account does not leave its store or demo content live", () => {
     // The real buyer's rating stays in the aggregate, with the words removed.
     expect(shown.map((r) => [r.userId, r.rating, r.title, r.body])).toEqual([[buyer, 3, null, null]]);
   });
+
+  it("removes the erased applicant's name and address from the company admin's inbox", async () => {
+    const companyAdmin = await user("company-admin", "CONSUMER");
+    const applicant = await user("applicant", "CONSUMER");
+    const company = await db.company.create({ data: { nameEn: stamp, industry: "OTHER", size: "SMALL", country: "AE", city: "Dubai" } });
+    const request = await db.companyJoinRequest.create({ data: { companyId: company.id, userId: applicant, emailDomain: "example.test" } });
+    const notify = (joinRequestId: string) => db.notification.create({
+      data: {
+        userId: companyAdmin, type: "SYSTEM", titleEn: "A colleague has asked to join your company",
+        bodyEn: `Erase Test (applicant-${stamp}@example.test) is waiting for your approval.`,
+        data: { joinRequestId, companyId: company.id },
+      },
+    });
+    const about = await notify(request.id);
+    const other = await notify("somebody-else");
+
+    try {
+      await eraseUserData(applicant, adminId);
+
+      const left = await db.notification.findMany({ where: { userId: companyAdmin }, select: { id: true } });
+      expect(left.map((n) => n.id)).toEqual([other.id]);
+      expect(left.map((n) => n.id)).not.toContain(about.id);
+    } finally {
+      await db.notification.deleteMany({ where: { userId: companyAdmin } });
+      await db.companyJoinRequest.deleteMany({ where: { companyId: company.id } });
+      await db.company.delete({ where: { id: company.id } });
+    }
+  });
 });

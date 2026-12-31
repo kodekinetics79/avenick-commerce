@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), user: vi.fn(), list: vi.fn(), create: vi.fn() }));
 vi.mock("@/lib/auth-instance", () => ({ auth: mocks.auth }));
 vi.mock("@avenick/database", () => ({
+  buyerSupportTicketWhere: (userId: string) => ({ userId, OR: [] }),
   db: {
     user: { findUnique: mocks.user },
     supportTicket: { findMany: mocks.list, create: mocks.create },

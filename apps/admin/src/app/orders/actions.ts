@@ -11,6 +11,7 @@ import {
   type AdminAdvanceTarget,
   addOrderInternalNote,
   adminAdvanceOrder,
+  adminCancelAndRefundOrder,
   adminCancelOrder,
   describeAdminFailure,
 } from "@avenick/database";
@@ -53,6 +54,11 @@ const cancelInput = (t: Msg) =>
     orderId: orderId(t),
     expectedFrom: orderStatus,
     reason: z.string().trim().min(3, t("reasonRequired")).max(500, t("reasonTooLong", { max: 500 })),
+  });
+
+const cancelAndRefundInput = (t: Msg) =>
+  cancelInput(t).extend({
+    refundReference: z.string().trim().min(3, t("refundReferenceRequired")).max(120, t("refundReferenceTooLong", { max: 120 })),
   });
 
 const noteInput = (t: Msg) =>
@@ -125,6 +131,37 @@ export async function cancelOrderAction(input: { orderId: string; expectedFrom: 
         ? t("cancelledWithRelease", { count: released, value: String(released) })
         : t("cancelled"),
   };
+}
+
+/** For a paid order that will not be delivered. The money is sent back outside the platform first. */
+export async function cancelAndRefundOrderAction(input: {
+  orderId: string;
+  expectedFrom: string;
+  refundReference: string;
+  reason: string;
+}): Promise<ActionResult> {
+  const { userId } = await requireAdminSession();
+  const t = await getTranslations("adminCommerce.orderActions");
+  const parsed = cancelAndRefundInput(t).safeParse(input);
+  if (!parsed.success) return firstIssue(parsed.error, t);
+  const { data } = parsed;
+  let result: Awaited<ReturnType<typeof adminCancelAndRefundOrder>>;
+  try {
+    result = await adminCancelAndRefundOrder({
+      orderId: data.orderId,
+      actorId: userId,
+      expectedFrom: data.expectedFrom,
+      refundReference: data.refundReference,
+      reason: data.reason,
+    });
+  } catch (error) {
+    log.error("admin cancel and refund failed", error, { scope: "orders.cancelAndRefund", orderId: data.orderId });
+    return { ok: false, error: describeAdminFailure(error, t("refundFailed")) };
+  }
+  revalidateOrderSurfaces(data.orderId);
+  revalidatePath("/finance");
+  revalidatePath("/settlements");
+  return { ok: true, message: t("cancelledAndRefunded", { amount: result.amount, currency: result.currency }) };
 }
 
 export async function addOrderNoteAction(input: { orderId: string; note: string }): Promise<ActionResult> {

@@ -105,21 +105,18 @@ export async function ensureApprovedQuoteProduct(
     await page.close();
   }
 
-  const response = await admin.request.fetch(
-    url("admin", `/api/admin/products/${encodeURIComponent(productId)}/approve`),
-    { method: "PUT" },
-  );
-  const approved = await response.json();
-  expect(
-    response.status(),
-    `Admin product approval answered HTTP ${response.status()}: ${JSON.stringify(approved)}`,
-  ).toBe(200);
-  expect(approved.success).toBe(true);
-  expect(approved.data).toMatchObject({
-    id: productId,
-    status: "ACTIVE",
-    isB2BEnabled: true,
-  });
+  // Approve from the queue, as an administrator does: a decision is tied to the
+  // version of the listing they were shown.
+  const queue = await admin.newPage();
+  try {
+    await queue.goto(url("admin", "/approvals"), { waitUntil: "domcontentloaded" });
+    const reviewRow = queue.getByText(name, { exact: true }).locator("xpath=ancestor::*[contains(@class,'u-ledger-row')][1]");
+    await reviewRow.getByRole("button", { name: "Approve" }).click();
+    // A recorded approval drains the row; a refused one leaves it in place.
+    await expect(reviewRow).toHaveCount(0, { timeout: 30_000 });
+  } finally {
+    await queue.close();
+  }
 
   return { id: productId, name, sku };
 }

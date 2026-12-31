@@ -60,6 +60,7 @@ export * from "./services/seller-traffic";
 export * from "./services/seller-reports";
 export * from "./services/seller-payout-statements";
 export * from "./services/seller-documents";
+export * from "./services/company-documents";
 export * from "./services/seller-staff";
 export * from "./services/unaccepted-invite";
 export * from "./services/product-compliance";
@@ -67,6 +68,7 @@ export * from "./services/messaging";
 export * from "./services/product-reviews";
 export * from "./services/admin-operations";
 export * from "./services/support";
+export * from "./services/ad-campaigns";
 
 // Resilience layer: circuit breaker, timeouts/retries, and cache fallback that
 // keep reads available and writes fail-fast when Postgres is degraded.
@@ -87,3 +89,4 @@ export {
 } from "./cache";
 export { installRedisCacheStore } from "./redis-cache-store";
 export { read, write, type ReadOptions } from "./resilient-ops";
+export * from "./services/notifications";

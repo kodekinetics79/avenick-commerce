@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
-import { SELLER_SALES_LINE_WHERE, db, getSellerRefundedByLine, getSellerReportTotals } from "@avenick/database";
+import { SELLER_SALES_LINE_WHERE, SELLER_TAX_DOCUMENT_WHERE, db, getSellerRefundedByLine, getSellerReportTotals } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency } from "@avenick/utils";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { CellGrid, Dateline, EmptyState, PageHeader, Stat, Surface } from "@avenick/ui";
@@ -21,7 +21,8 @@ function money(value: number, currency: string, locale: string) {
 
 function csvCell(value: unknown) {
   const text = String(value ?? "");
-  const safe = /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
+  // A plain negative amount is data, not a formula; quoting it would stop a spreadsheet summing it.
+  const safe = /^[=+\-@]/.test(text.trimStart()) && !/^-\d+(\.\d+)?$/.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
@@ -39,8 +40,8 @@ export default async function ReportsPage() {
   const canInventory = can("inventory.view", "inventory.manage");
   const canReturns = can("returns.view", "returns.manage");
   // Every figure comes from getSellerReportTotals, which covers all rows. The
-  // two row lists exist only for the downloads, which are capped and say so.
-  const [totals, refunded, lines, inventory, inventoryCount] = await Promise.all([
+  // row lists exist only for the downloads, which are capped and say so.
+  const [totals, refunded, lines, inventory, inventoryCount, documents] = await Promise.all([
     getSellerReportTotals(seller.id),
     getSellerRefundedByLine(seller.id),
     db.orderItem.findMany({
@@ -56,6 +57,12 @@ export default async function ReportsPage() {
       take: EXPORT_LIMIT,
     }) : [],
     canInventory ? db.inventoryStock.count({ where: { product: { sellerId: seller.id, deletedAt: null } } }) : 0,
+    canFinance ? db.zatcaDocument.findMany({
+      where: SELLER_TAX_DOCUMENT_WHERE(seller.id),
+      include: { originalDocument: { select: { number: true } }, taxInvoice: { select: { currency: true, order: { select: { orderNumber: true } } } } },
+      orderBy: [{ issuedAt: "desc" }, { icv: "desc" }],
+      take: EXPORT_LIMIT,
+    }) : [],
   ]);
 
   const perCurrency = (rows: Array<{ currency: string; amount: unknown }>) =>
@@ -73,11 +80,22 @@ export default async function ReportsPage() {
     ...inventory.map((row) => [row.product?.sku ?? "", row.product?.nameEn ?? "", row.location.warehouse.nameEn, row.qty, row.reservedQty, row.qty - row.reservedQty]),
   ]);
 
+  // Credit notes are negative rows, so the VAT column adds up to net VAT.
+  const taxDocuments = documents.map((document) => {
+    const invoice = document.typeCode === "388";
+    const signed = (value: unknown) => ((invoice ? 1 : -1) * Number(value)).toFixed(2);
+    return [invoice ? t("columns.invoice") : t("columns.creditNote"), document.number, document.originalDocument?.number ?? "", document.issuedAt.toISOString(), document.taxInvoice.order.orderNumber, document.taxInvoice.currency, signed(document.netAmount), signed(document.vatAmount), signed(document.totalAmount)];
+  });
+  const invoicesCsv = downloadData([
+    [t("columns.document"), t("columns.number"), t("columns.originalInvoice"), t("columns.date"), t("columns.order"), t("columns.currency"), t("columns.net"), t("columns.vat"), t("columns.total")],
+    ...taxDocuments,
+  ]);
+
   const reportRows = [
     { key: "sales", title: t("reports.sales"), description: t("reports.salesBody"), href: salesCsv, icon: ShoppingCart, count: totals.salesLineCount, shown: lines.length },
     ...(canInventory ? [{ key: "inventory", title: t("reports.inventory"), description: t("reports.inventoryBody"), href: inventoryCsv, icon: Package, count: inventoryCount, shown: inventory.length }] : []),
     ...(canReturns ? [{ key: "returns", title: t("reports.returns"), description: t("reports.returnsBody"), icon: RotateCcw, count: totals.returnCount }] : []),
-    ...(canFinance ? [{ key: "invoices", title: t("reports.invoices"), description: t("reports.invoicesBody"), icon: Receipt, count: totals.invoiceCount }] : []),
+    ...(canFinance ? [{ key: "invoices", title: t("reports.invoices"), description: t("reports.invoicesBody"), href: invoicesCsv, icon: Receipt, count: totals.invoiceCount, shown: taxDocuments.length }] : []),
     ...(canFinance ? [{ key: "payouts", title: t("reports.payouts"), description: t("reports.payoutsBody"), icon: Wallet, count: totals.payoutCount }] : []),
   ];
 
@@ -107,7 +125,7 @@ export default async function ReportsPage() {
                         : t("rows", { count: report.count, n: String(report.count) })}
                     </Dateline>
                   </div>
-                  {report.href ? <a href={report.href} download={`seller-${report.key}.csv`} className="inline-flex min-h-9 items-center gap-2 rounded-nested bg-primary px-3 text-ui font-medium text-ink-inv"><Download className="h-3.5 w-3.5" aria-hidden="true" />{t("export")}</a> : <Link href={report.key === "returns" ? "/returns" : report.key === "invoices" ? "/invoices" : "/payouts"} className="inline-flex min-h-9 items-center rounded-nested border border-border px-3 text-ui text-ink-1">{t("open")}</Link>}
+                  {report.href ? <a href={report.href} download={`seller-${report.key}.csv`} className="inline-flex min-h-9 items-center gap-2 rounded-nested bg-primary px-3 text-ui font-medium text-ink-inv"><Download className="h-3.5 w-3.5" aria-hidden="true" />{t("export")}</a> : <Link href={report.key === "returns" ? "/returns" : "/payouts"} className="inline-flex min-h-9 items-center rounded-nested border border-border px-3 text-ui text-ink-1">{t("open")}</Link>}
                 </div>
               );
             })}

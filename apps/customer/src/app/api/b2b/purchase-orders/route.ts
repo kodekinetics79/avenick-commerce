@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { catalogPurchaseOrderFingerprint, createGovernedPurchaseOrder, db, type Currency } from "@avenick/database";
 import { CreatePurchaseOrderHeadersSchema, CreatePurchaseOrderRequestSchema } from "@avenick/contracts";
 import { getServerB2BContext, B2B_APPROVER_ROLES } from "@/lib/b2b-server";
+import { companyCurrencyForCountry } from "@/lib/company-currency";
 import { readJsonBodyLimited, requestBodyErrorStatus } from "@avenick/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,16 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json(
       { success: false, error: parsed.error.issues[0]?.message ?? "Invalid purchase order" },
+      { status: 400 },
+    );
+  }
+
+  // Approval policies and member spend limits are amounts in the company's
+  // currency, so an order in another one is matched against none of them.
+  const companyCurrency = companyCurrencyForCountry(ctx.company.country);
+  if (parsed.data.currency !== companyCurrency) {
+    return NextResponse.json(
+      { success: false, error: `Purchase orders for this company must be in ${companyCurrency}` },
       { status: 400 },
     );
   }

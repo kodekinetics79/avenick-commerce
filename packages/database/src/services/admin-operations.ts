@@ -1,4 +1,5 @@
-import { AuditAction, Prisma, type OrderStatus, type ProductStatus } from "@prisma/client";
+import { AuditAction, Prisma, type OrderStatus, type PaymentStatus, type ProductStatus, type ShipmentStatus } from "@prisma/client";
+import { log } from "@avenick/observability";
 import { db } from "../index";
 import { shipmentFulfillmentRank, ShipmentFulfillmentRequiredError } from "./shipment-fulfillment-guard";
 import {
@@ -7,6 +8,11 @@ import {
   lockProductCommercialRows,
   requireCurrentAdminActor,
 } from "./checkout-invariants";
+import { generateProductIssues, refreshProductHealth } from "./listing-health";
+import { notifyUser } from "./notifications";
+import { capturedAmount, recoverSellerRefund } from "./refund-recovery";
+import { reconcileCreditNotes } from "./zatca-issuance";
+import { sendIssued } from "./zatca-submission";
 
 // Admin operational mutations: product suppress/restore, category taxonomy,
 // order overrides and stock adjustments. Every writer here re-resolves admin
@@ -150,9 +156,10 @@ export async function suppressProduct(input: {
 
 /**
  * Lift a suppression. The listing goes back to where it was before the
- * platform took it: a seller-paused (INACTIVE) listing stays paused, and a
- * listing that was never approved (no publishedAt) becomes DRAFT — a restore
- * must never be the event that makes an unreviewed product live.
+ * platform took it: a seller-paused (INACTIVE) listing stays paused. A listing
+ * with no standing approval (no publishedAt) becomes DRAFT, paused or not — a
+ * restore must never be the event that makes an unreviewed product live, and
+ * the seller can switch INACTIVE back to ACTIVE without a review.
  */
 export async function restoreProduct(input: { productId: string; actorId: string }) {
   return db.$transaction(async (tx) => {
@@ -179,7 +186,7 @@ export async function restoreProduct(input: { productId: string; actorId: string
       select: { before: true },
     });
     const previous = (suppression?.before as { status?: string } | null)?.status;
-    const to: ProductStatus = previous === "INACTIVE" ? "INACTIVE" : current.publishedAt ? "ACTIVE" : "DRAFT";
+    const to: ProductStatus = !current.publishedAt ? "DRAFT" : previous === "INACTIVE" ? "INACTIVE" : "ACTIVE";
 
     const { count } = await tx.product.updateMany({
       where: { id: input.productId, status: "SUPPRESSED", deletedAt: null },
@@ -379,6 +386,168 @@ function chainRank(status: OrderStatus): number {
 
 export type AdminAdvanceTarget = Extract<OrderStatus, "PROCESSING" | "SHIPPED" | "OUT_FOR_DELIVERY" | "DELIVERED">;
 export const ADMIN_ADVANCE_TARGETS: AdminAdvanceTarget[] = ["PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"];
+
+// ─── ORDER CLOSING (shared by cancel, cancel-and-refund and expiry) ───────────
+
+/** Give back the reserved units of lines that never shipped. */
+async function releaseReservations(
+  tx: Tx,
+  lines: ReservedLine[],
+  orderNumber: string,
+  actorId: string | null,
+): Promise<{ releasedUnits: number; shortfall: Array<{ sku: string; units: number }> }> {
+  let releasedUnits = 0;
+  const shortfall: Array<{ sku: string; units: number }> = [];
+  if (lines.length === 0) return { releasedUnits, shortfall };
+  const fenced = await tx.inventoryStock.findMany({
+    where: { OR: lines.map((line) => inventoryStockIdentityWhere(line.productId, line.variantId)) },
+    select: { id: true },
+  });
+  await lockInventoryStockRows(tx, fenced.map((row) => row.id));
+
+  for (const line of lines) {
+    let remaining = line.quantity;
+    const rows = await tx.inventoryStock.findMany({
+      where: inventoryStockIdentityWhere(line.productId, line.variantId),
+      orderBy: { updatedAt: "asc" },
+    });
+    for (const stock of rows) {
+      if (remaining <= 0) break;
+      const give = Math.min(remaining, stock.reservedQty);
+      if (give <= 0) continue;
+      const { count } = await tx.inventoryStock.updateMany({
+        where: { id: stock.id, qty: stock.qty, reservedQty: stock.reservedQty },
+        data: { reservedQty: { decrement: give } },
+      });
+      if (count !== 1) continue;
+      await tx.inventoryMovement.create({
+        data: {
+          stockId: stock.id,
+          type: "RELEASE",
+          qty: give,
+          reference: orderNumber,
+          notes: `Order cancelled — reservation released for ${line.sku}`,
+          createdBy: actorId,
+        },
+      });
+      remaining -= give;
+      releasedUnits += give;
+    }
+    if (remaining > 0) shortfall.push({ sku: line.sku, units: remaining });
+  }
+  return { releasedUnits, shortfall };
+}
+
+/**
+ * Cancel an order that the caller has already decided may be cancelled: release
+ * stock, cancel unshipped lines, move the order, give back promotion uses and
+ * write history and audit. `actorId` is null for the scheduled expiry.
+ */
+async function closeOrder(
+  tx: Tx,
+  order: {
+    id: string;
+    orderNumber: string;
+    status: OrderStatus;
+    paymentStatus: PaymentStatus;
+    purchaseOrderId: string | null;
+  },
+  input: {
+    actorId: string | null;
+    reason: string;
+    source: "ADMIN_CANCEL" | "ADMIN_CANCEL_AND_REFUND" | "BANK_TRANSFER_EXPIRY";
+    releaseLines: ReservedLine[];
+    paymentStatus?: PaymentStatus;
+    evidence?: Prisma.InputJsonObject;
+  },
+) {
+  const { releasedUnits, shortfall } = await releaseReservations(tx, input.releaseLines, order.orderNumber, input.actorId);
+
+  await tx.orderItem.updateMany({
+    where: { orderId: order.id, status: { notIn: SHIPPED_STATES } },
+    data: { status: "CANCELLED" },
+  });
+  const { count } = await tx.order.updateMany({
+    where: { id: order.id, status: order.status, paymentStatus: order.paymentStatus },
+    data: { status: "CANCELLED", ...(input.paymentStatus ? { paymentStatus: input.paymentStatus } : {}) },
+  });
+  if (count !== 1) throw new AdminOperationError("Order changed, reload");
+
+  // Usage limits and campaign budgets are counted straight from these rows
+  // (there is no counter beside them), so releasing the use means removing
+  // them. The audit row below keeps what was removed.
+  const redemptions = await tx.promotionRedemption.findMany({
+    where: { orderId: order.id },
+    select: { promotionId: true, couponId: true, discountAmount: true, currency: true },
+  });
+  await tx.promotionRedemption.deleteMany({ where: { orderId: order.id } });
+
+  await tx.orderStatusHistory.create({
+    data: { orderId: order.id, status: "CANCELLED", message: input.reason, actorId: input.actorId },
+  });
+  await tx.auditLog.create({
+    data: {
+      actorId: input.actorId,
+      entityType: "Order",
+      entityId: order.id,
+      action: AuditAction.STATUS_CHANGE,
+      before: { status: order.status, paymentStatus: order.paymentStatus, purchaseOrderId: order.purchaseOrderId },
+      after: {
+        status: "CANCELLED",
+        reason: input.reason,
+        source: input.source,
+        releasedUnits,
+        releaseShortfall: shortfall,
+        releasedRedemptions: redemptions.map((row) => ({ ...row, discountAmount: row.discountAmount.toFixed(2) })),
+        ...input.evidence,
+      },
+    },
+  });
+  return { releasedUnits, shortfall };
+}
+
+/**
+ * Cancel the governed purchase order behind a cancelled order. Re-placement and
+ * finalisation both refuse a CANCELLED purchase order, and spend views count
+ * only approved or ordered ones, so it cannot be placed again or stay committed.
+ */
+async function cancelPurchaseOrderFor(
+  tx: Tx,
+  order: { id: string; purchaseOrderId: string | null },
+  input: { actorId: string | null; reason: string; source: string },
+): Promise<void> {
+  const purchaseOrderId = order.purchaseOrderId;
+  if (!purchaseOrderId) return;
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-order:${purchaseOrderId}`}))`);
+  const po = await tx.purchaseOrder.findUnique({
+    where: { id: purchaseOrderId },
+    select: { status: true, companyId: true },
+  });
+  if (!po || po.status === "CANCELLED") return;
+  const otherOpenOrders = await tx.order.count({
+    where: { purchaseOrderId, id: { not: order.id }, status: { not: "CANCELLED" } },
+  });
+  if (otherOpenOrders > 0) return;
+  if (po.status !== "PLACING" && po.status !== "ORDERED") {
+    throw new AdminOperationError(`The purchase order behind this order is ${humanStatus(po.status)}; it cannot be cancelled with it`);
+  }
+  const { count } = await tx.purchaseOrder.updateMany({
+    where: { id: purchaseOrderId, status: po.status },
+    data: { status: "CANCELLED" },
+  });
+  if (count !== 1) throw new AdminOperationError("Purchase order changed, reload");
+  await tx.auditLog.create({
+    data: {
+      actorId: input.actorId,
+      companyId: po.companyId,
+      entityType: "PurchaseOrder",
+      entityId: purchaseOrderId,
+      action: AuditAction.STATUS_CHANGE,
+      before: { status: po.status },
+      after: { status: "CANCELLED", orderId: order.id, reason: input.reason, source: input.source },
+    },
+  });
+}
 
 /** Statuses an operator may cancel outright: nothing has been paid or picked. */
 export const ADMIN_CANCELLABLE: OrderStatus[] = ["PENDING_PAYMENT", "PAYMENT_CONFIRMED"];
@@ -604,70 +773,308 @@ export async function adminCancelOrder(input: {
       throw new AdminOperationError("A captured payment attempt exists for this order; cancellation after payment is handled through Returns");
     }
 
-    const fenced = await tx.inventoryStock.findMany({
-      where: { OR: order.items.map((item) => inventoryStockIdentityWhere(item.productId, item.variantId)) },
-      select: { id: true },
+    const closed = await closeOrder(tx, order, {
+      actorId: input.actorId,
+      reason,
+      source: "ADMIN_CANCEL",
+      releaseLines: order.items,
     });
-    await lockInventoryStockRows(tx, fenced.map((row) => row.id));
+    return { status: "CANCELLED" as const, ...closed };
+  });
+}
 
-    let releasedUnits = 0;
-    const shortfall: Array<{ sku: string; units: number }> = [];
-    for (const item of order.items) {
-      let remaining = item.quantity;
-      const rows = await tx.inventoryStock.findMany({
-        where: inventoryStockIdentityWhere(item.productId, item.variantId),
-        orderBy: { updatedAt: "asc" },
-      });
-      for (const stock of rows) {
-        if (remaining <= 0) break;
-        const give = Math.min(remaining, stock.reservedQty);
-        if (give <= 0) continue;
-        const { count } = await tx.inventoryStock.updateMany({
-          where: { id: stock.id, qty: stock.qty, reservedQty: stock.reservedQty },
-          data: { reservedQty: { decrement: give } },
-        });
-        if (count !== 1) continue;
-        await tx.inventoryMovement.create({
-          data: {
-            stockId: stock.id,
-            type: "RELEASE",
-            qty: give,
-            reference: order.orderNumber,
-            notes: `Order cancelled — reservation released for ${item.sku}`,
-            createdBy: input.actorId,
-          },
-        });
-        remaining -= give;
-        releasedUnits += give;
-      }
-      if (remaining > 0) shortfall.push({ sku: item.sku, units: remaining });
-    }
+// ─── CANCEL AND REFUND (paid, never delivered) ────────────────────────────────
 
-    await tx.orderItem.updateMany({
-      where: { orderId: order.id, status: { notIn: SHIPPED_STATES } },
-      data: { status: "CANCELLED" },
-    });
-    const { count } = await tx.order.updateMany({
-      where: { id: order.id, status: order.status, paymentStatus: order.paymentStatus },
-      data: { status: "CANCELLED" },
-    });
-    if (count !== 1) throw new AdminOperationError("Order changed, reload");
+export type CancelAndRefundBlocker = "closed" | "delivered" | "return" | "unpaid";
 
-    await tx.orderStatusHistory.create({
-      data: { orderId: order.id, status: "CANCELLED", message: reason, actorId: input.actorId },
-    });
-    await tx.auditLog.create({
-      data: {
-        actorId: input.actorId,
-        entityType: "Order",
-        entityId: order.id,
-        action: AuditAction.STATUS_CHANGE,
-        before: { status: order.status, paymentStatus: order.paymentStatus, purchaseOrderId: order.purchaseOrderId },
-        after: { status: "CANCELLED", reason, source: "ADMIN_CANCEL", releasedUnits, releaseShortfall: shortfall },
+const BLOCKER_MESSAGE: Record<CancelAndRefundBlocker, string> = {
+  closed: "Order is already cancelled or refunded",
+  delivered: "Goods have been delivered; refunds after delivery are handled through Returns",
+  return: "This order has a return request; refund it through Returns",
+  unpaid: "There is no payment to refund on this order; cancel it instead",
+};
+
+/** Why an order cannot be cancelled and refunded, or null when it can. */
+export function cancelAndRefundBlocker(order: {
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  items: Array<{ status: OrderStatus }>;
+  shipments: Array<{ status: ShipmentStatus }>;
+  returnRequests: unknown[];
+}): CancelAndRefundBlocker | null {
+  if (order.status === "CANCELLED" || order.status === "REFUNDED") return "closed";
+  if (order.returnRequests.length > 0 || order.status === "RETURN_REQUESTED" || order.status === "RETURNED") return "return";
+  if (
+    order.status === "DELIVERED" ||
+    order.items.some((item) => item.status === "DELIVERED") ||
+    order.shipments.some((shipment) => shipment.status === "DELIVERED")
+  ) return "delivered";
+  if (order.paymentStatus !== "PAID" && order.paymentStatus !== "PARTIALLY_PAID") return "unpaid";
+  return null;
+}
+
+const OPEN_SHIPMENT: ShipmentStatus[] = ["PENDING", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY"];
+
+/**
+ * Cancel a paid order that will not be delivered and record the money going
+ * back. The bank or gateway refund has already been made by the operator; its
+ * reference is the evidence, and repeating the same reference is a replay.
+ * Shipped goods were consumed from stock when they left and are not restocked.
+ */
+export async function adminCancelAndRefundOrder(input: {
+  orderId: string;
+  actorId: string;
+  refundReference: string;
+  reason: string;
+  expectedFrom?: OrderStatus;
+}) {
+  const reason = input.reason.trim();
+  if (!reason) throw new AdminOperationError("A cancellation reason is required", "reason");
+  const reference = input.refundReference.trim().replace(/\s+/g, " ");
+  if (reference.length < 3 || reference.length > 120) {
+    throw new AdminOperationError("A bank or gateway refund reference of 3 to 120 characters is required", "refundReference");
+  }
+
+  const result = await db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, input.actorId);
+    await lockOrderPayment(tx, input.orderId);
+    await lockOrderFulfillment(tx, input.orderId);
+
+    const order = await tx.order.findUnique({
+      where: { id: input.orderId },
+      include: {
+        items: true,
+        payments: true,
+        refunds: true,
+        shipments: { select: { id: true, status: true } },
+        returnRequests: { select: { id: true } },
       },
     });
-    return { status: "CANCELLED" as const, releasedUnits, shortfall };
+    if (!order) throw new AdminOperationError("Order not found");
+
+    const recorded = order.refunds.find(
+      (row) => row.returnRequestId === null && row.status === "COMPLETED" && row.gatewayRef === reference,
+    );
+    if (order.status === "CANCELLED" && recorded) {
+      return {
+        status: "CANCELLED" as const,
+        replay: true,
+        refundId: recorded.id,
+        amount: recorded.amount.toFixed(2),
+        currency: order.currency,
+        releasedUnits: 0,
+        shortfall: [] as Array<{ sku: string; units: number }>,
+      };
+    }
+    if (input.expectedFrom && order.status !== input.expectedFrom) throw new AdminOperationError("Order changed, reload");
+    const blocker = cancelAndRefundBlocker(order);
+    if (blocker) throw new AdminOperationError(BLOCKER_MESSAGE[blocker]);
+
+    const amount = order.refunds
+      .filter((row) => row.status === "COMPLETED")
+      .reduce((left, row) => left.sub(row.amount), capturedAmount(order));
+    if (amount.lte(0)) throw new AdminOperationError("No captured payment is recorded against this order");
+    if (await tx.refund.findUnique({ where: { gatewayRef: reference }, select: { id: true } })) {
+      throw new AdminOperationError("This refund reference is already recorded against another refund", "refundReference");
+    }
+
+    // Every seller's money fence before anything about their money is read, in
+    // a stable order.
+    const sellerIds = [...new Set(order.items.map((item) => item.sellerId))].sort();
+    for (const sellerId of sellerIds) {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`seller-finance:${sellerId}`}))`);
+    }
+
+    const completedAt = new Date();
+    // A part payment carries its share of the order's VAT.
+    const vatAmount = order.total.gt(0)
+      ? Prisma.Decimal.min(amount, order.vatAmount.mul(amount).div(order.total).toDecimalPlaces(2))
+      : new Prisma.Decimal(0);
+    const refund = await tx.refund.create({
+      data: {
+        orderId: order.id,
+        amount,
+        netAmount: amount.sub(vatAmount),
+        vatAmount,
+        reason,
+        status: "COMPLETED",
+        processedAt: completedAt,
+        gatewayRef: reference,
+      },
+    });
+
+    const closed = await closeOrder(tx, order, {
+      actorId: input.actorId,
+      reason,
+      source: "ADMIN_CANCEL_AND_REFUND",
+      paymentStatus: "REFUNDED",
+      releaseLines: order.items.filter((item) => !SHIPPED_STATES.includes(item.status) && item.status !== "CANCELLED"),
+      evidence: {
+        refundId: refund.id,
+        refundReference: reference,
+        refundAmount: amount.toFixed(2),
+        currency: order.currency,
+        shippedNotRestocked: order.items
+          .filter((item) => SHIPPED_STATES.includes(item.status))
+          .map((item) => ({ sku: item.sku, units: item.quantity })),
+      },
+    });
+
+    for (const shipment of order.shipments) {
+      if (!OPEN_SHIPMENT.includes(shipment.status)) continue;
+      await tx.shipment.update({ where: { id: shipment.id }, data: { status: "FAILED" } });
+      await tx.shipmentEvent.create({
+        data: { shipmentId: shipment.id, status: "FAILED", note: "Order cancelled and refunded before delivery" },
+      });
+    }
+
+    for (const sellerId of sellerIds) {
+      const commissions = await tx.commission.findMany({
+        where: { orderId: order.id, sellerId },
+        select: { amount: true, rate: true },
+      });
+      const commissionLeft = commissions.reduce((sum, row) => sum.add(row.amount), new Prisma.Decimal(0));
+      if (commissionLeft.gt(0)) {
+        await tx.commission.create({
+          data: {
+            orderId: order.id,
+            sellerId,
+            amount: commissionLeft.neg(),
+            rate: commissions.find((row) => row.amount.gt(0))?.rate ?? 0,
+            currency: order.currency,
+          },
+        });
+      }
+      // Only a seller who has this order on a payout has anything to give back;
+      // a cancelled order can never be settled afterwards.
+      const lines = await tx.sellerPayoutItem.findMany({
+        where: { orderId: order.id, payout: { sellerId } },
+        select: { amount: true, commission: true },
+      });
+      if (lines.length === 0) continue;
+      await recoverSellerRefund(tx, {
+        sellerId,
+        orderId: order.id,
+        refundId: refund.id,
+        refundGross: Number(lines.reduce((sum, line) => sum.add(line.amount), new Prisma.Decimal(0))),
+        commissionReversal: Number(lines.reduce((sum, line) => sum.add(line.commission), new Prisma.Decimal(0))),
+        currency: order.currency,
+        refundReference: reference,
+      });
+    }
+
+    await cancelPurchaseOrderFor(tx, order, { actorId: input.actorId, reason, source: "ADMIN_CANCEL_AND_REFUND" });
+    await notifyUser(tx, {
+      userId: order.userId,
+      type: "PAYMENT",
+      titleEn: "Order cancelled and refunded",
+      titleAr: "تم إلغاء الطلب ورد المبلغ",
+      bodyEn: `Order ${order.orderNumber} was cancelled. A refund of ${amount.toFixed(2)} ${order.currency} was made under reference ${reference}. Reason: ${reason}`,
+      bodyAr: `تم إلغاء الطلب ${order.orderNumber}. تم رد مبلغ ${amount.toFixed(2)} ${order.currency} بالمرجع ${reference}. السبب: ${reason}`,
+      data: { orderId: order.id, refundId: refund.id },
+    });
+    return {
+      status: "CANCELLED" as const,
+      replay: false,
+      refundId: refund.id,
+      amount: amount.toFixed(2),
+      currency: order.currency,
+      ...closed,
+    };
   });
+  // After the commit: a cancelled order's issued invoices need credit notes. Neither call throws.
+  await sendIssued(await reconcileCreditNotes(input.orderId));
+  return result;
+}
+
+// ─── UNPAID BANK TRANSFERS ────────────────────────────────────────────────────
+
+export { capturedAmount };
+
+export const DEFAULT_BANK_TRANSFER_HOLD_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Days an unpaid bank-transfer order keeps its stock. `BANK_TRANSFER_HOLD_DAYS`. */
+export function bankTransferHoldDays(raw: string | undefined = process.env.BANK_TRANSFER_HOLD_DAYS): number {
+  const days = Number(raw);
+  return Number.isInteger(days) && days > 0 ? days : DEFAULT_BANK_TRANSFER_HOLD_DAYS;
+}
+
+/** The last moment a transfer is awaited. Longer agreed company terms extend the hold. */
+export function bankTransferDeadline(createdAt: Date, paymentTermsDays = 0, holdDays = bankTransferHoldDays()): Date {
+  return new Date(createdAt.getTime() + Math.max(holdDays, paymentTermsDays) * DAY_MS);
+}
+
+/**
+ * Cancel bank-transfer orders whose money never arrived, releasing their stock
+ * and promotion uses. Only fully unpaid orders still awaiting payment: each is
+ * re-checked under its payment fence, so a transfer being confirmed at the same
+ * moment either wins (the order is left alone) or is refused as cancelled.
+ * Run by the daily cron and worker (no actor) or by an admin from Payments.
+ */
+export async function expireUnpaidBankTransferOrders(
+  input: { now?: Date; holdDays?: number; actorId?: string | null } = {},
+) {
+  const now = input.now ?? new Date();
+  const holdDays = input.holdDays ?? bankTransferHoldDays();
+  const actorId = input.actorId ?? null;
+  if (actorId) await db.$transaction((tx) => requireCurrentAdminActor(tx, actorId));
+
+  const overdue: Prisma.OrderWhereInput = {
+    status: "PENDING_PAYMENT",
+    paymentStatus: "UNPAID",
+    paymentMethod: "BANK_TRANSFER",
+    createdAt: { lte: new Date(now.getTime() - holdDays * DAY_MS) },
+    payments: { none: { status: { in: ["PAID", "PARTIALLY_PAID"] } } },
+  };
+  const candidates = await db.order.findMany({
+    where: overdue,
+    select: { id: true, orderNumber: true, createdAt: true, company: { select: { paymentTerms: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+
+  const expired: string[] = [];
+  const failed: string[] = [];
+  let releasedUnits = 0;
+  for (const candidate of candidates) {
+    const deadline = bankTransferDeadline(candidate.createdAt, candidate.company?.paymentTerms ?? 0, holdDays);
+    if (deadline > now) continue;
+    try {
+      const closed = await db.$transaction(async (tx) => {
+        if (actorId) await requireCurrentAdminActor(tx, actorId);
+        await lockOrderPayment(tx, candidate.id);
+        await lockOrderFulfillment(tx, candidate.id);
+        const order = await tx.order.findFirst({ where: { ...overdue, id: candidate.id }, include: { items: true } });
+        if (!order) return null;
+        const reason = `Cancelled because the bank transfer was not received by ${deadline.toISOString().slice(0, 10)}`;
+        const result = await closeOrder(tx, order, {
+          actorId,
+          reason,
+          source: "BANK_TRANSFER_EXPIRY",
+          releaseLines: order.items,
+        });
+        await cancelPurchaseOrderFor(tx, order, { actorId, reason, source: "BANK_TRANSFER_EXPIRY" });
+        await notifyUser(tx, {
+          userId: order.userId,
+          type: "ORDER_UPDATE",
+          titleEn: "Order cancelled: payment not received",
+          titleAr: "تم إلغاء الطلب لعدم استلام الدفعة",
+          bodyEn: `Order ${order.orderNumber} was cancelled because no bank transfer was received by ${deadline.toISOString().slice(0, 10)}. If you have already paid, contact support.`,
+          bodyAr: `تم إلغاء الطلب ${order.orderNumber} لعدم استلام التحويل البنكي حتى ${deadline.toISOString().slice(0, 10)}. إذا كنت قد دفعت، يرجى التواصل مع الدعم.`,
+          data: { orderId: order.id },
+        });
+        return result;
+      });
+      if (!closed) continue;
+      expired.push(candidate.orderNumber);
+      releasedUnits += closed.releasedUnits;
+    } catch (error) {
+      // One order that cannot be closed must not keep the rest holding stock.
+      log.error("bank transfer expiry failed for an order", error, { scope: "admin-operations", orderId: candidate.id });
+      failed.push(candidate.orderNumber);
+    }
+  }
+  return { expired, failed, releasedUnits };
 }
 
 /**
@@ -723,7 +1130,7 @@ export async function adminAdjustStock(input: {
   const reason = input.reason.trim();
   if (!reason) throw new AdminOperationError("An adjustment reason is required", "reason");
 
-  return db.$transaction(async (tx) => {
+  const { productId, ...adjusted } = await db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, input.actorId);
     await lockInventoryStockRows(tx, [input.stockId]);
     await input.afterStockLock?.();
@@ -733,8 +1140,8 @@ export async function adminAdjustStock(input: {
     const stock = await tx.inventoryStock.findUnique({
       where: { id: input.stockId },
       include: {
-        product: { select: { sellerId: true } },
-        variant: { select: { product: { select: { sellerId: true } } } },
+        product: { select: { id: true, sellerId: true } },
+        variant: { select: { product: { select: { id: true, sellerId: true } } } },
       },
     });
     if (!stock) throw new AdminOperationError("Stock record not found");
@@ -780,6 +1187,23 @@ export async function adminAdjustStock(input: {
         },
       },
     });
-    return { previousQty: stock.qty, qty: input.newQty };
+    return {
+      previousQty: stock.qty,
+      qty: input.newQty,
+      productId: stock.product?.id ?? stock.variant?.product.id ?? null,
+    };
   });
+
+  // Same follow-up as adjustInventory: these helpers open their own
+  // transactions, so they run once the stock fence is released, and a failure
+  // here must not report a committed correction as failed.
+  if (productId) {
+    try {
+      await refreshProductHealth(productId);
+      await generateProductIssues(productId);
+    } catch (error) {
+      log.error("admin stock listing health refresh failed", error, { scope: "admin-operations", productId });
+    }
+  }
+  return adjusted;
 }

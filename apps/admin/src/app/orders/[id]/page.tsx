@@ -1,6 +1,12 @@
 import { requireAdminSession } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/admin-layout";
-import { db, ORDER_INTERNAL_NOTE_ENTITY, type OrderStatus } from "@avenick/database";
+import {
+  db,
+  ORDER_INTERNAL_NOTE_ENTITY,
+  cancelAndRefundBlocker,
+  capturedAmount,
+  type OrderStatus,
+} from "@avenick/database";
 import { formatCurrency, isRecordId } from "@avenick/utils";
 
 import Link from "next/link";
@@ -92,6 +98,9 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
         },
       },
       statusHistory: { orderBy: { createdAt: "asc" } },
+      payments: { select: { status: true, amount: true } },
+      shipments: { select: { status: true } },
+      returnRequests: { select: { id: true } },
     },
   });
 
@@ -110,6 +119,11 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
   const currentRank = CHAIN_RANK.get(order.status);
   const subtotal = Number(order.subtotal);
   const vatAmount = Number(order.vatAmount);
+  // Offered only where the service will accept it; the service re-checks under its own locks.
+  const refundAmount =
+    cancelAndRefundBlocker(order) === null
+      ? formatCurrency(Number(capturedAmount(order)), order.currency)
+      : undefined;
   const terminal =
     order.status === "CANCELLED" || order.status === "REFUNDED" || order.status === "RETURNED";
 
@@ -174,6 +188,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
             status={order.status}
             paymentStatus={order.paymentStatus}
             governed={Boolean(order.purchaseOrderId)}
+            refundAmount={refundAmount}
             variant="detail"
           />
         </FieldWell>

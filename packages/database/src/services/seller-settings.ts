@@ -2,7 +2,8 @@ import bcrypt from "bcryptjs";
 import { AuditAction, Prisma, type OrderStatus } from "@prisma/client";
 import { decrypt, encrypt } from "@avenick/utils/crypto";
 import { db } from "../index";
-import { requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
+import { lockSellerCommercialRows, requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
+import { notifyUser } from "./notifications";
 import { documentMissingRequiredExpiry } from "./seller-documents";
 import { SOLD_ORDER_WHERE } from "./order-sales";
 
@@ -213,7 +214,9 @@ export async function revealSellerBankDetails(input: {
  * entry records that they changed, never what they were or became. Anyone who
  * can read AuditLog is not thereby entitled to read IBANs.
  */
-export async function updateSellerSettings(input: UpdateSellerSettingsInput): Promise<{ changed: string[] }> {
+export async function updateSellerSettings(
+  input: UpdateSellerSettingsInput,
+): Promise<{ changed: string[]; pendingApproval?: true }> {
   if (input.bank && !isValidIban(input.bank.iban)) {
     throw new Error("That IBAN did not pass the checksum — re-enter it exactly as printed by your bank.");
   }
@@ -240,6 +243,10 @@ export async function updateSellerSettings(input: UpdateSellerSettingsInput): Pr
         descriptionAr: true,
         city: true,
         bankDetails: true,
+        status: true,
+        pendingBusinessNameEn: true,
+        pendingBusinessNameAr: true,
+        nameChangeRequestedAt: true,
       },
     });
     if (!current || current.deletedAt) throw new Error("Seller not found");
@@ -248,8 +255,13 @@ export async function updateSellerSettings(input: UpdateSellerSettingsInput): Pr
     const before: Record<string, unknown> = {};
     const after: Record<string, unknown> = {};
 
+    // A name that has passed review is only replaced by another review.
+    const nameNeedsReview = current.status === "ACTIVE" || current.status === "SUSPENDED";
+    let pendingApproval = false;
+
     if (input.profile) {
       for (const field of PROFILE_FIELDS) {
+        if (nameNeedsReview && (field === "businessNameEn" || field === "businessNameAr")) continue;
         const next = input.profile[field];
         const prev = current[field];
         if ((prev ?? null) === (next ?? null)) continue;
@@ -258,6 +270,32 @@ export async function updateSellerSettings(input: UpdateSellerSettingsInput): Pr
         Object.assign(data, { [field]: next });
         before[field] = prev ?? null;
         after[field] = next ?? null;
+      }
+    }
+
+    if (input.profile && nameNeedsReview) {
+      const wanted = { businessNameEn: input.profile.businessNameEn, businessNameAr: input.profile.businessNameAr ?? null };
+      const requested = current.nameChangeRequestedAt
+        ? { businessNameEn: current.pendingBusinessNameEn, businessNameAr: current.pendingBusinessNameAr }
+        : null;
+      const same = (other: { businessNameEn: string | null; businessNameAr: string | null }) =>
+        other.businessNameEn === wanted.businessNameEn && other.businessNameAr === wanted.businessNameAr;
+      if (same(current)) {
+        // Typing the live name back withdraws a waiting request.
+        if (requested) {
+          Object.assign(data, { pendingBusinessNameEn: null, pendingBusinessNameAr: null, nameChangeRequestedAt: null });
+          before.nameChangeRequest = requested;
+          after.nameChangeRequest = null;
+        }
+      } else if (!requested || !same(requested)) {
+        Object.assign(data, {
+          pendingBusinessNameEn: wanted.businessNameEn,
+          pendingBusinessNameAr: wanted.businessNameAr,
+          nameChangeRequestedAt: new Date(),
+        });
+        before.nameChangeRequest = requested;
+        after.nameChangeRequest = wanted;
+        pendingApproval = true;
       }
     }
 
@@ -296,7 +334,89 @@ export async function updateSellerSettings(input: UpdateSellerSettingsInput): Pr
         after: after as Prisma.InputJsonObject,
       },
     });
-    return { changed };
+    return pendingApproval ? { changed, pendingApproval } : { changed };
+  });
+}
+
+// ─── BUSINESS NAME CHANGES ──────────────────────────────────────────────────
+
+export class SellerNameChangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SellerNameChangeError";
+  }
+}
+
+/**
+ * An admin's decision on a waiting business name. `expected` is the name the
+ * admin was shown: if the seller has since asked for another, or someone else
+ * decided first, nothing is written.
+ */
+export async function decideSellerNameChange(input: {
+  sellerId: string;
+  actorId: string;
+  decision: "approve" | "reject";
+  expected: { businessNameEn: string; businessNameAr: string | null };
+  reason?: string | null;
+}): Promise<void> {
+  const approve = input.decision === "approve";
+  const reason = input.reason?.trim() || null;
+  const requested = {
+    businessNameEn: input.expected.businessNameEn,
+    businessNameAr: input.expected.businessNameAr,
+  };
+
+  await db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, input.actorId);
+    await lockSellerCommercialRows(tx, [input.sellerId]);
+    const current = await tx.sellerProfile.findUnique({
+      where: { id: input.sellerId },
+      select: { userId: true, businessNameEn: true, businessNameAr: true },
+    });
+    const decided = await tx.sellerProfile.updateMany({
+      where: {
+        id: input.sellerId,
+        deletedAt: null,
+        nameChangeRequestedAt: { not: null },
+        pendingBusinessNameEn: requested.businessNameEn,
+        pendingBusinessNameAr: requested.businessNameAr,
+      },
+      data: {
+        ...(approve ? requested : {}),
+        pendingBusinessNameEn: null,
+        pendingBusinessNameAr: null,
+        nameChangeRequestedAt: null,
+      },
+    });
+    if (!current || decided.count !== 1) {
+      throw new SellerNameChangeError("The requested name changed or was already decided. Reload to see it.");
+    }
+
+    const before = { businessNameEn: current.businessNameEn, businessNameAr: current.businessNameAr };
+    await tx.auditLog.create({
+      data: {
+        actorId: input.actorId,
+        sellerId: input.sellerId,
+        entityType: "SellerProfile",
+        entityId: input.sellerId,
+        action: approve ? AuditAction.APPROVE : AuditAction.REJECT,
+        before,
+        after: approve ? requested : { ...before, requested, ...(reason ? { reason } : {}) },
+      },
+    });
+    await notifyUser(tx, {
+      userId: current.userId,
+      type: "COMPLIANCE",
+      titleEn: approve ? "Your new business name is approved" : "Your new business name was not approved",
+      titleAr: approve ? "تمت الموافقة على الاسم التجاري الجديد" : "لم تتم الموافقة على الاسم التجاري الجديد",
+      bodyEn: approve
+        ? `Your store is now shown as ${requested.businessNameEn}.`
+        : `Your store stays ${before.businessNameEn}.${reason ? ` Reason: ${reason}` : ""}`,
+      bodyAr: approve
+        ? `يظهر متجرك الآن باسم ${requested.businessNameAr ?? requested.businessNameEn}.`
+        : `يبقى متجرك باسم ${before.businessNameAr ?? before.businessNameEn}.${reason ? ` السبب: ${reason}` : ""}`,
+      data: { sellerId: input.sellerId },
+    });
   });
 }
 

@@ -81,6 +81,7 @@ export default async function CampaignsPage() {
         <PageHeader
           eyebrow="CRM"
           title="Campaigns and commercial offers"
+          actions={<Link href="/campaigns/video-ads" className="u-focus u-ui text-primary-ink hover:underline">Video ads</Link>}
           description="Platform-governed promotions, coupon codes and referral programmes, against live customer audiences."
           dateline="Every discount is evaluated again by checkout against the stored rule; the browser never supplies the commercial answer. New offers are created in DRAFT and do nothing until an administrator activates them, and every status change is written to the audit stream."
         />

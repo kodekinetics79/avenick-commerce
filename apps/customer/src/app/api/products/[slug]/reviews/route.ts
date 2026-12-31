@@ -50,6 +50,7 @@ const STATUS_FOR_CODE: Record<ProductReviewError["code"], number> = {
   NOT_ELIGIBLE: 403,
   PRODUCT_NOT_FOUND: 404,
   ALREADY_REVIEWED: 409,
+  STATE_CHANGED: 409,
 };
 
 export async function POST(req: NextRequest, props: { params: Promise<{ slug: string }> }) {

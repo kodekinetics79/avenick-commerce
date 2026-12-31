@@ -11,6 +11,7 @@ import { restoreListing, suppressListing } from "./actions";
 
 interface Props {
   productId: string;
+  updatedAt: string;
   status: string;
   /** Where a restore would land, derived server-side from publishedAt. */
   restoreTarget?: "ACTIVE" | "DRAFT";
@@ -25,7 +26,7 @@ interface Props {
  * so it is the low-weight ghost that opens a recessed reason field rather than a
  * filled button that commits on the first click.
  */
-export function ProductControls({ productId, status, restoreTarget }: Props) {
+export function ProductControls({ productId, updatedAt, status, restoreTarget }: Props) {
   const t = useTranslations("adminReview");
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -37,7 +38,7 @@ export function ProductControls({ productId, status, restoreTarget }: Props) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  if (status === "PENDING_REVIEW") return <ProductReviewControls productId={productId} />;
+  if (status === "PENDING_REVIEW") return <ProductReviewControls productId={productId} updatedAt={updatedAt} />;
   if (done) {
     return (
       <p className="u-meta inline-flex items-center gap-1.5 text-success-ink">

@@ -7,6 +7,7 @@ import { platformName } from "@avenick/utils/portal-config";
 import { cn } from "@avenick/utils";
 import {
   ArrowRight,
+  Bell,
   Briefcase,
   ChevronDown,
   Compass,
@@ -17,6 +18,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  MessageSquare,
   Search,
   ShoppingCart,
   Store,
@@ -213,6 +215,28 @@ export function Header() {
       cancelled = true;
     };
   }, [authenticated, session?.user?.id]);
+
+  // Re-read on navigation, so marking rows read is reflected on the next screen.
+  const [unread, setUnread] = React.useState(0);
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!authenticated) {
+      setUnread(0);
+      return;
+    }
+    void fetch("/api/account/notifications", { cache: "no-store", credentials: "same-origin" })
+      .then(async (response) => (response.ok ? ((await response.json()) as { data?: { unread?: unknown } }) : null))
+      .then((body) => {
+        const count = body?.data?.unread;
+        if (!cancelled) setUnread(typeof count === "number" ? count : 0);
+      })
+      .catch(() => {
+        // The badge is a convenience; the notifications page is the record.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, session?.user?.id, pathname]);
   const storeCount = useCartStore((s) => s.itemCount());
   const activeCartChannel = useCartStore((s) => s.activeChannel);
   const clearAllCarts = useCartStore((s) => s.clearAllCarts);
@@ -547,6 +571,8 @@ export function Header() {
     : [
         { href: "/account", label: t("accountDetails"), icon: User },
         { href: "/account/orders", label: t("personalOrders"), icon: FileText },
+        { href: "/account/notifications", label: t("notifications"), icon: Bell },
+        { href: "/account/messages", label: t("messages"), icon: MessageSquare },
         { href: "/wishlist", label: t("wishlist"), icon: Heart },
         { href: "/cart?channel=B2C", label: t("cart"), icon: ShoppingCart },
       ];
@@ -556,6 +582,8 @@ export function Header() {
   const personalAccountLinks = [
     { href: "/account", label: t("accountDetails") },
     { href: "/account/orders", label: t("personalOrders") },
+    { href: "/account/notifications", label: t("notifications") },
+    { href: "/account/messages", label: t("messages") },
     { href: "/cart?channel=B2C", label: t("personalCart") },
   ];
   const businessAccountLinks = workspaceMenuItems.map(({ href, label }) => ({ href, label }));
@@ -857,6 +885,27 @@ export function Header() {
               below lg it lives in the sheet, whose trigger is lg:hidden.
             */}
             <ThemeToggle variant="ghost" labels={themeLabels} className="hidden lg:inline-flex" />
+
+            {authenticated && (
+              <Link
+                href="/account/notifications"
+                aria-label={unread > 0 ? t("notificationsWithCount", { count: unread }) : t("notifications")}
+                className={cn(
+                  "u-focus relative grid h-control-md w-control-md place-items-center rounded-nested text-ink-2 transition-colors duration-hover ease-standard hover:bg-ink-1/[0.06] hover:text-ink-1",
+                  COARSE_HIT_44_FROM_38,
+                )}
+              >
+                <Bell aria-hidden="true" className="h-[1.15rem] w-[1.15rem]" />
+                {unread > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="tnum u-micro absolute -end-0.5 -top-0.5 grid h-[1.1rem] min-w-[1.1rem] place-items-center rounded-pill bg-ink-1 px-1 tracking-normal text-ink-inv"
+                  >
+                    {unread > 99 ? "99+" : unread}
+                  </span>
+                )}
+              </Link>
+            )}
 
             <Link
               href="/wishlist"

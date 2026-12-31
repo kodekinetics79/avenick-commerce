@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { confirmBankTransferPayment } from "@avenick/database";
+import { confirmBankTransferPayment, expireUnpaidBankTransferOrders } from "@avenick/database";
 import { getTranslations } from "next-intl/server";
 import { requireAdminSession } from "@/lib/auth";
 
@@ -20,7 +20,7 @@ function safeReturnTo(raw: string): string {
 function withOutcome(returnTo: string, params: Record<string, string | undefined>): string {
   const [path, query = ""] = returnTo.split("?", 2);
   const qs = new URLSearchParams(query);
-  for (const key of ["confirmed", "outcome", "sharedRef", "confirmError", "payment"]) qs.delete(key);
+  for (const key of ["confirmed", "outcome", "sharedRef", "confirmError", "payment", "expired", "expireFailed"]) qs.delete(key);
   for (const [key, val] of Object.entries(params)) if (val) qs.set(key, val);
   const encoded = qs.toString();
   return encoded ? `${path}?${encoded}` : path;
@@ -94,6 +94,22 @@ export async function confirmBankTransfer(paymentId: string, formData: FormData)
         result.sharedReferenceOrders.length > 0
           ? result.sharedReferenceOrders.map((row) => row.orderNumber).join(",")
           : undefined,
+    }),
+  );
+}
+
+/** The same sweep the daily job runs, for an operator who does not want to wait for it. */
+export async function expireOverdueBankTransfers(formData: FormData) {
+  const { userId } = await requireAdminSession();
+  const returnTo = safeReturnTo(value(formData, "returnTo"));
+  const result = await expireUnpaidBankTransferOrders({ actorId: userId });
+
+  revalidatePath("/payments");
+  revalidatePath("/orders");
+  redirect(
+    withOutcome(returnTo, {
+      expired: String(result.expired.length),
+      expireFailed: result.failed.join(",") || undefined,
     }),
   );
 }

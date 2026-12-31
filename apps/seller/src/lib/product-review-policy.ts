@@ -101,17 +101,20 @@ export function materialListingChanges(
  * Approved content cannot remain live after a material seller edit. An
  * approved-but-paused listing is included because otherwise pause → edit →
  * resume would bypass the same review gate. Platform suspension/suppression is
- * never erased by a seller save.
+ * never erased by a seller save, but a material edit under it does withdraw the
+ * approval (`approvalWithdrawn`: clear publishedAt), so lifting the takedown
+ * cannot put unreviewed content live.
  */
 export function statusAfterSellerEdit(
   current: { status: ProductStatus; publishedAt: Date | null },
   changedFields: SellerProductEditField[],
-): { status: ProductStatus; reviewRequired: boolean } {
+): { status: ProductStatus; reviewRequired: boolean; approvalWithdrawn: boolean } {
   const materialChange = changedFields.some((field) => MATERIAL_FIELDS.has(field));
   const approvedSellerControlledStatus = current.status === "ACTIVE"
     || (current.status === "INACTIVE" && current.publishedAt !== null);
   if (materialChange && approvedSellerControlledStatus) {
-    return { status: "PENDING_REVIEW", reviewRequired: true };
+    return { status: "PENDING_REVIEW", reviewRequired: true, approvalWithdrawn: true };
   }
-  return { status: current.status, reviewRequired: false };
+  const takenDown = current.status === "SUPPRESSED" || current.status === "SUSPENDED";
+  return { status: current.status, reviewRequired: false, approvalWithdrawn: materialChange && takenDown };
 }

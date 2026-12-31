@@ -44,3 +44,24 @@ overrides:
   'postcss@8': 8.5.23
   'semver@7': 7.8.6
   'source-map-js@1': 1.2.2
+  # Build, lint and test tooling advisories: lowest patched release of each.
+  'baseline-browser-mapping@2': 2.11.0
+  'brace-expansion@1': 1.1.21
+  'brace-expansion@5': 5.0.12
+  'browserslist@4': 4.28.7
+  'esbuild@0.28': 0.28.1
+  'js-yaml@4': 4.3.2
+  'postcss-selector-parser@6': 6.1.6
+  'qs@6': 6.16.1
+  'semver@6': 6.3.2
+  'systeminformation@5': 5.33.16
+  # Vitest 3 asks for tinypool 1, which has no patched release.
+  'tinypool@1': 2.1.2
+  'vite@5': 6.4.6
+  'ws@8': 8.23.0
+
+# Next 15.5.29 vendors a React build that can throw hydration error #418 when a
+# streamed child arrives mid-hydration (facebook/react#35210). The patch is the
+# upstream fix, facebook/react#35494. Drop it once Next ships that fix.
+patchedDependencies:
+  next@15.5.29: patches/next@15.5.29.patch

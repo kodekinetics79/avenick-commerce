@@ -1,6 +1,6 @@
 import { Prisma, type ProductReview } from "@prisma/client";
 import { db, AuditAction } from "../index";
-import { lockUserCommerceRows } from "./checkout-invariants";
+import { lockUserCommerceRows, requireCurrentAdminActor } from "./checkout-invariants";
 
 /**
  * Verified-purchase product reviews.
@@ -32,6 +32,7 @@ export type ProductReviewErrorCode =
   | "ACCOUNT_INACTIVE"
   | "NOT_ELIGIBLE"
   | "ALREADY_REVIEWED"
+  | "STATE_CHANGED"
   | "INVALID_INPUT";
 
 /** Typed failure so the HTTP layer can map a cause to a status without matching on prose. */
@@ -194,4 +195,98 @@ export async function createProductReview(input: CreateProductReviewInput): Prom
 
     return review;
   });
+}
+
+// ── Moderation ──────────────────────────────────────────────────────────────
+// A hidden review keeps its row: its author still "has reviewed" the product,
+// and every public list and aggregate leaves it out (PUBLIC_PRODUCT_REVIEW_WHERE).
+
+export const REVIEW_HIDE_REASON_MAX_LENGTH = 500;
+export const REVIEW_MODERATION_PAGE_SIZE = 25;
+
+export async function listReviewsForModeration(input: {
+  actorId: string;
+  visibility?: "all" | "visible" | "hidden";
+  rating?: number;
+  query?: string;
+  page?: number;
+}) {
+  const query = input.query?.trim();
+  const contains = query ? { contains: query, mode: "insensitive" as const } : null;
+  const where: Prisma.ProductReviewWhereInput = {
+    ...(input.visibility === "hidden" ? { hiddenAt: { not: null } } : {}),
+    ...(input.visibility === "visible" ? { hiddenAt: null } : {}),
+    ...(input.rating ? { rating: input.rating } : {}),
+    ...(contains
+      ? { OR: [{ title: contains }, { body: contains }, { product: { nameEn: contains } }, { product: { nameAr: contains } }] }
+      : {}),
+  };
+  const page = Number.isInteger(input.page) && input.page! > 0 ? input.page! : 1;
+  return db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, input.actorId);
+    const total = await tx.productReview.count({ where });
+    const rows = await tx.productReview.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * REVIEW_MODERATION_PAGE_SIZE,
+      take: REVIEW_MODERATION_PAGE_SIZE,
+      select: {
+        id: true,
+        rating: true,
+        title: true,
+        body: true,
+        isVerified: true,
+        createdAt: true,
+        hiddenAt: true,
+        hiddenReason: true,
+        user: { select: { firstName: true, lastName: true, email: true } },
+        product: { select: { nameEn: true, nameAr: true, seller: { select: { businessNameEn: true, businessNameAr: true } } } },
+      },
+    });
+    return { rows, total, page, pageSize: REVIEW_MODERATION_PAGE_SIZE };
+  });
+}
+
+/** Compare-and-set on `hiddenAt`, so two moderators cannot both "decide". */
+async function setReviewVisibility(input: { reviewId: string; actorId: string }, reason: string | null) {
+  const hide = reason !== null;
+  await db.$transaction(async (tx) => {
+    await requireCurrentAdminActor(tx, input.actorId);
+    const review = await tx.productReview.findUnique({
+      where: { id: input.reviewId },
+      select: { hiddenReason: true, product: { select: { sellerId: true } } },
+    });
+    const changed = await tx.productReview.updateMany({
+      where: { id: input.reviewId, hiddenAt: hide ? null : { not: null } },
+      data: hide
+        ? { hiddenAt: new Date(), hiddenReason: reason, hiddenById: input.actorId }
+        : { hiddenAt: null, hiddenReason: null, hiddenById: null },
+    });
+    if (!review || changed.count !== 1) {
+      throw new ProductReviewError("STATE_CHANGED", "This review was already changed. Reload to see it.");
+    }
+    await tx.auditLog.create({
+      data: {
+        actorId: input.actorId,
+        sellerId: review.product.sellerId,
+        entityType: "ProductReview",
+        entityId: input.reviewId,
+        action: AuditAction.STATUS_CHANGE,
+        before: { hidden: !hide, ...(hide ? {} : { reason: review.hiddenReason }) },
+        after: { hidden: hide, ...(hide ? { reason } : {}) },
+      },
+    });
+  });
+}
+
+export async function hideProductReview(input: { reviewId: string; actorId: string; reason: string }) {
+  const reason = normalizeReviewText(input.reason);
+  if (!reason || reason.length > REVIEW_HIDE_REASON_MAX_LENGTH) {
+    throw new ProductReviewError("INVALID_INPUT", `Give a reason of up to ${REVIEW_HIDE_REASON_MAX_LENGTH} characters`);
+  }
+  await setReviewVisibility(input, reason);
+}
+
+export async function restoreProductReview(input: { reviewId: string; actorId: string }) {
+  await setReviewVisibility(input, null);
 }

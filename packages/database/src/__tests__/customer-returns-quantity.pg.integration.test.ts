@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { db, createCustomerReturnRequests, type ReturnStatus } from "../index";
 import { setReturnStatus } from "../services/workflow";
+import { generateSellerPayouts } from "../services/settlements";
 import { integrationSuite } from "../testing/integration-db";
 import { customerBoundaryFixture } from "./helpers/customer-boundary-fixture";
 
@@ -93,5 +94,42 @@ run("customer return line quantity accounting", () => {
     await expect(request(company.id, company.items[0]!.id, 1)).rejects.toThrow("RETURN_COMPANY_MEMBERSHIP_REQUIRED");
     expect(await db.returnRequest.count({ where: { orderId: personal.id } })).toBe(0);
     expect(await db.returnRequest.count({ where: { orderId: company.id } })).toBe(1);
+  });
+
+  // 3 x 1.10 + 5% VAT: line total 3.47, VAT 0.17. A third of either does not
+  // round to a figure that adds back up to the whole.
+  it.each([
+    { commission: 0.17, what: "the line total" },
+    { commission: 0.1, what: "the commission" },
+  ])("returns a line one unit at a time without refunding past $what", async ({ commission }) => {
+    const order = await f.order({ lines: [{ quantity: 3 }] });
+    const item = order.items[0]!;
+    await db.orderItem.update({ where: { id: item.id }, data: { unitPrice: 1.1, vatAmount: 0.17, total: 3.47 } });
+    await db.order.update({ where: { id: order.id }, data: { subtotal: 3.3, vatAmount: 0.17, total: 3.47 } });
+    await db.commission.create({ data: { orderId: order.id, sellerId: item.sellerId, amount: commission, rate: 5, currency: "AED" } });
+    const admin = await db.user.create({ data: { email: `returns-admin-${order.id}@example.test`, firstName: "Returns", lastName: "Admin", role: "ADMIN", status: "ACTIVE" } });
+
+    try {
+      for (let unit = 0; unit < 3; unit += 1) {
+        const [ret] = await request(order.id, item.id, 1);
+        await setReturnStatus({ returnId: ret!.id, actorId: f.owner.id, status: "APPROVED" });
+        await setReturnStatus({ returnId: ret!.id, actorId: admin.id, status: "REFUNDED", refundReference: `local-${ret!.id}` });
+      }
+
+      const refunded = await db.refund.aggregate({ where: { orderId: order.id }, _sum: { amount: true, vatAmount: true, netAmount: true } });
+      expect(refunded._sum.amount!.toFixed(2)).toBe("3.47");
+      expect(refunded._sum.vatAmount!.toFixed(2)).toBe("0.17");
+      expect(refunded._sum.netAmount!.toFixed(2)).toBe("3.30");
+      const commissions = await db.commission.aggregate({ where: { orderId: order.id }, _sum: { amount: true } });
+      expect(commissions._sum.amount!.toFixed(2)).toBe("0.00");
+
+      // A fully refunded order must net to nothing, not hold the seller's payout.
+        const run = await generateSellerPayouts({ periodFrom: new Date(Date.now() - 3_600_000), periodTo: new Date(), actorId: admin.id, sellerId: item.sellerId });
+        expect(run.failures).toEqual([]);
+    } finally {
+      await db.commission.deleteMany({ where: { orderId: order.id } });
+      await db.auditLog.deleteMany({ where: { actorId: admin.id } });
+      await db.user.delete({ where: { id: admin.id } });
+    }
   });
 });

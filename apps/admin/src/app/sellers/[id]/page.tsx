@@ -33,6 +33,7 @@ import { documentRefusalMessage } from "./document-refusal";
 import { VatNumberFact } from "./vat-number-fact";
 import { ReopenApplication } from "./reopen-application";
 import { documentTypeLabel, sellerTypeLabel, statusLabel, tierLabel } from "@/app/approvals/status-labels";
+import { NameChangePanel } from "./name-change-panel";
 
 /**
  * What a document decision came back with when it did not land. A 409 carries
@@ -337,6 +338,17 @@ export default function SellerDetailPage() {
 
         {Boolean(s.businessNameAr) && (
           <p className="u-lead -mt-2 text-ink-2" dir="rtl">{String(s.businessNameAr)}</p>
+        )}
+
+        {Boolean(s.nameChangeRequestedAt) && (
+          <NameChangePanel
+            sellerId={id}
+            current={{ businessNameEn: String(s.businessNameEn), businessNameAr: (s.businessNameAr as string | null) ?? null }}
+            requested={{
+              businessNameEn: String(s.pendingBusinessNameEn),
+              businessNameAr: (s.pendingBusinessNameAr as string | null) ?? null,
+            }}
+          />
         )}
 
         {/* One panel divided by hairlines. Eight independently bordered boxes is

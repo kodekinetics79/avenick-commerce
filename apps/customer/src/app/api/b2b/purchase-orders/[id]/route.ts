@@ -90,6 +90,8 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
         companyId: ctx.companyId,
         isActive: true,
         userId: { not: ctx.userId },
+        // Someone who cannot sign in is not a second checker.
+        user: { status: "ACTIVE", deletedAt: null },
         role: governingPolicy
           ? { in: ["COMPANY_ADMIN", governingPolicy.approverRole] }
           : { in: ["COMPANY_ADMIN", "COMPANY_APPROVER"] },

@@ -12,6 +12,8 @@
 /** The nullable profile columns a storefront actually needs, in display order. */
 export interface ProfileFields {
   businessNameAr: string | null;
+  /** An approved seller's Arabic name waits for review; the seller's part is done. */
+  pendingBusinessNameAr?: string | null;
   description: string | null;
 }
 
@@ -35,7 +37,7 @@ export type ProfileFieldKey = (typeof PROFILE_FIELD_KEYS)[number];
  */
 export function missingProfileFieldKeys(seller: ProfileFields): ProfileFieldKey[] {
   return [
-    seller.businessNameAr?.trim() ? null : ("businessNameAr" as const),
+    seller.businessNameAr?.trim() || seller.pendingBusinessNameAr?.trim() ? null : ("businessNameAr" as const),
     seller.description?.trim() ? null : ("description" as const),
   ].filter((field): field is ProfileFieldKey => field !== null);
 }

@@ -155,15 +155,13 @@ describe("Task 8 capability navigation", () => {
   });
 });
 
-describe("message threads, which nothing can open", () => {
-  it.each([["en", "RFQ inbox"], ["ar", "صندوق طلبات عروض الأسعار"]])(
-    "offers the RFQ inbox only, with no messages button or unread badge (%s)",
+describe("buyer message threads", () => {
+  it.each([["en", "Messages, 3 unread"], ["ar", "الرسائل، 3 غير مقروءة"]])(
+    "shows the unread count on the top bar messages button (%s)",
     async (locale, label) => {
-      await render(<SellerLayout permissions={["*"]} performance={null}>Home</SellerLayout>, locale);
-      const links = [...host.querySelectorAll('a[href="/messages"]')];
-      expect(links.length).toBeGreaterThan(0);
-      expect(host.querySelector('.seller-topbar-actions a[href="/messages"]')).toBeNull();
-      expect(host.querySelector('nav a[href="/messages"]')?.textContent).toBe(label);
+      await render(<SellerLayout permissions={["*"]} performance={null} unreadMessages={3}>Home</SellerLayout>, locale);
+      const button = host.querySelector('.seller-topbar-actions a[href="/messages"]');
+      expect(button?.getAttribute("aria-label")).toBe(label);
     },
   );
 });
@@ -239,4 +237,20 @@ it("does not claim unread state when a failed mark response is followed by confi
   expect(host.querySelector('button[aria-label="Notifications"]')).not.toBeNull();
   expect(host.textContent).not.toContain("They are still unread.");
   expect(host.textContent).toContain("The change could not be confirmed.");
+});
+
+// WCAG 2.5.3 (label in name): voice control users say what they see.
+describe("spoken names keep the visible text", () => {
+  it("does not add a decorative initial to the account button's text", async () => {
+    await render(<SellerLayout permissions={["*"]} sellerName="Noor Supplies">Home</SellerLayout>);
+    const trigger = host.querySelector('button[aria-label="Account menu for Noor Supplies"]');
+    expect(trigger?.textContent).toBe("Noor Supplies");
+  });
+  // Assistive-technology checkers drop bracketed text from a name, so a count
+  // in brackets is visible on screen but missing from what can be spoken.
+  it.each([en, ar])("keeps the count outside brackets", (messages) => {
+    const { messagesUnread, navItemWithCount } = messages.sellerShell.shell;
+    for (const label of [messagesUnread, navItemWithCount, messages.sellerShell.notifications.triggerUnread])
+      expect(label.replace(/\([^()]*\)/g, "")).toContain("{count}");
+  });
 });

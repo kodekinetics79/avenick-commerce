@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminSession } from "@/lib/auth";
-import { db, Prisma, AuditAction, requireCurrentAdminActor } from "@avenick/database";
+import { db, Prisma, AuditAction, notifyTicketOwner, requireCurrentAdminActor } from "@avenick/database";
 
 const STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
 
@@ -52,7 +52,7 @@ export async function replyToSupportTicket(id: string, formData: FormData) {
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupportTicket" WHERE "id" = ${id} FOR UPDATE`);
     const ticket = await tx.supportTicket.findUnique({
       where: { id },
-      select: { id: true, status: true, sellerId: true },
+      select: { id: true, status: true, sellerId: true, userId: true, ticketNumber: true },
     });
     if (!ticket || ticket.status === "CLOSED") throw new Error("Support ticket is not open");
     await tx.supportMessage.create({
@@ -62,6 +62,7 @@ export async function replyToSupportTicket(id: string, formData: FormData) {
       where: { id: ticket.id },
       data: { status: ticket.status === "OPEN" ? "IN_PROGRESS" : ticket.status, updatedAt: new Date() },
     });
+    await notifyTicketOwner(tx, ticket, userId);
     await tx.auditLog.create({
       data: {
         actorId: userId,

@@ -115,6 +115,20 @@ function activeLeaseWhere(lease: IntegrationLease) {
   } as const;
 }
 
+/**
+ * Puts an ERP rejection on the order's own timeline. The buyer reads that
+ * timeline, so the ERP's reason stays on the integration state.
+ */
+export async function recordErpRejectionHistory(tx: Prisma.TransactionClient, orderId: string) {
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+  await tx.orderStatusHistory.create({ data: {
+    orderId,
+    status: order.status,
+    message: "Order rejected by the ERP system",
+    messageAr: "رفض نظام تخطيط موارد المؤسسة هذا الطلب",
+  } });
+}
+
 export async function finalizeOrderIntegrationOutbox(
   lease: IntegrationLease,
   result:
@@ -170,6 +184,7 @@ export async function finalizeOrderIntegrationOutbox(
         },
       });
     }
+    if (current?.state !== "REJECTED") await recordErpRejectionHistory(tx, result.orderId);
     return tx.orderIntegrationState.upsert({
       where: key,
       update: {
@@ -498,6 +513,7 @@ export async function markOrderIntegrationRejected(input: {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`erp-state:${tenantKey}:${input.orderId}:${input.system}`}))`);
     const current = await tx.orderIntegrationState.findUnique({ where: { tenantKey_orderId_system: { tenantKey, orderId: input.orderId, system: input.system } } });
     if (current?.state === "ACCEPTED") throw new Error("ERP terminal state is monotonic: ACCEPTED cannot become REJECTED");
+    if (current?.state !== "REJECTED") await recordErpRejectionHistory(tx, input.orderId);
     return tx.orderIntegrationState.upsert({
     where: { tenantKey_orderId_system: { tenantKey, orderId: input.orderId, system: input.system } },
     update: {

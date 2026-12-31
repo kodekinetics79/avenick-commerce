@@ -39,7 +39,7 @@ vi.mock("../index", async () => {
 });
 
 import { eraseUserData, exportUserData, USER_RELATION_POLICY } from "../services/data-rights";
-import { PUBLIC_PRODUCT_REVIEW_WHERE } from "../services/products";
+import { NON_DEMO_REVIEW_WHERE } from "../services/products";
 
 const SUBJECT = "user-subject";
 const COLLEAGUE = "user-colleague";
@@ -58,7 +58,7 @@ beforeEach(() => {
   for (const key of Object.keys(h.results)) delete h.results[key];
   h.results["user.findUnique"] = (args: any) =>
     args.where.id === SUBJECT
-      ? { id: SUBJECT, phone: "+971500000001", status: "ACTIVE", deletedAt: null, companyMember: { companyId: "company-1" } }
+      ? { id: SUBJECT, email: "Subject@example.test", phone: "+971500000001", status: "ACTIVE", deletedAt: null, companyMember: { companyId: "company-1" } }
       : { role: "SUPER_ADMIN", status: "ACTIVE", deletedAt: null };
 });
 
@@ -101,7 +101,7 @@ describe("erasure", () => {
   it("strips free text without removing the rows other records depend on", async () => {
     await eraseUserData(SUBJECT, "admin");
     expect(find("productReview", "updateMany")?.args).toEqual({
-      where: { userId: SUBJECT, ...PUBLIC_PRODUCT_REVIEW_WHERE }, data: { title: null, body: null },
+      where: { userId: SUBJECT, ...NON_DEMO_REVIEW_WHERE }, data: { title: null, body: null },
     });
     expect(find("sellerCustomer", "updateMany")?.args).toEqual({ where: { buyerId: SUBJECT }, data: { notes: null, tags: [] } });
   });
@@ -116,10 +116,9 @@ describe("erasure", () => {
 
   it("changes nothing that belongs to a seller organisation", async () => {
     await eraseUserData(SUBJECT, "admin");
-    const orgModels = ["sellerProfile", "sellerPayout", "sellerDocument", "product", "supportMessage"];
+    const orgModels = ["sellerProfile", "sellerPayout", "sellerDocument", "product"];
     expect(h.calls.filter((call) => WRITES.includes(call.method) && orgModels.includes(call.model))).toEqual([]);
     expect(USER_RELATION_POLICY.sellerProfile?.erasure).toBe("retain");
-    expect(USER_RELATION_POLICY.supportMessages?.erasure).toBe("retain");
   });
 
   it("blanks the person's own tickets but not the ones they opened for a seller organisation", async () => {

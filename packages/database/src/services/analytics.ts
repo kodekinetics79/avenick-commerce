@@ -262,7 +262,7 @@ export async function getExecutiveDashboardData() {
                COALESCE(SUM(oi.total), 0) AS gmv,
                COUNT(DISTINCT oi."orderId") AS orders,
                (SELECT AVG(pr.rating)::float FROM "ProductReview" pr
-                  JOIN "Product" pp ON pp.id = pr."productId" WHERE pp."sellerId" = sp.id) AS rating,
+                  JOIN "Product" pp ON pp.id = pr."productId" WHERE pp."sellerId" = sp.id AND pr."hiddenAt" IS NULL) AS rating,
                ROW_NUMBER() OVER (
                  PARTITION BY o.currency
                  ORDER BY SUM(oi.total) DESC, sp.id
@@ -612,7 +612,7 @@ export async function getSupplierPerformance() {
       (SELECT AVG(lhs.score)::float FROM "ListingHealthSnapshot" lhs
         JOIN "Product" p ON p.id = lhs."productId" WHERE p."sellerId" = sp.id) AS health,
       (SELECT AVG(pr.rating)::float FROM "ProductReview" pr
-        JOIN "Product" p ON p.id = pr."productId" WHERE p."sellerId" = sp.id) AS rating
+        JOIN "Product" p ON p.id = pr."productId" WHERE p."sellerId" = sp.id AND pr."hiddenAt" IS NULL) AS rating
       ,(SELECT COUNT(*) FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId"
         WHERE oi."sellerId" = sp.id AND oi."createdAt" >= ${since}
           AND oi.status <> 'CANCELLED' AND o."paymentStatus" = 'PAID' AND o.status <> 'CANCELLED') AS orderitemsinwindow

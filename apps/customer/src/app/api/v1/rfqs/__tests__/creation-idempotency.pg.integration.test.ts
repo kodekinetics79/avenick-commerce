@@ -11,7 +11,9 @@ vi.mock("@avenick/auth/rate-limit", async (original) => ({
 }));
 import { POST } from "../route";
 const buyers: string[] = [];
+let supplierId = "";
 // A line with a product, so the request has a supplier; one with none is refused.
+// No inviteSellerIds: the server invites the product's seller, and a retry must still replay.
 const body = { currency: "AED", items: [{ productId: "", quantity: 2 }] };
 const post = (data: unknown = body) => POST(new NextRequest("https://customer.test/api/v1/rfqs", {
   method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": "shared-retry" }, body: JSON.stringify(data),
@@ -24,6 +26,7 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     const stamp = crypto.randomUUID();
     const owner = await db.user.create({ data: { email: `rfq-post-owner-${stamp}@example.test`, firstName: "Retry", lastName: "Seller", role: "SELLER_OWNER", status: "ACTIVE" } });
     const seller = await db.sellerProfile.create({ data: { userId: owner.id, businessNameEn: stamp, crNumber: stamp, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
+    supplierId = seller.id;
     const category = await db.category.create({ data: { nameEn: stamp, nameAr: stamp, slug: stamp, isActive: true } });
     body.items[0]!.productId = (await db.product.create({ data: { sellerId: seller.id, categoryId: category.id, sku: stamp, slug: stamp, nameEn: "Cement", nameAr: "أسمنت", status: "ACTIVE", isPubliclyDiscoverable: true, isB2BEnabled: true } })).id;
     session.auth.mockResolvedValue({ user: { id: buyers[0] }, authAt: Math.floor(Date.now() / 1000) });
@@ -43,6 +46,8 @@ integrationSuite()("personal RFQ HTTP creation idempotency", () => {
     expect(await db.rFQRequest.count({ where: { buyerId: buyers[0] } })).toBe(1);
     const stored = await db.rFQRequest.findUniqueOrThrow({ where: { id: results[0].data.id } });
     expect(stored).toMatchObject({ companyId: null, isPersonal: true, creationKey: null, buyerCreationKey: "shared-retry" });
+    expect(await db.rFQSupplierInvitation.findMany({ where: { rfqId: stored.id }, select: { sellerId: true } }))
+      .toEqual([{ sellerId: supplierId }]);
     for (const change of [{ notes: "different" }, { inviteSellerIds: ["unavailable-seller"] }, { items: [{ productId: "unavailable-product", quantity: 2 }] }]) {
       const response = await post({ ...body, ...change });
       expect(response.status).toBe(409);

@@ -26,6 +26,7 @@ const SYNTHETIC_REVIEW_FILTER = {
       ],
     },
     { NOT: { user: { email: { endsWith: "@demo-reviewer.avenick.test" } } } },
+    { hiddenAt: null },
   ],
 };
 

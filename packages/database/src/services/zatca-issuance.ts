@@ -1075,7 +1075,7 @@ const invoiceNotFound = () => new ZatcaError("NOT_FOUND", "Invoice not found");
  * switched off (see `send` in zatca-submission): it is then accepted as it is,
  * with our XML and QR.
  */
-const BUYER_DOCUMENTS = {
+export const BUYER_DOCUMENTS = {
   OR: [
     { profile: "STANDARD", status: "CLEARED", clearedXml: { not: null } },
     { profile: "STANDARD", status: "REPORTED", isTest: false },

@@ -956,7 +956,8 @@
           "headline": "No payout has been raised on your account yet.",
           "body": "Payouts are raised by the platform as your delivered orders settle.",
           "action": "Review your orders"
-        }
+        },
+        "deduction": "after {amount} recovered for a refund on order {order}"
       },
       "discountNotice": "Discounts applied to your items reduce what you are paid.",
       "orders": {
@@ -1035,7 +1036,7 @@
         "returns": "Returns report",
         "returnsBody": "Returns with refund values and current lifecycle state.",
         "invoices": "Invoice report",
-        "invoicesBody": "Invoice records for your order lines. A draft is not a tax invoice; each record shows where it stands with the tax authority.",
+        "invoicesBody": "Issued invoices and credit notes only; drafts are not included. Credit notes are negative, so the VAT column adds up to net VAT.",
         "payouts": "Payout report",
         "payoutsBody": "Settlement periods, gross, commission and net payout."
       },
@@ -1053,7 +1054,13 @@
         "reserved": "Reserved",
         "available": "Available",
         "refunded": "Refunded",
-        "net": "Net"
+        "net": "Net",
+        "document": "Document",
+        "number": "Number",
+        "originalInvoice": "Original invoice",
+        "vat": "VAT",
+        "invoice": "Invoice",
+        "creditNote": "Credit note"
       },
       "export": "Export CSV",
       "open": "Open register",
@@ -1137,11 +1144,10 @@
       "REJECTED": "Rejected"
     },
     "inbox": {
-      "noDirectMessages": "Direct messages between buyers and suppliers are not available. Buyers reach you with requests for quotation and with support tickets about their orders.",
-      "metaTitle": "RFQ inbox",
+      "metaTitle": "Messages & RFQs",
       "eyebrow": "Sourcing",
-      "title": "RFQ inbox",
-      "description": "Requests for quotation from buyers.",
+      "title": "Messages & RFQs",
+      "description": "Requests for quotation from buyers, and the threads those buyers opened with you.",
       "headerDateline": "Open requests no supplier has claimed, plus every request assigned to this account",
       "aiDraftReply": "AI draft reply",
       "rfqSectionLabel": "RFQ inbox",
@@ -1173,6 +1179,10 @@
         "viewQuote": "View quote",
         "quoteHistory": "Quote history",
         "quoteThisRfq": "Quote this RFQ"
+      },
+      "threadsEmpty": {
+        "headline": "No buyer has opened a conversation with you yet.",
+        "body": "Buyer messages and support threads appear here as they are raised."
       }
     },
     "thread": {
@@ -1203,13 +1213,11 @@
       "threadClosed": "This thread is closed. Replies are no longer accepted on it.",
       "writeSomething": "Write a reply before sending.",
       "sendFailed": "Couldn't send the reply — please retry.",
-      "sentVisible": "Reply sent. The buyer will see it on their RFQ page.",
-      "recordedNotVisible": "Reply recorded. This thread has no RFQ, so the buyer cannot read it yet.",
-      "provenanceRfq": "The buyer can read replies on their RFQ page.",
-      "provenanceNoRfq": "The buyer can read replies on their RFQ page; general threads are not yet visible to buyers.",
+      "sentVisible": "Reply sent. The buyer can read it in their messages.",
       "charactersLeft": "{n} left",
       "send": "Send reply",
-      "sending": "Sending…"
+      "sending": "Sending…",
+      "provenance": "The buyer is notified and can read replies in their messages."
     },
     "replyErrors": {
       "threadNotIdentified": "That conversation could not be identified — reopen it from the inbox.",
@@ -1533,7 +1541,10 @@
         "save": "Save business details",
         "saved": "Business details saved.",
         "savedToast": "Business details saved",
-        "nothingChanged": "Nothing to save — the details already match."
+        "nothingChanged": "Nothing to save — the details already match.",
+        "awaitingTitle": "New business name awaiting approval",
+        "awaitingBody": "You asked to be shown as {requested}. Buyers still see {current} until it is approved. To withdraw the request, enter the current name and save.",
+        "savedPendingApproval": "Saved. The new business name is awaiting approval."
       },
       "registration": {
         "title": "Registration & platform terms",
@@ -1839,7 +1850,8 @@
       "seller": "Seller",
       "raised": "raised",
       "order": "order",
-      "contact": "Contact admin"
+      "contact": "Contact admin",
+      "customer": "Customer"
     },
     "invoices": {
       "metaTitle": "Invoices",
@@ -2095,7 +2107,7 @@
         "orders": "Orders",
         "shipments": "Shipments",
         "returns": "Returns",
-        "inbox": "RFQ inbox",
+        "inbox": "Inbox",
         "submitQuote": "Submit Quote",
         "quoteHistory": "Quote History",
         "payouts": "Payouts",
@@ -2107,7 +2119,8 @@
         "tickets": "Tickets",
         "contactAdmin": "Contact Admin",
         "reports": "Reports",
-        "invoicing": "E-invoicing setup"
+        "invoicing": "E-invoicing setup",
+        "team": "Team"
       }
     },
     "tier": {
@@ -2119,7 +2132,7 @@
     "shell": {
       "skipToContent": "Skip to main content",
       "navAriaLabel": "Seller Central sections",
-      "navItemWithCount": "{label} ({count})",
+      "navItemWithCount": "{label}, {count}",
       "openMenu": "Open navigation menu",
       "expandNav": "Expand navigation",
       "collapseNav": "Collapse navigation",
@@ -2135,7 +2148,9 @@
       "dismiss": "Dismiss notification",
       "themeToDark": "Switch to dark mode",
       "themeToLight": "Switch to light mode",
-      "team": "Team"
+      "team": "Team",
+      "messagesUnread": "Messages, {count} unread",
+      "messages": "Messages"
     },
     "command": {
       "groups": {
@@ -2293,6 +2308,10 @@
         "compliance": {
           "label": "Documents in review",
           "note": "Filed and waiting on platform review."
+        },
+        "messages": {
+          "label": "Unread messages",
+          "note": "Buyer threads you have not opened."
         }
       },
       "breakdown": {
@@ -2542,6 +2561,116 @@
       "platform": "Invoiced by the platform",
       "setup": "E-invoicing setup",
       "productionActive": "A production signing unit is active. Invoices are signed and sent to the tax authority. This is not yet proven against the real service, so check that each one shows Reported or Cleared."
+    }
+  },
+  "sellerTeam": {
+    "metaTitle": "Team",
+    "eyebrow": "Account",
+    "title": "Team",
+    "description": "People who sign in to this store. Only the store owner can change this list, and payout bank details stay with the owner.",
+    "permissionsLegend": "What they can do",
+    "groups": {
+      "overview": "Overview",
+      "catalog": "Catalog",
+      "orders": "Orders",
+      "quotes": "Quotes",
+      "finance": "Finance",
+      "documents": "Documents",
+      "account": "Account and support"
+    },
+    "permissions": {
+      "dashboard_view": "View the dashboard",
+      "analytics_view": "View analytics and reports",
+      "catalog_view": "View products",
+      "catalog_manage": "Add and edit products",
+      "pricing_manage": "Change prices",
+      "inventory_view": "View inventory",
+      "inventory_manage": "Change stock",
+      "orders_view": "View orders",
+      "orders_fulfill": "Fulfil orders",
+      "shipments_view": "View shipments",
+      "shipments_manage": "Manage shipments",
+      "returns_view": "View returns",
+      "returns_manage": "Handle returns",
+      "rfqs_view": "View requests for quotation and the inbox",
+      "quotes_submit": "Send quotes",
+      "finance_view": "View payouts, invoices and commission",
+      "documents_view": "View compliance documents",
+      "documents_manage": "Upload compliance documents",
+      "settings_manage": "Edit the business profile and store settings",
+      "support_view": "View support tickets",
+      "support_manage": "Open and answer support tickets"
+    },
+    "invite": {
+      "title": "Invite a team member",
+      "description": "The invitation link works once and expires after 7 days.",
+      "email": "Email address",
+      "jobTitle": "Job title (optional)",
+      "submit": "Create invitation",
+      "emailed": "Invitation emailed to {email}. You can also share the link yourself.",
+      "shareLink": "No email was sent. Share this link with {email} yourself.",
+      "linkLabel": "Invitation link",
+      "linkHint": "Shown only now. Anyone who has it can create this account, so send it only to that person.",
+      "copy": "Copy link",
+      "copied": "Copied"
+    },
+    "pending": {
+      "title": "Open invitations",
+      "empty": "No open invitations.",
+      "expires": "Expires {date}",
+      "revoke": "Revoke",
+      "revokeFor": "Revoke the invitation for {email}"
+    },
+    "members": {
+      "title": "Team members",
+      "empty": "No team members yet.",
+      "active": "Active",
+      "removed": "Removed",
+      "editFor": "Change permissions for {name}",
+      "save": "Save permissions",
+      "saved": "Permissions saved.",
+      "remove": "Remove",
+      "removeFor": "Remove {name}",
+      "confirmRemove": "Remove {name} and sign them out?",
+      "cancel": "Cancel",
+      "restore": "Restore access"
+    },
+    "errors": {
+      "NOT_OWNER": "Only the store owner can manage the team.",
+      "INVALID_INPUT": "Check the email address and choose at least one permission. Some permissions also need their view permission.",
+      "ALREADY_MEMBER": "That person is already on your team.",
+      "REMOVED_MEMBER": "That person was removed from your team. Restore their access below instead.",
+      "NOT_FOUND": "That entry is no longer there. Reload the page.",
+      "INVITE_UNUSABLE": "This invitation cannot be used.",
+      "rateLimited": "Too many invitations. Try again later.",
+      "failed": "The change could not be saved. Try again."
+    },
+    "accept": {
+      "metaTitle": "Join a seller team",
+      "title": "Join {store}",
+      "intro": "Create your sign-in for {email}.",
+      "unusableTitle": "This invitation cannot be used",
+      "unusableBody": "It may have expired, been used or been withdrawn. Ask the store owner for a new link.",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "password": "Password",
+      "passwordHint": "At least 8 characters, with an uppercase letter and a number.",
+      "acceptTerms": "I have read and accept the <link>terms of service</link>.",
+      "submit": "Create account",
+      "done": "Your account is ready. Sign in with your email address and password.",
+      "signIn": "Sign in",
+      "errors": {
+        "invalid": "Check the highlighted fields.",
+        "unusable": "This invitation cannot be used. Ask the store owner for a new link.",
+        "rateLimited": "Too many attempts. Try again later.",
+        "failed": "Something went wrong. Try again."
+      },
+      "fieldErrors": {
+        "firstName": "Enter at least 2 characters.",
+        "lastName": "Enter at least 2 characters.",
+        "password": "Use 8 to 128 characters with an uppercase letter and a number.",
+        "acceptTerms": "Accept the terms of service to continue."
+      }
     }
   }
 }

@@ -157,7 +157,7 @@ export async function getFinanceOverview() {
              COALESCE(SUM(r.amount), 0) AS year,
              COALESCE(SUM(r."vatAmount"), 0) AS "vatYear"
       FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
-      WHERE r.status = 'COMPLETED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
+      WHERE r.status = 'COMPLETED' AND o.status <> 'CANCELLED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
       GROUP BY 1`,
     openCommittedReceivables(),
     // Monthly GMV/VAT series for the chart. The refund leg joins Order for the
@@ -177,7 +177,7 @@ export async function getFinanceOverview() {
                date_trunc('month', COALESCE(r."processedAt", r."createdAt")) AS month,
                SUM(r.amount) AS gmv, SUM(r."vatAmount") AS vat
         FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
-        WHERE r.status = 'COMPLETED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
+        WHERE r.status = 'COMPLETED' AND o.status <> 'CANCELLED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
         GROUP BY 1, 2
       )
       SELECT COALESCE(s.currency, r.currency) AS currency,
@@ -724,7 +724,7 @@ export async function getVatSummary() {
       ), refunded AS (
         SELECT o.currency, SUM(r."vatAmount") AS vat, SUM(r.amount) AS gross
         FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
-        WHERE r.status = 'COMPLETED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
+        WHERE r.status = 'COMPLETED' AND o.status <> 'CANCELLED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
         GROUP BY o.currency
       )
       SELECT COALESCE(s.currency, r.currency)::text AS currency,
@@ -747,7 +747,7 @@ export async function getVatSummary() {
         SELECT date_trunc('month', COALESCE(r."processedAt", r."createdAt")) AS month,
                o.currency::text AS currency, SUM(r."vatAmount") AS vat
         FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
-        WHERE r.status = 'COMPLETED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
+        WHERE r.status = 'COMPLETED' AND o.status <> 'CANCELLED' AND COALESCE(r."processedAt", r."createdAt") >= ${yearStart}
         GROUP BY 1, 2
       )
       SELECT COALESCE(s.month, r.month) AS month,
@@ -756,8 +756,9 @@ export async function getVatSummary() {
              COALESCE(s.orders, 0) AS orders
       FROM sales s FULL OUTER JOIN refunded r ON r.month = s.month AND r.currency = s.currency
       ORDER BY 1, 2`),
-    // Draft/rejected records are operational work, not issued tax invoices.
-    db.taxInvoice.count({ where: { submissionStatus: { in: ["REPORTED", "CLEARED"] } } }),
+    // Issued means numbered and dated; ZATCA submission is a separate state.
+    // Credit notes are not subtracted: the VAT above already nets refunds.
+    db.taxInvoice.count({ where: { issuedAt: { not: null } } }),
   ]);
 
   const rows: VatCurrencyRow[] = byCurrency.map((c) => ({

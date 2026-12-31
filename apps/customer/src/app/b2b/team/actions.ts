@@ -284,10 +284,13 @@ export async function approveJoinRequest(
       // The account has been PENDING since the application was filed, which is
       // what has kept sign-in refusing it. Activating it here — and only here —
       // is what the approval actually grants.
-      await tx.user.update({
-        where: { id: request.userId },
+      // Only PENDING or already ACTIVE: a suspension is the platform's decision
+      // and a company admin's approval must not reverse it.
+      const activated = await tx.user.updateMany({
+        where: { id: request.userId, status: { in: ["PENDING", "ACTIVE"] }, deletedAt: null },
         data: { status: "ACTIVE" },
       });
+      if (activated.count !== 1) throw new Error("Applicant account cannot be activated");
 
       await tx.auditLog.create({
         data: {
@@ -308,8 +311,8 @@ export async function approveJoinRequest(
     });
     if (!admitted) return { error: t("act.join.alreadyDecided") };
   } catch {
-    // The likeliest cause is the unique on CompanyMember.userId: the applicant
-    // was admitted by another route between the read and the write.
+    // The applicant was admitted by another route between the read and the
+    // write (unique CompanyMember.userId), or their account cannot be activated.
     return { error: t("act.join.failed") };
   }
 

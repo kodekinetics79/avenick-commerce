@@ -127,6 +127,25 @@ beforeEach(() => {
 });
 
 run("company join request approval", () => {
+  it.each([
+    ["a suspended", { status: "SUSPENDED" as const }],
+    ["a deleted", { deletedAt: new Date() }],
+  ])("never brings %s account back by approving its request", async (label, state) => {
+    const { user, request } = await makeApplicant({ suffix: label.replace(" ", "-") });
+    await db.user.update({ where: { id: user.id }, data: state });
+    const form = new FormData();
+    form.set("role", "COMPANY_BUYER");
+
+    expect(await approveJoinRequest(request.id, {}, form)).toEqual({ error: "act.join.failed" });
+    expect(await db.companyMember.findUnique({ where: { userId: user.id } })).toBeNull();
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).status).toBe(
+      "status" in state ? "SUSPENDED" : "PENDING",
+    );
+    expect((await db.companyJoinRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe(
+      "PENDING_ADMIN_APPROVAL",
+    );
+  });
+
   it("admits the applicant: membership written, account activated, request decided", async () => {
     const { user, request } = await makeApplicant({ suffix: "admit" });
     const form = new FormData();

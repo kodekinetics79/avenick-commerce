@@ -84,8 +84,8 @@ test.describe("buyer and seller release readiness (read-only)", () => {
       await expect(page.getByText("Amounts retain their recorded currency.").first()).toBeVisible();
 
       const exports = page.getByRole("link", { name: "Export CSV" });
-      await expect(exports).toHaveCount(2);
-      for (const report of ["sales", "inventory"]) {
+      await expect(exports).toHaveCount(3);
+      for (const report of ["sales", "inventory", "invoices"]) {
         const link = page.locator(`a[download="seller-${report}.csv"]`);
         await expect(link).toBeVisible();
         await expect(link).toHaveAttribute("href", /^data:text\/csv;charset=utf-8,/);

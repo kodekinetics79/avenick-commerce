@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   transition: vi.fn(),
   find: vi.fn(),
   logError: vi.fn(),
+  countApprovers: vi.fn(),
 }));
 vi.mock("@/lib/b2b-server", () => ({
   getServerB2BContext: async () => ({ companyId: "company", userId: "admin", member: { role: "COMPANY_ADMIN", spendLimit: null } }),
@@ -15,7 +16,7 @@ vi.mock("@avenick/database", () => ({
   db: {
     purchaseOrder: { findUnique: mocks.find },
     approvalPolicy: { findFirst: async () => null },
-    companyMember: { count: async () => 0 },
+    companyMember: { count: mocks.countApprovers },
   },
   placeGovernedPurchaseOrder: mocks.place,
   transitionGovernedPurchaseOrder: mocks.transition,
@@ -29,7 +30,10 @@ const patch = (action: string) =>
     { params: Promise.resolve({ id: "po1" }) },
   );
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.countApprovers.mockResolvedValue(0);
+});
 
 describe.each([
   ["order", "APPROVED", mocks.place, "Unable to place purchase order"],
@@ -59,4 +63,16 @@ describe.each([
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ success: false, error: message });
   });
+});
+
+it("does not count a suspended or deleted approver as a second checker", async () => {
+  mocks.find.mockResolvedValue({ id: "po1", companyId: "company", requesterId: "admin", status: "PENDING_APPROVAL", total: 10, currency: "SAR", items: [] });
+  mocks.transition.mockResolvedValue({ id: "po1", status: "APPROVED" });
+  // The company's only other approver is suspended: a count that asks for live
+  // accounts finds nobody, one that only looks at memberships finds them.
+  mocks.countApprovers.mockImplementation(async ({ where }) =>
+    where.user?.status === "ACTIVE" && where.user?.deletedAt === null ? 0 : 1,
+  );
+  expect((await patch("approve")).status).toBe(200);
+  expect(mocks.transition).toHaveBeenCalled();
 });

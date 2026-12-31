@@ -72,7 +72,7 @@ export async function createCustomerReturnRequests(input: {
         },
         returnRequests: {
           where: { status: { not: "REJECTED" } },
-          select: { sellerId: true, items: { select: { orderItemId: true, quantity: true } } },
+          select: { sellerId: true, items: { select: { orderItemId: true, quantity: true, grossAmount: true, vatAmount: true } } },
         },
       },
     });
@@ -90,15 +90,20 @@ export async function createCustomerReturnRequests(input: {
 
     // Both in-flight and refunded units are consumed. Rejected requests release
     // their units. Read and create under the order lock to prevent over-claims.
-    const claimed = new Map<string, number>();
+    const claimed = new Map<string, { quantity: number; gross: number; vat: number }>();
     for (const request of order.returnRequests) {
       // Legacy unitemized requests authorize a seller-wide refund. Without
       // line quantities, conservatively retain that claim until rejected.
       const claimedItems = request.items.length ? request.items : order.items
         .filter((item) => item.sellerId === request.sellerId)
-        .map((item) => ({ orderItemId: item.id, quantity: item.quantity }));
+        .map((item) => ({ orderItemId: item.id, quantity: item.quantity, grossAmount: item.total, vatAmount: item.vatAmount }));
       for (const item of claimedItems) {
-        claimed.set(item.orderItemId, (claimed.get(item.orderItemId) ?? 0) + item.quantity);
+        const prior = claimed.get(item.orderItemId) ?? { quantity: 0, gross: 0, vat: 0 };
+        claimed.set(item.orderItemId, {
+          quantity: prior.quantity + item.quantity,
+          gross: prior.gross + Number(item.grossAmount),
+          vat: prior.vat + Number(item.vatAmount),
+        });
       }
     }
     const selectedBySeller = new Map<string, Array<{
@@ -112,11 +117,16 @@ export async function createCustomerReturnRequests(input: {
       if (!Number.isInteger(selection.quantity) || selection.quantity <= 0) throw new Error("RETURN_QUANTITY_INVALID");
       const item = order.items.find((candidate) => candidate.id === selection.orderItemId)!;
       if (selection.quantity > item.quantity) throw new Error("RETURN_QUANTITY_EXCEEDS_PURCHASED");
-      if (selection.quantity > item.quantity - (claimed.get(item.id) ?? 0)) {
+      const prior = claimed.get(item.id) ?? { quantity: 0, gross: 0, vat: 0 };
+      if (selection.quantity > item.quantity - prior.quantity) {
         throw new Error("RETURN_QUANTITY_ALREADY_RETURNED");
       }
-      const grossAmount = money(Number(item.total) * selection.quantity / item.quantity);
-      const vatAmount = money(Number(item.vatAmount) * selection.quantity / item.quantity);
+      // Round the running total, not each slice: slices rounded on their own
+      // can add up to more than the line was sold for. This way the last units
+      // take exactly what is left.
+      const units = prior.quantity + selection.quantity;
+      const grossAmount = money(Math.max(0, money(Number(item.total) * units / item.quantity) - prior.gross));
+      const vatAmount = Math.min(grossAmount, money(Math.max(0, money(Number(item.vatAmount) * units / item.quantity) - prior.vat)));
       const netAmount = money(grossAmount - vatAmount);
       const entries = selectedBySeller.get(item.sellerId) ?? [];
       entries.push({ orderItemId: item.id, quantity: selection.quantity, netAmount, vatAmount, grossAmount });

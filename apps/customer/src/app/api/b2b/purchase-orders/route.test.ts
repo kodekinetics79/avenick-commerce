@@ -9,7 +9,7 @@ const post = (key?: string) => POST(new Request("https://customer.test/api/b2b/p
 }));
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.context.mockResolvedValue({ companyId: "company", userId: "buyer", member: { spendLimit: null } });
+  mocks.context.mockResolvedValue({ companyId: "company", userId: "buyer", company: { country: "AE" }, member: { spendLimit: null } });
   mocks.create.mockResolvedValue({ id: "po1", status: "APPROVED" });
 });
 it.each([undefined, "", "x".repeat(129)])("rejects missing or invalid key %s", async (key) => {
@@ -26,6 +26,15 @@ it("redacts unexpected database errors", async () => {
   const response = await post("retry");
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ success: false, error: "Unable to create purchase order" });
+});
+// Policies and spend limits are written in the company's currency, so an order
+// in any other one would be matched against none of them.
+it("refuses a currency other than the company's and creates nothing", async () => {
+  mocks.context.mockResolvedValue({ companyId: "company", userId: "buyer", company: { country: "SA" }, member: { spendLimit: 1 } });
+  const response = await post("retry");
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ success: false, error: "Purchase orders for this company must be in SAR" });
+  expect(mocks.create).not.toHaveBeenCalled();
 });
 it("creates with a valid key", async () => { expect((await post("retry")).status).toBe(201); });
 

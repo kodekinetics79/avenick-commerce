@@ -31,7 +31,8 @@ export interface CreateRFQInput {
   buyerId: string;
   companyId?: string;
   creationKey?: string;
-  /** Personal buyer invitation only; never combine with company scope. */
+  /** Personal buyer invitation only; never combine with company scope.
+   * Omitted: the public sellers of the requested products are invited. */
   inviteSellerIds?: string[];
   /** Refuse a personal RFQ that would reach no supplier; nobody can route it later. */
   requireSupplier?: boolean;
@@ -377,6 +378,10 @@ export async function decideRFQ(opts: {
     throw new Error("Expected quote version is required");
   }
   return db.$transaction(async (tx) => {
+    // Company scope is not authority to decide: same rule as a supplier award.
+    const actor = opts.companyId
+      ? await requireCurrentCompanyActor(tx, { companyId: opts.companyId, actorId: opts.buyerId }, ["COMPANY_ADMIN", "COMPANY_BUYER"])
+      : null;
     await tx.$executeRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`rfq-claim:${opts.rfqId}`}))`,
     );
@@ -385,9 +390,12 @@ export async function decideRFQ(opts: {
         id: opts.rfqId,
         ...buyerRfqScope(opts),
       },
-      select: { id: true, status: true, quoteVersion: true, totalQuoted: true, invitations: { take: 1, select: { id: true } } },
+      select: { id: true, buyerId: true, status: true, quoteVersion: true, totalQuoted: true, invitations: { take: 1, select: { id: true } } },
     });
     if (!rfq) throw new Error("RFQ not found");
+    if (actor?.role === "COMPANY_BUYER" && rfq.buyerId !== opts.buyerId) {
+      throw new Error("Only a company admin may decide another buyer's RFQ");
+    }
     // Invited RFQs decide on an immutable supplier revision. A company award
     // creates a PO, so it must name the quote and go through acceptSupplierQuote.
     if (rfq.invitations.length) {

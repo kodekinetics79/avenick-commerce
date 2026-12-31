@@ -26,6 +26,7 @@ vi.mock("@avenick/database", async () => ({
   }),
   getSellerRefundedByLine: async () => new Map(),
   SELLER_SALES_LINE_WHERE: () => ({}),
+  SELLER_TAX_DOCUMENT_WHERE: () => ({}),
   db: {
     taxInvoice: { findMany: mocks.invoices },
     zatcaDocument: { findMany: mocks.empty },

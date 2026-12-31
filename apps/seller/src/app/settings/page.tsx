@@ -15,6 +15,7 @@ import {
   TierMark,
 } from "@avenick/ui";
 import { BusinessProfileForm, PayoutAccountForm } from "./settings-form";
+import { editableNames } from "./editable-names";
 
 export async function generateMetadata() {
   const t = await getTranslations("sellerRelations");
@@ -110,10 +111,23 @@ export default async function SettingsPage() {
             title={t("settings.profile.title")}
             description={t("settings.profile.description")}
           />
+          {seller.nameChangeRequestedAt && (
+            <FieldWell role="status" className="mb-5 space-y-1 p-4">
+              <p className="u-ui font-medium text-ink-1">{t("settings.profile.awaitingTitle")}</p>
+              <p className="u-ui text-ink-2">
+                {t("settings.profile.awaitingBody", {
+                  requested: seller.pendingBusinessNameEn ?? "",
+                  current: seller.businessNameEn,
+                })}
+              </p>
+              {seller.pendingBusinessNameAr && (
+                <p className="u-ui text-ink-2" dir="rtl" lang="ar">{seller.pendingBusinessNameAr}</p>
+              )}
+            </FieldWell>
+          )}
           <BusinessProfileForm
             initial={{
-              businessNameEn: seller.businessNameEn,
-              businessNameAr: seller.businessNameAr,
+              ...editableNames(seller),
               description: seller.description,
               descriptionAr: seller.descriptionAr,
               city: seller.city,

@@ -52,7 +52,7 @@ describe("approved seller listing material-edit review policy", () => {
 
     expect(changes).not.toEqual([]);
     expect(statusAfterSellerEdit({ status: "ACTIVE", publishedAt: new Date("2026-01-01") }, changes))
-      .toEqual({ status: "PENDING_REVIEW", reviewRequired: true });
+      .toEqual({ status: "PENDING_REVIEW", reviewRequired: true, approvalWithdrawn: true });
   });
 
   it("also closes the pause-edit-resume bypass for an approved inactive listing", () => {
@@ -62,14 +62,14 @@ describe("approved seller listing material-edit review policy", () => {
     expect(statusAfterSellerEdit(
       { status: "INACTIVE", publishedAt: new Date("2026-01-01") },
       materialListingChanges(before, next),
-    )).toEqual({ status: "PENDING_REVIEW", reviewRequired: true });
+    )).toEqual({ status: "PENDING_REVIEW", reviewRequired: true, approvalWithdrawn: true });
   });
 
   it("keeps price and inventory changes live because they are explicitly nonmaterial", () => {
     expect(statusAfterSellerEdit(
       { status: "ACTIVE", publishedAt: new Date("2026-01-01") },
       ["PRICE", "INVENTORY"],
-    )).toEqual({ status: "ACTIVE", reviewRequired: false });
+    )).toEqual({ status: "ACTIVE", reviewRequired: false, approvalWithdrawn: false });
   });
 
   it("does not requeue an unchanged listing or reorder-only tags", () => {
@@ -81,15 +81,15 @@ describe("approved seller listing material-edit review policy", () => {
 
     expect(changes).toEqual([]);
     expect(statusAfterSellerEdit({ status: "ACTIVE", publishedAt: new Date("2026-01-01") }, changes))
-      .toEqual({ status: "ACTIVE", reviewRequired: false });
+      .toEqual({ status: "ACTIVE", reviewRequired: false, approvalWithdrawn: false });
   });
 
-  it("does not let seller edits erase a platform suspension or suppression", () => {
+  it("keeps a platform suspension or suppression through a seller edit, but voids the approval", () => {
     for (const status of ["SUPPRESSED", "SUSPENDED"] as const) {
       expect(statusAfterSellerEdit(
         { status, publishedAt: new Date("2026-01-01") },
         ["NAME_EN"],
-      )).toEqual({ status, reviewRequired: false });
+      )).toEqual({ status, reviewRequired: false, approvalWithdrawn: true });
     }
   });
 });

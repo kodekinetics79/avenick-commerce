@@ -11,12 +11,10 @@ interface ReplyFormProps {
   threadId: string;
   /** Closed threads render the composer disabled with the reason, not hidden. */
   isOpen: boolean;
-  /** Whether the thread hangs off an RFQ — the only place the buyer can read replies today. */
-  hasRfq: boolean;
   maxLength: number;
 }
 
-export function ReplyForm({ threadId, isOpen, hasRfq, maxLength }: ReplyFormProps) {
+export function ReplyForm({ threadId, isOpen, maxLength }: ReplyFormProps) {
   const router = useRouter();
   const t = useTranslations("sellerRelations");
   const [body, setBody] = React.useState("");
@@ -94,15 +92,15 @@ export function ReplyForm({ threadId, isOpen, hasRfq, maxLength }: ReplyFormProp
         <Surface role="status" rung={2} tone="success" className="flex items-start gap-2 px-3 py-2">
           <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-success-ink" aria-hidden="true" />
           <p className="u-ui text-success-ink">
-            {state.buyerVisible ? t("reply.sentVisible") : t("reply.recordedNotVisible")}
+            {t("reply.sentVisible")}
           </p>
         </Surface>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Who can actually read this reply is provenance, not fine print. */}
+        {/* Who reads this reply is provenance, not fine print. */}
         <Dateline className="max-w-desc">
-          {hasRfq ? t("reply.provenanceRfq") : t("reply.provenanceNoRfq")}
+          {t("reply.provenance")}
         </Dateline>
         <div className="flex items-center gap-3">
           <span className={`u-meta fig ${remaining < 0 ? "text-danger-ink" : "text-ink-3"}`}>

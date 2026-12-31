@@ -14,6 +14,8 @@ export type SettingsActionState = {
   error?: string;
   /** Column names the service actually wrote, so the UI never claims a save that was a no-op. */
   changed?: string[];
+  /** The business name was recorded as a request; buyers still see the old one. */
+  pendingApproval?: true;
 };
 
 /** Blank optional text is stored as NULL, not "" — the read side treats "" as absent anyway. */
@@ -121,9 +123,9 @@ export async function updateSellerProfileAction(
   }
 
   try {
-    const { changed } = await updateSellerSettings({ sellerId, actorId: userId, profile });
+    const result = await updateSellerSettings({ sellerId, actorId: userId, profile });
     revalidatePath("/settings");
-    return { ok: true, changed };
+    return { ok: true, ...result };
   } catch (error) {
     log.error("seller profile settings write failed", error, { scope: "settings.actions", sellerId });
     return { error: error instanceof Error ? error.message : t("settingsErrors.profileSaveFailed") };

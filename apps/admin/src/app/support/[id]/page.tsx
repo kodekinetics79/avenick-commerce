@@ -164,7 +164,7 @@ export default async function TicketDetailPage(props: { params: Promise<{ id: st
               {ticket.replies.map((reply) => (
                 <li key={reply.id} className="rounded-nested bg-neutral-soft p-3">
                   <p className="u-meta text-ink-3">
-                    {reply.authorRole === "PLATFORM" ? tr("Platform_team") : tr("Seller")}
+                    {reply.authorRole === "PLATFORM" ? tr("Platform_team") : reply.authorRole === "CUSTOMER" ? tr("Customer") : tr("Seller")}
                     {" · "}
                     {date.format(reply.createdAt)} UTC
                   </p>

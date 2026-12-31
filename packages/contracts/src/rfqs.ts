@@ -177,6 +177,8 @@ export const CreateRfqRequestFieldsSchema = z
     currency: CurrencySchema,
     notes: z.string().trim().max(2000).optional(),
     requiredBy: TimestampSchema.optional(),
+    /** Omitted: the server invites up to three public sellers of the requested `productId`s, and
+     * answers `validation_failed` when no line identifies one. */
     inviteSellerIds: z.array(IdSchema).min(1).max(3).refine((ids) => new Set(ids).size === ids.length, "Suppliers must be distinct").optional(),
     responseDueAt: TimestampSchema.optional(),
     awardByAt: TimestampSchema.optional(),

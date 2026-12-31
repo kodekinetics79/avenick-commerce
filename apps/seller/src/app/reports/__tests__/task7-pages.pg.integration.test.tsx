@@ -511,6 +511,74 @@ run("Task 7 server pages with real PostgreSQL and durable seller authorization",
     expect(render(await InvoicesPage())).not.toContain(`/api/invoices/${invoice.id}/xml`);
   });
 
+  it("exports issued tax documents with credit notes as negatives so VAT is not overstated", async () => {
+    const f = await fixture();
+    const p = await f.product();
+    const o = await f.order(p.id, { total: 105 });
+    const invoice = await db.taxInvoice.create({
+      data: {
+        orderId: o.id,
+        sellerId: f.seller.id,
+        currency: "AED",
+        invoiceType: "SIMPLIFIED",
+        buyerSnapshot: {},
+        sellerSnapshot: {},
+        totalAmount: 105,
+        netAmount: 100,
+        vatAmount: 5,
+        invoiceNo: `INV-${o.id}`,
+        issuedAt: new Date(),
+      },
+    });
+    const unit = await db.zatcaUnit.create({
+      data: {
+        supplierKey: f.seller.id,
+        sellerId: f.seller.id,
+        environment: "PRODUCTION",
+        serial: "1-Example|2-Test|3-1",
+        commonName: "Example unit",
+        vatNumber: "399999999900003",
+        sealedKey: "test",
+        csr: "test",
+      },
+    });
+    const document = (icv: number, data: { documentKey: string; typeCode: string; number: string; netAmount: number; vatAmount: number; totalAmount: number; originalDocumentId?: string }) =>
+      db.zatcaDocument.create({
+        data: {
+          ...data,
+          unitId: unit.id,
+          taxInvoiceId: invoice.id,
+          supplierKey: f.seller.id,
+          profile: "SIMPLIFIED",
+          uuid: crypto.randomUUID(),
+          icv,
+          previousHash: "test",
+          hash: "test",
+          signedXml: "<Invoice/>",
+          qrCode: "test",
+          model: {},
+          issuedAt: new Date(Date.UTC(2026, 0, icv)),
+        },
+      });
+    try {
+      const sale = await document(1, { documentKey: "INVOICE:1", typeCode: "388", number: `INV-${o.id}`, netAmount: 100, vatAmount: 5, totalAmount: 105 });
+      await document(2, { documentKey: "CREDIT:test", typeCode: "381", number: `CN-${o.id}`, netAmount: 40, vatAmount: 2, totalAmount: 42, originalDocumentId: sale.id });
+      const value = csv(render(await ReportsPage()), "seller-invoices.csv")!;
+      expect(value).toContain(`INV-${o.id},,`);
+      expect(value).toContain("AED,100.00,5.00,105.00");
+      expect(value).toContain(`CN-${o.id},INV-${o.id},`);
+      expect(value).toContain("AED,-40.00,-2.00,-42.00");
+    } finally {
+      // Signed documents are immutable. Disable triggers only for this
+      // transaction-local cleanup of this fixture in the disposable test DB.
+      await db.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
+        await tx.zatcaDocument.deleteMany({ where: { supplierKey: f.seller.id } });
+        await tx.zatcaUnit.deleteMany({ where: { supplierKey: f.seller.id } });
+      });
+    }
+  });
+
   it("keeps commission ledger currency, VAT basis and refund reversal semantics", async () => {
     const f = await fixture();
     const p = await f.product();

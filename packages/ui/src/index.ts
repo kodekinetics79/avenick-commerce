@@ -49,7 +49,6 @@ export * from "./status-pill";
 export * from "./tier-mark";
 export * from "./metric-card";
 export * from "./table-shell";
-export * from "./data-table";
 export * from "./timeline";
 export * from "./currency-display";
 export * from "./hijri-date";
@@ -87,7 +86,6 @@ export * from "./checkbox";
 export * from "./radio-group";
 export * from "./switch";
 export * from "./combobox";
-export * from "./file-upload";
 
 /* ── Motion & state ─────────────────────────────────────────────────────── */
 export * from "./reveal";

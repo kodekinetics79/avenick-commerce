@@ -39,6 +39,7 @@ export type UploadPurpose =
   | "product-image"
   | "product-document"
   | "seller-document"
+  | "company-document"
   | "message-attachment"
   | "avatar";
 
@@ -76,6 +77,7 @@ export const UPLOAD_POLICIES: Readonly<Record<UploadPurpose, UploadPurposePolicy
   "product-image": { maxBytes: 5 * 1024 * 1024, mediaTypesByExtension: IMAGE_TYPES, visibility: "public" },
   "product-document": { maxBytes: 10 * 1024 * 1024, mediaTypesByExtension: DOCUMENT_TYPES, visibility: "private" },
   "seller-document": { maxBytes: 10 * 1024 * 1024, mediaTypesByExtension: DOCUMENT_TYPES, visibility: "private" },
+  "company-document": { maxBytes: 10 * 1024 * 1024, mediaTypesByExtension: DOCUMENT_TYPES, visibility: "private" },
   "message-attachment": { maxBytes: 10 * 1024 * 1024, mediaTypesByExtension: DOCUMENT_TYPES, visibility: "private" },
   avatar: { maxBytes: 2 * 1024 * 1024, mediaTypesByExtension: IMAGE_TYPES, visibility: "public" },
 };
@@ -107,7 +109,10 @@ export const UPLOAD_PRESIGN_RATE_LIMIT = {
  */
 export type UploadPrincipal =
   | { kind: "seller"; sellerId: string }
-  | { kind: "buyer"; userId: string };
+  | { kind: "buyer"; userId: string }
+  // A buyer company. The route may only build this from the caller's own
+  // company-administrator membership.
+  | { kind: "company"; companyId: string };
 
 /**
  * The role→namespace binding, in one place so neither portal can drift from it.
@@ -116,6 +121,7 @@ export type UploadPrincipal =
 const PURPOSES_BY_PRINCIPAL: Readonly<Record<UploadPrincipal["kind"], readonly UploadPurpose[]>> = {
   seller: ["product-image", "product-document", "seller-document"],
   buyer: ["message-attachment", "avatar"],
+  company: ["company-document"],
 };
 
 /** Purposes a given principal kind may request; useful for building a route's schema. */
@@ -150,6 +156,10 @@ function namespaceFor(principal: UploadPrincipal, purpose: UploadPurpose): strin
     if (purpose === "product-image") return `${visibilityPrefix}sellers/${principal.sellerId}/products`;
     if (purpose === "product-document") return `${visibilityPrefix}sellers/${principal.sellerId}/product-documents`;
     return `${visibilityPrefix}sellers/${principal.sellerId}/documents`;
+  }
+
+  if (principal.kind === "company") {
+    return SAFE_ID.test(principal.companyId) ? `${visibilityPrefix}companies/${principal.companyId}/documents` : null;
   }
 
   if (!SAFE_ID.test(principal.userId)) return null;

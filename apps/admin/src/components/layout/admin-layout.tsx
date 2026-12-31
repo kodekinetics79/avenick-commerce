@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Truck,
+  Truck, Star,
   LayoutDashboard, Brain, Package, Tag, Award, Percent,
   Building2, FileQuestion, Quote, CheckSquare, Store, Clock, FileCheck, TrendingUp,
   ShoppingCart, Ship, RotateCcw, Send, Warehouse, ArrowDownToLine, Boxes, PackageCheck,
@@ -86,6 +86,7 @@ const NAV_GROUPS = [
     key: "commerce",
     items: [
       { href: "/products", icon: Package, key: "products" },
+      { href: "/reviews", icon: Star, key: "reviews" },
       { href: "/catalog-import", icon: FileUp, key: "catalogImport" },
       { href: "/categories", icon: Tag, key: "categories" },
       { href: "/brands", icon: Award, key: "brands" },
@@ -721,7 +722,8 @@ export function AdminLayout({ children, pendingCount = 0 }: { children: React.Re
                   className="grid h-7 w-7 place-items-center rounded-pill bg-surface-1 text-meta font-medium text-ink-2 ring-1 ring-border"
                   aria-hidden="true"
                 >
-                  {initial}
+                  {/* Drawn by CSS, so it is not part of the button's visible label. */}
+                  <span data-initial={initial} className="before:content-[attr(data-initial)]" />
                 </span>
                 <ChevronDown
                   className={cn("h-3 w-3 text-ink-3 transition-transform duration-press ease-standard", profileOpen && "rotate-180")}

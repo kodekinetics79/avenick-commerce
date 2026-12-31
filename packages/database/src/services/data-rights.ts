@@ -19,7 +19,7 @@
 import { AuditAction, db, Prisma } from "../index";
 import { logAudit } from "./audit";
 import { lockCompanyApprovalRows, lockSellerCommercialRows, lockUserCommerceRows } from "./checkout-invariants";
-import { DEMO_REVIEW_MARKER, PUBLIC_PRODUCT_REVIEW_WHERE } from "./products";
+import { DEMO_REVIEW_MARKER, NON_DEMO_REVIEW_WHERE } from "./products";
 
 type RelationPolicy = {
   /** Prisma delegate that holds the related rows. */
@@ -51,7 +51,7 @@ export const USER_RELATION_POLICY: Record<string, RelationPolicy> = {
   customerActivities: { model: "customerActivity", exported: true, erasure: "delete", reason: "Behavioural data about the person" },
   reviews: { model: "productReview", exported: true, erasure: "anonymise", reason: "The rating stays in the product aggregate; the text is removed" },
   supportTickets: { model: "supportTicket", exported: true, erasure: "anonymise", reason: "Text of the person's own tickets is removed; seller organisation tickets stay" },
-  supportMessages: { model: "supportMessage", exported: true, erasure: "retain", reason: "Only seller and platform staff write these, on behalf of the organisation" },
+  supportMessages: { model: "supportMessage", exported: true, erasure: "anonymise", reason: "The person's own replies are removed; seller and platform staff answers stay" },
   sellerMemberships: { model: "sellerMembership", exported: true, erasure: "delete", reason: "The person's own seat in a seller organisation" },
   rfqInvitationsSent: { model: "rFQSupplierInvitation", exported: false, erasure: "retain", reason: "Sourcing record of the RFQ" },
   rfqQuotesSubmitted: { model: "rFQQuote", exported: false, erasure: "retain", reason: "Immutable commercial record of the seller" },
@@ -248,6 +248,10 @@ export async function exportUserData(subjectId: string, actorId: string): Promis
   ]);
 
   const orderIds = orders.map((order) => order.id);
+  // A buyer can message a seller about an order a colleague placed. Their own
+  // words belong in the export while they can still see that company's records.
+  const companyOrders = await db.order.findMany({ where: { type: "B2B", company: currentCompany }, select: { id: true } });
+  const threadOrderIds = [...orderIds, ...companyOrders.map((order) => order.id)];
   const [returns, messages] = await Promise.all([
     db.returnRequest.findMany({
       where: { orderId: { in: orderIds } },
@@ -269,7 +273,7 @@ export async function exportUserData(subjectId: string, actorId: string): Promis
             OR: [
               { threadId: null },
               { thread: { rfqId: null, orderId: null } },
-              { thread: { rfqId: null, orderId: { in: orderIds } } },
+              { thread: { rfqId: null, orderId: { in: threadOrderIds } } },
             ],
           },
           {
@@ -382,6 +386,14 @@ export async function eraseUserData(
     deletedCounts.refreshTokens = (await tx.refreshToken.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.deviceTokens = (await tx.deviceToken.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.companyMembership = (await tx.companyMember.deleteMany({ where: { userId: subjectId } })).count;
+    // Join notifications sit in the company admins' inboxes but name the
+    // applicant, so they go too — found while the request that links them exists.
+    const joinRequest = await tx.companyJoinRequest.findUnique({ where: { userId: subjectId }, select: { id: true } });
+    if (joinRequest) {
+      deletedCounts.joinNotifications = (await tx.notification.deleteMany({
+        where: { data: { path: ["joinRequestId"], equals: joinRequest.id } },
+      })).count;
+    }
     deletedCounts.joinRequests = (await tx.companyJoinRequest.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.sellerMemberships = (await tx.sellerMembership.deleteMany({ where: { userId: subjectId } })).count;
     deletedCounts.customerActivities = (await tx.customerActivity.deleteMany({ where: { buyerId: subjectId } })).count;
@@ -418,8 +430,8 @@ export async function eraseUserData(
     // record.
     // A demo review is hidden by its text or its author's address, and both are
     // erased here, so it keeps the marker. Run both before the email changes.
-    await tx.productReview.updateMany({ where: { userId: subjectId, ...PUBLIC_PRODUCT_REVIEW_WHERE }, data: { title: null, body: null } });
-    await tx.productReview.updateMany({ where: { userId: subjectId, NOT: PUBLIC_PRODUCT_REVIEW_WHERE }, data: { title: DEMO_REVIEW_MARKER, body: null } });
+    await tx.productReview.updateMany({ where: { userId: subjectId, ...NON_DEMO_REVIEW_WHERE }, data: { title: null, body: null } });
+    await tx.productReview.updateMany({ where: { userId: subjectId, NOT: NON_DEMO_REVIEW_WHERE }, data: { title: DEMO_REVIEW_MARKER, body: null } });
     await tx.supportTicket.updateMany({
       where: {
         userId: subjectId,
@@ -427,6 +439,8 @@ export async function eraseUserData(
       },
       data: { subject: ERASED, description: ERASED },
     });
+    // Their own support replies can hold anything they typed; staff answers stay.
+    await tx.supportMessage.updateMany({ where: { authorId: subjectId, authorRole: "CUSTOMER" }, data: { body: ERASED } });
     await tx.sellerCustomer.updateMany({ where: { buyerId: subjectId }, data: { notes: null, tags: [] } });
 
     // Anonymise the identity in place. A tombstone email keeps the unique

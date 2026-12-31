@@ -200,16 +200,59 @@ run("multi-supplier RFQ commercial foundation", () => {
       items: rfq.items.map((item) => ({ itemId: item.id, unitQuoted: 10 })) })).rejects.toThrow(/invitation/);
   });
 
-  it("keeps a new personal RFQ private even when the optional supplier list is omitted", async () => {
-    const rfq = await createRFQ({ buyerId: buyerAId, items: [{ nameEn: "Private request", quantity: 1 }] });
+  it("invites the requested products' public sellers when the supplier list is omitted, and stays private", async () => {
+    const rfq = await createRFQ({ buyerId: buyerAId, items: [
+      { nameEn: "Supplier A pump", quantity: 1, productId: productAId },
+      { nameEn: "Supplier B pump", quantity: 1, productId: productBId },
+      { nameEn: "Matching gasket", quantity: 1 },
+    ] });
     expect(rfq).toMatchObject({ companyId: null, isPersonal: true, status: "SUBMITTED" });
     expect(rfq.expiresAt).toEqual(rfq.awardByAt);
+    const invitations = await db.rFQSupplierInvitation.findMany({ where: { rfqId: rfq.id } });
+    expect(invitations.map((row) => row.sellerId).sort()).toEqual([sellerAId, sellerBId].sort());
+    expect(invitations.every((row) => row.isBuyerInitiated && row.invitedById === buyerAId)).toBe(true);
+    expect((await listSellerRfqInvitations(sellerAId)).some((row) => row.rfq.id === rfq.id)).toBe(true);
+    expect((await listSellerRfqInvitations(sellerCId)).some((row) => row.rfq.id === rfq.id)).toBe(false);
     expect((await getRFQsForSeller(sellerAId)).some((row) => row.id === rfq.id)).toBe(false);
     await expect(submitQuote({ rfqId: rfq.id, sellerId: sellerAId, actorId: sellerAOwnerId,
-      items: [{ itemId: rfq.items[0]!.id, unitQuoted: 10 }] })).rejects.toThrow(/invitation/);
+      items: rfq.items.map((item) => ({ itemId: item.id, unitQuoted: 10 })) })).rejects.toThrow(/invitation/);
     await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { companyId } })).rejects.toThrow(/personal_scope/);
     await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { isPersonal: false } })).rejects.toThrow(/provenance/);
     await expect(db.rFQRequest.update({ where: { id: rfq.id }, data: { buyerId: buyerBId } })).rejects.toThrow(/provenance/);
+  });
+
+  it("refuses a request that spans more than three suppliers, writing nothing", async () => {
+    const tag = `RFQD-${stamp}`;
+    const owner = await db.user.create({ data: { email: `${tag}@example.test`, firstName: "Seller", lastName: "D", role: "SELLER_OWNER", status: "ACTIVE" } });
+    createdUserIds.push(owner.id);
+    const seller = await db.sellerProfile.create({ data: { userId: owner.id, businessNameEn: tag, crNumber: tag, type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE" } });
+    const product = await db.product.create({ data: { sellerId: seller.id, categoryId, sku: tag, slug: tag.toLowerCase(), nameEn: "Supplier D pump", nameAr: "مضخة د", status: "ACTIVE", isB2BEnabled: true, isPubliclyDiscoverable: true } });
+    try {
+      const before = await db.rFQRequest.count({ where: { buyerId: buyerAId } });
+      await expect(createRFQ({ buyerId: buyerAId, items: [product.id, productCId, productBId, productAId]
+        .map((productId) => ({ nameEn: "Pump", quantity: 1, productId })) })).rejects.toThrow(/more than 3 suppliers/);
+      expect(await db.rFQRequest.count({ where: { buyerId: buyerAId } })).toBe(before);
+    } finally {
+      await db.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
+        await tx.rFQSupplierInvitation.deleteMany({ where: { sellerId: seller.id } });
+        await tx.rFQItem.deleteMany({ where: { productId: product.id } });
+        await tx.product.delete({ where: { id: product.id } });
+        await tx.sellerProfile.delete({ where: { id: seller.id } });
+      });
+    }
+  });
+
+  it("refuses an omitted supplier list that identifies no supplier, and replays one that did", async () => {
+    const before = await db.rFQRequest.count({ where: { buyerId: buyerAId } });
+    await expect(createRFQ({ buyerId: buyerAId, requireSupplier: true, items: [{ nameEn: "Private request", quantity: 1 }] }))
+      .rejects.toThrow(/No supplier can receive/);
+    expect(await db.rFQRequest.count({ where: { buyerId: buyerAId } })).toBe(before);
+
+    const input = { buyerId: buyerAId, creationKey: `omitted-${stamp}`, items: [{ nameEn: "Supplier C pump", quantity: 1, productId: productCId }] };
+    const first = await createRFQ(input);
+    expect((await createRFQ(input)).id).toBe(first.id);
+    expect(await db.rFQSupplierInvitation.count({ where: { rfqId: first.id } })).toBe(1);
   });
 
   it("personal creation rejects oversized, duplicate, inactive sellers, company scope, invalid keys and invalid deadlines", async () => {
@@ -236,7 +279,12 @@ run("multi-supplier RFQ commercial foundation", () => {
     const invitation = await db.rFQSupplierInvitation.findFirstOrThrow({ where: { rfqId: personal.id } });
     await expect(db.rFQSupplierInvitation.update({ where: { id: invitation.id }, data: { invitedById: buyerBId } })).rejects.toThrow(/provenance/);
     await expect(db.rFQSupplierInvitation.create({ data: { rfqId: companyRfq.id, sellerId: sellerCId, invitedById: buyerAId, isBuyerInitiated: true } })).rejects.toThrow(/personal RFQ buyer/);
-    const legacy = await createRFQ({ buyerId: buyerAId, items: [{ nameEn: "Old personal request", quantity: 1 }] });
+    // Rows written before suppliers were mandatory: personal, with no invitation.
+    const legacy = await db.rFQRequest.create({ data: {
+      rfqNumber: `RFQ-W1-LEGACY-PERSONAL-${stamp}`, buyerId: buyerAId, isPersonal: true, status: "SUBMITTED", currency: "AED",
+      responseDueAt: new Date(Date.now() + 3_600_000), awardByAt: new Date(Date.now() + 7_200_000), expiresAt: new Date(Date.now() + 7_200_000),
+      items: { create: [{ nameEn: "Old personal request", quantity: 1 }] },
+    }, include: { items: true } });
     await db.rFQSupplierInvitation.create({ data: { rfqId: legacy.id, sellerId: sellerAId, invitedById: buyerAId } });
     await expect(submitSupplierQuote(quoteInput(legacy, "A", "unmarked-personal"))).rejects.toThrow(/buyer-initiated/);
   });
@@ -381,6 +429,25 @@ run("multi-supplier RFQ commercial foundation", () => {
     await expect(decideRFQ({ rfqId: rfq.id, buyerId: buyerAId, companyId, decision: "ACCEPTED", expectedQuoteVersion: 0 })).rejects.toThrow(/supplier quote/);
     expect((await db.rFQRequest.findUniqueOrThrow({ where: { id: rfq.id } })).status).toBe("QUOTED");
     expect(await db.purchaseOrder.count({ where: { sourceRfqQuote: { rfqId: rfq.id } } })).toBe(0);
+  });
+
+  it("lets only a company admin or the requesting buyer decide a quoted company request", async () => {
+    const approver = await db.user.create({ data: { email: `rfq-approver-${stamp}@example.test`, firstName: "Company", lastName: "Approver", role: "COMPANY_APPROVER", status: "ACTIVE" } });
+    createdUserIds.push(approver.id);
+    await db.companyMember.create({ data: { companyId, userId: approver.id, role: "COMPANY_APPROVER", isActive: true } });
+    const quoted = (label: string) => db.rFQRequest.create({ data: {
+      rfqNumber: `RFQ-W1-DECIDE-${label}-${stamp}`, buyerId: buyerAId, companyId, status: "QUOTED", currency: "AED",
+      quoteVersion: 1, totalQuoted: 100, items: { create: [{ nameEn: "Industrial pump", quantity: 1 }] },
+    } });
+    const decide = (rfqId: string, buyerId: string) =>
+      decideRFQ({ rfqId, buyerId, companyId, decision: "ACCEPTED", expectedQuoteVersion: 1 });
+
+    const rfq = await quoted("REQUESTER");
+    await expect(decide(rfq.id, buyerBId)).rejects.toThrow(/company admin/);
+    await expect(decide(rfq.id, approver.id)).rejects.toThrow(/company role required/);
+    expect((await db.rFQRequest.findUniqueOrThrow({ where: { id: rfq.id } })).status).toBe("QUOTED");
+    expect((await decide(rfq.id, buyerAId)).status).toBe("ACCEPTED");
+    expect((await decide((await quoted("ADMIN")).id, adminId)).status).toBe("ACCEPTED");
   });
 
   it.each(["REJECTED", "CANCELLED", "EXPIRED"] as const)("does not award a supplier quote after the request becomes %s", async (status) => {

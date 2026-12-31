@@ -8,6 +8,7 @@ import {
   failIntegrationOutbox,
   finalizeIntegrationInboxWithHandler,
   finalizeOrderIntegrationOutbox,
+  recordErpRejectionHistory,
   heartbeatIntegrationInbox,
   heartbeatIntegrationOutbox,
   markIntegrationInboxFailed,
@@ -217,6 +218,7 @@ const orderStatusHandler: IntegrationInboxHandler = async ({ message, tx }) => {
   if (current && ["ACCEPTED", "REJECTED"].includes(current.state) && current.state !== status) {
     throw new Error(`ERP terminal state is monotonic: ${current.state} cannot become ${status}`);
   }
+  if (status === "REJECTED" && current?.state !== "REJECTED") await recordErpRejectionHistory(tx, orderId);
   const now = new Date();
   const data = {
       state: status,

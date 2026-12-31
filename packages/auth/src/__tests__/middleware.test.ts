@@ -53,6 +53,15 @@ describe("portal middleware — anonymous access", () => {
     expect(res!.headers.get("location")).toContain("/login");
   });
 
+  it("lets the scheduler reach the bank-transfer expiry route and nothing beside it", async () => {
+    const mw = createMiddleware("admin", anon);
+    expect((await mw(req("/api/cron/expire-bank-transfers")))!.status).toBe(200);
+    for (const path of ["/api/cron", "/api/cron/other", "/api/cron/expire-bank-transfers-now", "/payments"]) {
+      expect((await mw(req(path)))!.status).not.toBe(200);
+    }
+    expect((await createMiddleware("seller", anon)(req("/api/cron/expire-bank-transfers")))!.status).toBe(401);
+  });
+
   it("returns 401 JSON (not a redirect) for anonymous API requests", async () => {
     const mw = createMiddleware("admin", anon);
     const res = await mw(req("/api/admin/users"));

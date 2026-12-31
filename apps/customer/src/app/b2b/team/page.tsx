@@ -26,6 +26,7 @@ import {
   rejectJoinRequest,
   resendInvite,
   setMemberActive,
+  updateMember,
 } from "./actions";
 import { ValidatedForm } from "@/components/b2b/validated-form";
 import {
@@ -538,6 +539,46 @@ export default async function B2BTeamPage(props: { searchParams?: Promise<{ invi
                 const canResend = m.user.status === "PENDING" && !revoked;
                 return (
                   <div className="flex flex-wrap items-center justify-end gap-1">
+                    <details className="text-start">
+                      <summary className="u-ui cursor-pointer px-2 text-primary-ink">
+                        {t("team.member.edit")}
+                      </summary>
+                      {/* Keyed on the stored values so a saved change replaces
+                          the uncontrolled defaults. */}
+                      <form
+                        key={`${m.role}:${m.spendLimit}`}
+                        action={updateMember.bind(null, m.id)}
+                        className="mt-2 w-56 space-y-2"
+                      >
+                        <Field label={t("team.col.role")}>
+                          {(a11y) => (
+                            <SelectField {...a11y} name="role" defaultValue={m.role}>
+                              <option value="COMPANY_BUYER">{t("team.role.buyer")}</option>
+                              <option value="COMPANY_APPROVER">{t("team.role.approver")}</option>
+                              <option value="COMPANY_ADMIN">{t("team.role.admin")}</option>
+                            </SelectField>
+                          )}
+                        </Field>
+                        <Field
+                          label={t("team.invite.spendLimit", { currency })}
+                          hint={t("team.invite.spendLimit.hint")}
+                        >
+                          {(a11y) => (
+                            <TextField
+                              {...a11y}
+                              name="spendLimit"
+                              type="number"
+                              min="0"
+                              step="any"
+                              defaultValue={m.spendLimit == null ? "" : Number(m.spendLimit)}
+                            />
+                          )}
+                        </Field>
+                        <Button type="submit" variant="secondary" size="xs">
+                          {t("team.member.save")}
+                        </Button>
+                      </form>
+                    </details>
                     {canResend && (
                       <form action={resendInvite.bind(null, m.id)}>
                         <Button

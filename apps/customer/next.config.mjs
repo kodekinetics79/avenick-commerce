@@ -120,6 +120,8 @@ const nextConfig = {
           isDev: isDevLike,
         }),
         connectSrc: [...(backend ? [backend] : []), ...uploadOrigins],
+        // Advertisers host their own video; admins can only enter https links.
+        mediaSrc: ["https:"],
         isDev: isDevLike,
       }),
       // The spatial-commerce shell is stricter than the baseline: it renders a
