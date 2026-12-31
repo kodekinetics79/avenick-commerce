@@ -332,12 +332,6 @@
         "recorded": "Order {orderNumber}: bank transfer recorded.",
         "sharedRef": "{count, plural, one {The same bank reference is also recorded against order {orders}.} other {The same bank reference is also recorded against orders {orders}.}} That is expected when one wire settles several orders; if it is one statement line banked twice, it needs correcting."
       },
-      "expiry": {
-        "help": "Cancels bank-transfer orders that are still completely unpaid after {days} days (or the company's payment terms, if longer), releases their stock and tells the buyer. This also runs daily.",
-        "button": "Expire overdue bank transfers",
-        "done": "{count, plural, =0 {No order was past its payment deadline.} one {{value} unpaid order cancelled and its stock released.} other {{value} unpaid orders cancelled and their stock released.}}",
-        "failed": "These orders could not be expired and are unchanged: {orders}"
-      },
       "tiles": {
         "collected": "Collected",
         "awaiting": "Awaiting settlement",
@@ -383,7 +377,13 @@
         "action": "Show every payment"
       },
       "footer": "<n>{total}</n> {count, plural, one {payment} other {payments}} in the current filter",
-      "note": "Confirming a transfer records the bank reference, the amount credited, the value date and the confirming administrator against the payment, and derives the order's payment status from the sum of confirmed receipts. A short credit leaves the order partially paid and opens a fresh instruction for the balance."
+      "note": "Confirming a transfer records the bank reference, the amount credited, the value date and the confirming administrator against the payment, and derives the order's payment status from the sum of confirmed receipts. A short credit leaves the order partially paid and opens a fresh instruction for the balance.",
+      "expiry": {
+        "help": "Cancels bank-transfer orders that are still completely unpaid after {days} days (or the company's payment terms, if longer), releases their stock and tells the buyer. This also runs daily.",
+        "button": "Expire overdue bank transfers",
+        "done": "{count, plural, =0 {No order was past its payment deadline.} one {{value} unpaid order cancelled and its stock released.} other {{value} unpaid orders cancelled and their stock released.}}",
+        "failed": "These orders could not be expired and are unchanged: {orders}"
+      }
     },
     "paymentActions": {
       "paymentRequired": "A payment must be selected",
@@ -484,7 +484,6 @@
         "deduction": "Recovered for a refund on order {order}"
       },
       "lineMismatch": "lines total {amount}",
-      "deducted": "after {amount} refund recovery",
       "receivableDeducted": "{amount} refund debt deducted",
       "record": {
         "amountToSend": "Amount to send: {amount}",
@@ -518,7 +517,8 @@
         "bodyNone": "Commission accrues when an order containing a seller's items is paid; a payout is written when a run claims it.",
         "action": "Show every payout"
       },
-      "footer": "<n>{total}</n> {count, plural, one {payout} other {payouts}} in the current filter"
+      "footer": "<n>{total}</n> {count, plural, one {payout} other {payouts}} in the current filter",
+      "deducted": "after {amount} refund recovery"
     },
     "settlementActions": {
       "periodRequired": "A settlement run needs a start and an end date",
@@ -590,7 +590,7 @@
         "outputVatDateline": "One line per currency · no single-currency total exists",
         "taxableOrders": "Taxable orders (YTD)",
         "currencies": "Currencies",
-        "invoices": "Invoices issued"
+        "invoices": "Accepted by ZATCA"
       },
       "byCurrency": {
         "title": "VAT by currency",
@@ -616,26 +616,11 @@
         "emptyBody": "A month appears here once an order billed with VAT in that month reaches paid."
       },
       "invoices": {
-        "title": "Tax invoices",
-        "notConnected": "E-invoicing is not connected. Invoices issued here are not signed, cleared or reported to ZATCA.",
+        "title": "Invoice records",
+        "notConnected": "A draft is not a tax invoice. An issued invoice is signed and sent to ZATCA; the e-invoicing queue shows where it stands.",
         "draft": "Draft",
+        "platformInvoice": "Legacy platform record",
         "notIssued": "Not issued",
-        "notSubmitted": "Not submitted",
-        "creditNote": "Credit note {number} · −{amount} (VAT {vat})",
-        "downloadInvoice": "Download XML for invoice {number}",
-        "reason": {
-          "PENDING": "Waiting to be issued",
-          "LEGAL_NAME_MISSING": "Supplier legal name is missing",
-          "CR_MISSING": "Supplier commercial registration is missing",
-          "CITY_MISSING": "Supplier city is missing",
-          "VAT_NUMBER_MISSING": "Supplier VAT number is missing",
-          "VAT_NUMBER_INVALID": "Supplier VAT number is not a valid 15-digit KSA number",
-          "PLATFORM_VAT_UNSET": "NEXT_PUBLIC_COMPANY_VAT_NUMBER is not set",
-          "PLATFORM_CR_UNSET": "NEXT_PUBLIC_COMPANY_CR_NUMBER is not set",
-          "PLATFORM_ADDRESS_UNSET": "NEXT_PUBLIC_COMPANY_HQ_ADDRESS is not set",
-          "DELIVERY_VAT_UNPROVEN": "The delivery VAT of this older order cannot be proven from its totals",
-          "DELIVERY_VAT_NOT_CHARGED": "No VAT was charged on this delivery fee"
-        },
         "status": {
           "DRAFT": "Draft",
           "READY": "Ready to submit",
@@ -657,22 +642,15 @@
           "vat": "VAT",
           "issued": "Issued"
         },
-        "platformSupplier": "Platform (delivery)",
         "emptyEyebrow": "Nothing recorded",
-        "emptyHeadline": "No tax invoice has been created yet.",
-        "emptyBody": "Invoices are created when an order is paid. Use the backfill above for orders paid earlier.",
-        "footer": "<n>{total}</n> {count, plural, one {invoice record} other {invoice records}} on file"
+        "emptyHeadline": "No invoice has been recorded.",
+        "emptyBody": "The platform writes a draft record when an order is paid. A draft becomes a tax invoice only when it is issued.",
+        "footer": "<n>{total}</n> {count, plural, one {invoice record} other {invoice records}} on file",
+        "deliveryInvoice": "Platform invoice"
       },
       "emptyEyebrow": "Nothing recorded",
-      "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in. Issued invoices are stored as unsigned XML and are not submitted to ZATCA: clearance and reporting need CSID onboarding, which is not set up.",
-      "backfill": {
-        "title": "Issue missing tax documents",
-        "body": "Issues invoices still in draft, adds missing delivery invoices and creates credit notes for earlier refunds. Safe to run again.",
-        "button": "Run backfill",
-        "pending": "Running…",
-        "done": "Checked {orders} orders: {issued} invoices issued, {credited} credit notes created, {failed} failed.",
-        "failed": "The backfill could not run."
-      }
+      "note": "Output VAT is taken from paid orders, net of completed refunds, in the currency each order was billed in.",
+      "zatcaLink": "E-invoicing"
     },
     "pricing": {
       "meta": {
@@ -2058,7 +2036,6 @@
     },
     "actions": {
       "alreadyDecided": "This item was already decided — reload to see its current state.",
-      "listingChanged": "This listing changed since you loaded it. Review it again before approving.",
       "invalidProduct": "Invalid product reference",
       "productNotFound": "Product not found",
       "invalidInput": "Invalid input",
@@ -2089,7 +2066,8 @@
         "updateFallback": "Could not save the category; reload and retry",
         "created": "Category created",
         "saved": "Category saved"
-      }
+      },
+      "listingChanged": "This listing changed since you loaded it. Review it again before approving."
     },
     "newSeller": {
       "metaTitle": "Add a seller",
@@ -2225,7 +2203,6 @@
         "dashboard": "Dashboard",
         "aiInsights": "AI Insights",
         "automation": "Automation",
-        "reviews": "Reviews",
         "products": "Products",
         "catalogImport": "Catalog Import",
         "categories": "Categories",
@@ -2263,7 +2240,8 @@
         "integrations": "Integrations",
         "auditTrail": "Audit Trail",
         "settings": "Settings",
-        "shippingZones": "Shipping zones"
+        "shippingZones": "Shipping zones",
+        "reviews": "Reviews"
       },
       "shippingZones": "Shipping zones",
       "themeToDark": "Switch to dark mode",
@@ -2780,56 +2758,6 @@
     "auditTitle": "Documented actions",
     "auditBody": "Keep operational decisions attached to the marketplace record."
   },
-  "adminCompanyDocuments": {
-    "title": "Company verification",
-    "back": "Back to buyer companies",
-    "description": "Approve the Commercial Registration, and the VAT certificate when a VAT number is recorded, before verifying the company. Every decision is written to the audit stream.",
-    "cr": "Commercial registration",
-    "vat": "VAT number",
-    "companyStatus": "Company status",
-    "notRecorded": "Not recorded",
-    "documents": "Documents",
-    "none": "This company has not uploaded any documents.",
-    "missing": "Still to be uploaded: {types}",
-    "uploadedOn": "Uploaded {date}",
-    "expiresOn": "Expires {date}",
-    "reviewedBy": "Reviewed by {name} on {date}",
-    "reason": "Reason: {reason}",
-    "view": "View",
-    "viewFile": "View {name} (opens in a new tab)",
-    "approve": "Approve",
-    "reject": "Reject",
-    "confirmReject": "Confirm rejection",
-    "cancel": "Cancel",
-    "reasonLabel": "Reason for rejecting {name}",
-    "type": {
-      "COMMERCIAL_REGISTRATION": "Commercial Registration (CR)",
-      "VAT_CERTIFICATE": "VAT certificate",
-      "TRADE_LICENSE": "Trade licence",
-      "SASO_CERTIFICATE": "SASO certificate",
-      "SFDA_APPROVAL": "SFDA approval",
-      "HALAL_CERTIFICATE": "Halal certificate",
-      "ESMA_CERTIFICATE": "ESMA certificate",
-      "ISO_CERTIFICATE": "ISO certificate",
-      "DATASHEET": "Product data sheet",
-      "OTHER": "Other document"
-    },
-    "status": {
-      "PENDING_REVIEW": "Waiting for review",
-      "APPROVED": "Approved",
-      "REJECTED": "Rejected",
-      "EXPIRED": "Expired",
-      "REPLACED": "Replaced"
-    },
-    "errors": {
-      "invalid": "That decision is not valid. Reload the page.",
-      "reasonRequired": "Enter the reason the company will see.",
-      "alreadyDecided": "This document was already decided or replaced. Reload to see its current state.",
-      "failed": "The decision was not recorded. Try again.",
-      "unopenable": "This document's file reference cannot be opened.",
-      "storageUnavailable": "File storage is not configured in this environment, so this document cannot be opened."
-    }
-  },
   "adminCompanies": {
     "B2B_trade": "B2B trade",
     "All": "All",
@@ -3037,13 +2965,184 @@
     "No_reply_has_been_recorded_yet": "No reply has been recorded yet.",
     "Platform_team": "Platform team",
     "Seller": "Seller",
-    "Customer": "Customer",
     "Reply_to_the_requester": "Reply to the requester",
     "Send_reply": "Send reply",
     "Visible_to_supplier": "Visible to {supplier}. The supplier sees the subject, the messages and your replies, but never a buyer's email or phone.",
     "Not_visible_to_any_supplier": "Not visible to any supplier. Only the platform team and the requester can read it.",
     "Every_transition_is_written_to_the_audit_stream_with_the_acting_administrator": "Every transition is written to the audit stream with the acting administrator.",
-    "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited"
+    "dateline": "Opened {opened} · Updated {updated} UTC · Status changes are audited",
+    "Customer": "Customer"
+  },
+  "adminZatca": {
+    "platform": {
+      "metaTitle": "Platform e-invoicing",
+      "eyebrow": "Tax",
+      "title": "Platform e-invoicing",
+      "description": "The platform's own tax details and signing unit. It signs delivery invoices, and invoices for sales it supplies in its own name.",
+      "unproven": "Unproven: this has not yet been used with the real ZATCA service. Treat every result as unconfirmed until the first invoices are accepted in production, and check them with a tax adviser.",
+      "testSigningOn": "Test units (sandbox and simulation) can sign on this server. Their invoices are test invoices, not tax invoices.",
+      "testSigningOff": "Test units (sandbox and simulation) can be connected, but they do not sign invoices on this server. Only a production unit does.",
+      "missingTitle": "What is still missing",
+      "nothingMissing": "The platform tax profile is complete.",
+      "backToVat": "VAT summary"
+    },
+    "nav": {
+      "label": "E-invoicing",
+      "platform": "Profile and signing unit",
+      "documents": "Submission queue",
+      "sellers": "Seller tax profiles",
+      "invoices": "Platform invoices"
+    },
+    "errors": {
+      "permission": "You do not have permission to do this."
+    },
+    "profile": {
+      "description": "These details are signed into every invoice the platform issues. Enter them exactly as on the VAT certificate and national address.",
+      "notRegisteredNote": "The platform cannot issue tax invoices unless it is registered for VAT.",
+      "nonResidentNote": "A supplier outside Saudi Arabia cannot be invoiced automatically yet.",
+      "agreementTitle": "Automatic issuing",
+      "autoIssueHint": "Needs an active signing unit. Invoices to companies are always issued by hand."
+    },
+    "unit": {
+      "description": "A unit holds the key and certificate that sign the platform's invoices. Connect it with a 6-digit one-time code from the Fatoora portal. The code is used once and is not kept.",
+      "notRegistered": "A signing unit is for a VAT registered supplier. Set the VAT registration above first.",
+      "completeFirst": "Complete the tax profile above before connecting a unit."
+    },
+    "invoice": {
+      "eyebrow": "Tax",
+      "back": "Platform invoices",
+      "checkAgainHint": "After the product's Arabic name or the platform tax profile is fixed, check again to draft this order afresh.",
+      "buyerHint": "Taken from the buyer's account. A delivery invoice to a company needs the buyer's address and a supply date."
+    },
+    "service": {
+      "noProfile": "There is no tax profile. Fill it in under Platform e-invoicing.",
+      "profileIncomplete": "The tax profile is incomplete.",
+      "noUnit": "There is no active signing unit. Connect one under Platform e-invoicing."
+    },
+    "documents": {
+      "metaTitle": "Submission queue",
+      "title": "Submission queue",
+      "description": "Signed documents of every supplier and where each one stands with ZATCA.",
+      "open": "Waiting or refused",
+      "all": "All documents",
+      "lateSummary": "Simplified documents still unsent: {over2} past 2 hours, {over12} past 12, {over20} past 20, {over24} past the 24 hour deadline.",
+      "lateNone": "No simplified document has been waiting for more than 2 hours.",
+      "awaitingInvoice": "{count, plural, one {# paid order has no invoice yet.} other {# paid orders have no invoice yet.}} The daily run tries again.",
+      "over2": "Unsent over 2 hours",
+      "over12": "Unsent over 12 hours",
+      "over20": "Unsent over 20 hours",
+      "over24": "Past the 24 hour deadline",
+      "platform": "Platform",
+      "unknownSupplier": "Unknown supplier",
+      "onBehalfOf": "Sale of {name}",
+      "number": "Number",
+      "supplier": "Supplier",
+      "type": "Type",
+      "status": "Status",
+      "issued": "Issued",
+      "attempts": "Attempts",
+      "total": "Total (SAR)",
+      "action": "Action",
+      "invoice388": "Invoice",
+      "credit381": "Credit note",
+      "debit383": "Debit note",
+      "standard": "Standard",
+      "simplified": "Simplified",
+      "nextAttempt": "Next try {date}",
+      "openInvoice": "Open invoice",
+      "empty": "Nothing is waiting or refused.",
+      "emptyAll": "No document has been signed yet.",
+      "footer": "{count, plural, one {# document} other {# documents}}"
+    },
+    "sellers": {
+      "metaTitle": "Seller tax profiles",
+      "title": "Seller tax profiles",
+      "description": "Check each seller's VAT status before the platform relies on it. A seller who is not registered is supplied by the platform only after this check.",
+      "seller": "Seller",
+      "vatStatus": "VAT status",
+      "vatNumber": "VAT number",
+      "agreement": "Platform invoicing",
+      "agreed": "Agreed",
+      "notAgreed": "Not agreed",
+      "checked": "Checked",
+      "checkedOn": "Checked on {date}",
+      "notChecked": "Not checked",
+      "missing": "{count} item(s) missing",
+      "verify": "Mark as checked",
+      "confirm": "I have checked these details",
+      "verifiedDone": "Marked as checked. The seller's drafts were drafted again.",
+      "empty": "No seller has saved a tax profile.",
+      "footer": "{count, plural, one {# profile} other {# profiles}}"
+    },
+    "invoices": {
+      "metaTitle": "Platform invoices",
+      "title": "Platform invoices",
+      "description": "Invoices the platform signs: delivery charges, and sales it supplies in its own name.",
+      "number": "Invoice",
+      "order": "Order",
+      "buyer": "Buyer",
+      "supplier": "Supplied for",
+      "platformSale": "Platform",
+      "total": "Total",
+      "status": "Status",
+      "issued": "Issued",
+      "draft": "Draft",
+      "notIssued": "Not issued",
+      "held": "Held",
+      "open": "Open",
+      "empty": "The platform has no invoice yet.",
+      "footer": "{count, plural, one {# invoice} other {# invoices}}"
+    }
+  },
+  "adminCompanyDocuments": {
+    "title": "Company verification",
+    "back": "Back to buyer companies",
+    "description": "Approve the Commercial Registration, and the VAT certificate when a VAT number is recorded, before verifying the company. Every decision is written to the audit stream.",
+    "cr": "Commercial registration",
+    "vat": "VAT number",
+    "companyStatus": "Company status",
+    "notRecorded": "Not recorded",
+    "documents": "Documents",
+    "none": "This company has not uploaded any documents.",
+    "missing": "Still to be uploaded: {types}",
+    "uploadedOn": "Uploaded {date}",
+    "expiresOn": "Expires {date}",
+    "reviewedBy": "Reviewed by {name} on {date}",
+    "reason": "Reason: {reason}",
+    "view": "View",
+    "viewFile": "View {name} (opens in a new tab)",
+    "approve": "Approve",
+    "reject": "Reject",
+    "confirmReject": "Confirm rejection",
+    "cancel": "Cancel",
+    "reasonLabel": "Reason for rejecting {name}",
+    "type": {
+      "COMMERCIAL_REGISTRATION": "Commercial Registration (CR)",
+      "VAT_CERTIFICATE": "VAT certificate",
+      "TRADE_LICENSE": "Trade licence",
+      "SASO_CERTIFICATE": "SASO certificate",
+      "SFDA_APPROVAL": "SFDA approval",
+      "HALAL_CERTIFICATE": "Halal certificate",
+      "ESMA_CERTIFICATE": "ESMA certificate",
+      "ISO_CERTIFICATE": "ISO certificate",
+      "DATASHEET": "Product data sheet",
+      "OTHER": "Other document"
+    },
+    "status": {
+      "PENDING_REVIEW": "Waiting for review",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "EXPIRED": "Expired",
+      "REPLACED": "Replaced"
+    },
+    "errors": {
+      "invalid": "That decision is not valid. Reload the page.",
+      "reasonRequired": "Enter the reason the company will see.",
+      "alreadyDecided": "This document was already decided or replaced. Reload to see its current state.",
+      "failed": "The decision was not recorded. Try again.",
+      "unopenable": "This document's file reference cannot be opened.",
+      "storageUnavailable": "File storage is not configured in this environment, so this document cannot be opened."
+    }
   },
   "adminReviewModeration": {
     "eyebrow": "Commerce",

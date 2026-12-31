@@ -14,6 +14,12 @@ export * from "./services/secure-checkout";
 export * from "./services/checkout-invariants";
 export * from "./services/payments";
 export * from "./services/zatca-invoices";
+export * from "./services/zatca-profile";
+export * from "./services/zatca-issuance";
+export * from "./services/zatca-onboarding";
+export * from "./services/zatca-admin";
+export { submitDocument, submitDueDocuments } from "./services/zatca-submission";
+export type { ZatcaMessage } from "./zatca/api";
 export * from "./services/seller-fulfillment";
 export { ShipmentFulfillmentRequiredError } from "./services/shipment-fulfillment-guard";
 export * from "./services/seller-shipments";
@@ -83,5 +89,4 @@ export {
 } from "./cache";
 export { installRedisCacheStore } from "./redis-cache-store";
 export { read, write, type ReadOptions } from "./resilient-ops";
-export * from "./services/credit-notes";
 export * from "./services/notifications";

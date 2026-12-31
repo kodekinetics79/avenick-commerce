@@ -75,6 +75,30 @@ async function openPalette() {
   await act(async () => window.dispatchEvent(new Event("open-command-palette")));
 }
 
+// Voice control users say what they see, so a header button's name must hold the words it shows.
+// axe (WCAG 2.5.3) also drops anything in parentheses before comparing.
+describe("header button names", () => {
+  it("shows no words the account button's name lacks", async () => {
+    await render(<SellerLayout permissions={["*"]} sellerName="Desert Supplies">Home</SellerLayout>);
+    const button = host.querySelector('button[aria-label="Account menu for Desert Supplies"]');
+    expect(button?.textContent).toBe("Desert Supplies");
+    expect(button?.querySelector(".seller-mark")?.getAttribute("data-initial")).toBe("D");
+  });
+  it.each([
+    ["en", "Notifications, 1 unread"],
+    ["ar", "الإشعارات، 1 غير مقروءة"],
+  ])("keeps the unread count in the bell's name (%s)", async (locale, name) => {
+    fetcher.mockResolvedValue({ ok: true, json: async () => data });
+    await render(
+      <ToastProvider>
+        <NotificationBell />
+      </ToastProvider>,
+      locale,
+    );
+    expect(host.querySelector("button")?.getAttribute("aria-label")).toBe(name);
+  });
+});
+
 describe("Task 8 capability navigation", () => {
   it("does not offer unauthorized header or account routes to catalog staff", async () => {
     await render(<SellerLayout permissions={["catalog.view"]} performance={null}>Catalog</SellerLayout>);

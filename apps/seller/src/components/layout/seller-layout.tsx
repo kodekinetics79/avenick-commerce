@@ -16,6 +16,7 @@ import {
   Send,
   Clock,
   DollarSign,
+  FileCheck,
   FileText,
   CreditCard,
   FolderOpen,
@@ -189,6 +190,7 @@ export const NAV_GROUPS: { labelKey: string; items: NavItemDef[] }[] = [
     items: [
       { href: "/payouts", icon: DollarSign, labelKey: "payouts", permissions: ["finance.view"] },
       { href: "/invoices", icon: FileText, labelKey: "invoices", permissions: ["finance.view"] },
+      { href: "/invoicing", icon: FileCheck, labelKey: "invoicing", permissions: ["settings.manage"] },
       {
         href: "/commission",
         icon: CreditCard,
@@ -459,15 +461,14 @@ function SellerMark({ name, className }: { name: string; className?: string }) {
     <Surface
       rung={1}
       aria-hidden="true"
+      // Drawn by CSS: as text, the initial is a word on screen that the account
+      // button's name lacks (WCAG 2.5.3, label in name).
+      data-initial={name.charAt(0).toUpperCase()}
       className={cn(
-        "seller-mark grid shrink-0 place-items-center rounded-nested font-medium text-ink-1",
+        "seller-mark grid shrink-0 place-items-center rounded-nested font-medium text-ink-1 before:content-[attr(data-initial)]",
         className,
       )}
-    >
-      {/* Drawn by CSS: as real text the initial counts as part of the account
-          button's visible label, which its spoken name does not contain. */}
-      <span data-initial={name.charAt(0).toUpperCase()} className="before:content-[attr(data-initial)]" />
-    </Surface>
+    />
   );
 }
 

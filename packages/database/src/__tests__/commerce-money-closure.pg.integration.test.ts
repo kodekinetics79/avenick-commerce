@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Credit notes are written by their own module; here only the hand-off matters.
-vi.mock("../services/credit-notes", () => ({ issueCreditNotesForRefund: vi.fn(async () => {}) }));
+// Credit notes belong to e-invoicing; here only the hand-off matters.
+vi.mock("../services/zatca-issuance", async (original) => ({
+  ...(await original<typeof import("../services/zatca-issuance")>()),
+  reconcileCreditNotes: vi.fn(async () => []),
+}));
 
 import { integrationSuite } from "../testing/integration-db";
 import { db } from "../index";
 import { adminCancelAndRefundOrder, expireUnpaidBankTransferOrders } from "../services/admin-operations";
-import { issueCreditNotesForRefund } from "../services/credit-notes";
 import { getFinanceOverview, getVatSummary } from "../services/finance";
 import { confirmBankTransferPayment } from "../services/payments";
 import { setReturnStatus } from "../services/workflow";
+import { reconcileCreditNotes } from "../services/zatca-issuance";
 
 const run = integrationSuite("sequential");
 const users: string[] = [];
@@ -120,7 +123,7 @@ async function receivedReturn(orderId: string, sellerId: string) {
 const stockOf = (id: string) => db.inventoryStock.findUniqueOrThrow({ where: { id }, select: { qty: true, reservedQty: true } });
 
 afterEach(async () => {
-  vi.mocked(issueCreditNotesForRefund).mockClear();
+  vi.mocked(reconcileCreditNotes).mockClear();
   if (!users.length) return;
   const ids = users.splice(0);
   const companyIds = companies.splice(0);
@@ -171,7 +174,7 @@ run("cancel and refund a paid, undelivered order", () => {
     expect(refunds[0]).toMatchObject({ returnRequestId: null, status: "COMPLETED", gatewayRef: input.refundReference });
     expect(refunds[0]!.amount.toFixed(2)).toBe("231.00");
     expect(refunds[0]!.netAmount.add(refunds[0]!.vatAmount).toFixed(2)).toBe("231.00");
-    expect(issueCreditNotesForRefund).toHaveBeenCalledWith(expect.anything(), refunds[0]!.id);
+    expect(reconcileCreditNotes).toHaveBeenCalledWith(o.id);
 
     await expect(stockOf(paid.stock.id)).resolves.toEqual({ qty: 9, reservedQty: 0 });
     await expect(stockOf(unpaid.stock.id)).resolves.toEqual({ qty: 10, reservedQty: 0 });
@@ -292,7 +295,7 @@ run("returns that give back everything", () => {
     await setReturnStatus({ returnId: retB.id, status: "REFUNDED", actorId: admin.id, refundReference: `B-${o.orderNumber}` });
     await expect(db.order.findUniqueOrThrow({ where: { id: o.id } })).resolves.toMatchObject({ paymentStatus: "REFUNDED" });
     await expect(db.sellerFinancialAdjustment.count({ where: { orderId: o.id, status: "OPEN" } })).resolves.toBe(0);
-    expect(issueCreditNotesForRefund).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(reconcileCreditNotes).mock.calls).toEqual([[o.id], [o.id]]);
   });
 });
 

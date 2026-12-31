@@ -35,6 +35,7 @@ vi.mock("@/app/returns/actions", () => ({ setReturnStatus: async () => undefined
 vi.mock("@avenick/database", () => ({
   LISTING_TRAFFIC_WINDOW_DAYS: 30,
   SELLER_SALES_LINE_WHERE: () => ({}),
+  SELLER_TAX_DOCUMENT_WHERE: () => ({}),
   sellerOrderStatus: (status: string) => status,
   isReleasedToSeller: () => true,
   committedReceivableWhere: () => ({}),
@@ -75,6 +76,7 @@ vi.mock("@avenick/database", () => ({
       }],
     },
     taxInvoice: { findMany: async () => [] },
+    zatcaDocument: { findMany: async () => [] },
     returnRequest: {
       findMany: async () => [{
         id: "r1", returnNumber: "RET-1", status: "RECEIVED", reason: "Damaged", createdAt: new Date("2026-12-02"), refundAmount: 1105.5,

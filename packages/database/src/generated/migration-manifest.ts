@@ -66,4 +66,5 @@ export const EXPECTED_MIGRATIONS: readonly string[] = [
   "20261229150000_return_resaleable",
   "20261229160000_commerce_closure_records",
   "20261229170000_video_ad_campaigns",
+  "20261229170000_zatca_self_onboarding",
 ];

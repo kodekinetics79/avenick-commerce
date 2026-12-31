@@ -15,23 +15,14 @@ import { QuoteLineInputSchema, ShippingAddressInputSchema } from "./checkout";
 /**
  * The totals ON A PLACED ORDER, which are NOT the same schema as a quote's.
  *
- * This is the one place the contract cannot promise what `composeOrderTotals`
- * computes, and it says so in the type rather than papering over it.
- * `composeOrderTotals` produces seven figures; the `Order` table has five
- * columns — subtotal, discountAmount, vatAmount, shippingAmount, total. The
- * split between `goodsVatAmount` and `shippingVatAmount` is computed at
- * checkout, used to build `vatAmount`, and then DISCARDED. Nothing persists it.
+ * `Order` stores the split of `vatAmount` into `goodsVatAmount` and
+ * `shippingVatAmount`, but both columns are nullable: an order placed before
+ * they were added has only `vatAmount`, and the components cannot be recovered
+ * from the stored row.
  *
- * So on this schema the two components are nullable, meaning "this order
- * predates the split being recorded", and the parse-time identity is
- * conditional: when both are present they must still sum to `vatAmount`. That
- * keeps a reconstructed pair honest without pretending a stored one exists.
- *
- * This is a real gap, not a contract preference: a tax authority asking which
- * part of the declared VAT was on freight cannot be answered from the database
- * today, and neither can a partial refund that returns the goods but not the
- * delivery. Adding `goodsVatAmount` and `shippingVatAmount` to `Order` would
- * let this schema become `OrderTotalsSchema` exactly. Flagged in the report.
+ * So on this schema the two are nullable, meaning "this order predates the split
+ * being recorded", and the parse-time identity is conditional: both are absent,
+ * or both are present and sum to `vatAmount`.
  */
 export const PersistedOrderTotalsSchema = z
   .object({

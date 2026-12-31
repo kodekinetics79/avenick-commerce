@@ -1,6 +1,7 @@
 import { Prisma, type Currency } from "@prisma/client";
 import { db } from "../index";
 import { getSellerPendingPayouts } from "./seller-receivables";
+import { BUYER_DOCUMENTS } from "./zatca-issuance";
 
 type CurrencyAmount = { currency: Currency; amount: Prisma.Decimal };
 
@@ -12,6 +13,13 @@ export const SELLER_SALES_LINE_WHERE = (sellerId: string): Prisma.OrderItemWhere
     status: { notIn: ["CANCELLED", "PENDING_PAYMENT"] },
     OR: [{ paymentStatus: "PAID" }, { paymentStatus: "REFUNDED", status: "RETURNED" }],
   },
+});
+
+/** The seller's issued invoices and credit notes: the rows of the tax document export. */
+export const SELLER_TAX_DOCUMENT_WHERE = (sellerId: string): Prisma.ZatcaDocumentWhereInput => ({
+  ...BUYER_DOCUMENTS,
+  supplierKey: sellerId,
+  isTest: false,
 });
 
 /**
@@ -72,7 +80,7 @@ export async function getSellerReportTotals(sellerId: string) {
   // Same order set as SELLER_SALES_LINE_WHERE.
   const salesOrders = Prisma.sql`o.status NOT IN ('CANCELLED', 'PENDING_PAYMENT')
     AND (o."paymentStatus" = 'PAID' OR (o."paymentStatus" = 'REFUNDED' AND o.status = 'RETURNED'))`;
-  const [sales, salesRefunds, salesLineCount, refunds, returnCount, commissions, commissionCount, pendingPayoutByCurrency, payoutCount, issuedInvoiceCount, creditNoteCount] =
+  const [sales, salesRefunds, salesLineCount, refunds, returnCount, commissions, commissionCount, pendingPayoutByCurrency, payoutCount, invoiceCount] =
     await Promise.all([
       db.$queryRaw<CurrencyAmount[]>(Prisma.sql`
         SELECT o.currency::text AS currency, SUM(i.total) AS amount
@@ -100,8 +108,7 @@ export async function getSellerReportTotals(sellerId: string) {
       db.commission.count({ where: { sellerId } }),
       getSellerPendingPayouts(sellerId),
       db.sellerPayout.count({ where: { sellerId } }),
-      db.taxInvoice.count({ where: { sellerId, issuedAt: { not: null } } }),
-      db.creditNote.count({ where: { sellerId } }),
+      db.zatcaDocument.count({ where: SELLER_TAX_DOCUMENT_WHERE(sellerId) }),
     ]);
 
   const byCurrency = (rows: CurrencyAmount[]) => [...rows].sort((a, b) => a.currency.localeCompare(b.currency));
@@ -122,7 +129,6 @@ export async function getSellerReportTotals(sellerId: string) {
     commissionCount,
     pendingPayoutByCurrency,
     payoutCount,
-    // Rows of the tax document export: issued invoices and their credit notes.
-    invoiceCount: issuedInvoiceCount + creditNoteCount,
+    invoiceCount,
   };
 }

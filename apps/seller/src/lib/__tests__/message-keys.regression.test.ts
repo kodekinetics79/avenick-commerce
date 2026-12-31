@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { withZatcaMessages } from "@avenick/utils/zatca-messages";
 import en from "../../../messages/en.json";
 import ar from "../../../messages/ar.json";
 
@@ -22,6 +23,9 @@ const appRoot = resolve(srcRoot, "..");
  * dotted, so both halves are walked as one path.
  */
 type Tree = Record<string, unknown>;
+
+/** The tree as i18n/request.ts serves it, with the shared invoicing words. */
+const served = (own: typeof en, locale: string): Tree => ({ ...own, sellerInvoicing: withZatcaMessages(own.sellerInvoicing, locale) });
 
 function resolveKey(tree: Tree, path: string): boolean {
   let node: unknown = tree;
@@ -72,8 +76,8 @@ describe("translation keys", () => {
   });
 
   it.each([
-    ["en", en as Tree],
-    ["ar", ar as Tree],
+    ["en", served(en, "en")],
+    ["ar", served(ar as typeof en, "ar")],
   ])("every key a component asks for exists in %s", (_locale, tree) => {
     const missing = usages
       .filter((usage) => !usage.candidates.some((path) => resolveKey(tree, path)))
@@ -109,8 +113,8 @@ describe("translation keys", () => {
    * languages.
    */
   it.each([
-    ["en", en as Tree],
-    ["ar", ar as Tree],
+    ["en", served(en, "en")],
+    ["ar", served(ar as typeof en, "ar")],
   ])("every dynamically-built key has its group in %s", (_locale, tree) => {
     const missing = sourceFiles(srcRoot).flatMap((file) => {
       const source = readFileSync(file, "utf8");

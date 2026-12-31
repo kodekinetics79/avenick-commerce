@@ -810,17 +810,13 @@ export default function ProductPage({
                     <a
                       href="#reviews"
                       className="u-focus inline-flex items-center gap-2 rounded-sm"
-                      aria-label={t("reviews.averageAria", {
-                        value: avgRating,
-                        count: averageBasisCount,
-                      })}
                     >
                       <Stars value={avgRating} className="h-3.5 w-3.5" />
+                      {/* A prefix, not an aria-label: the name has to contain the
+                          figure and count exactly as shown (WCAG 2.5.3). */}
+                      <span className="sr-only">{t("reviews.averageLabel")}</span>
                       <span className="fig u-ui font-medium text-ink-1">{avgRating}</span>
-                      <span
-                        className="u-meta text-ink-3 underline-offset-4 hover:underline"
-                        aria-hidden="true"
-                      >
+                      <span className="u-meta text-ink-3 underline-offset-4 hover:underline">
                         {averageIsPartial
                           ? t("reviews.countRecent", { count: averageBasisCount })
                           : t("reviews.count", { count: averageBasisCount })}

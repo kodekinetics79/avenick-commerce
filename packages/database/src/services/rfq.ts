@@ -1025,6 +1025,8 @@ export async function acceptSupplierQuote(input: AcceptSupplierQuoteInput) {
       include: { items: true },
     });
     input.faultAfterPurchaseOrderCreate?.();
+    // Prisma < 6.3 reports success when COMMIT fails here, so run the deferred line-completeness rule now.
+    await tx.$executeRaw`SET CONSTRAINTS "PurchaseOrder_quote_lines_complete_guard" IMMEDIATE`;
 
     await tx.auditLog.createMany({ data: [
       {

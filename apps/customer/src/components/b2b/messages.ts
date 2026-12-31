@@ -35,7 +35,7 @@ const en = {
   "shell.workspace": "Buyer workspace",
   "shell.forBusiness": "{platform} for Business",
   "shell.newRfq": "New RFQ",
-  "shell.newRfqFull": "Raise a request for quotation",
+  "shell.newRfqFull": "New RFQ: raise a request for quotation",
   "shell.nav": "Business portal",
 
   /* ── Tab titles ─────────────────────────────────────────────────────────────
@@ -586,7 +586,7 @@ const en = {
   "billing.title": "Billing & Invoices",
   "billing.description": "Credit terms, exposure and invoices for {company}.",
   "billing.einvoicing.notConnected":
-    "E-invoicing is not connected. Invoices issued here are not signed, cleared or reported to ZATCA. If you need a ZATCA-cleared tax invoice, ask the supplier of your order, or open a support ticket.",
+    "No tax invoice for your company is listed here yet. One appears on this page once it has been issued and accepted by the tax authority. Until then, records on this platform are not tax invoices: ask the supplier of your order for the tax invoice, or open a support ticket.",
   "billing.credit.eyebrow": "Credit line · NET {terms}",
   "billing.credit.none":
     "No credit limit is recorded for {company}. There is no self-service credit application; an account manager sets one.",
@@ -628,16 +628,13 @@ const en = {
   "billing.noPo": "No PO",
   "billing.noFile": "No file",
   "billing.downloadPdf": "Download invoice {number} as PDF",
-  "billing.downloadXml": "Download XML for invoice {number}",
-  "billing.creditNote": "Credit note {number} · −{amount}",
-  "billing.status.credited": "Credited",
   "billing.status.paid": "Paid",
   "billing.status.due": "Due",
   "billing.status.overdue": "Overdue",
   "billing.invoices.empty.eyebrow": "Nothing recorded",
   "billing.invoices.empty.headline": "No invoice is recorded for this company.",
   "billing.invoices.empty.body":
-    "A tax invoice is issued once an order is paid and each supplier's tax details are complete. It is listed here when issued.",
+    "An invoice appears here once it has been issued and accepted by the tax authority. Until then, ask the supplier for your tax invoice, or open a support ticket.",
   "billing.invoices.empty.action": "See purchase orders",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -875,7 +872,7 @@ const en = {
   "lists.addToList": "Add this SKU to {name}",
   "lists.basis": "Repriced from the current catalogue when reordered",
   "lists.reorder": "Reorder",
-  "lists.reorder.enabled": "Add every catalogue item on this list to the cart",
+  "lists.reorder.enabled": "Reorder: add every catalogue item on this list to the cart",
   "lists.reorder.disabled":
     "Nothing to reorder — no item on this list is linked to a catalogue product",
   "lists.reorder.failed": "This list could not be repriced.",
@@ -1747,7 +1744,7 @@ const ar: Record<B2BKey, string> = {
   "billing.title": "الفوترة والفواتير",
   "billing.description": "الشروط الائتمانية والمكشوف والفواتير لـ {company}.",
   "billing.einvoicing.notConnected":
-    "الفوترة الإلكترونية غير مربوطة. الفواتير الصادرة هنا غير موقّعة ولم تُعتمد أو يُبلَّغ عنها لدى هيئة الزكاة والضريبة والجمارك. إذا كنت تحتاج إلى فاتورة ضريبية معتمدة من الهيئة، فاطلبها من مورّد طلبك، أو افتح تذكرة دعم.",
+    "لا توجد هنا بعد أي فاتورة ضريبية لشركتك. تظهر الفاتورة في هذه الصفحة بعد إصدارها وقبولها من الهيئة. وإلى ذلك الحين، السجلات على هذه المنصة ليست فواتير ضريبية: اطلب الفاتورة الضريبية من مورّد طلبك، أو افتح تذكرة دعم.",
   "billing.credit.eyebrow": "الخط الائتماني · صافي {terms} يومًا",
   "billing.credit.none":
     "لا يوجد حد ائتماني مسجَّل لـ {company}. لا يوجد طلب ائتمان ذاتي الخدمة؛ يحدده مدير الحساب.",
@@ -1789,16 +1786,13 @@ const ar: Record<B2BKey, string> = {
   "billing.noPo": "بلا أمر شراء",
   "billing.noFile": "لا يوجد ملف",
   "billing.downloadPdf": "تنزيل الفاتورة {number} بصيغة PDF",
-  "billing.downloadXml": "تنزيل ملف XML للفاتورة {number}",
-  "billing.creditNote": "إشعار دائن {number} · −{amount}",
-  "billing.status.credited": "ملغاة بإشعار دائن",
   "billing.status.paid": "مدفوعة",
   "billing.status.due": "مستحقة",
   "billing.status.overdue": "متأخرة",
   "billing.invoices.empty.eyebrow": "لا يوجد مسجَّل",
   "billing.invoices.empty.headline": "لا توجد فاتورة مسجَّلة لهذه الشركة.",
   "billing.invoices.empty.body":
-    "تصدر الفاتورة الضريبية بعد سداد الطلب واكتمال البيانات الضريبية لكل مورّد، وتُدرَج هنا عند إصدارها.",
+    "تظهر الفاتورة هنا بعد إصدارها وقبولها من الهيئة. وإلى ذلك الحين، اطلب فاتورتك الضريبية من المورّد، أو افتح تذكرة دعم.",
   "billing.invoices.empty.action": "عرض أوامر الشراء",
 
   /* ── Spend analytics ────────────────────────────────────────────────────── */
@@ -2019,9 +2013,9 @@ const ar: Record<B2BKey, string> = {
   "lists.addToList": "إضافة هذا الرمز إلى {name}",
   "lists.basis": "يُعاد التسعير من الكتالوج الحالي عند إعادة الطلب",
   "lists.reorder": "إعادة الطلب",
-  "lists.reorder.enabled": "إضافة كل بنود الكتالوج في هذه القائمة إلى السلة",
+  "lists.reorder.enabled": "إعادة الطلب: إضافة كل بنود الكتالوج في هذه القائمة إلى السلة",
   "lists.reorder.disabled":
-    "لا شيء لإعادة طلبه — لا يوجد بند في هذه القائمة مرتبط بمنتج في الكتالوج",
+    "إعادة الطلب: لا شيء لإعادة طلبه — لا يوجد بند في هذه القائمة مرتبط بمنتج في الكتالوج",
   "lists.reorder.failed": "تعذّر إعادة تسعير هذه القائمة.",
   "lists.reorder.incomplete": "كانت استجابة التسعير ناقصة، فلم يُضَف شيء إلى السلة.",
   "lists.empty.eyebrow": "لا يوجد مسجَّل",

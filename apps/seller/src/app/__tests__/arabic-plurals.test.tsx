@@ -19,6 +19,9 @@ vi.mock("next-intl/server", async () => {
 });
 vi.mock("@avenick/database", () => ({
   SELLER_SALES_LINE_WHERE: () => ({}),
+  SELLER_TAX_DOCUMENT_WHERE: () => ({}),
+  // The records here are drafts: none has a signed document.
+  invoiceDocuments: () => [],
   getSellerRefundedByLine: async () => new Map(),
   getSellerReportTotals: async () => ({
     salesByCurrency: [], salesLineCount: state.salesLines, refundsByCurrency: [], returnCount: 0,
@@ -27,10 +30,12 @@ vi.mock("@avenick/database", () => ({
   db: {
     orderItem: { findMany: async () => [] },
     inventoryStock: { findMany: async () => [], count: async () => 0 },
+    zatcaUnit: { findFirst: async () => null },
+    zatcaDocument: { findMany: async () => [] },
     taxInvoice: {
       findMany: async () => Array.from({ length: state.records }, (_, i) => ({
         id: `i${i}`, invoiceNo: null, currency: "SAR", totalAmount: 115, vatAmount: 15, issuedAt: null, signedXml: null,
-        submissionStatus: "DRAFT", creditNotes: [], order: { orderNumber: `ORD-${i}`, user: { firstName: "A", lastName: "B" }, company: null },
+        submissionStatus: "DRAFT", zatcaDocuments: [], order: { orderNumber: `ORD-${i}`, user: { firstName: "A", lastName: "B" }, company: null },
       })),
     },
   },
@@ -47,9 +52,9 @@ const render = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(
 );
 
 it.each([
-  [1, "مسودة واحدة تنتظر البيانات اللازمة لإصدارها", "سجل واحد · المبالغ"],
-  [2, "مسودتان تنتظران البيانات اللازمة لإصدارهما", "سجلان · المبالغ"],
-  [11, "11 مسودةً تنتظر البيانات اللازمة لإصدارها", "11 سجلًا · المبالغ"],
+  [1, "سجل واحد لم تقبله", "سجل واحد · المبالغ"],
+  [2, "سجلان لم تقبلهما", "سجلان · المبالغ"],
+  [11, "11 سجلًا لم تقبلها", "11 سجلًا · المبالغ"],
 ])("counts %i draft record(s) correctly on the invoices page", async (records, note, footer) => {
   state.records = records;
   const html = await render(InvoicesPage());

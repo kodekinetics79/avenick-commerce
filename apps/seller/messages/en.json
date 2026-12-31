@@ -942,7 +942,6 @@
         "dateline": "Every payout raised on your account, as recorded · sales and commission are summed from that payout's own orders, the payout amount is what the payout pays",
         "deducted": "After {amount} of refund debt was deducted",
         "footer": "{count, plural, one {{n} payout recorded} other {{n} payouts recorded}}",
-        "deduction": "after {amount} recovered for a refund on order {order}",
         "col": {
           "period": "Period",
           "gross": "Sales after discounts",
@@ -957,7 +956,8 @@
           "headline": "No payout has been raised on your account yet.",
           "body": "Payouts are raised by the platform as your delivered orders settle.",
           "action": "Review your orders"
-        }
+        },
+        "deduction": "after {amount} recovered for a refund on order {order}"
       },
       "discountNotice": "Discounts applied to your items reduce what you are paid.",
       "orders": {
@@ -1016,7 +1016,7 @@
     "reports": {
       "eyebrow": "Reporting",
       "title": "Reports",
-      "description": "Seller-scoped sales, inventory, returns, tax invoice and payout records.",
+      "description": "Seller-scoped sales, inventory, returns, invoice and payout records.",
       "dateline": "Computed from this seller organization only · downloads are the rows available to this account",
       "kpi": {
         "sales": "Seller-line sales",
@@ -1035,8 +1035,8 @@
         "inventoryBody": "On-hand, reserved and available stock by warehouse.",
         "returns": "Returns report",
         "returnsBody": "Returns with refund values and current lifecycle state.",
-        "invoices": "Tax invoice report",
-        "invoicesBody": "Issued tax invoices and credit notes. Credit notes are negative, so the VAT column adds up to net VAT. E-invoicing is not connected: none is cleared or reported to ZATCA.",
+        "invoices": "Invoice report",
+        "invoicesBody": "Issued invoices and credit notes only; drafts are not included. Credit notes are negative, so the VAT column adds up to net VAT.",
         "payouts": "Payout report",
         "payoutsBody": "Settlement periods, gross, commission and net payout."
       },
@@ -1053,11 +1053,11 @@
         "onHand": "On hand",
         "reserved": "Reserved",
         "available": "Available",
+        "refunded": "Refunded",
+        "net": "Net",
         "document": "Document",
         "number": "Number",
         "originalInvoice": "Original invoice",
-        "refunded": "Refunded",
-        "net": "Net",
         "vat": "VAT",
         "invoice": "Invoice",
         "creditNote": "Credit note"
@@ -1214,10 +1214,10 @@
       "writeSomething": "Write a reply before sending.",
       "sendFailed": "Couldn't send the reply — please retry.",
       "sentVisible": "Reply sent. The buyer can read it in their messages.",
-      "provenance": "The buyer is notified and can read replies in their messages.",
       "charactersLeft": "{n} left",
       "send": "Send reply",
-      "sending": "Sending…"
+      "sending": "Sending…",
+      "provenance": "The buyer is notified and can read replies in their messages."
     },
     "replyErrors": {
       "threadNotIdentified": "That conversation could not be identified — reopen it from the inbox.",
@@ -1848,18 +1848,20 @@
       "conversation": "Support conversation",
       "platform": "Platform",
       "seller": "Seller",
-      "customer": "Customer",
       "raised": "raised",
       "order": "order",
-      "contact": "Contact admin"
+      "contact": "Contact admin",
+      "customer": "Customer"
     },
     "invoices": {
       "metaTitle": "Invoices",
       "eyebrow": "Finance",
       "title": "Invoices",
-      "description": "Tax invoices and credit notes for your order lines. Issued here does not mean submitted to ZATCA.",
-      "notConnected": "E-invoicing is not connected. Invoices issued here are not signed, cleared or reported to ZATCA.",
-      "issueYourself": "If you must issue ZATCA-cleared e-invoices, confirm with your tax adviser whether to issue your own for these orders.",
+      "description": "Invoice records of your order lines on paid orders: drafts, and the invoices issued from them.",
+      "notConnected": "No new tax invoice is being issued in your name: you have no active production signing unit. Draft records are not tax invoices.",
+      "issueYourself": "If you are VAT-registered, connect a unit under E-invoicing setup. Until then, issue the tax invoice to your buyer from your own invoicing system, and do not issue it a second time here.",
+      "paused": "Your production signing unit is not signing, so no new tax invoice is being issued in your name. Draft records are not tax invoices.",
+      "pausedAction": "Do not use another system to invoice orders paid since this unit was activated ({date}): those invoices are issued here once the unit signs again. The account owner resumes it, or connects it again with a new one-time code, under E-invoicing setup. If the VAT number has changed, connect it again with a new one-time code: resuming then only sends documents already signed, and those must be sent before the new code is accepted. Consumer invoices that you let the platform issue automatically then follow in the daily run. You issue the others from this page, and all of them if the VAT number has changed.",
       "einvoicing": "E-invoicing",
       "status": {
         "DRAFT": "Draft",
@@ -1870,32 +1872,12 @@
         "REJECTED": "Rejected",
         "FAILED": "Failed"
       },
-      "statusIssued": "Issued",
-      "notSubmitted": "Not submitted to ZATCA",
-      "creditNote": "Credit note {number}",
-      "reason": {
-        "PENDING": "Waiting to be issued by the platform.",
-        "LEGAL_NAME_MISSING": "Add your legal business name in Settings.",
-        "CR_MISSING": "Your commercial registration number is missing.",
-        "CITY_MISSING": "Add your city in Settings.",
-        "VAT_NUMBER_MISSING": "Your VAT registration number is missing.",
-        "VAT_NUMBER_INVALID": "Your VAT registration number is not valid for your country."
-      },
-      "deviceTitle": "ZATCA e-invoicing device",
-      "deviceNote": "Saving these settings does not register the device with ZATCA. Signing and submission still need the platform to complete ZATCA onboarding and obtain a CSID for this device. Until then no invoice is cleared or reported.",
-      "deviceSerial": "Device serial number",
-      "deviceEnvironment": "Environment",
-      "deviceSandbox": "Sandbox (testing)",
-      "deviceProduction": "Production",
-      "deviceEnabled": "Use this device once onboarding is complete",
-      "deviceSave": "Save device",
-      "deviceSaving": "Saving…",
-      "deviceSaved": "Device settings saved.",
-      "deviceInvalid": "Enter a device serial number of up to 128 characters.",
-      "devicePermission": "Your permission to change these settings has been withdrawn.",
-      "deviceSaveFailed": "The device settings could not be saved.",
-      "dateline": "Your legal-supplier slice only · issued means numbered and dated · totals are never converted · the hundred newest records",
-      "tableDateline": "Issued newest first · VAT and total are your lines only",
+      "dateline": "Your legal-supplier slice only · totals are never converted · the hundred newest records",
+      "accepted": "Accepted tax invoices",
+      "acceptedNote": "{rows} invoices reported or cleared by ZATCA.",
+      "unpaid": "Not yet accepted",
+      "unpaidNote": "{count, plural, one {{n} record} other {{n} records}} not accepted by ZATCA.",
+      "tableDateline": "Newest first · VAT and total are your lines only",
       "footer": "{count, plural, one {{n} record} other {{n} records}} · amounts are your lines on each order, in the order currency",
       "invoice": "Invoice",
       "order": "Order",
@@ -1909,14 +1891,10 @@
       "noFile": "No file",
       "fileFor": " for invoice {invoice}",
       "emptyEyebrow": "Nothing recorded",
-      "emptyHeadline": "No tax invoice has been recorded against your orders.",
-      "emptyBody": "An invoice is created when an order with your lines is paid in full.",
+      "emptyHeadline": "No invoice has been recorded against your orders.",
+      "emptyBody": "The platform writes a draft record when an order with your lines is paid. A draft is not a tax invoice until it is issued.",
       "openOrders": "Open your orders",
-      "currencyNote": "A tax invoice carries the order currency. Where this account has invoiced in more than one, the figures above are listed per currency rather than added together — a cross-currency sum is a number that exists in no ledger.",
-      "issuedTotal": "Issued, net of credit notes",
-      "issuedNote": "{count, plural, one {{n} issued invoice.} other {{n} issued invoices.}}",
-      "draftTotal": "Not yet issued",
-      "draftNote": "{count, plural, one {{n} draft awaiting the details needed to issue it.} other {{n} drafts awaiting the details needed to issue them.}}"
+      "currencyNote": "Each record carries the order currency. Where there is more than one, the figures above are listed per currency and never added together."
     },
     "commission": {
       "metaTitle": "Commission",
@@ -2141,6 +2119,7 @@
         "tickets": "Tickets",
         "contactAdmin": "Contact Admin",
         "reports": "Reports",
+        "invoicing": "E-invoicing setup",
         "team": "Team"
       }
     },
@@ -2164,13 +2143,13 @@
       "settings": "Settings",
       "performance": "Performance",
       "signOut": "Sign out",
-      "messagesUnread": "Messages, {count} unread",
       "accountMenu": "Account menu",
       "accountMenuFor": "Account menu for {name}",
       "dismiss": "Dismiss notification",
       "themeToDark": "Switch to dark mode",
       "themeToLight": "Switch to light mode",
       "team": "Team",
+      "messagesUnread": "Messages, {count} unread",
       "messages": "Messages"
     },
     "command": {
@@ -2558,6 +2537,30 @@
       "provenance": "Written from the text above · not checked against your catalogue, stock, prices or lead times",
       "copy": "Copy",
       "copied": "Copied"
+    }
+  },
+  "sellerInvoicing": {
+    "setup": {
+      "metaTitle": "E-invoicing setup",
+      "eyebrow": "Finance",
+      "title": "E-invoicing setup",
+      "description": "Your tax details, the settings printed on your invoices, and the signing unit that issues them.",
+      "unproven": "Unproven: this has not yet been used with the real ZATCA service. Treat every result as unconfirmed until your first invoices are accepted in production, and check them with your tax adviser.",
+      "testSigningOn": "Test units (sandbox and simulation) can sign on this server. Their invoices are test invoices, not tax invoices.",
+      "testSigningOff": "Test units (sandbox and simulation) can be connected, but they do not sign invoices on this server. Only a production unit does.",
+      "missingTitle": "What is still missing",
+      "nothingMissing": "Your tax profile is complete.",
+      "nextProfile": "Next: fill in the fields listed here and save the tax profile.",
+      "nextUnit": "Next: connect a signing unit below with a one-time code from the ZATCA portal (Fatoora).",
+      "nextNone": "Next: paid orders produce drafts under Invoices.",
+      "invoicesLink": "Open invoices"
+    },
+    "list": {
+      "held": "Held",
+      "open": "Open",
+      "platform": "Invoiced by the platform",
+      "setup": "E-invoicing setup",
+      "productionActive": "A production signing unit is active. Invoices are signed and sent to the tax authority. This is not yet proven against the real service, so check that each one shows Reported or Cleared."
     }
   },
   "sellerTeam": {

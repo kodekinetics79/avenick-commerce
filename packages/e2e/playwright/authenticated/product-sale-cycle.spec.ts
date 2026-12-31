@@ -461,15 +461,18 @@ test.describe("product sale lifecycle", () => {
       });
       expect(Number(paid.commissions[0]!.rate)).toBe(5);
       expect(Number(paid.commissions[0]!.amount)).toBe(6);
-      expect(paid.taxInvoices).toHaveLength(1);
-      expect(paid.taxInvoices[0]).toMatchObject({
+      // A delivery fee is the platform's own supply, so it has its own draft.
+      expect(paid.taxInvoices).toHaveLength(Number(paid.shippingAmount) > 0 ? 2 : 1);
+      const sellerDrafts = paid.taxInvoices.filter((row) => row.sellerId === sellerProfile.id);
+      expect(sellerDrafts).toHaveLength(1);
+      expect(sellerDrafts[0]).toMatchObject({
         sellerId: sellerProfile.id,
         submissionStatus: "DRAFT",
         issuedAt: null,
       });
-      expect(Number(paid.taxInvoices[0]!.netAmount)).toBe(120);
-      expect(Number(paid.taxInvoices[0]!.vatAmount)).toBe(6);
-      expect(Number(paid.taxInvoices[0]!.totalAmount)).toBe(126);
+      expect(Number(sellerDrafts[0]!.netAmount)).toBe(120);
+      expect(Number(sellerDrafts[0]!.vatAmount)).toBe(6);
+      expect(Number(sellerDrafts[0]!.totalAmount)).toBe(126);
       expect(paid.statusHistory.filter((h) => h.status === "CONFIRMED")).toHaveLength(1);
       expect(paid.statusHistory.find((h) => h.status === "CONFIRMED")!.actorId).toBe(adminUser.id);
       await evidence(adminPage, testInfo, "admin-bank-paid.png");

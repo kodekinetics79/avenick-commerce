@@ -23,14 +23,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         statusHistory: { orderBy: { createdAt: "asc" } },
         company: { select: { paymentTerms: true } },
         taxInvoices: {
-          where: { issuedAt: { not: null }, submissionStatus: { not: "REJECTED" } },
-          select: {
-            id: true,
-            invoiceNo: true,
-            sellerId: true,
-            submissionStatus: true,
-            creditNotes: { select: { id: true, creditNoteNo: true, totalAmount: true, issuedAt: true } },
-          },
+          where: { submissionStatus: { in: ["REPORTED", "CLEARED"] } },
+          select: { id: true, invoiceNo: true, sellerId: true, submissionStatus: true },
         },
       },
     });

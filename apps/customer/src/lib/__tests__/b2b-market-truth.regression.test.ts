@@ -32,7 +32,7 @@ describe("B2B market truth", () => {
     // The invariant is that a control on this page either works or is not
     // rendered. It was first met by labelling both exports "unavailable"; the
     // page now goes further — the statement button is gone, drafts/rejections
-    // are excluded, and the XML is downloaded through an account-scoped API
+    // are excluded, and signed XML is downloaded through an account-scoped API
     // rather than a database file URL. The assertions test that trust boundary.
     const billing = readFileSync(resolve(customerRoot, "app/b2b/billing/page.tsx"), "utf8");
     // Comments are stripped first: a note explaining that a dead button was
@@ -41,10 +41,11 @@ describe("B2B market truth", () => {
     const rendered = billing.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(rendered).not.toContain(">Pay now<");
     expect(rendered).not.toMatch(/Download statement|Export statement/);
-    expect(rendered).toMatch(/issuedAt: \{ not: null \}/);
-    expect(rendered).toMatch(/submissionStatus: \{ not: "REJECTED" \}/);
-    expect(rendered).toMatch(/inv\.signedXml \?\? inv\.unsignedXml/);
-    expect(rendered).toMatch(/href=\{`\/api\/invoices\/\$\{inv\.id\}\/xml`\}/);
+    expect(rendered).toMatch(/submissionStatus: \{ in: \["REPORTED", "CLEARED"\] \}/);
+    // The link is built only for a file the route serves; page.test.tsx proves which rows get one.
+    expect(rendered).toMatch(/return href \? \(/);
+    expect(rendered).toMatch(/`\/api\/invoices\/\$\{inv\.id\}\/xml`/);
+    expect(rendered).toMatch(/acceptedBeforeDocuments\(inv, inv\._count\.zatcaDocuments\)/);
     expect(rendered).not.toMatch(/href=\{inv\.fileUrl\}/);
     // The fallback is translated now, so match the key OR the old literals —
     // what must hold is that the guarded branch has an else, not its wording.

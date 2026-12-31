@@ -10,7 +10,7 @@ vi.mock("@/lib/b2b-server", () => ({ getServerB2BContext: async () => null }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: mocks.locale() }) }) }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("LOGIN_REDIRECT"); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
 vi.mock("next-intl/server", () => ({ getLocale: async () => "en", getTranslations: async () => Object.assign((key: string) => key, { has: () => false }) }));
-vi.mock("@avenick/database", () => ({ db: { user: { findUnique: mocks.user }, order: { findMany: mocks.orders, findFirst: mocks.order } } }));
+vi.mock("@avenick/database", () => ({ db: { user: { findUnique: mocks.user }, order: { findMany: mocks.orders, findFirst: mocks.order } }, listBuyerDocuments: async () => [] }));
 import { OrderHistoryPage } from "../order-history-page";
 import OrderDetailPage from "@/app/orders/[id]/page";
 beforeEach(() => {
@@ -28,20 +28,17 @@ it("refuses revoked detail sessions before reading an order", async () => {
   await expect(OrderDetailPage({ params: Promise.resolve({ id: "cmyaudit000000000000000001" }) })).rejects.toThrow("NOT_FOUND");
   expect(mocks.order).not.toHaveBeenCalled();
 });
-it("offers issued tax invoices and their credit notes on the order detail", async () => {
+it("shows accepted invoice references on the order detail", async () => {
   mocks.user.mockResolvedValue({ role: "CONSUMER", status: "ACTIVE", deletedAt: null, sessionsValidAfter: null });
   mocks.order.mockResolvedValue({
     id: "cmyaudit000000000000000001", orderNumber: "AUDIT-ORDER", type: "B2C", status: "DELIVERED",
     createdAt: new Date(), shippingAddress: {}, subtotal: 100, vatAmount: 5, discountAmount: 0,
     shippingAmount: 0, total: 105, currency: "AED", paymentStatus: "PAID", purchaseOrderId: null,
-    company: null, items: [], statusHistory: [], taxInvoices: [{ id: "invoice", invoiceNo: "AUDIT-INVOICE-001", creditNotes: [{ id: "note", creditNoteNo: "AUDIT-CN-001" }] }],
+    company: null, items: [], statusHistory: [], taxInvoices: [{ id: "invoice", invoiceNo: "AUDIT-INVOICE-001" }],
   });
   const result = await OrderDetailPage({ params: Promise.resolve({ id: "cmyaudit000000000000000001" }) });
-  const html = renderToStaticMarkup(result);
-  expect(html).toContain('href="/api/invoices/invoice/xml"');
-  expect(html).toContain("AUDIT-INVOICE-001");
-  expect(html).toContain('href="/api/credit-notes/note/xml"');
-  expect(mocks.order.mock.calls[0]![0].include.taxInvoices.where).toEqual({ issuedAt: { not: null }, submissionStatus: { not: "REJECTED" } });
+  expect(renderToStaticMarkup(result)).toContain("AUDIT-INVOICE-001");
+  expect(mocks.order.mock.calls[0]![0].include.taxInvoices.where.submissionStatus.in).toEqual(["REPORTED", "CLEARED"]);
 });
 
 it.each([["ar", "صمام تجريبي", "صمام تجريبي"], ["en", "صمام تجريبي", "Audit valve"], ["ar", "", "Audit valve"]])("uses the stored item name for history locale %s", async (locale, nameAr, expected) => {

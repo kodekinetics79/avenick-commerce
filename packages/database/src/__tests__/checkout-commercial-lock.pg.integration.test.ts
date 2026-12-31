@@ -156,6 +156,9 @@ run("checkout product-commercial serialization", () => {
     await mutation;
 
     expect(Number(order.items[0]!.unitPrice)).toBe(140);
+    // The VAT split is what an invoice is later built from, so it is saved, not recomputed.
+    const saved = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(saved.goodsVatAmount!.add(saved.shippingVatAmount!).toFixed(2)).toBe(saved.vatAmount.toFixed(2));
     expect(Number((await db.productPrice.findUniqueOrThrow({ where: { id: priceId } })).price)).toBe(175);
   });
 });

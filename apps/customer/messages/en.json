@@ -142,6 +142,7 @@
     "vat": "VAT",
     "total": "Total",
     "remove": "Remove",
+    "removeNamed": "Remove {name} from the cart",
     "quantity": "Quantity",
     "items": "items",
     "addMore": "Add more items",
@@ -364,19 +365,18 @@
       "nextTitle": "What happens next",
       "bankPending": "Payment is pending finance confirmation. The order is not marked paid until funds are verified.",
       "pilotRecorded": "Pilot test payment recorded — no card was charged.",
-      "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.",
       "statusAtSubmission": "Status as at submission · the order record carries the current one",
       "viewOrder": "View this order",
       "viewOrders": "My orders",
       "goodsVatRecorded": "As recorded on the order",
-      "deliveryVatRecorded": "As recorded on the order"
+      "deliveryVatRecorded": "As recorded on the order",
+      "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released."
     }
   },
   "orders": {
     "title": "Your orders",
     "backToOrders": "Back to my orders",
     "backToCompanyOrders": "Back to company orders",
-    "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.",
     "orderNumber": "Order #",
     "status": "Status",
     "date": "Date",
@@ -426,6 +426,7 @@
         "RETURNED": "Returned"
       }
     },
+    "payBy": "Pay by {date}. If your bank transfer has not arrived by then, the order is cancelled and the reserved stock is released.",
     "askSeller": "Ask the seller"
   },
   "deals": {
@@ -823,7 +824,7 @@
       "title": "Reviews",
       "outOf": "{value} out of 5",
       "ofFive": "out of 5",
-      "averageAria": "Rated {value} out of 5. Read {count, plural, one {# review} other {# reviews}}.",
+      "averageLabel": "Average rating",
       "count": "{count, plural, one {# review} other {# reviews}}",
       "countRecent": "{count, plural, one {# recent review} other {# recent reviews}}",
       "averagedOver": "Averaged over {count, plural, one {# review} other {# reviews}}",
@@ -1162,6 +1163,29 @@
     "productsBody": "Go straight to the catalog and compare products using the available filters.",
     "sceneLabel": "Connected sourcing"
   },
+  "supportVisibility": {
+    "formNote": "If you enter an order number, the supplier of that order can see the subject, your messages and the platform team's replies. Your email address and phone number are not shown to them, so leave contact details out of your message. If the order has items from more than one supplier, or you enter no order number, only the platform team sees the ticket.",
+    "supplier": "The supplier of this order can see this ticket and its replies. Your email address and phone number are not shown to them.",
+    "platformOnly": "Only the platform team can see this ticket. No supplier can.",
+    "submittedSupplier": "Ticket submitted. The supplier of this order can see it; your email address and phone number are not shown to them.",
+    "submittedMultiple": "Ticket submitted. This order has items from more than one supplier, so only the platform team can see the ticket.",
+    "submittedPlatform": "Ticket submitted. Only the platform team can see it."
+  },
+  "einvoicing": {
+    "pageTitle": "Invoice",
+    "documentsTitle": "Tax invoices and credit notes",
+    "invoice": "Invoice",
+    "creditNote": "Credit note",
+    "test": "Test document, not a tax invoice",
+    "view": "View and print",
+    "viewLabel": "View and print {number} from {supplier}",
+    "xml": "Download XML",
+    "xmlLabel": "Download XML of {number} from {supplier}",
+    "print": "Print or save as PDF",
+    "backToOrder": "Back to the order",
+    "referencesTitle": "Invoice references",
+    "notConnected": "These are references, not tax invoices. Ask the supplier of your order for the tax invoice, or open a support ticket."
+  },
   "inbox": {
     "notifications": {
       "title": "Notifications",
@@ -1213,19 +1237,5 @@
       "rateLimited": "Too many messages. Try again later.",
       "failed": "That could not be sent. Try again."
     }
-  },
-  "supportVisibility": {
-    "formNote": "If you enter an order number, the supplier of that order can see the subject, your messages and the platform team's replies. Your email address and phone number are not shown to them, so leave contact details out of your message. If the order has items from more than one supplier, or you enter no order number, only the platform team sees the ticket.",
-    "supplier": "The supplier of this order can see this ticket and its replies. Your email address and phone number are not shown to them.",
-    "platformOnly": "Only the platform team can see this ticket. No supplier can.",
-    "submittedSupplier": "Ticket submitted. The supplier of this order can see it; your email address and phone number are not shown to them.",
-    "submittedMultiple": "Ticket submitted. This order has items from more than one supplier, so only the platform team can see the ticket.",
-    "submittedPlatform": "Ticket submitted. Only the platform team can see it."
-  },
-  "einvoicing": {
-    "referencesTitle": "Tax invoices",
-    "downloadInvoiceXml": "Download XML for invoice",
-    "creditNote": "Credit note",
-    "notConnected": "E-invoicing is not connected. Invoices issued here are not signed, cleared or reported to ZATCA. If you need a ZATCA-cleared tax invoice, ask the supplier of your order, or open a support ticket."
   }
 }

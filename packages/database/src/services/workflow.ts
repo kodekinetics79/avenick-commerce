@@ -11,9 +11,10 @@ import {
   lockSellerCommercialRows,
   lockUserCommerceRows,
 } from "./checkout-invariants";
-import { issueCreditNotesForRefund } from "./credit-notes";
 import { recoverSellerRefund } from "./refund-recovery";
 import { sellerCommittedOrderWhere } from "./seller-receivables";
+import { reconcileCreditNotes } from "./zatca-issuance";
+import { sendIssued } from "./zatca-submission";
 
 // ─── RFQs (admin oversight) ───────────────────────────────────────────────────
 
@@ -284,7 +285,7 @@ export async function setReturnStatus(opts: {
   if (opts.resaleable && opts.status !== "RECEIVED") {
     throw new Error("Goods can only be marked resaleable when they are marked received");
   }
-  return db.$transaction(async (tx) => {
+  const updated = await db.$transaction(async (tx) => {
     await lockUserCommerceRows(tx, [opts.actorId]);
     // Serialize transitions for this return. Without this lock, two REFUNDED
     // requests can both observe RECEIVED and create two financial records.
@@ -486,10 +487,12 @@ export async function setReturnStatus(opts: {
         items: target.items,
         restockable: target.resaleable,
       });
-      await issueCreditNotesForRefund(tx, refund.id);
     }
     return ret;
   });
+  // After the commit: a refund of an invoiced order needs a credit note. It does not throw.
+  if (opts.status === "REFUNDED") await sendIssued(await reconcileCreditNotes(updated.orderId));
+  return updated;
 }
 
 // ─── SUPPORT ──────────────────────────────────────────────────────────────────

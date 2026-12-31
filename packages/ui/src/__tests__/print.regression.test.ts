@@ -67,3 +67,32 @@ describe("print stylesheet", () => {
     expect(declarationsFor(block, ".u-panel-brand")).toMatch(/(^|[;\s])print-color-adjust:\s*exact/);
   });
 });
+
+describe("printing an invoice", () => {
+  // The seller layout's terms banner printed above the invoice.
+  it("prints a page holding a sheet as the sheet alone", () => {
+    expect(block).toMatch(
+      /body:has\(\.invoice-sheet\) :not\(:has\(\.invoice-sheet\), \.invoice-sheet, \.invoice-sheet \*\)\s*\{\s*display:\s*none\s*!important/,
+    );
+  });
+
+  it("takes the layout around the sheet out of its way, so long invoices can break across pages", () => {
+    const body = declarationsFor(block, ":has(.invoice-sheet):not(html)");
+    expect(body).toMatch(/display:\s*block\s*!important/);
+    expect(body).toMatch(/padding:\s*0\s*!important/);
+    expect(body).toMatch(/min-height:\s*0\s*!important/);
+    expect(body).toMatch(/overflow:\s*visible\s*!important/);
+  });
+
+  // With background graphics on, the app's page colour filled the rest of the sheet's last page.
+  it.each(["html:has(.invoice-sheet)", "body:has(.invoice-sheet)"])("prints %s on white paper", (selector) => {
+    expect(declarationsFor(block, selector)).toMatch(/(^|[;\s])background:\s*#fff\s*!important/);
+  });
+
+  // With the margin on the sheet alone, the second page started at the paper's edge.
+  it("gives every page of the sheet its top and bottom margin", () => {
+    expect(CSS).toMatch(/@page invoice\s*\{\s*size:\s*A4;\s*margin:\s*14mm 0 12mm;\s*\}/);
+    // The page carries it now, so the sheet does not add it a second time.
+    expect(declarationsFor(block, ".invoice-sheet")).toMatch(/padding-block:\s*0/);
+  });
+});

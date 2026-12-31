@@ -328,6 +328,37 @@ enum ZatcaSubmissionStatus {
 enum ZatcaEnvironment {
   SANDBOX
   PRODUCTION
+  /// Appended last to match the order the database enum gained it in.
+  SIMULATION
+}
+
+enum ZatcaVatStatus {
+  UNKNOWN
+  REGISTERED
+  NOT_REGISTERED
+}
+
+enum ZatcaResidency {
+  UNKNOWN
+  KSA
+  NON_RESIDENT
+}
+
+enum ZatcaUnitStatus {
+  KEY_CREATED
+  COMPLIANCE_ISSUED
+  COMPLIANCE_PASSED
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum ZatcaDocumentStatus {
+  PENDING
+  SUBMITTING
+  REPORTED
+  CLEARED
+  REJECTED
 }
 
 enum InventoryMovementType {
@@ -762,12 +793,13 @@ model SellerProfile {
   purchaseOrderItems   PurchaseOrderItem[]
   taxInvoices          TaxInvoice[]
   zatcaConfiguration   SellerZatcaConfiguration?
+  zatcaTaxProfiles     ZatcaTaxProfile[]
+  zatcaUnits           ZatcaUnit[]
 
   // A live seller's new trading name waits here until an admin approves it.
   pendingBusinessNameEn String?
   pendingBusinessNameAr String?
   nameChangeRequestedAt DateTime?
-  creditNotes           CreditNote[]
 
   @@index([status])
   @@index([country])
@@ -1297,6 +1329,7 @@ model Order {
   refunds              Refund[]
   financialAdjustments SellerFinancialAdjustment[]
   taxInvoices          TaxInvoice[]
+  zatcaOwedDraft       ZatcaOwedDraft?
   shipments            Shipment[]
   returnRequests       ReturnRequest[]
   integrationStates    OrderIntegrationState[]
@@ -1387,8 +1420,6 @@ model Refund {
   returnRequest ReturnRequest?              @relation(fields: [returnRequestId], references: [id], onDelete: SetNull)
   adjustments   SellerFinancialAdjustment[]
 
-  creditNotes CreditNote[]
-
   @@index([orderId])
 }
 
@@ -1463,13 +1494,23 @@ model TaxInvoice {
   zatcaResponse       Json?
   submittedAt         DateTime?
   acceptedAt          DateTime?
+  /// Who supplies the goods on this invoice: a seller id, or "PLATFORM" when the
+  /// platform is the deemed supplier. NULL on rows written before it existed.
+  supplierKey         String?
+  supplyDate          DateTime?
+  purchaseOrderRef    String?
+  paymentTerms        String?
+  notes               String?
+  buyerDetails        Json?
+  /// Why the invoice has not been issued yet.
+  holdReason          String?
 
-  order  Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  seller SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: Restrict)
-
-  creditNotes CreditNote[]
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  seller         SellerProfile?  @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  zatcaDocuments ZatcaDocument[]
 
   @@unique([orderId, sellerId])
+  @@unique([orderId, supplierKey])
   @@unique([sellerId, invoiceNo])
   @@index([sellerId, submissionStatus, createdAt])
   @@index([orderId])
@@ -1490,6 +1531,169 @@ model SellerZatcaConfiguration {
   updatedAt           DateTime         @updatedAt
 
   seller SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+}
+
+// ─── ZATCA E-INVOICING ────────────────────────────────────────────────────────
+
+/// A paid order whose invoice drafts could not be written during its payment.
+/// The scheduled run writes them and removes the row. Only that failure makes
+/// one, so orders from before e-invoicing are never drafted after the fact.
+model ZatcaOwedDraft {
+  orderId     String    @id
+  createdAt   DateTime  @default(now())
+  lastTriedAt DateTime?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([lastTriedAt, createdAt])
+}
+
+/// The tax identity one supplier's invoices are issued under.
+model ZatcaTaxProfile {
+  id                 String         @id @default(cuid())
+  /// A seller id, or "PLATFORM" for the platform's own profile.
+  supplierKey        String         @unique
+  sellerId           String?
+  vatStatus          ZatcaVatStatus @default(UNKNOWN)
+  residency          ZatcaResidency @default(UNKNOWN)
+  vatNumber          String?
+  idScheme           String?
+  idNumber           String?
+  legalNameEn        String
+  legalNameAr        String
+  streetEn           String
+  streetAr           String?
+  additionalStreet   String?
+  buildingNumber     String
+  plotIdentification String?
+  districtEn         String
+  districtAr         String?
+  cityEn             String
+  cityAr             String?
+  postalZone         String
+  region             String?
+  countryCode        String         @default("SA")
+  businessCategory   String
+  branchName         String
+
+  autoIssueSimplified    Boolean   @default(true)
+  thirdPartyAcceptedAt   DateTime?
+  thirdPartyAcceptedById String?
+  verifiedAt             DateTime?
+  verifiedById           String?
+  paymentTerms           String?
+  bankDetails            String?
+  footerNote             String?
+  logoUrl                String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  seller SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+
+  @@index([sellerId])
+}
+
+/// One invoice-generating unit (EGS) per supplier and environment: its sealed
+/// key, its certificates and the head of its hash chain. Secrets are stored
+/// sealed, never in the clear.
+model ZatcaUnit {
+  id                   String           @id @default(cuid())
+  supplierKey          String
+  sellerId             String?
+  environment          ZatcaEnvironment
+  status               ZatcaUnitStatus  @default(KEY_CREATED)
+  serial               String
+  commonName           String
+  vatNumber            String
+  sealedKey            String           @db.Text
+  csr                  String           @db.Text
+  complianceToken      String?          @db.Text
+  complianceSecret     String?          @db.Text
+  complianceRequestId  String?
+  certificate          String?          @db.Text
+  token                String?          @db.Text
+  secret               String?          @db.Text
+  certificateExpiresAt DateTime?
+  /// Never decreases (trigger `zatca_unit_counter`).
+  lastIcv              Int              @default(0)
+  /// Changes only together with lastIcv (same trigger).
+  lastHash             String?
+  lastError            String?
+  activatedAt          DateTime?
+  /// The replacement of an ACTIVE unit while it is being collected. The columns above stay in
+  /// force until the swap, which is made only when nothing signed with them is left unsent.
+  pendingStatus               ZatcaUnitStatus?
+  pendingSealedKey            String?          @db.Text
+  pendingCsr                  String?          @db.Text
+  pendingSerial               String?
+  pendingCommonName           String?
+  pendingComplianceToken      String?          @db.Text
+  pendingComplianceSecret     String?          @db.Text
+  pendingComplianceRequestId  String?
+  pendingCertificate          String?          @db.Text
+  pendingToken                String?          @db.Text
+  pendingSecret               String?          @db.Text
+  pendingCertificateExpiresAt DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  seller    SellerProfile?  @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  documents ZatcaDocument[]
+
+  @@unique([supplierKey, environment])
+  @@index([sellerId])
+}
+
+/// A signed invoice or note. Append only: the trigger `zatca_document_immutable`
+/// refuses every delete, and every update outside the submission columns
+/// (status, attempts, nextAttemptAt, leaseUntil, httpStatus, response,
+/// clearedXml once, updatedAt). A status of REPORTED, CLEARED or REJECTED is
+/// final.
+model ZatcaDocument {
+  id                 String              @id @default(cuid())
+  unitId             String
+  taxInvoiceId       String
+  supplierKey        String
+  /// "INVOICE:<n>" or "CREDIT:<source id>".
+  documentKey        String
+  typeCode           String
+  profile            ZatcaInvoiceType
+  number             String
+  uuid               String              @unique
+  icv                Int
+  previousHash       String
+  hash               String
+  signedXml          String              @db.Text
+  qrCode             String              @db.Text
+  model              Json
+  netAmount          Decimal             @db.Decimal(12, 2)
+  vatAmount          Decimal             @db.Decimal(12, 2)
+  totalAmount        Decimal             @db.Decimal(12, 2)
+  originalDocumentId String?
+  reason             String?
+  status             ZatcaDocumentStatus @default(PENDING)
+  attempts           Int                 @default(0)
+  nextAttemptAt      DateTime?
+  leaseUntil         DateTime?
+  httpStatus         Int?
+  response           Json?
+  clearedXml         String?             @db.Text
+  isTest             Boolean             @default(false)
+  /// A record of who acted, not a relation: removing an account must not edit a document.
+  issuedById         String?
+  issuedAt           DateTime
+  updatedAt          DateTime            @updatedAt
+
+  unit             ZatcaUnit       @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  taxInvoice       TaxInvoice      @relation(fields: [taxInvoiceId], references: [id], onDelete: Restrict)
+  originalDocument ZatcaDocument?  @relation("ZatcaDocumentNotes", fields: [originalDocumentId], references: [id], onDelete: Restrict)
+  notes            ZatcaDocument[] @relation("ZatcaDocumentNotes")
+
+  @@unique([unitId, icv])
+  @@unique([supplierKey, number])
+  @@unique([taxInvoiceId, documentKey])
+  @@index([originalDocumentId])
+  @@index([status, nextAttemptAt])
 }
 
 // ─── RFQ ──────────────────────────────────────────────────────────────────────
@@ -2658,36 +2862,6 @@ model DeviceToken {
 
   /// The fan-out: every live push target for one user.
   @@index([userId, revokedAt])
-}
-
-model CreditNote {
-  id           String         @id @default(cuid())
-  taxInvoiceId String
-  refundId     String
-  // Null for the platform's own credit note (delivery fee).
-  sellerId     String?
-  creditNoteNo String
-  uuid         String         @unique @default(uuid())
-  netAmount    Decimal        @db.Decimal(12, 2)
-  vatAmount    Decimal        @db.Decimal(12, 2)
-  totalAmount  Decimal        @db.Decimal(12, 2)
-  currency     Currency
-  reason       String
-  issuedAt     DateTime       @default(now())
-  taxInvoice   TaxInvoice     @relation(fields: [taxInvoiceId], references: [id], onDelete: Cascade)
-  refund       Refund         @relation(fields: [refundId], references: [id], onDelete: Cascade)
-  seller       SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: Restrict)
-
-  @@unique([refundId, taxInvoiceId])
-  @@unique([sellerId, creditNoteNo])
-  @@index([taxInvoiceId])
-}
-
-// One counter per numbered document series, so numbers never repeat or skip.
-model DocumentSequence {
-  key       String   @id
-  lastValue Int      @default(0)
-  updatedAt DateTime @updatedAt
 }
 
 /// A paid video spot on the storefront. Sold offline; the admin books the

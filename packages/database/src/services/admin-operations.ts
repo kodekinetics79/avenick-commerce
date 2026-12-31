@@ -9,9 +9,10 @@ import {
   requireCurrentAdminActor,
 } from "./checkout-invariants";
 import { generateProductIssues, refreshProductHealth } from "./listing-health";
-import { issueCreditNotesForRefund } from "./credit-notes";
 import { notifyUser } from "./notifications";
 import { capturedAmount, recoverSellerRefund } from "./refund-recovery";
+import { reconcileCreditNotes } from "./zatca-issuance";
+import { sendIssued } from "./zatca-submission";
 
 // Admin operational mutations: product suppress/restore, category taxonomy,
 // order overrides and stock adjustments. Every writer here re-resolves admin
@@ -834,7 +835,7 @@ export async function adminCancelAndRefundOrder(input: {
     throw new AdminOperationError("A bank or gateway refund reference of 3 to 120 characters is required", "refundReference");
   }
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await requireCurrentAdminActor(tx, input.actorId);
     await lockOrderPayment(tx, input.orderId);
     await lockOrderFulfillment(tx, input.orderId);
@@ -972,8 +973,6 @@ export async function adminCancelAndRefundOrder(input: {
       bodyAr: `تم إلغاء الطلب ${order.orderNumber}. تم رد مبلغ ${amount.toFixed(2)} ${order.currency} بالمرجع ${reference}. السبب: ${reason}`,
       data: { orderId: order.id, refundId: refund.id },
     });
-    await issueCreditNotesForRefund(tx, refund.id);
-
     return {
       status: "CANCELLED" as const,
       replay: false,
@@ -983,6 +982,9 @@ export async function adminCancelAndRefundOrder(input: {
       ...closed,
     };
   });
+  // After the commit: a cancelled order's issued invoices need credit notes. Neither call throws.
+  await sendIssued(await reconcileCreditNotes(input.orderId));
+  return result;
 }
 
 // ─── UNPAID BANK TRANSFERS ────────────────────────────────────────────────────

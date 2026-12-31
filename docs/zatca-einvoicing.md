@@ -1,111 +1,169 @@
-# ZATCA e-invoicing: not connected
+# ZATCA e-invoicing (Phase 2)
 
-The platform numbers and issues invoices itself, but nothing signs, clears or
-reports them to ZATCA. For a Saudi supplier who must comply with Phase 2, an
-invoice issued here is not a compliant tax invoice. The buyer, seller and admin
-screens say that invoices are not signed, cleared or reported.
+Built, not proven. Nothing has been run against ZATCA's Simulation or Production
+environment with a real taxpayer's one-time password (OTP). Do not treat the
+integration as working until a Simulation run has passed. ZATCA's developer
+sandbox, with invented data, accepted the certificate request and all six
+compliance documents; it hands out canned identities and proves nothing about a
+real taxpayer. See "What is unproven".
 
-## What is issued
+## What it does
 
-When an order is paid, `ensureSellerInvoiceDrafts`
-(packages/database/src/services/zatca-invoices.ts) writes one `TaxInvoice` per
-supplier, and one from the platform for the delivery charge.
+- A paid order gets one `TaxInvoice` draft per supplier. A VAT-registered Saudi
+  seller supplies its own lines. The platform supplies delivery and the lines of
+  unregistered Saudi sellers whose status an admin has verified.
+- A signing unit (one per supplier per environment) is created from the screens:
+  key and certificate request, compliance certificate, six compliance documents,
+  production certificate. The private key and certificate secret are stored
+  sealed; no screen or route returns them.
+- Simplified invoices (consumer buyers) are issued after payment and reported to
+  ZATCA, unless the supplier has unticked automatic issue in its tax profile (on
+  by default). A seller's are issued this way only if it has also accepted the
+  third-party billing agreement. Standard invoices (company buyers) are issued
+  from the draft by a person and sent for clearance. A company buyer sees a
+  standard invoice only once ZATCA has cleared it (one exception, below).
+- Refunds and cancellations recorded in the app make credit notes for issued
+  invoices. Each needs the supplier's active signing unit and, for a seller's
+  invoice, the seller's acceptance of the third-party billing agreement. A seller
+  that has not accepted it, or has withdrawn it, **must raise those credit notes
+  itself**: until then the note is held on the invoice, with the reason. A person
+  can also raise a credit note by hand, or correct an issued invoice (credit it
+  in full and reissue). Signed documents cannot be deleted or altered; the
+  database enforces this.
+- A draft that cannot be issued is **held**, with the reason shown. Nothing is
+  invented: no VAT number, Arabic name, address field or exemption code.
 
-- If the required details are present, it gets a gapless number, an issue date
-  and unsigned UBL 2.1 XML. A Saudi supplier with a VAT number also gets the
-  five-field (Phase 1) QR code.
-- If details are missing, it stays a draft with the reasons stored on it. The
-  platform's delivery invoice needs `NEXT_PUBLIC_COMPANY_CR_NUMBER`,
-  `NEXT_PUBLIC_COMPANY_VAT_NUMBER` and `NEXT_PUBLIC_COMPANY_HQ_ADDRESS`.
-- Refunds, returns and cancellations issue credit notes
-  (packages/database/src/services/credit-notes.ts).
-- The admin VAT page can backfill invoices and credit notes for older orders.
+## Setup
 
-`submissionStatus` stays `DRAFT` on an issued invoice: it means "not sent to
-ZATCA", not "not issued".
+### Environment variables
 
-The XML has not been validated against ZATCA's schema or business rules.
+| Variable | Where | Purpose |
+|---|---|---|
+| `PII_ENCRYPTION_KEYS`, `PII_ENCRYPTION_ACTIVE_KEY_ID` | every app | Key ring that seals signing keys and certificate secrets. Onboarding is refused without it. Keep old key ids on the ring when rotating: a unit sealed under a removed key can no longer sign and must be onboarded again. |
+| `CRON_SECRET` | **the admin project** | The scheduled job (`/api/cron/zatca`) refuses every call without it. Unsent documents then go only when someone presses a retry button, and the job's other work (see "Sending and retries") is not done. |
+| `ZATCA_ALLOW_TEST_ISSUING` | non-production only | `1` lets a sandbox or simulation unit issue documents, marked as tests and numbered `SBX-` or `SIM-`. |
 
-## Open questions for a tax adviser
+**Never set `ZATCA_ALLOW_TEST_ISSUING` in production.** A real order invoiced by
+a test unit stays locked to that test document.
 
-- Some suppliers may also issue their own invoice for the same order. Who
-  issues must be settled so that one sale is not invoiced twice.
-- May the platform issue invoices in a supplier's name without a written
-  third-party billing agreement?
+The database migration is additive. The admin, customer and seller Vercel builds
+each apply it (`db:deploy:vercel`).
 
-### Deemed supplier (unverified)
+### Platform
 
-Is the platform the deemed supplier for some orders? Search summaries of
-secondary sources say that, from 1 January 2026, amended Article 47(3) of the
-KSA VAT Implementing Regulations generally makes an electronic marketplace the
-deemed supplier for non-resident suppliers and for resident suppliers that are
-not VAT-registered. If so, the platform would have to issue the invoice for
-those sales, and "ask the supplier" would be the wrong instruction to the buyer.
+In the admin app, under VAT then ZATCA (`/vat/zatca`), complete the platform's
+tax profile and connect its unit. Until then delivery and platform-supplied goods
+stay held.
 
-Nobody on this project has read the regulation or the guideline, so treat this
-as a lead to confirm, not as fact. Starting points, not opened:
+### Sellers
+
+1. The seller completes the tax profile at `/invoicing`: VAT and residency
+   status, legal names in English and Arabic, VAT and registration numbers,
+   national address. The seller's account owner, or staff with the settings
+   permission, can do this.
+2. To have the platform issue invoices for them automatically, the seller accepts
+   the third-party billing agreement in that profile. **Staff with the settings
+   permission can accept or withdraw it**, not only the owner. Without it the
+   seller issues each invoice from `/invoices`, and raises the credit note for
+   each refund or cancellation of an invoiced order.
+3. The owner generates an OTP in ZATCA's Fatoora portal and connects the unit.
+   Only the owner can connect, resume, replace or disconnect a unit. The OTP is
+   used once and not stored.
+4. An admin verifies the status of a seller that is not VAT-registered at
+   `/vat/zatca/sellers` before the platform invoices for it.
+
+A customer's order can only be issued automatically if it was paid after the unit
+was activated. Older orders are issued by hand.
+
+## Sending and retries
+
+- Documents are sent when they are signed. An invoice or credit note made
+  automatically on payment or refund waits at most 10 seconds for ZATCA; issuing
+  by hand and the retry buttons wait up to 30 seconds.
+- The cron job in `apps/admin/vercel.json` runs **once a day** (03:00 UTC). It
+  sends what is unsent on active units, drafts the invoice records of paid orders
+  whose drafting failed, issues simplified invoices and makes credit notes that
+  were missed, and switches to a renewed certificate that was waiting for the
+  queue to empty. The retry buttons also send. A simplified invoice must reach
+  ZATCA within 24 hours of issue, so a failed first send **can miss that window,
+  and nothing alerts anyone**. It is marked late and still sent. Watch the queue
+  at `/vat/zatca/documents`, or run the job more often.
+- A paid order whose drafting failed is listed at `/vat/zatca/documents` until a
+  daily run drafts it. Only failures that this release records are retried: older
+  paid orders without an invoice record are left as they are.
+- A cleared copy that is not the invoice that was sent is not stored. The
+  document stays unsent, with the reason on its invoice, until a person sends it
+  again.
+- A 401 or 403 suspends the unit and writes `[zatca] ALERT` to the server log.
+  While it is suspended it signs and sends nothing, and the job passes it over.
+  Bring it back with **Resume** at `/invoicing` (the seller's account owner) or
+  `/vat/zatca` (the platform), or connect it again with a new OTP if Resume is
+  refused or ZATCA refuses the unit again. After a change of VAT number, Resume
+  only lets documents already signed be sent; signing needs a new OTP, which is
+  accepted once they have been sent.
+- The daily runs that follow send what was queued, make the missed credit notes,
+  and issue the simplified invoices missed meanwhile: those of orders paid since
+  the unit was first activated, for suppliers that qualify for automatic issue.
+  So a seller must **not** invoice those orders from another system while its
+  unit is suspended; its `/invoices` page says so. Standard invoices, and every
+  invoice of a seller without automatic issue, are issued from that page by a
+  person. Reconnecting after a disconnect or a change of VAT number is a new
+  activation: no invoice paid before it is signed automatically. Credit notes
+  differ: the daily run also makes the missed ones for standard invoices, for
+  sellers without automatic issue that have accepted the billing agreement, and
+  for invoices issued before a reconnection under the same VAT number.
+- A rejected document keeps its number and its place in the chain. A rejected
+  invoice reopens as a draft. A rejected credit note leaves its invoice issued,
+  with the reason shown on it (a refused correction puts the original invoice
+  back).
+- **303 exception:** when ZATCA has clearance switched off for standard invoices,
+  the document is reported instead. A non-test standard document reported this
+  way counts as accepted and is shown to the buyer with **our** signed XML and
+  QR code, not ZATCA's.
+
+## Limits
+
+- Refunds made outside the app must be recorded in it, or credited by hand. An
+  unrecorded refund has no credit note.
+- A seller whose VAT status is unknown can still sell. Their invoices are held.
+- Commission and fee invoices from the platform to sellers are **not built**.
+- Debit notes are not built (only the compliance check signs one).
+- Only the 15% standard rate. Orders delivered outside Saudi Arabia or priced in
+  another currency are held. Non-resident sellers are held.
+- Orders with no saved delivery VAT amount (placed before it was recorded) stay
+  held.
+- On a discounted order, the per-line VAT and total on the rendered invoice are
+  after that line's discount. The XML states each line before discount with one
+  document-level allowance, so those per-line figures differ. Document totals
+  agree.
+- Logo upload is not offered. Named print page sizes may not work in Safari or
+  Firefox (not tested).
+
+## What is unproven
+
+Nothing below is settled until a Simulation run with a real taxpayer OTP passes.
+
+- That ZATCA's Simulation and Production environments accept our signature, QR
+  code and certificate request. The offline SDK (3.0.8) checks the XML schema and
+  business rules; it does not confirm the signature or the current nine-tag QR.
+- **The SDK rejects our QR code for any realistic seller name** (rule
+  BR-CL-KSA-14, standard and simplified). Its limit is 500 characters, and a name
+  longer than about 13 UTF-8 bytes (about six Arabic letters) goes over. The
+  developer sandbox accepted longer ones. Whether ZATCA's live environments
+  enforce the limit is unproven.
+- Clearance and reporting with a real production certificate. The sandbox's
+  canned one is refused for our documents.
+- Renewal (a new OTP and key), and whether an old certificate stops working when
+  the new one is issued.
+- How ZATCA answers a duplicate submission (409 and 208 handling comes from
+  secondary sources).
+- Scanning the printed QR code with a phone.
+- Legal points, which a tax adviser has to confirm: whether the platform is the
+  deemed supplier for unregistered resident sellers (the build assumes so),
+  third-party billing for software-issued invoices, where the data and keys must
+  be stored, and record retention (at least six years is assumed).
+
+Deemed-supplier starting points, not read by anyone on this project:
 
 - https://www.vatupdate.com/2026/01/02/saudi-arabia-clarifies-vat-deemed-supplier-rules-for-electronic-marketplaces/
 - https://zatca.gov.sa/en/HelpCenter/guidelines/Documents/Amendments-to-the-Implementing-Regulation-of-%28VAT%29.PDF
-
-Get the answer before relying on the buyer or seller notices, and before
-designing who signs.
-
-## What already exists
-
-- Tables `TaxInvoice` and `SellerZatcaConfiguration`.
-- `markZatcaInvoiceReady`: stores externally signed XML, hash, QR code and ICV
-  for an issued invoice, and advances the seller's hash chain. It has no caller.
-- `submitZatcaInvoice`: sends a READY invoice to clearance (B2B) or reporting
-  (B2C) with the credential named by the seller's `credentialReference`, read
-  from the `ZATCA_CREDENTIALS_JSON` secret. It has no caller.
-- XML download routes, which serve the signed XML when there is one and the
-  unsigned XML otherwise.
-
-## Needed to connect it
-
-From the owner and each VAT-registered Saudi supplier:
-
-1. A decision on who issues the invoice. The code treats each supplier as the
-   legal supplier of its lines; see the open question below. If the platform
-   issues on a supplier's behalf, that needs a written third-party billing
-   agreement; confirm with a tax adviser.
-2. Each supplier's VAT number, CR number and national address, complete and
-   checked. Company buyers need the same details for standard invoices.
-3. Onboarding per supplier: a one-time password from the Fatoora portal, a key
-   pair and CSR for the signing unit, the compliance CSID, the compliance
-   checks, then the production CSID. Never put keys or secrets in the repository
-   or the database.
-
-Engineering:
-
-4. A signer service outside the web process that holds the private keys, builds
-   the UBL 2.1 XML, and produces the signature, invoice hash, previous-hash
-   chain, ICV and TLV QR code. Do not stub or fake any of these.
-5. A way to create and enable `SellerZatcaConfiguration` rows, and
-   `ZATCA_CREDENTIALS_JSON` set as a deployment secret
-   (`{"<credentialReference>":{"username":"...","secret":"..."}}`).
-6. A worker that calls the signer, then `markZatcaInvoiceReady`, then
-   `submitZatcaInvoice`, with retries for FAILED and an alert for REJECTED.
-   Simplified invoices must be reported within 24 hours of issue; standard
-   invoices must be cleared before the buyer receives them.
-7. Storage of the cleared XML that ZATCA returns for standard invoices.
-   `submitZatcaInvoice` keeps the response but does not replace `signedXml`,
-   which is what the download routes serve.
-8. Signing, clearing and reporting for credit notes, and debit notes for price
-   increases (none exist).
-9. A buyer copy (PDF/A-3 or printable view with the QR code) and retention for
-   the statutory period.
-10. A full run in the ZATCA sandbox and simulation environments before
-    production.
-
-Suppliers outside Saudi Arabia are refused by `submitZatcaInvoice`; their
-countries' rules are a separate decision.
-
-## After connecting
-
-Update the "not connected" notices: `sellerRelations.invoices.notConnected` and
-`issueYourself` (seller), `adminCommerce.vat.invoices.notConnected` (admin),
-`billing.einvoicing.notConnected` and `einvoicing.notConnected` (buyer), and the
-seller reports wording in `sellerOps.reports`. Key them to each invoice's status,
-not to a global switch: invoices issued before connecting stay unsigned.

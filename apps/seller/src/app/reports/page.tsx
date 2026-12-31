@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireSellerPermission } from "@/lib/auth";
-import { SELLER_SALES_LINE_WHERE, db, getSellerRefundedByLine, getSellerReportTotals } from "@avenick/database";
+import { SELLER_SALES_LINE_WHERE, SELLER_TAX_DOCUMENT_WHERE, db, getSellerRefundedByLine, getSellerReportTotals } from "@avenick/database";
 import { formatCurrency, isSupportedCurrency } from "@avenick/utils";
 import { SellerLayout } from "@/components/layout/seller-layout";
 import { CellGrid, Dateline, EmptyState, PageHeader, Stat, Surface } from "@avenick/ui";
@@ -41,7 +41,7 @@ export default async function ReportsPage() {
   const canReturns = can("returns.view", "returns.manage");
   // Every figure comes from getSellerReportTotals, which covers all rows. The
   // row lists exist only for the downloads, which are capped and say so.
-  const [totals, refunded, lines, inventory, inventoryCount, invoices] = await Promise.all([
+  const [totals, refunded, lines, inventory, inventoryCount, documents] = await Promise.all([
     getSellerReportTotals(seller.id),
     getSellerRefundedByLine(seller.id),
     db.orderItem.findMany({
@@ -57,7 +57,12 @@ export default async function ReportsPage() {
       take: EXPORT_LIMIT,
     }) : [],
     canInventory ? db.inventoryStock.count({ where: { product: { sellerId: seller.id, deletedAt: null } } }) : 0,
-    canFinance ? db.taxInvoice.findMany({ where: { sellerId: seller.id, issuedAt: { not: null } }, include: { order: { select: { orderNumber: true } }, creditNotes: { orderBy: { issuedAt: "asc" } } }, orderBy: { issuedAt: "desc" }, take: EXPORT_LIMIT }) : [],
+    canFinance ? db.zatcaDocument.findMany({
+      where: SELLER_TAX_DOCUMENT_WHERE(seller.id),
+      include: { originalDocument: { select: { number: true } }, taxInvoice: { select: { currency: true, order: { select: { orderNumber: true } } } } },
+      orderBy: [{ issuedAt: "desc" }, { icv: "desc" }],
+      take: EXPORT_LIMIT,
+    }) : [],
   ]);
 
   const perCurrency = (rows: Array<{ currency: string; amount: unknown }>) =>
@@ -76,10 +81,11 @@ export default async function ReportsPage() {
   ]);
 
   // Credit notes are negative rows, so the VAT column adds up to net VAT.
-  const taxDocuments = invoices.flatMap((invoice) => [
-    [t("columns.invoice"), invoice.invoiceNo ?? "", "", invoice.issuedAt?.toISOString() ?? "", invoice.order.orderNumber, invoice.currency, Number(invoice.netAmount).toFixed(2), Number(invoice.vatAmount).toFixed(2), Number(invoice.totalAmount).toFixed(2)],
-    ...invoice.creditNotes.map((note) => [t("columns.creditNote"), note.creditNoteNo, invoice.invoiceNo ?? "", note.issuedAt.toISOString(), invoice.order.orderNumber, note.currency, (-Number(note.netAmount)).toFixed(2), (-Number(note.vatAmount)).toFixed(2), (-Number(note.totalAmount)).toFixed(2)]),
-  ]);
+  const taxDocuments = documents.map((document) => {
+    const invoice = document.typeCode === "388";
+    const signed = (value: unknown) => ((invoice ? 1 : -1) * Number(value)).toFixed(2);
+    return [invoice ? t("columns.invoice") : t("columns.creditNote"), document.number, document.originalDocument?.number ?? "", document.issuedAt.toISOString(), document.taxInvoice.order.orderNumber, document.taxInvoice.currency, signed(document.netAmount), signed(document.vatAmount), signed(document.totalAmount)];
+  });
   const invoicesCsv = downloadData([
     [t("columns.document"), t("columns.number"), t("columns.originalInvoice"), t("columns.date"), t("columns.order"), t("columns.currency"), t("columns.net"), t("columns.vat"), t("columns.total")],
     ...taxDocuments,

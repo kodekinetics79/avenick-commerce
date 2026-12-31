@@ -9,6 +9,8 @@ import { db } from "../client";
 import { requireCurrentAdminActor } from "./checkout-invariants";
 import { accrueCommissions } from "./orders";
 import { ensureSellerInvoiceDrafts } from "./zatca-invoices";
+import { autoIssueForOrder } from "./zatca-issuance";
+import { sendIssued } from "./zatca-submission";
 
 const CLOSED_ORDER_STATUSES = new Set(["CANCELLED", "REFUNDED", "RETURNED"]);
 const CHECKOUT_METHODS = new Set<PaymentMethod>(["MADA", "APPLE_PAY", "CREDIT_CARD", "STC_PAY"]);
@@ -117,7 +119,7 @@ export function checkoutPaymentTransition(
  * states never move backwards.
  */
 export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await tx.$executeRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`order-payment:${event.orderId}`}))`,
     );
@@ -203,6 +205,9 @@ export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
     await ensureSellerInvoiceDrafts(tx, order.id);
     return { payment: updatedPayment, replay: false, orderChanged };
   });
+  // Only after the commit, so that issuing can never undo a payment. It does not throw.
+  if (result.payment.status === "PAID") await sendIssued(await autoIssueForOrder(event.orderId));
+  return result;
 }
 
 /**
@@ -222,7 +227,7 @@ export async function finalizeInternalOrderPayment(input: {
   pilotMockAllowed?: boolean;
   actorId?: string;
 }) {
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await tx.$executeRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`order-payment:${input.orderId}`}))`,
     );
@@ -311,6 +316,8 @@ export async function finalizeInternalOrderPayment(input: {
     await ensureSellerInvoiceDrafts(tx, order.id);
     return { order: updatedOrder, payment, replay };
   });
+  if (result.payment.status === "PAID") await sendIssued(await autoIssueForOrder(input.orderId));
+  return result;
 }
 
 // ─── ADMIN-CONFIRMED BANK TRANSFERS ───────────────────────────────────────────
@@ -464,7 +471,7 @@ export async function confirmBankTransferPayment(input: {
   });
   if (!target) throw new Error("Payment not found");
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     // Actor authority (user-commerce fence) is taken before the order fence:
     // that is the order every other governed mutation in this repo acquires
     // them in, and nothing acquires order-payment before user-commerce, so
@@ -764,4 +771,6 @@ export async function confirmBankTransferPayment(input: {
       sharedReferenceOrders,
     };
   });
+  if (result.orderPaymentStatus === "PAID") await sendIssued(await autoIssueForOrder(result.orderId));
+  return result;
 }
