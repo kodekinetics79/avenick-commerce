@@ -54,7 +54,7 @@ async function order(input: {
   buyerId: string;
   sellers: Seller[];
   status?: "PENDING_PAYMENT" | "CONFIRMED" | "DELIVERED";
-  paymentStatus?: "UNPAID" | "PAID" | "PARTIALLY_PAID";
+  paymentStatus?: "UNPAID" | "PAID" | "PARTIALLY_PAID" | "FAILED";
   itemStatus?: Array<"PENDING_PAYMENT" | "CONFIRMED" | "SHIPPED" | "DELIVERED">;
   shipping?: number;
   captured?: number | null;
@@ -68,14 +68,16 @@ async function order(input: {
   const currency = input.currency ?? "AED";
   const status = input.status ?? "CONFIRMED";
   const paymentStatus = input.paymentStatus ?? "PAID";
-  const captured = input.captured === undefined ? (paymentStatus === "UNPAID" ? null : total) : input.captured;
+  const captured = input.captured === undefined
+    ? (paymentStatus === "PAID" || paymentStatus === "PARTIALLY_PAID" ? total : null)
+    : input.captured;
   return db.order.create({
     data: {
       orderNumber: `MONEY-${stamp()}`, userId: input.buyerId, type: input.companyId ? "B2B" : "B2C",
       companyId: input.companyId, purchaseOrderId: input.purchaseOrderId,
       status, paymentStatus, paymentMethod: "BANK_TRANSFER", currency,
       subtotal: input.sellers.length * 100, vatAmount: input.sellers.length * 5, shippingAmount: shipping, total,
-      shippingAddress: {}, createdAt: input.createdAt,
+      shippingAddress: {}, ...(input.createdAt ? { createdAt: input.createdAt } : {}),
       items: { create: input.sellers.map((s, index) => ({
         productId: s.product.id, sellerId: s.profile.id, sku: s.product.sku, nameEn: s.product.nameEn,
         nameAr: s.product.nameAr, quantity: 1, unitPrice: 100, vatRate: 5, vatAmount: 5, total: 105,
@@ -257,7 +259,11 @@ run("cancel and refund a paid, undelivered order", () => {
         invoiceType: "SIMPLIFIED", submissionStatus: "DRAFT", buyerSnapshot: {}, sellerSnapshot: {},
       } });
     }
-    expect((await getVatSummary()).invoiceCount).toBe(before + 1);
+    // The summary is platform-wide. Other parallel suites may issue their own
+    // invoices between the baseline and this assertion, so wait for at least the
+    // one issued fixture row to become included rather than assuming isolation.
+    await expect.poll(async () => (await getVatSummary()).invoiceCount, { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(before + 1);
   });
 
   it("refuses delivered, returned and unpaid orders, and non-admins", async () => {
@@ -310,6 +316,12 @@ run("unpaid bank-transfer orders expire", () => {
     const fresh = await order(unpaid);
     const partly = await order({ ...unpaid, paymentStatus: "PARTIALLY_PAID", captured: 40, createdAt: old() });
     const capturedAttempt = await order({ ...unpaid, captured: 105, createdAt: old() });
+    // The cached order flag is not the authority for whether money moved. A
+    // stale FAILED flag with no captured attempt is cancellable; a stale flag
+    // with a captured attempt is not.
+    const failedNoCash = await order({ ...unpaid, paymentStatus: "FAILED", createdAt: old() });
+    const staleCashAttempt = await order({ ...unpaid, paymentStatus: "FAILED", captured: 105, createdAt: old() });
+    const stalePartialNoCash = await order({ ...unpaid, paymentStatus: "PARTIALLY_PAID", captured: null, createdAt: old() });
     const { company, po } = await purchaseOrder(buyer.id, 30);
     const onTerms = await order({ ...unpaid, createdAt: old(), companyId: company.id, purchaseOrderId: po.id });
     await db.promotionRedemption.create({ data: {
@@ -321,10 +333,19 @@ run("unpaid bank-transfer orders expire", () => {
     expect(result.failed).toEqual([]);
     const status = async (id: string) => (await db.order.findUniqueOrThrow({ where: { id } })).status;
     await expect(status(overdue.id)).resolves.toBe("CANCELLED");
-    for (const kept of [fresh, partly, capturedAttempt, onTerms]) await expect(status(kept.id)).resolves.toBe("PENDING_PAYMENT");
+    for (const kept of [fresh, partly, capturedAttempt, onTerms, staleCashAttempt]) await expect(status(kept.id)).resolves.toBe("PENDING_PAYMENT");
+    expect(result.expired).toContain(failedNoCash.orderNumber);
+    expect(result.expired).toContain(stalePartialNoCash.orderNumber);
+    await expect(status(failedNoCash.id)).resolves.toBe("CANCELLED");
+    await expect(status(stalePartialNoCash.id)).resolves.toBe("CANCELLED");
     await expect(stockOf(s.stock.id)).resolves.toEqual({ qty: 10, reservedQty: 0 });
     await expect(db.promotionRedemption.count({ where: { orderId: overdue.id } })).resolves.toBe(0);
-    await expect(db.notification.count({ where: { userId: buyer.id } })).resolves.toBe(1);
+    expect(await db.notification.count({
+      where: { userId: buyer.id, data: { path: ["orderId"], equals: overdue.id } },
+    })).toBe(1);
+    expect(await db.notification.count({
+      where: { userId: buyer.id, data: { path: ["orderId"], equals: failedNoCash.id } },
+    })).toBe(1);
     await expect(db.orderStatusHistory.count({ where: { orderId: overdue.id, status: "CANCELLED" } })).resolves.toBe(1);
     await expect(db.auditLog.count({ where: { entityType: "Order", entityId: overdue.id } })).resolves.toBe(1);
     // A second run finds nothing left to do.

@@ -94,6 +94,30 @@ export async function advanceSellerOrderItemsInTx(tx: Prisma.TransactionClient, 
     if (!SELLER_FULFILLMENT.includes(order.status)) {
       throw new Error(`Order is not released for seller fulfillment (${order.status})`);
     }
+    // ERP acceptance is a commercial release gate, not only a shipment-record
+    // gate. The bulk action and direct service call must both stop before stock
+    // is consumed when the provider has terminally rejected this order.
+    const erpState = await tx.orderIntegrationState.findFirst({
+      where: { orderId: order.id },
+      select: { tenantKey: true, system: true, state: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    if (erpState) {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`erp-state:${erpState.tenantKey}:${order.id}:${erpState.system}`}))`);
+    }
+    const erpCurrent = erpState
+      ? await tx.orderIntegrationState.findFirst({
+          where: { tenantKey: erpState.tenantKey, orderId: order.id, system: erpState.system },
+          select: { state: true },
+        })
+      : null;
+    if (erpCurrent && erpCurrent.state !== "ACCEPTED") {
+      throw new Error(
+        erpCurrent.state === "REJECTED"
+          ? "Order is not eligible for seller fulfillment: the ERP system rejected it"
+          : "Order is not eligible for seller fulfillment: the ERP system has not accepted it",
+      );
+    }
 
     const ownItems = order.items.filter((item) => item.sellerId === input.sellerId);
     if (ownItems.length === 0) throw new Error("Order does not contain items for this seller");

@@ -32,7 +32,7 @@ export async function saveProfileAction(_: InvoicingState, formData: FormData): 
     // Credit notes that the consent released. One that cannot be sent stays queued.
     for (const documentId of noteIds) {
       try {
-        await submitDocument(documentId);
+        await submitDocument(documentId, { actor: { actorId: actor.actorId, supplierKey: actor.supplierKey } });
       } catch {
         // Shown on its invoice as waiting to be sent.
       }

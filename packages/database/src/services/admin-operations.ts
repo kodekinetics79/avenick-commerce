@@ -658,6 +658,29 @@ export async function adminAdvanceOrder(input: {
       throw new AdminOperationError(`Order is ${ORDER_LABEL[order.status]} and not in fulfilment; it cannot be marked ${ORDER_LABEL[input.to]}`);
     }
     if (targetRank <= fromRank) throw new AdminOperationError("Order changed, reload");
+    // The platform override cannot release inventory the ERP has terminally
+    // rejected. Cancellation remains available for cleaning up such an order.
+    const erpState = await tx.orderIntegrationState.findFirst({
+      where: { orderId: order.id },
+      select: { tenantKey: true, system: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    if (erpState) {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`erp-state:${erpState.tenantKey}:${order.id}:${erpState.system}`}))`);
+    }
+    const erpCurrent = erpState
+      ? await tx.orderIntegrationState.findFirst({
+          where: { tenantKey: erpState.tenantKey, orderId: order.id, system: erpState.system },
+          select: { state: true },
+        })
+      : null;
+    if (erpCurrent && erpCurrent.state !== "ACCEPTED") {
+      throw new AdminOperationError(
+        erpCurrent.state === "REJECTED"
+          ? "Order is not eligible for fulfillment: the ERP system rejected it"
+          : "Order is not eligible for fulfillment: the ERP system has not accepted it",
+      );
+    }
     // A returned line has finished its journey: it neither moves nor holds the order back.
     const inFlight = order.items.filter((item) => item.status !== "RETURNED");
     for (const item of inFlight) {
@@ -1022,7 +1045,12 @@ export async function expireUnpaidBankTransferOrders(
 
   const overdue: Prisma.OrderWhereInput = {
     status: "PENDING_PAYMENT",
-    paymentStatus: "UNPAID",
+    // A failed attempt is not captured money. Older writes and gateway
+    // outcomes can leave this cached flag FAILED long after the bank deadline;
+    // the captured-attempt predicate below remains the authoritative refusal.
+    // The order row remains the source for whether this is a bank-transfer
+    // checkout at all; a payment attempt is not a substitute for that choice.
+    paymentStatus: { in: ["UNPAID", "FAILED", "PARTIALLY_PAID"] },
     paymentMethod: "BANK_TRANSFER",
     createdAt: { lte: new Date(now.getTime() - holdDays * DAY_MS) },
     payments: { none: { status: { in: ["PAID", "PARTIALLY_PAID"] } } },

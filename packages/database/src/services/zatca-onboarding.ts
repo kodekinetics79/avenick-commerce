@@ -22,6 +22,7 @@ import { createSealedKey, openCredential, openSigner, sealCredential, type KeyCo
 import { FIRST_PREVIOUS_HASH, riyadhDateTime, type ZatcaDocumentModel, type ZatcaParty } from "../zatca/model";
 import { signInvoice } from "../zatca/sign";
 import { sellerParty } from "./zatca-issuance";
+import { requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
 import { NO_PENDING, promoteRenewal, sendUnsent, unsentOf } from "./zatca-submission";
 import { PLATFORM_SUPPLIER_KEY, ZatcaError, getTaxProfile, issuerKey, profileIssues, type Issue } from "./zatca-profile";
 
@@ -51,6 +52,24 @@ type Tx = Prisma.TransactionClient;
 const RENEWAL_NOTICE_MS = 30 * 86_400_000;
 const CHANGED = "The unit changed while it was being connected; start again";
 const NEW_OTP = "A new one-time code is needed to connect this unit";
+
+/**
+ * A signing unit is a legal signing credential. The portal checks the session,
+ * but this service also proves the owner or platform admin still holds that
+ * authority inside the transaction that writes the unit.
+ */
+async function requireUnitActor(tx: Tx, supplierKey: string, actorId: string) {
+  if (supplierKey === PLATFORM_SUPPLIER_KEY) {
+    await requireCurrentAdminActor(tx, actorId);
+    return;
+  }
+  await requireCurrentSellerActor(tx, actorId, supplierKey, "settings.manage");
+  const owner = await tx.sellerProfile.findFirst({
+    where: { id: supplierKey, userId: actorId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!owner) throw new Error("Current seller owner authority is required");
+}
 
 const findUnit = (supplierKey: string, environment: ZatcaEnvironmentName) =>
   db.zatcaUnit.findUnique({ where: { supplierKey_environment: { supplierKey, environment } } });
@@ -174,6 +193,7 @@ async function transition(
   action: "UPDATE" | "ACTIVATE" = "UPDATE",
 ): Promise<ZatcaUnit> {
   return db.$transaction(async (tx) => {
+    await requireUnitActor(tx, unit.supplierKey, actorId);
     const { count } = await tx.zatcaUnit.updateMany({
       where: { id: unit.id, status: unit.status, sealedKey: unit.sealedKey },
       data,
@@ -187,6 +207,7 @@ async function transition(
 /** Saves why a run stopped; the unit stays at its step. */
 async function recordFailure(unit: ZatcaUnit, actorId: string, lastError: string, checks: ZatcaMessage[] = []) {
   await db.$transaction(async (tx) => {
+    await requireUnitActor(tx, unit.supplierKey, actorId);
     const { count } = await tx.zatcaUnit.updateMany({
       where: { id: unit.id, sealedKey: unit.sealedKey, pendingSealedKey: unit.pendingSealedKey },
       data: { lastError },
@@ -241,6 +262,10 @@ export async function startOnboarding(
   // Checked before the OTP is spent, and again when the new CSID is saved.
   if (vatChanged) await nothingUnsent(db, existing.id);
 
+  // Authority is proved before spending the OTP or calling the tax authority.
+  // Persistence checks it again below because the actor may be revoked while
+  // the external request is in flight.
+  await db.$transaction((tx) => requireUnitActor(tx, supplierKey, actorId));
   const client = new ZatcaClient(environment, deps.fetcher);
   const key = createSealedKey({ supplierKey, environment });
   const { csr, serial, commonName } = certificateRequest(supplierKey, environment, profile, key);
@@ -253,6 +278,7 @@ export async function startOnboarding(
     const unit =
       existing ??
       (await db.$transaction(async (tx) => {
+        await requireUnitActor(tx, supplierKey, actorId);
         const made = await tx.zatcaUnit.create({ data: { ...owner, ...identity } });
         await auditUnit(tx, made, actorId, "CREATE", { status: made.status });
         return made;
@@ -300,6 +326,7 @@ export async function startOnboarding(
     ...(vatChanged ? { activatedAt: null } : {}),
   };
   const unit = await db.$transaction(async (tx) => {
+    await requireUnitActor(tx, supplierKey, actorId);
     if (!existing) {
       const made = await tx.zatcaUnit.create({ data: { ...owner, ...data } });
       await auditUnit(tx, made, actorId, "CREATE", { status: made.status });
@@ -356,6 +383,7 @@ export async function disconnectUnit(input: UnitRef): Promise<void> {
   const supplierKey = issuerKey(input.supplierKey);
   const { environment, actorId } = input;
   await db.$transaction(async (tx) => {
+    await requireUnitActor(tx, supplierKey, actorId);
     await tx.$queryRaw(
       Prisma.sql`SELECT id FROM "ZatcaUnit" WHERE "supplierKey" = ${supplierKey} AND environment::text = ${environment} FOR UPDATE`,
     );
@@ -494,6 +522,7 @@ async function savePending(
   renewal: string,
 ): Promise<ZatcaUnit> {
   return db.$transaction(async (tx) => {
+    await requireUnitActor(tx, unit.supplierKey, actorId);
     const { count } = await tx.zatcaUnit.updateMany({
       where: { id: unit.id, status: "ACTIVE", sealedKey: unit.sealedKey, pendingSealedKey: unit.pendingSealedKey },
       data,

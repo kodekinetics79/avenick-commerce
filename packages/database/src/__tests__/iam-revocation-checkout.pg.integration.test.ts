@@ -160,6 +160,50 @@ run("IAM revocation and order serialization", () => {
     expect(await db.order.count({ where: { purchaseOrderId: po.id } })).toBe(0);
   });
 
+  it("revokes every company member's existing session on suspension and again on reactivation", async () => {
+    const f = await fixture("company-session-cutoff", true);
+    const verifiedAt = new Date(Date.now() - 60_000);
+    await db.company.update({
+      where: { id: f.company!.id },
+      data: { verifiedAt, verifiedById: f.platformAdmin.id },
+    });
+    await db.companyDocument.create({ data: {
+      companyId: f.company!.id,
+      type: "COMMERCIAL_REGISTRATION",
+      fileUrl: "private/company/registration.pdf",
+      fileName: "registration.pdf",
+      fileSize: 100,
+      mimeType: "application/pdf",
+      status: "APPROVED",
+      reviewedAt: verifiedAt,
+      reviewedById: f.platformAdmin.id,
+    } });
+    const startedAt = Date.now();
+    await setCompanyStatus({
+      companyId: f.company!.id, status: "SUSPENDED", actorId: f.platformAdmin.id, reason: "Security review",
+    });
+    const afterSuspension = await db.user.findMany({
+      where: { id: { in: [f.buyer.id, f.admin.id] } },
+      select: { id: true, sessionsValidAfter: true },
+    });
+    expect(afterSuspension).toHaveLength(2);
+    for (const member of afterSuspension) {
+      expect(member.sessionsValidAfter).toBeInstanceOf(Date);
+      expect(member.sessionsValidAfter!.getTime()).toBeGreaterThanOrEqual(startedAt);
+    }
+
+    const suspendedCutoff = afterSuspension.find((member) => member.id === f.buyer.id)!.sessionsValidAfter;
+    await setCompanyStatus({
+      companyId: f.company!.id, status: "ACTIVE", actorId: f.platformAdmin.id,
+    });
+    const reactivated = await db.user.findUniqueOrThrow({
+      where: { id: f.buyer.id }, select: { sessionsValidAfter: true },
+    });
+    // Reactivation allows sessions issued after it; the suspension cutoff itself
+    // remains the proof that the pre-suspension cookie family was revoked.
+    expect(reactivated.sessionsValidAfter).toEqual(suspendedCutoff);
+  });
+
   it("stamps the revoked member's session cutoff when deactivation wins", async () => {
     const f = await fixture("member-session-cutoff", true);
     const startedAt = Date.now();

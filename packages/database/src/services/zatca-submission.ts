@@ -27,9 +27,21 @@ import {
   voidedNoteHold,
 } from "./zatca-issuance";
 import { PLATFORM_SUPPLIER_KEY, ZatcaError, errorTag, issuerKey, lateSupplyKey } from "./zatca-profile";
+import { requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
 
 /** `deadline` is when the caller has to be finished, in epoch milliseconds. */
-type Deps = { fetcher?: typeof fetch; timeoutMs?: number; deadline?: number };
+type Deps = {
+  fetcher?: typeof fetch;
+  timeoutMs?: number;
+  deadline?: number;
+  /** Portal sends name their actor; scheduled sends leave it null. */
+  actor?: {
+    actorId: string;
+    /** Seller-portal callers name their supplier. An admin queue retry may send any supplier. */
+    supplierKey?: string;
+    platformAdmin?: boolean;
+  };
+};
 type Tx = Prisma.TransactionClient;
 /** `held`: the answer was set aside for a person, so it says nothing about the documents after this one. */
 type Attempt = { status: ZatcaDocumentStatus; tried: boolean; held?: boolean };
@@ -113,6 +125,24 @@ async function voidNote(
       after: { documentId: note.id, number: note.number, status: "REJECTED", voided: true },
     },
   });
+}
+
+async function requireSubmitter(tx: Tx, actor: NonNullable<Deps["actor"]>, document: { taxInvoiceId: string; supplierKey: string }) {
+  const invoice = await tx.taxInvoice.findUnique({
+    where: { id: document.taxInvoiceId },
+    select: { supplierKey: true, sellerId: true },
+  });
+  if (!invoice) throw new ZatcaError("NOT_FOUND", "Document not found");
+  const supplierKey = issuerKey(invoice.supplierKey ?? invoice.sellerId ?? PLATFORM_SUPPLIER_KEY);
+  if (document.supplierKey !== supplierKey || (actor.supplierKey && issuerKey(actor.supplierKey) !== supplierKey)) {
+    throw new ZatcaError("NOT_FOUND", "Document not found");
+  }
+  if (actor.platformAdmin) {
+    await requireCurrentAdminActor(tx, actor.actorId);
+    return;
+  }
+  if (supplierKey === PLATFORM_SUPPLIER_KEY) await requireCurrentAdminActor(tx, actor.actorId);
+  else await requireCurrentSellerActor(tx, actor.actorId, supplierKey, "settings.manage");
 }
 
 /** Sends one document now, whatever its retry time, and says where it ended. */
@@ -433,27 +463,78 @@ async function noteMissed(limit: number, scope?: string[], deadline?: number) {
 }
 
 async function attempt(documentId: string, deps: Deps): Promise<Attempt> {
-  const found = await db.zatcaDocument.findUnique({
+  let found = await db.zatcaDocument.findUnique({
     where: { id: documentId },
     include: { unit: true, originalDocument: { select: { status: true } } },
   });
   if (!found) throw new ZatcaError("NOT_FOUND", "Document not found");
+  let claimedLeaseUntil: Date | null = null;
+  if (deps.actor) {
+    const claimed = await db.$transaction(async (tx) => {
+      await requireSubmitter(tx, deps.actor!, found!);
+      const now = new Date();
+      claimedLeaseUntil = new Date(now.getTime() + LEASE_MS);
+      const { count } = await tx.zatcaDocument.updateMany({
+        where: { id: found!.id, ...claimable(now) },
+        data: {
+          status: "SUBMITTING",
+          leaseUntil: claimedLeaseUntil,
+          attempts: { increment: 1 },
+        },
+      });
+      if (count !== 1) return false;
+      await tx.$executeRaw(Prisma.sql`SELECT id FROM "TaxInvoice" WHERE id = ${found!.taxInvoiceId} FOR UPDATE`);
+      await requireSubmitter(tx, deps.actor!, found!);
+      return true;
+    }, TX_OPTIONS);
+    if (!claimed) return { status: await statusOf(found.id), tried: false };
+    found = await db.zatcaDocument.findUniqueOrThrow({
+      where: { id: found.id },
+      include: { unit: true, originalDocument: { select: { status: true } } },
+    });
+  }
   const { unit, originalDocument, ...document } = found;
   const untouched = { status: document.status, tried: false };
   if (SETTLED.includes(document.status)) return untouched;
 
+  // Actor-scoped callers must not leave a claimed document stranded when one
+  // of the pre-send checks says it cannot go now. An actorless scheduled send
+  // retains the existing short-lease behavior.
+  const releaseActorClaim = async () => {
+    if (!deps.actor) return;
+    await db.zatcaDocument.updateMany({
+      where: {
+        id: document.id,
+        status: "SUBMITTING",
+        attempts: document.attempts,
+        leaseUntil: claimedLeaseUntil,
+      },
+      data: { status: "PENDING", leaseUntil: null },
+    });
+  };
+
   if (originalDocument?.status === "REJECTED") {
+    if (deps.actor) await releaseActorClaim();
     await db.$transaction((tx) => voidNote(tx, document, claimable(new Date())), TX_OPTIONS);
     return { status: await statusOf(document.id), tried: false };
   }
   // A note follows its invoice.
-  if (originalDocument && !isAccepted(originalDocument.status)) return untouched;
+  if (originalDocument && !isAccepted(originalDocument.status)) {
+    await releaseActorClaim();
+    return untouched;
+  }
 
-  if (unit.status !== "ACTIVE") return untouched;
+  if (unit.status !== "ACTIVE") {
+    await releaseActorClaim();
+    return untouched;
+  }
   const sandbox = unit.environment === "SANDBOX";
   const token = sandbox ? unit.complianceToken : unit.token;
   const secret = sandbox ? unit.complianceSecret : unit.secret;
-  if (!token || !secret) return untouched;
+  if (!token || !secret) {
+    await releaseActorClaim();
+    return untouched;
+  }
   const sealedTo = { supplierKey: unit.supplierKey, environment: unit.environment };
   const credential: ZatcaCredential = {
     token: openCredential(token, sealedTo, "token"),
@@ -461,16 +542,26 @@ async function attempt(documentId: string, deps: Deps): Promise<Attempt> {
   };
 
   const now = new Date();
-  const { count } = await db.zatcaDocument.updateMany({
-    where: { id: document.id, ...claimable(now) },
-    data: { status: "SUBMITTING", leaseUntil: new Date(now.getTime() + LEASE_MS), attempts: { increment: 1 } },
-  });
-  if (!count) return { status: await statusOf(document.id), tried: false };
+  if (!deps.actor) {
+    const { count } = await db.zatcaDocument.updateMany({
+      where: { id: document.id, ...claimable(now) },
+      data: { status: "SUBMITTING", leaseUntil: new Date(now.getTime() + LEASE_MS), attempts: { increment: 1 } },
+    });
+    if (!count) return { status: await statusOf(document.id), tried: false };
+  }
   const { attempts } = await db.zatcaDocument.findUniqueOrThrow({
     where: { id: document.id },
     select: { attempts: true },
   });
 
+  if (deps.actor) {
+    try {
+      await db.$transaction((tx) => requireSubmitter(tx, deps.actor!, document));
+    } catch (error) {
+      await releaseActorClaim();
+      throw error;
+    }
+  }
   const sent = await send(unit, document, credential, deps);
   await record({ ...document, attempts }, unit, sent);
   return { status: await statusOf(document.id), tried: true, held: sent.verdict.outcome === "mismatch" };

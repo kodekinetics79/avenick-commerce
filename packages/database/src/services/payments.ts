@@ -171,6 +171,12 @@ export async function applyCheckoutPaymentEvent(event: CheckoutPaymentEvent) {
 
     const order = await tx.order.findUnique({ where: { id: event.orderId } });
     if (!order) throw new Error("Payment attempt order was not found");
+    if (event.type === "payment_approved" && await tx.orderIntegrationState.findFirst({
+      where: { orderId: order.id, state: "REJECTED" },
+      select: { orderId: true },
+    })) {
+      throw new Error("Cannot confirm payment for an order the ERP system rejected");
+    }
     if (event.type === "payment_declined") {
       // A failed attempt must not downgrade an order paid, or paid and since
       // refunded, through another attempt.
@@ -235,6 +241,12 @@ export async function finalizeInternalOrderPayment(input: {
     const order = await tx.order.findUnique({ where: { id: input.orderId } });
     if (!order) throw new Error("Order not found while finalizing payment");
     assertInternalPaymentMethodMatches(order.paymentMethod, input.method);
+    if (await tx.orderIntegrationState.findFirst({
+      where: { orderId: order.id, state: "REJECTED" },
+      select: { orderId: true },
+    })) {
+      throw new Error("Cannot confirm payment for an order the ERP system rejected");
+    }
 
     if (input.method === "BANK_TRANSFER") {
       const existing = await tx.payment.findFirst({
@@ -560,6 +572,23 @@ export async function confirmBankTransferPayment(input: {
       throw new Error(
         "This order has been refunded; a further bank transfer cannot be confirmed against it",
       );
+    }
+    const erpState = await tx.orderIntegrationState.findFirst({
+      where: { orderId: order.id },
+      select: { tenantKey: true, system: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    if (erpState) {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`erp-state:${erpState.tenantKey}:${order.id}:${erpState.system}`}))`);
+    }
+    const erpCurrent = erpState
+      ? await tx.orderIntegrationState.findFirst({
+          where: { tenantKey: erpState.tenantKey, orderId: order.id, system: erpState.system },
+          select: { state: true },
+        })
+      : null;
+    if (erpCurrent?.state === "REJECTED") {
+      throw new Error("Cannot confirm payment for an order the ERP system rejected");
     }
     assertValueDateNotBeforeOrder(valueDate, order);
 

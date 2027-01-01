@@ -7,7 +7,7 @@
  */
 import { Prisma, type ZatcaTaxProfile } from "@prisma/client";
 import { db } from "../client";
-import { requireCurrentAdminActor } from "./checkout-invariants";
+import { requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
 import { reconcileSellerCreditNotes } from "./zatca-issuance";
 import { redraftSellerOrders, supplierHoldReason } from "./zatca-invoices";
 
@@ -152,6 +152,21 @@ export async function saveTaxProfile(
   const data = columns(input);
   const sellerId = supplierKey === PLATFORM_SUPPLIER_KEY ? null : supplierKey;
   const { profile, before } = await db.$transaction(async (tx) => {
+    // The portal checked before entering the action; legal tax identity and
+    // consent still need the actor's authority proved inside this transaction.
+    // Platform settings are admin-only. A seller setting can be saved only by
+    // the current owner of that exact seller, which is stricter than the staff
+    // settings.manage grant used to reach the seller portal.
+    if (sellerId) {
+      await requireCurrentSellerActor(tx, actorId, sellerId, "settings.manage");
+      const owner = await tx.sellerProfile.findFirst({
+        where: { id: sellerId, userId: actorId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!owner) throw new Error("Current seller owner authority is required");
+    } else {
+      await requireCurrentAdminActor(tx, actorId);
+    }
     await lockProfile(tx, supplierKey);
     const existing = await tx.zatcaTaxProfile.findUnique({ where: { supplierKey } });
     // An admin checked these three; a change to any of them needs a new check.

@@ -164,6 +164,33 @@ run("fenced integration leases", () => {
     }
   });
 
+  it("does not let a stale provider response fail or overwrite a newer terminal result", async () => {
+    const order = await db.order.create({
+      data: { orderNumber: `${marker}-STALE-RESPONSE`, userId: operatorId, type: "B2B", currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {} },
+    });
+    await db.orderIntegrationState.create({ data: { tenantKey: marker, orderId: order.id, system: "CERTIFICATION_ERP" } });
+    await db.integrationOutbox.create({
+      data: {
+        tenantKey: marker, aggregateType: "ORDER", aggregateId: order.id, eventType: "ORDER_SUBMIT_REQUESTED",
+        destination: "CERTIFICATION_ERP", connectionId, idempotencyKey: `${marker}:stale-response`,
+        payload: { orderId: order.id, orderNumber: order.orderNumber, currency: "AED", total: 105,
+          items: [{ productId: "p", sku: "SKU", quantity: 1, unitPrice: 100 }] },
+      },
+    });
+    const [stale] = await claimIntegrationOutbox({ workerId: `${marker}-stale-response`, destination: "CERTIFICATION_ERP", limit: 1 });
+    await db.integrationOutbox.update({ where: { id: stale!.id }, data: { leaseExpiresAt: new Date(0) } });
+    const [newer] = await claimIntegrationOutbox({ workerId: `${marker}-newer-response`, destination: "CERTIFICATION_ERP", limit: 1 });
+    await processIntegrationOutboxMessage(newer!, new DeterministicCertificationErpAdapter("ACCEPT"));
+
+    await expect(processIntegrationOutboxMessage(stale!, new DeterministicCertificationErpAdapter("REJECT")))
+      .resolves.toMatchObject({ status: "STALE", duplicateResult: true });
+    await expect(db.integrationOutbox.findUniqueOrThrow({ where: { id: stale!.id } }))
+      .resolves.toMatchObject({ status: "PROCESSED", leaseOwner: null, lastError: null });
+    await expect(db.orderIntegrationState.findUniqueOrThrow({
+      where: { tenantKey_orderId_system: { tenantKey: marker, orderId: order.id, system: "CERTIFICATION_ERP" } },
+    })).resolves.toMatchObject({ state: "ACCEPTED" });
+  });
+
   it("recovers crash-after-accept with the same provider idempotency identity and rejects stale finalize", async () => {
     const order = await db.order.create({
       data: { orderNumber: `${marker}-CRASH`, userId: operatorId, type: "B2B", currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {} },

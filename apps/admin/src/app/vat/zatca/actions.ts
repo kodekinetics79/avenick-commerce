@@ -42,7 +42,7 @@ export async function savePlatformProfileAction(_: ActionState, formData: FormDa
     const { issues, noteIds } = await saveTaxProfile(PLATFORM_SUPPLIER_KEY, fields, adminId);
     for (const documentId of noteIds) {
       try {
-        await submitDocument(documentId);
+        await submitDocument(documentId, { actor: { actorId: adminId, supplierKey: PLATFORM_SUPPLIER_KEY } });
       } catch {
         // It stays in the queue.
       }
@@ -103,10 +103,12 @@ export async function disconnectUnitAction(_: ActionState, formData: FormData): 
 
 /** Sends a waiting document of any supplier. Sending names no person and signs nothing. */
 export async function retryDocumentAction(_: ActionState, formData: FormData): Promise<ActionState> {
-  return run("retryDocument", async (t) => {
+  return run("retryDocument", async (t, adminId) => {
     const documentId = field(formData, "documentId");
     if (!RECORD_ID.test(documentId)) return { error: t("errors.invalid") };
-    return sentState(t, [await submitDocument(documentId)]);
+    return sentState(t, [await submitDocument(documentId, {
+      actor: { actorId: adminId, platformAdmin: true },
+    })]);
   });
 }
 

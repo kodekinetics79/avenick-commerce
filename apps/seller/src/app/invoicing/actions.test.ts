@@ -134,7 +134,10 @@ describe("saving the tax profile", () => {
     mocks.save.mockResolvedValue({ issues: [], noteIds: ["doc-1", "doc-2"] });
     mocks.submit.mockRejectedValueOnce(new Error("network"));
     expect(await saveProfileAction({}, form(profile))).toEqual({ ok: "profile.saved" });
-    expect(mocks.submit.mock.calls).toEqual([["doc-1"], ["doc-2"]]);
+    expect(mocks.submit.mock.calls).toEqual([
+      ["doc-1", { actor: { actorId: "cowner0001", supplierKey: "cseller0001" } }],
+      ["doc-2", { actor: { actorId: "cowner0001", supplierKey: "cseller0001" } }],
+    ]);
   });
 
   it("says what is still missing after saving", async () => {

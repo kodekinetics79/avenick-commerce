@@ -22,7 +22,7 @@ import { assertMatchingIdempotencyFingerprint } from "./commerce-governance";
 // The statutory VAT table lives in exactly one place. Re-declaring rates here is
 // what produced the two-sources-of-truth defect this module now guards against.
 import { VAT_RATES } from "@avenick/utils";
-import type { Prisma, OrderStatus, Country, Currency, PaymentMethod } from "@prisma/client";
+import { Prisma, type OrderStatus, type Country, type Currency, type PaymentMethod } from "@prisma/client";
 import { quoteShipping } from "./shipping-zones";
 import { getSellerOrderProjections } from "./seller-order-projections";
 
@@ -99,6 +99,8 @@ export interface CreateOrderInput {
   idempotencyKey?: string;
   /** Canonical server-derived representation bound to idempotencyKey. */
   requestFingerprint?: string;
+  /** Internal tenant boundary; public checkout remains on the default tenant. */
+  tenantKey?: string;
   /** Internal PO-only terms proven under the governed placement lock. */
   governedCommercial?: {
     total: number;
@@ -243,12 +245,32 @@ export async function createOrder(input: CreateOrderInput) {
     throw new Error("Governed purchase-order lines do not match the checkout request");
   }
 
+  const tenantKey = input.tenantKey ?? "default";
   return write(
     () =>
       db.$transaction(async (tx) => {
+        // Serialize identical retries before reading or creating anything. The
+        // unique index remains the final fence; this lock makes the second
+        // caller wait and return the first committed order instead of observing
+        // a not-yet-committed unique violation and surfacing a conflict.
+        if (input.idempotencyKey) {
+          await tx.$executeRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`order-idempotency:${tenantKey}:${input.userId}:${input.idempotencyKey}`}))`,
+          );
+          const existing = await tx.order.findUnique({
+            where: { userId_idempotencyKey: { userId: input.userId, idempotencyKey: input.idempotencyKey } },
+            include: { items: true, statusHistory: true },
+          });
+          if (existing) {
+            if (!input.requestFingerprint) throw new Error("An idempotency request fingerprint is required");
+            assertMatchingIdempotencyFingerprint(existing.requestFingerprint, input.requestFingerprint);
+            return existing;
+          }
+        }
         await lockCompanyApprovalRows(tx, input.companyId ? [input.companyId] : []);
         const erpConnection = input.type === "B2B" && input.companyId
           ? await resolveCompanyOrderIntegration(tx, {
+              tenantKey,
               companyId: input.companyId,
               afterRoutingLocks: input.afterIntegrationRoutingLocks,
             })
@@ -362,7 +384,7 @@ export async function createOrder(input: CreateOrderInput) {
           applied: [],
           explanation: [{ step: "GOVERNED_PO", purchaseOrderId: input.purchaseOrderId }],
         } : await evaluateCommercePromotions({
-          tenantKey: "default",
+          tenantKey,
           userId: input.userId,
           companyId: input.companyId,
           currency: input.currency,
@@ -609,7 +631,7 @@ export async function createOrder(input: CreateOrderInput) {
         // to reconstruct why the buyer saw a price even after price lists change.
         await tx.commercialPriceSnapshot.createMany({
           data: pricedLines.map((line) => ({
-            tenantKey: "default",
+            tenantKey,
             productId: line.productId,
             variantId: line.variantId,
             companyId: input.companyId,
@@ -684,7 +706,7 @@ export async function createOrder(input: CreateOrderInput) {
         if (erpConnection) {
           await tx.orderIntegrationState.create({
             data: {
-              tenantKey: "default",
+              tenantKey,
               orderId: order.id,
               system: erpConnection.system,
               state: "PENDING_VALIDATION",
@@ -692,7 +714,7 @@ export async function createOrder(input: CreateOrderInput) {
           });
           await tx.integrationOutbox.create({
             data: {
-              tenantKey: "default",
+              tenantKey,
               aggregateType: "ORDER",
               aggregateId: order.id,
               eventType: "ORDER_SUBMIT_REQUESTED",

@@ -461,13 +461,31 @@ export async function setReturnStatus(opts: {
         ? commissionLeft
         : Math.min(commissionLeft, positiveCommission * commercialRatio)
       ).toFixed(2));
-      if (reversal > 0) await tx.commission.create({ data: {
-        orderId: target.orderId,
-        sellerId: target.sellerId,
-        amount: -reversal,
-        rate: commissions.find((row) => Number(row.amount) > 0)?.rate ?? 0,
-        currency: target.order.currency,
-      } });
+      if (reversal > 0) {
+        // A reversal on an order already claimed by a payout cannot join a
+        // later settlement line: claimability deliberately excludes every
+        // order carrying a SellerPayoutItem. Close that reversal in the same
+        // transaction as the refund receivable it explains, so the commission
+        // ledger and the seller's debt do not remain open forever.
+        const paid = await tx.sellerPayoutItem.findFirst({
+          where: {
+            orderId: target.orderId,
+            payout: { sellerId: target.sellerId, status: "PAID" },
+          },
+          select: { id: true },
+        });
+        await tx.commission.create({ data: {
+          orderId: target.orderId,
+          sellerId: target.sellerId,
+          amount: -reversal,
+          rate: commissions.find((row) => Number(row.amount) > 0)?.rate ?? 0,
+          currency: target.order.currency,
+          // A pending, processing or failed payout has not settled this order;
+          // setPayoutStatus will settle the reversal when that payout reaches
+          // PAID. Only an already-paid payout leaves no later settlement hook.
+          settledAt: paid ? completedAt : null,
+        } });
+      }
 
       await recoverSellerRefund(tx, {
         sellerId: target.sellerId,

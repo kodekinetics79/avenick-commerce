@@ -153,8 +153,27 @@ export async function createSellerShipment(input: {
       }
       return existing;
     }
-    const erpRejected = await tx.orderIntegrationState.findFirst({ where: { orderId: input.orderId, state: "REJECTED" }, select: { orderId: true } });
-    if (erpRejected) throw new Error("Order is not eligible for a new shipment: the ERP system rejected it");
+    const erpState = await tx.orderIntegrationState.findFirst({
+      where: { orderId: input.orderId },
+      select: { tenantKey: true, system: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    if (erpState) {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`erp-state:${erpState.tenantKey}:${input.orderId}:${erpState.system}`}))`);
+    }
+    const erpCurrent = erpState
+      ? await tx.orderIntegrationState.findFirst({
+          where: { tenantKey: erpState.tenantKey, orderId: input.orderId, system: erpState.system },
+          select: { state: true },
+        })
+      : null;
+    if (erpCurrent && erpCurrent.state !== "ACCEPTED") {
+      throw new Error(
+        erpCurrent.state === "REJECTED"
+          ? "Order is not eligible for a new shipment: the ERP system rejected it"
+          : "Order is not eligible for a new shipment: the ERP system has not accepted it",
+      );
+    }
     const unshipped = order.items.every((item) => ["CONFIRMED", "PROCESSING"].includes(item.status));
     const late = order.items.every((item) => LATE_STATUS.some(([line]) => line === item.status))
       ? LATE_STATUS.find(([line]) => order.items.some((item) => item.status === line))?.[1]

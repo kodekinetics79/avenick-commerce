@@ -40,7 +40,12 @@ async function fixture(label: string, payouts: Array<{ status: "PENDING" | "PROC
     currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {},
     items: { create: { productId: product.id, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn,
       nameAr: product.nameAr, quantity: 1, unitPrice: 100, vatRate: 5, vatAmount: 5, total: 105, status: "DELIVERED" } },
-    commissions: { create: { sellerId: seller.id, amount: 5, rate: 5, currency: "AED" } },
+    commissions: { create: {
+      sellerId: seller.id, amount: 5, rate: 5, currency: "AED",
+      // A PAID payout settles its commissions in setPayoutStatus; mirror that
+      // terminal fact in this compact fixture when it starts from PAID.
+      settledAt: payouts.some((payout) => payout.status === "PAID") ? new Date() : null,
+    } },
   } });
   const createdPayouts = [];
   for (const [index, input] of payouts.entries()) {
@@ -96,6 +101,15 @@ run("seller refund/settlement ledger invariants", () => {
     const adjustment = await db.sellerFinancialAdjustment.findFirstOrThrow({ where: { orderId: f.order.id } });
     expect(adjustment).toMatchObject({ sellerId: f.seller.id, status: "OPEN" });
     expect(Number(adjustment.amount)).toBe(-100);
+    const reversal = await db.commission.findFirstOrThrow({
+      where: { orderId: f.order.id, sellerId: f.seller.id, amount: { lt: 0 } },
+    });
+    expect(reversal.settledAt).not.toBeNull();
+    const openCommission = await db.commission.aggregate({
+      where: { orderId: f.order.id, sellerId: f.seller.id, settledAt: null },
+      _sum: { amount: true },
+    });
+    expect(Number(openCommission._sum.amount ?? 0)).toBe(0);
     await expect(getSellerFinancialPosition(f.seller.id)).resolves.toMatchObject({
       payableAmount: 0, receivableAmount: 100, netSettlementPosition: -100,
     });
@@ -115,6 +129,9 @@ run("seller refund/settlement ledger invariants", () => {
     expect(payout.status).toBe("PAID");
     expect(Number(payout.amount)).toBe(100);
     expect(Number(open._sum.amount ?? 0)).toBe(-100);
+    expect(await db.commission.count({
+      where: { orderId: f.order.id, sellerId: f.seller.id, amount: { lt: 0 }, settledAt: null },
+    })).toBe(0);
   });
 
   it("allocates one refund across split unpaid payout items exactly once", async () => {

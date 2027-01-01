@@ -26,6 +26,7 @@ const SERVICE: Record<string, string> = {
   "The signing unit belongs to another VAT number": "unitOtherVat",
   "The signing unit belongs to another supplier": "unitOtherSupplier",
   "The document could not be signed; check the signing unit": "signFailed",
+  "An administrator's session cannot sign another supplier's invoice; use that supplier's own current user or the platform supplier key": "adminOtherSupplier",
   "An issued invoice cannot be edited; correct it with a credit note": "locked",
   "A reason of up to 127 characters is required": "reason",
   "The supply date is not a date": "supplyDate",

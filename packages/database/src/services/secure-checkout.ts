@@ -31,6 +31,8 @@ export interface SecureCheckoutInput {
   couponCode?: string;
   idempotencyKey?: string;
   requestFingerprint?: string;
+  /** Internal tenant boundary; HTTP checkout remains on the default tenant. */
+  tenantKey?: string;
   /** Internal-only immutable terms carried from the locked governed PO claim. */
   governedCommercial?: {
     total: number;
@@ -186,6 +188,7 @@ export async function secureCreateOrder(input: SecureCheckoutInput) {
     couponCode: input.couponCode?.trim() || undefined,
     idempotencyKey: input.idempotencyKey,
     requestFingerprint: input.requestFingerprint,
+    tenantKey: input.tenantKey,
     governedCommercial: input.governedCommercial,
     afterIntegrationRoutingLocks: input.afterIntegrationRoutingLocks,
   });

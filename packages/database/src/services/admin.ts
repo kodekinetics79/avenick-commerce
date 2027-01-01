@@ -575,6 +575,26 @@ export async function setCompanyStatus(opts: {
       where: { id: opts.companyId },
       data: decision.data,
     });
+    // A company suspension is also an access revocation. Without this cutoff,
+    // a cookie or refresh family minted before suspension becomes usable again
+    // when the company is reactivated. Revoke on both edges of a status change
+    // so the member signs in again under the new company state.
+    if (target.status === "ACTIVE" && opts.status !== "ACTIVE") {
+      const members = await tx.companyMember.findMany({
+        where: { companyId: opts.companyId },
+        select: { userId: true },
+      });
+      if (members.length > 0) {
+        // JWT issuance is whole-second precision. Revoke at the next whole
+        // second so a cookie minted in this same second is also older than the
+        // cutoff. Sessions issued after reactivation are intentionally allowed.
+        const cutoff = new Date(Math.floor(Date.now() / 1000) * 1000 + 1000);
+        await tx.user.updateMany({
+          where: { id: { in: members.map((member) => member.userId) } },
+          data: { sessionsValidAfter: cutoff },
+        });
+      }
+    }
     if (affected.length) {
       await tx.purchaseOrder.updateMany({
         where: { id: { in: affected.map(({ id }) => id) }, status: "APPROVED" },

@@ -37,6 +37,7 @@ import {
   type InvoiceSnapshotLine,
 } from "./zatca-invoices";
 import { PLATFORM_SUPPLIER_KEY, ZatcaError, errorTag, hasArabic, issuerKey, lateSupplyKey, profileIssues } from "./zatca-profile";
+import { requireCurrentAdminActor, requireCurrentSellerActor } from "./checkout-invariants";
 
 export type { ZatcaParty };
 
@@ -398,6 +399,18 @@ function buyerParty(invoice: LockedInvoice): ZatcaParty | undefined {
   return name ? { name } : undefined;
 }
 
+/** Re-proves that a named person currently owns this supplier, or is a current platform admin. */
+async function requireInvoiceActor(tx: Tx, supplierKey: string, actorId: string | null) {
+  // A null actor is the existing unattended path. issueInvoice separately
+  // enforces the seller's third-party consent before signing in that case.
+  if (actorId === null) return;
+  if (supplierKey === PLATFORM_SUPPLIER_KEY) {
+    await requireCurrentAdminActor(tx, actorId);
+    return;
+  }
+  await requireCurrentSellerActor(tx, actorId, supplierKey, "settings.manage");
+}
+
 function invoiceLines(invoice: LockedInvoice): { lines: ZatcaLine[]; chargedTotal: Halalas } {
   const snapshot = invoice.sellerSnapshot as {
     lines?: InvoiceSnapshotLine[];
@@ -431,6 +444,7 @@ export async function issueInvoice(input: {
   const supplierKey = issuerKey(input.supplierKey);
   const made = await db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, supplierKey);
+    await requireInvoiceActor(tx, supplierKey, actorId);
     if (isLocked(invoice)) throw new ZatcaError("CONFLICT", "The invoice has already been issued");
     if (invoice.order.status === "CANCELLED") throw new ZatcaError("NOT_READY", "A cancelled order is not invoiced");
     // Should the authority refuse that note, the previous invoice stands again and a new one would bill twice.
@@ -657,6 +671,7 @@ export async function updateInvoiceDraft(input: {
 
   await db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
+    await requireInvoiceActor(tx, issuerKey(input.supplierKey), input.actorId);
     if (isLocked(invoice)) {
       throw new ZatcaError("CONFLICT", "An issued invoice cannot be edited; correct it with a credit note");
     }
@@ -851,6 +866,7 @@ export async function issueCreditNote(input: {
   const amount = creditAmount(input.amount);
   return db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
+    await requireInvoiceActor(tx, issuerKey(input.supplierKey), input.actorId);
     const note = { sourceId, reason, amount, actorId: input.actorId, byHand: true };
     const documentId = await creditNote(tx, invoice, note);
     if (invoice.holdReason?.startsWith(VOIDED_NOTE)) {
@@ -1019,6 +1035,7 @@ export async function correctInvoice(input: {
   const reason = requireReason(input.reason);
   return db.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, input.taxInvoiceId, input.supplierKey);
+    await requireInvoiceActor(tx, issuerKey(input.supplierKey), input.actorId);
     const original = standingDocument(invoice);
     if (!invoice.issuedAt || !original) throw new ZatcaError("NOT_READY", "Only an issued invoice can be corrected");
     if (isCancelled(invoice.order.status)) {

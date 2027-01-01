@@ -16,6 +16,9 @@ import {
   StaleIntegrationLeaseError,
 } from "../services/integrations";
 import { createSellerShipment } from "../services/seller-shipments";
+import { advanceSellerOrderItems } from "../services/seller-fulfillment";
+import { adminAdvanceOrder } from "../services/admin-operations";
+import { finalizeInternalOrderPayment } from "../services/payments";
 
 const run = integrationSuite("parallel");
 const marker = `inbound-worker-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
@@ -121,7 +124,7 @@ run("deployed inbound integration worker", () => {
     } });
     const makeOrder = (suffix: string) => db.order.create({ data: {
       orderNumber: `${marker}-${suffix}`, userId: actorId, type: "B2B", status: "CONFIRMED", currency: "AED",
-      subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {},
+      subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {}, paymentMethod: "MOCK",
       items: { create: {
         productId: product.id, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr,
         quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED",
@@ -156,8 +159,20 @@ run("deployed inbound integration worker", () => {
         expect(history[0]).toMatchObject({ status: "CONFIRMED", message: "Order rejected by the ERP system" });
         await expect(createSellerShipment({ orderId: order.id, sellerId: seller.id, actorId: owner.id }))
           .rejects.toThrow(/not eligible.*ERP/i);
+        await expect(advanceSellerOrderItems({
+          orderId: order.id, sellerId: seller.id, actorId: owner.id, status: "PROCESSING",
+        })).rejects.toThrow(/ERP system rejected/i);
+        await expect(adminAdvanceOrder({
+          orderId: order.id, actorId, to: "PROCESSING",
+        })).rejects.toThrow(/ERP system rejected/i);
+        await expect(finalizeInternalOrderPayment({
+          orderId: order.id, method: "MOCK", pilotMockAllowed: true, actorId,
+        })).rejects.toThrow(/ERP system rejected/i);
       }
       expect(await db.shipment.count({ where: { sellerId: seller.id } })).toBe(0);
+      expect(await db.orderItem.count({
+        where: { orderId: { in: [inbound.id, outbound.id] }, status: { not: "CONFIRMED" } },
+      })).toBe(0);
     } finally {
       await db.integrationOutbox.deleteMany({ where: { tenantKey: marker } });
       await db.auditLog.deleteMany({ where: { actorId: owner.id } });
@@ -168,6 +183,50 @@ run("deployed inbound integration worker", () => {
       await db.category.delete({ where: { id: category.id } });
       await db.sellerProfile.delete({ where: { id: seller.id } });
       await db.user.delete({ where: { id: owner.id } });
+    }
+  });
+
+  it("does not release a paid ERP-routed order for fulfillment before acceptance", async () => {
+    const owner = await db.user.create({ data: {
+      email: `${marker}-pending-seller@example.test`, firstName: "Seller", lastName: "Pending", role: "SELLER_OWNER", status: "ACTIVE",
+    } });
+    const seller = await db.sellerProfile.create({ data: {
+      userId: owner.id, businessNameEn: `${marker}-pending`, crNumber: `${marker}-pending`,
+      type: "DISTRIBUTOR", country: "AE", city: "Dubai", status: "ACTIVE",
+    } });
+    const category = await db.category.create({ data: { nameEn: `${marker}-pending`, nameAr: `${marker}-pending`, slug: `${marker}-pending` } });
+    const product = await db.product.create({ data: {
+      sellerId: seller.id, categoryId: category.id, sku: `${marker}-pending`, slug: `${marker}-pending`,
+      nameEn: `${marker}-pending`, nameAr: `${marker}-pending`, status: "ACTIVE",
+    } });
+    const order = await db.order.create({ data: {
+      orderNumber: `${marker}-pending`, userId: actorId, type: "B2B", status: "CONFIRMED", paymentStatus: "PAID",
+      currency: "AED", subtotal: 100, vatAmount: 5, total: 105, shippingAddress: {},
+      items: { create: {
+        productId: product.id, sellerId: seller.id, sku: product.sku, nameEn: product.nameEn, nameAr: product.nameAr,
+        quantity: 1, unitPrice: 100, vatAmount: 5, total: 105, status: "CONFIRMED",
+      } },
+    } });
+    await db.orderIntegrationState.create({ data: {
+      tenantKey: marker, orderId: order.id, system: "ERP", state: "PENDING_VALIDATION",
+    } });
+    try {
+      await expect(advanceSellerOrderItems({
+        orderId: order.id, sellerId: seller.id, actorId: owner.id, status: "PROCESSING",
+      })).rejects.toThrow(/has not accepted/i);
+      await expect(createSellerShipment({ orderId: order.id, sellerId: seller.id, actorId: owner.id }))
+        .rejects.toThrow(/has not accepted/i);
+      await expect(adminAdvanceOrder({ orderId: order.id, actorId, to: "PROCESSING" }))
+        .rejects.toThrow(/has not accepted/i);
+      await expect(db.orderItem.findFirstOrThrow({ where: { orderId: order.id } }))
+        .resolves.toMatchObject({ status: "CONFIRMED" });
+    } finally {
+      await db.orderIntegrationState.deleteMany({ where: { orderId: order.id } });
+      await db.order.deleteMany({ where: { id: order.id } });
+      await db.product.deleteMany({ where: { id: product.id } });
+      await db.category.deleteMany({ where: { id: category.id } });
+      await db.sellerProfile.deleteMany({ where: { id: seller.id } });
+      await db.user.deleteMany({ where: { id: owner.id } });
     }
   });
 
