@@ -309,6 +309,50 @@ run("seller ledger: refunds reach a payout that failed", () => {
   });
 });
 
+run("seller ledger: a post-payout refund closes both halves of the clawback", () => {
+  it("settles the commission reversal when its refund becomes a receivable", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller);
+    const payoutId = await settle(seller);
+    await pay(payoutId);
+
+    await refundInFull(order, seller);
+
+    const commissions = await db.commission.findMany({
+      where: { orderId: order, sellerId: seller.id },
+      select: { amount: true, settledAt: true },
+    });
+    const reversal = commissions.find((row) => Number(row.amount) < 0);
+    expect(reversal).toBeDefined();
+    expect(reversal!.settledAt).not.toBeNull();
+    const openCommission = commissions.reduce((sum, row) => sum + (row.settledAt ? 0 : Number(row.amount)), 0);
+    expect(openCommission).toBeCloseTo(0, 2);
+    expect(await openReceivable(seller.id)).toBeLessThan(0);
+  });
+});
+
+run("seller ledger: a processing payout that fails keeps commission settlement aligned", () => {
+  it("settles the reversal only when the retried payout is actually paid", async () => {
+    const seller = await makeSeller();
+    const order = await deliveredOrder(seller, 2);
+    const payoutId = await settle(seller);
+    await setPayoutStatus({ payoutId, status: "PROCESSING", actorId: adminId });
+    await refund(order, seller, 1);
+    const reversalBefore = await db.commission.findFirstOrThrow({
+      where: { orderId: order, sellerId: seller.id, amount: { lt: 0 } },
+    });
+    expect(reversalBefore.settledAt).toBeNull();
+    await setPayoutStatus({ payoutId, status: "FAILED", actorId: adminId });
+    await pay(payoutId);
+    const reversalAfter = await db.commission.findUniqueOrThrow({ where: { id: reversalBefore.id } });
+    expect(reversalAfter.settledAt).not.toBeNull();
+    const open = await db.commission.aggregate({
+      where: { orderId: order, sellerId: seller.id, settledAt: null }, _sum: { amount: true },
+    });
+    expect(Number(open._sum.amount ?? 0)).toBe(0);
+  });
+});
+
 run("seller ledger: the platform finance board", () => {
   it("counts a failed payout as pending and only committed debts as receivable", async () => {
     // BHD is used by no other database test, so the platform-wide figures are ours.

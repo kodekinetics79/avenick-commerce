@@ -14,6 +14,7 @@ import {
   markIntegrationInboxFailed,
   type IntegrationInboxLease,
   type IntegrationLease,
+  StaleIntegrationLeaseError,
 } from "./integrations";
 
 function asObject(value: Prisma.JsonValue): Record<string, Prisma.JsonValue> {
@@ -84,6 +85,12 @@ export async function processIntegrationOutboxMessage(
     });
     return { status: result.disposition, duplicate: result.disposition === "ACCEPTED" && result.duplicate };
   } catch (error) {
+    // A stale worker no longer owns the row. Whether a newer worker is still
+    // processing it or has already finalized, this caller must make no further
+    // state transition and must not report the provider as failed.
+    if (error instanceof StaleIntegrationLeaseError) {
+      return { status: "STALE" as const, duplicateResult: true as const };
+    }
     await failIntegrationOutbox(activeLease, error, maxAttempts);
     return { status: message.attempts >= maxAttempts ? "DEAD" as const : "RETRY" as const, error };
   } finally {
@@ -395,14 +402,23 @@ export async function runGovernedIntegrationWorkerOnce(workerId: string) {
       const adapter = await resolveAdapterForMessage(message);
       const result = await processIntegrationOutboxMessage(message, adapter);
       const status = (result as { status: string }).status;
-      await recordWorkerHeartbeat(workerId, status === "ACCEPTED" || status === "REJECTED" ? "SUCCESS" : "FAILURE", status);
+      const settled = status === "ACCEPTED" || status === "REJECTED" || status === "STALE";
+      if (status !== "STALE") await recordWorkerHeartbeat(workerId, settled ? "SUCCESS" : "FAILURE", status);
       await recordConnectionEvidence(
         message.connectionId,
-        status === "ACCEPTED" || status === "REJECTED",
+        settled,
         (result as { error?: unknown }).error ?? status,
       );
       outboundResults.push(result);
     } catch (error) {
+      if (error instanceof StaleIntegrationLeaseError) {
+        // The row belongs to a newer worker now. This caller must never fail or
+        // overwrite that worker's lease or report the provider as unhealthy.
+        // Keep the row in the claimable state of that newer owner; this caller's
+        // stale token cannot safely write either way.
+        outboundResults.push({ status: "STALE", error });
+        continue;
+      }
       // One poisoned message must not strand the rest of the batch behind it.
       await failIntegrationOutbox(message, error);
       await recordWorkerHeartbeat(workerId, "FAILURE", error);

@@ -1421,6 +1421,17 @@ run("resuming after the VAT number changed", () => {
   });
 });
 
+run("signing-unit authority before an external request", () => {
+  it("does not spend the one-time code after the owner is suspended", async () => {
+    const who = await seller();
+    await db.user.update({ where: { id: who.ownerId }, data: { status: "SUSPENDED" } });
+    const zatca = fakeZatca();
+    await expect(connect(who, zatca)).rejects.toThrow(/current seller authority/i);
+    expect(zatca.calls).toEqual([]);
+    expect(await db.zatcaUnit.count({ where: { supplierKey: who.id } })).toBe(0);
+  });
+});
+
 run("the audit of a tax profile change", () => {
   it("records what changed, who had accepted before and both VAT numbers, never the bank details", async () => {
     const who = await seller();
@@ -1430,7 +1441,7 @@ run("the audit of a tax profile change", () => {
     await saveTaxProfile(
       who.id,
       { ...completeProfile, vatNumber: "311111111100003", bankDetails: "IBAN SA00 2222", thirdPartyAccepted: false },
-      adminId,
+      who.ownerId,
     );
 
     const rows = await db.auditLog.findMany({
@@ -1438,7 +1449,7 @@ run("the audit of a tax profile change", () => {
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     const last = rows.at(-1)!;
-    expect(last).toMatchObject({ actorId: adminId, sellerId: who.id });
+    expect(last).toMatchObject({ actorId: who.ownerId, sellerId: who.id });
     expect(last.before).toMatchObject({
       vatNumber: VAT_NUMBER,
       thirdPartyAcceptedAt: before.thirdPartyAcceptedAt!.toISOString(),

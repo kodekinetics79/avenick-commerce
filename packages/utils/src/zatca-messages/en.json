@@ -324,6 +324,7 @@
     "unitOtherVat": "The signing unit belongs to another VAT number. Connect a new one.",
     "unitOtherSupplier": "The signing unit belongs to another supplier.",
     "signFailed": "The document could not be signed. Check the signing unit.",
+    "adminOtherSupplier": "An administrator's session cannot sign another supplier's invoice. Use that supplier's own current user or the platform supplier key.",
     "missingDetails": "The document is missing details. {details}",
     "locked": "An issued invoice cannot be edited. Correct it with a credit note.",
     "reason": "A reason of up to 127 characters is required.",

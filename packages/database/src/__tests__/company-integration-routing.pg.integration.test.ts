@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { db } from "../index";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 import { secureCreateOrder } from "../services/secure-checkout";
-import { saveGovernedIntegrationConnection, setGovernedIntegrationConnectionStatus } from "../services/integration-routing";
+import { saveGovernedIntegrationConnection, setCompanyIntegrationRoute, setGovernedIntegrationConnectionStatus } from "../services/integration-routing";
 
 const run = integrationSuite();
 const users: string[] = [];
@@ -54,6 +54,7 @@ async function place(
   suffix: string,
   afterIntegrationRoutingLocks?: () => Promise<void>,
   delivery: { total: number; freightAmount?: number } = { total: 105 },
+  tenantKey = "default",
 ) {
   const po = await db.purchaseOrder.create({ data: {
     poNumber: `ROUTE-${f.stamp}-${suffix}`,
@@ -79,6 +80,7 @@ async function place(
       }],
     },
     afterIntegrationRoutingLocks,
+    tenantKey,
   });
 }
 
@@ -106,6 +108,35 @@ afterEach(async () => {
   await db.user.deleteMany({ where: { id: { in: userIds } } });
 });
 
+run("company ERP routing tenant governance", () => {
+  it("rejects a connection from another tenant before writing a route", async () => {
+    const f = await fixture("tenant-boundary");
+    const tenantConnection = await db.integrationConnection.create({ data: {
+      tenantKey: `${f.stamp}-other`, system: "ERP", connectionKey: `${f.stamp}-other`,
+      name: `${f.stamp} Other`, status: "ACTIVE",
+      baseUrl: "https://erp-other.example.test", credentialsRef: "env:INTEGRATION_ERP_TOKEN",
+    } });
+    connections.push(tenantConnection.id);
+    await expect(setCompanyIntegrationRoute({
+      tenantKey: "default", companyId: f.company.id, connectionId: tenantConnection.id,
+      enabled: true, actorId: f.admin.id,
+    })).rejects.toThrow(/connection not found/i);
+    expect(await db.integrationCompanyRoute.count({
+      where: { companyId: f.company.id, connectionId: tenantConnection.id },
+    })).toBe(0);
+  });
+
+  it("requires an ACTIVE connection before a company route can be enabled", async () => {
+    const f = await fixture("inactive-route");
+    await db.integrationConnection.update({ where: { id: f.first.id }, data: { status: "DISABLED" } });
+    await expect(setCompanyIntegrationRoute({
+      tenantKey: "default", companyId: f.company.id, connectionId: f.first.id,
+      enabled: true, actorId: f.admin.id,
+    })).rejects.toThrow(/active integration connection/i);
+    expect(await db.integrationCompanyRoute.count({ where: { companyId: f.company.id } })).toBe(0);
+  });
+});
+
 run("company ERP routing governance", () => {
   it("routes to the explicit company connection when two same-system connections are active", async () => {
     const f = await fixture("explicit");
@@ -123,6 +154,25 @@ run("company ERP routing governance", () => {
     const order = await place(f, "delivery-vat", undefined, { total: 115.5, freightAmount: 10 });
     const saved = await db.order.findUniqueOrThrow({ where: { id: order.id } });
     expect([saved.goodsVatAmount?.toFixed(2), saved.shippingVatAmount?.toFixed(2)]).toEqual(["5.00", "0.50"]);
+  });
+
+  it("keeps a non-default tenant's order state and outbox on that tenant", async () => {
+    const f = await fixture("tenant-order");
+    const tenantKey = `${f.stamp}-tenant`;
+    const connection = await db.integrationConnection.create({ data: {
+      tenantKey, system: "ERP", connectionKey: `${f.stamp}-tenant`,
+      name: `${f.stamp} Tenant`, status: "ACTIVE",
+      baseUrl: "https://erp-tenant.example.test", credentialsRef: "env:INTEGRATION_ERP_TOKEN",
+    } });
+    connections.push(connection.id);
+    await db.integrationCompanyRoute.create({
+      data: { tenantKey, companyId: f.company.id, connectionId: connection.id },
+    });
+    const order = await place(f, "tenant-order", undefined, { total: 105 }, tenantKey);
+    await expect(db.integrationOutbox.findFirstOrThrow({ where: { aggregateId: order.id } }))
+      .resolves.toMatchObject({ tenantKey, connectionId: connection.id });
+    await expect(db.orderIntegrationState.findFirstOrThrow({ where: { orderId: order.id } }))
+      .resolves.toMatchObject({ tenantKey, system: "ERP" });
   });
 
   it("fails closed when multiple outbound routes exist", async () => {

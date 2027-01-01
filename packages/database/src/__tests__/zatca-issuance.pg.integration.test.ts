@@ -645,7 +645,7 @@ run("credit notes", () => {
   });
 
   it("credits a cancelled order in full, once", async () => {
-    const { order: placed } = await issued();
+    const { order: placed, seller: who } = await issued();
     await db.order.update({ where: { id: placed.id }, data: { status: "CANCELLED" } });
     const first = await reconcileCreditNotes(placed.id);
     expect(await reconcileCreditNotes(placed.id)).toEqual(first);
@@ -656,7 +656,7 @@ run("credit notes", () => {
       correctInvoice({
         taxInvoiceId: documents[0]!.taxInvoiceId,
         supplierKey: documents[0]!.supplierKey,
-        actorId: adminId,
+        actorId: who.ownerId,
         reason: "r",
       }),
     ).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("cancelled") });
@@ -1027,7 +1027,7 @@ run("guards at issue", () => {
     expect((await invoiceOf(placed.id, who.id)).holdReason).toContain("another VAT number");
   });
 
-  it("refuses a unit that belongs to another supplier", async () => {
+  it("refuses a unit that belongs to another supplier without letting that supplier's actor through", async () => {
     const { order: placed, seller: who, request } = await issuable();
     const original = await issueStored(request);
     const other = await seller();
@@ -1043,7 +1043,7 @@ run("guards at issue", () => {
         sourceId: "claim-1",
         reason: "r",
       }),
-    ).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("another supplier") });
+    ).rejects.toThrow(/current seller permission|another supplier/i);
     expect(await documentsOf(placed.id)).toHaveLength(1);
   });
 
@@ -1092,7 +1092,8 @@ run("guards at issue", () => {
     const accepted = await profileOf(who.id);
     expect(accepted.thirdPartyAcceptedAt!.getTime()).toBeGreaterThanOrEqual(before);
     expect(accepted.thirdPartyAcceptedById).toBe(who.ownerId);
-    await saveTaxProfile(who.id, { ...completeProfile, thirdPartyAccepted: true }, adminId);
+    await expect(saveTaxProfile(who.id, { ...completeProfile, thirdPartyAccepted: true }, adminId))
+      .rejects.toThrow(/current seller (owner )?authority|current seller permission/i);
     expect(await profileOf(who.id)).toMatchObject({
       thirdPartyAcceptedAt: accepted.thirdPartyAcceptedAt,
       thirdPartyAcceptedById: who.ownerId,
@@ -2229,6 +2230,30 @@ run("what the seller can do with an invoice", () => {
     const facts = await detail();
     expect(facts).toMatchObject({ locked: false, correctionPending: true, canCreditByHand: false });
     expect(facts.documents.map((document) => document.id)).toContain(documentId);
+  });
+});
+
+run("who may submit a signed document", () => {
+  it("refuses a revoked seller before claiming or sending its document", async () => {
+    const { who, original } = await (async () => {
+      allowTestUnits();
+      const sellerRow = await seller();
+      await unit(sellerRow.id);
+      const placed = await order([{ seller: sellerRow, net: 100 }]);
+      await pay(placed.id);
+      const invoice = await invoiceOf(placed.id, sellerRow.id);
+      const document = await issueStored({ taxInvoiceId: invoice.id, supplierKey: sellerRow.id, actorId: sellerRow.ownerId });
+      return { who: sellerRow, original: document };
+    })();
+    await db.user.update({ where: { id: who.ownerId }, data: { status: "SUSPENDED" } });
+    const caller = vi.fn();
+    await expect(submitDocument(original.id, {
+      actor: { actorId: who.ownerId, supplierKey: who.id },
+      fetcher: caller,
+    })).rejects.toThrow(/current seller authority/i);
+    expect(caller).not.toHaveBeenCalled();
+    await expect(db.zatcaDocument.findUniqueOrThrow({ where: { id: original.id } }))
+      .resolves.toMatchObject({ status: "PENDING", attempts: 0 });
   });
 });
 

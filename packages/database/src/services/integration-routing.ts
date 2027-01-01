@@ -121,17 +121,19 @@ export async function resolveCompanyOrderIntegration(
 }
 
 export async function setGovernedIntegrationConnectionStatus(input: {
+  tenantKey?: string;
   id: string;
   status: string;
   actorId: string;
   afterGovernanceLocks?: () => Promise<void>;
 }) {
+  const tenantKey = input.tenantKey ?? "default";
   return db.$transaction(async (tx) => {
-    await lockIntegrationRegistry(tx);
+    await lockIntegrationRegistry(tx, tenantKey);
     await lockIntegrationConnections(tx, [input.id]);
     await requireCurrentAdminActor(tx, input.actorId);
     await input.afterGovernanceLocks?.();
-    const connection = await tx.integrationConnection.findUnique({ where: { id: input.id } });
+    const connection = await tx.integrationConnection.findFirst({ where: { id: input.id, tenantKey } });
     if (!connection) throw new Error("Integration connection not found");
     if (input.status === "ACTIVE") {
       if (!connection.baseUrl) throw new Error("A base URL is required before activation");
@@ -175,10 +177,13 @@ export async function setCompanyIntegrationRoute(input: {
     await requireCurrentAdminActor(tx, input.actorId);
     const [company, connection] = await Promise.all([
       tx.company.findUnique({ where: { id: input.companyId }, select: { id: true, deletedAt: true } }),
-      tx.integrationConnection.findFirst({ where: { id: input.connectionId, tenantKey } }),
+      tx.integrationConnection.findFirst({ where: { id: input.connectionId, tenantKey }, select: { id: true, system: true, status: true } }),
     ]);
     if (!company || company.deletedAt) throw new Error("Company not found");
     if (!connection || !ORDER_SYSTEMS.includes(connection.system)) throw new Error("Governed ERP connection not found");
+    if (input.enabled && connection.status !== "ACTIVE") {
+      throw new Error("Only an active integration connection can be routed");
+    }
     if (input.enabled) {
       await tx.integrationCompanyRoute.upsert({
         where: { tenantKey_companyId_connectionId_purpose: {

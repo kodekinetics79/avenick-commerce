@@ -46,11 +46,17 @@ async function run(
 }
 
 /** Sends what was just signed. A failure to send never undoes the signing: the document stays queued. */
-async function send(t: ZatcaTranslator, documentIds: string[]): Promise<ActionState> {
+async function send(
+  t: ZatcaTranslator,
+  person: { supplierKey: string; actorId: string },
+  documentIds: string[],
+): Promise<ActionState> {
   const outcomes: string[] = [];
   for (const documentId of documentIds) {
     try {
-      outcomes.push(await submitDocument(documentId));
+      outcomes.push(await submitDocument(documentId, {
+        actor: { actorId: person.actorId, supplierKey: person.supplierKey },
+      }));
     } catch {
       outcomes.push("PENDING");
     }
@@ -61,7 +67,7 @@ async function send(t: ZatcaTranslator, documentIds: string[]): Promise<ActionSt
 export async function issueAction(_: ActionState, formData: FormData): Promise<ActionState> {
   return run(formData, "issueInvoice", async (t, person, taxInvoiceId) => {
     const { documentId } = await issueInvoice({ taxInvoiceId, ...person });
-    return send(t, [documentId]);
+    return send(t, person, [documentId]);
   });
 }
 
@@ -71,14 +77,14 @@ export async function creditNoteAction(_: ActionState, formData: FormData): Prom
     const amount = field(formData, "amount") || undefined;
     const sourceId = creditSourceId(field(formData, "seen"), amount, reason);
     const { documentId } = await issueCreditNote({ taxInvoiceId, ...person, reason, amount, sourceId });
-    return send(t, [documentId]);
+    return send(t, person, [documentId]);
   });
 }
 
 export async function correctAction(_: ActionState, formData: FormData): Promise<ActionState> {
   return run(formData, "correctInvoice", async (t, person, taxInvoiceId) => {
     const { documentId } = await correctInvoice({ taxInvoiceId, ...person, reason: field(formData, "reason") });
-    return send(t, [documentId]);
+    return send(t, person, [documentId]);
   });
 }
 
@@ -99,18 +105,18 @@ export async function retryCreditAction(_: ActionState, formData: FormData): Pro
     const after = await getInvoiceDetail(taxInvoiceId, scope);
     // Send only this invoice's notes, not another platform invoice's on the same order.
     const mine = made.filter((id) => after.documents.some((document) => document.id === id));
-    if (mine.length) return send(t, mine);
+    if (mine.length) return send(t, person, mine);
     if (!after.refundOwed && !after.cancellationOwed) return { ok: t("invoice.retried") };
     return { error: [t("invoice.stillOwed"), after.holdReason && zatcaText(t, after.holdReason)].filter(Boolean).join(" ") };
   });
 }
 
 export async function sendAction(_: ActionState, formData: FormData): Promise<ActionState> {
-  return run(formData, "sendDocument", async (t, { supplierKey }, taxInvoiceId) => {
+  return run(formData, "sendDocument", async (t, person, taxInvoiceId) => {
     const documentId = field(formData, "documentId");
-    const { documents } = await getInvoiceDetail(taxInvoiceId, { supplierKey });
+    const { documents } = await getInvoiceDetail(taxInvoiceId, { supplierKey: person.supplierKey });
     if (!documents.some((document) => document.id === documentId)) return { error: t("service.documentNotFound") };
-    return send(t, [documentId]);
+    return send(t, person, [documentId]);
   });
 }
 

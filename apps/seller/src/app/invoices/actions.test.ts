@@ -108,7 +108,7 @@ describe("issuing", () => {
   it("signs as the session's supplier and actor, then sends the document", async () => {
     expect(await issueAction({}, form(id))).toEqual({ ok: "invoice.sent.accepted" });
     expect(mocks.issue).toHaveBeenCalledWith({ taxInvoiceId: "cinvoice001", ...session });
-    expect(mocks.submit).toHaveBeenCalledWith("doc-new");
+    expect(mocks.submit).toHaveBeenCalledWith("doc-new", { actor: session });
   });
 
   it("keeps the issued document when sending fails", async () => {
@@ -138,7 +138,7 @@ describe("credit notes and corrections", () => {
     expect(first).toEqual({ taxInvoiceId: "cinvoice001", ...session, reason: "Damaged in transit", amount: "115.00", sourceId: first.sourceId });
     expect(first.sourceId).toMatch(/^ui-1-[0-9a-f]{16}$/);
     expect(second.sourceId).toBe(first.sourceId);
-    expect(mocks.submit).toHaveBeenCalledWith("doc-note");
+    expect(mocks.submit).toHaveBeenCalledWith("doc-note", { actor: session });
   });
 
   it("makes a different source id for another amount, and omits an empty amount", async () => {
@@ -152,7 +152,7 @@ describe("credit notes and corrections", () => {
   it("corrects and sends the correction note", async () => {
     await correctAction({}, form({ ...id, reason: "Wrong buyer" }));
     expect(mocks.correct).toHaveBeenCalledWith({ taxInvoiceId: "cinvoice001", ...session, reason: "Wrong buyer" });
-    expect(mocks.submit).toHaveBeenCalledWith("doc-correction");
+    expect(mocks.submit).toHaveBeenCalledWith("doc-correction", { actor: session });
   });
 
   it("retries the refunds' notes as this person and sends only this invoice's documents", async () => {
@@ -160,7 +160,7 @@ describe("credit notes and corrections", () => {
     mocks.reconcile.mockResolvedValue(["doc-note", "doc-of-the-platform"]);
     expect(await retryCreditAction({}, form(id))).toEqual({ ok: "invoice.sent.accepted" });
     expect(mocks.reconcile).toHaveBeenCalledWith("corder00001", session, { retry: true });
-    expect(mocks.submit.mock.calls).toEqual([["doc-note"]]);
+    expect(mocks.submit.mock.calls).toEqual([["doc-note", { actor: session }]]);
   });
 
   it.each(["refundOwed", "cancellationOwed"])("says why when a retry still made nothing (%s)", async (owed) => {
@@ -193,7 +193,7 @@ describe("checking a held draft again and sending", () => {
     expect((await sendAction({}, form({ ...id, documentId: "doc-of-another" }))).error).toBeTruthy();
     expect(mocks.submit).not.toHaveBeenCalled();
     expect(await sendAction({}, form({ ...id, documentId: "doc-1" }))).toEqual({ ok: "invoice.sent.accepted" });
-    expect(mocks.submit).toHaveBeenCalledWith("doc-1");
+    expect(mocks.submit).toHaveBeenCalledWith("doc-1", { actor: session });
   });
 });
 

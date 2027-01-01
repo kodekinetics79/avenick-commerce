@@ -157,7 +157,9 @@ describe("the platform's own unit and profile", () => {
 describe("the queue and seller profiles", () => {
   it("retries a document of any supplier without naming a person", async () => {
     await expect(retryDocumentAction({}, form({ documentId: "doc-9" }))).resolves.toEqual({ ok: expect.any(String) });
-    expect(mocks.submitDocument.mock.calls).toEqual([["doc-9"]]);
+    expect(mocks.submitDocument.mock.calls).toEqual([
+      ["doc-9", { actor: { actorId: "admin-1", platformAdmin: true } }],
+    ]);
   });
 
   it("says when the authority refused a retried document", async () => {
@@ -226,7 +228,9 @@ describe("invoices", () => {
     await expect(sendAction({}, form({ ...everything, documentId: "doc-other" }))).resolves.toEqual({ error: "Document not found." });
     expect(mocks.submitDocument).not.toHaveBeenCalled();
     await sendAction({}, form(everything));
-    expect(mocks.submitDocument).toHaveBeenCalledWith("doc-1");
+    expect(mocks.submitDocument).toHaveBeenCalledWith("doc-1", {
+      actor: { actorId: "admin-1", supplierKey: "PLATFORM" },
+    });
   });
 
   it("saves the buyer's address and supply date a delivery invoice needs, then issues and sends it", async () => {
@@ -238,7 +242,9 @@ describe("invoices", () => {
     expect(patch.supplyDate).toEqual(new Date("2026-12-01T12:00:00+03:00"));
     expect(patch.buyerDetails).toMatchObject({ name: "Example Buyer Co", address: { street: "Example Street", city: "Riyadh" } });
     await expect(issueAction({}, form({ taxInvoiceId: "inv-1" }))).resolves.toEqual({ ok: expect.any(String) });
-    expect(mocks.submitDocument).toHaveBeenCalledWith("doc-1");
+    expect(mocks.submitDocument).toHaveBeenCalledWith("doc-1", {
+      actor: { actorId: "admin-1", supplierKey: "PLATFORM" },
+    });
   });
 
   it("refuses a supply date that is not a date and an invoice id that is not one", async () => {

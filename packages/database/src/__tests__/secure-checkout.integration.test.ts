@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../index";
 import { secureCreateOrder } from "../services/secure-checkout";
+import { canonicalOrderRequest } from "../services/commerce-governance";
 import { integrationDbEnabled, integrationSuite } from "../testing/integration-db";
 
 const run = integrationSuite();
@@ -243,6 +244,35 @@ run("secureCreateOrder", () => {
         shippingAddress: { label: "Office", line1: "1 Test Street", city: "Dubai", country: "AE" },
       }),
     ).rejects.toThrow(/variant is unavailable/i);
+  });
+
+  it("returns one committed order to both identical concurrent retries", async () => {
+    const idempotencyKey = `secure-concurrent-${stamp}`;
+    const requestFingerprint = canonicalOrderRequest({
+      type: "B2C", currency: "AED", paymentMethod: "BANK_TRANSFER",
+      items: [{ productId, quantity: 1 }],
+      shippingAddress: { label: "Office", line1: "1 Test Street", city: "Dubai", country: "AE" },
+    });
+    const input = {
+      userId: buyerId,
+      type: "B2C" as const,
+      currency: "AED" as const,
+      items: [{ productId, quantity: 1 }],
+      shippingAddress: { label: "Office", line1: "1 Test Street", city: "Dubai", country: "AE" },
+      paymentMethod: "BANK_TRANSFER" as const,
+      idempotencyKey,
+      requestFingerprint,
+    };
+    const results = await Promise.allSettled([
+      secureCreateOrder(input),
+      secureCreateOrder(input),
+    ]);
+    const orders = await db.order.findMany({ where: { userId: buyerId, idempotencyKey } });
+    expect(orders).toHaveLength(1);
+    createdOrderIds.push(orders[0]!.id);
+    const fulfilled = results.filter((result) => result.status === "fulfilled") as PromiseFulfilledResult<Awaited<ReturnType<typeof secureCreateOrder>>>[];
+    expect(results.every((result) => result.status === "fulfilled")).toBe(true);
+    expect(fulfilled.map((result) => result.value.id)).toEqual([orders[0]!.id, orders[0]!.id]);
   });
 
   it("refuses direct B2B checkout before company-priced ordering can bypass governance", async () => {
